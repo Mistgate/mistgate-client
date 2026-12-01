@@ -140,7 +140,7 @@
               <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>{{up}} <small>Mbps</small></span>
               <span>{{msTxt.cur}} <small>毫秒</small></span>
             </div>
-            <sc-if value="{{wl.onNow}}" hint-placeholder-val="{{false}}"><p class="det wl rise d3" role="status"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h6"/><path d="m18 14 3 3-3 3"/></svg>白名单专用 · 备用通道</p></sc-if>
+            <sc-if value="{{wl.onNow}}" hint-placeholder-val="{{false}}"><p class="det wl rise d3" role="status"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h6"/><path d="m18 14 3 3-3 3"/></svg>经由 DNS · 已连接，较慢</p></sc-if>
             <sc-if value="{{det.on}}" hint-placeholder-val="{{true}}"><a class="det rise d3 {{det.c}}" href="Diag.dc.html"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.01"/></svg>{{det.t}}<b>{{det.a}}<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></b></a></sc-if>
           </sc-if>
           <sc-if value="{{csNote}}" hint-placeholder-val="{{false}}">
@@ -179,7 +179,7 @@
       </div>
       <div class="stip-p"><sc-for list="{{tip.pl}}" as="q" hint-placeholder-count="2"><span class="stip-c {{q.c}}">{{q.t}}</span></sc-for></div>
       <sc-if value="{{tip.notWl}}" hint-placeholder-val="{{true}}"><div class="stip-l"><span>负载</span><span class="bar" aria-hidden="true"><i class="{{tip.loadC}}" style="width:{{tip.load}}%"></i></span><b>{{tip.load}}%</b></div></sc-if>
-      <sc-if value="{{tip.isWl}}" hint-placeholder-val="{{false}}"><div class="stip-w"><p><span class="gl g-dashboard-speed" aria-hidden="true"></span>备用通道：速度可能低于平时</p><sc-if value="{{tip.noUdp}}" hint-placeholder-val="{{false}}"><p class="no"><span class="gl g-gamepad" aria-hidden="true"></span>通话和游戏无法使用</p></sc-if></div></sc-if>
+      <sc-if value="{{tip.isWl}}" hint-placeholder-val="{{false}}"><div class="stip-w"><p><span class="gl g-dashboard-speed" aria-hidden="true"></span>经由 DNS 的应急通道，不参与“自动”</p><sc-if value="{{tip.noUdp}}" hint-placeholder-val="{{false}}"><p class="no"><span class="gl g-gamepad" aria-hidden="true"></span>通话和游戏无法使用</p></sc-if></div></sc-if>
     </div>
     <section class="servers {{svCls}}" aria-label="服务器">
       <div class="sv-h">
@@ -241,8 +241,9 @@
       <sc-if value="{{wl.hint}}" hint-placeholder-val="{{false}}">
       <div class="wlh rise" role="status">
         <span class="wlh-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h6"/><path d="m18 14 3 3-3 3"/></svg></span>
-        <span class="tx"><b>常规服务器无响应</b><span>试试白名单专用通道？</span><em>备用通道：速度可能低于平时</em></span>
+        <span class="tx"><b>常规服务器无响应</b><span>两分钟内三次尝试均未成功。试试白名单专用通道？</span><em>经由 DNS 的应急通道：较慢</em></span>
         <span class="wlh-a"><button class="addb {{wl.tryC}}" onClick="{{wl.tryGo}}">{{wl.tryT}}</button><button class="wlh-n" onClick="{{wl.hintOff}}">暂不</button></span>
+        <span class="wlh-auto"><span>自动切换到该通道</span><button class="sw {{wl.autoC}}" role="switch" aria-checked="{{wl.autoA}}" aria-label="自动切换到该通道" onClick="{{wl.autoT}}"></button></span>
       </div>
       </sc-if>
       <div class="srow">

@@ -48,7 +48,7 @@ class Component extends DCLogic {
       ks: { k: 'Kill switch', t: 'Интернет заблокирован', tC: '', s: 'С этого ПК ничего не уходит', menuT: 'Интернет заблокирован', menuS: 'Kill switch включён', menuAct: 'Подключить', tip: 'Mistgate · Интернет заблокирован, пока VPN выключен', orb: 'Подключить' } };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
-    if (wlSel) { HX.on.s = 'Для белых списков · запасной канал'; }
+    if (wlSel) { HX.on.s = 'Для белых списков · через DNS, медленно'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
     const rows = LIST.map((x) => ({ n: x[1], suf: x[2], ms: x[3], flag: x[4], c: x[0] === sel ? 'on' : '', on: x[0] === sel ? 'true' : 'false',
       fgC: x[0] === 'авто' ? 'au' : '', imC: x[0] === 'авто' ? 'hide' : '', auC: x[0] === 'авто' ? '' : 'hide',

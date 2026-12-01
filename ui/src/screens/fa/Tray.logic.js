@@ -78,7 +78,7 @@ class Component extends DCLogic {
       ks: { k: 'کلید قطع اضطراری', t: 'اینترنت مسدود است', tC: '', s: 'چیزی از این رایانه خارج نمی‌شود', menuT: 'اینترنت مسدود است', menuS: 'کلید قطع اضطراری روشن است', menuAct: 'اتصال', tip: '‏Mistgate · تا روشن‌شدن VPN اینترنت مسدود است', orb: 'اتصال' } };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
-    if (wlSel) { HX.on.s = 'برای لیست‌های سفید · کانال پشتیبان'; }
+    if (wlSel) { HX.on.s = 'برای لیست‌های سفید · از طریق DNS، کند'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
     const rows = LIST.map((x) => ({ n: x[1], suf: x[2], ms: x[3], flag: x[4], c: x[0] === sel ? 'on' : '', on: x[0] === sel ? 'true' : 'false',
       fgC: x[0] === 'خودکار' ? 'au' : '', imC: x[0] === 'خودکار' ? 'hide' : '', auC: x[0] === 'خودکار' ? '' : 'hide',
