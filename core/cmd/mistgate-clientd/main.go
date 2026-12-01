@@ -346,6 +346,8 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		status, err := manager.Status(ctx)
 		return err == nil && (status.State == "off" || status.State == "error")
 	}
+	// a path whose address is IPv6 is marked for the window when the device has none
+	store.IPv6 = engine.HasIPv6
 	// the panel's ASN is the network's: note which network the device was in when the sync brought it
 	store.ASNSeen = func(sub string) {
 		key, _ := diag.NetworkKey(memory.Salt())

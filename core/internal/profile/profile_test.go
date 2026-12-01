@@ -366,7 +366,7 @@ func TestAutoWaves(t *testing.T) {
 	}
 	for _, test := range tests {
 		var waves []string
-		for _, wave := range AutoWaves(test.candidates, test.avoid) {
+		for _, wave := range AutoWaves(test.candidates, test.avoid, true) {
 			ids := make([]string, len(wave))
 			for i, p := range wave {
 				ids[i] = p.ID
@@ -376,5 +376,58 @@ func TestAutoWaves(t *testing.T) {
 		if got := strings.Join(waves, "|"); got != test.want {
 			t.Errorf("%s: waves = %q, want %q", test.name, got, test.want)
 		}
+	}
+}
+
+func TestIPv6Literal(t *testing.T) {
+	for host, want := range map[string]bool{
+		"192.0.2.1": false, "192.0.2.1:443": false, "node.example": false, "node.example:443": false, "": false,
+		"2001:db8::1": true, "[2001:db8::1]": true, "[2001:db8::1]:443": true, "::ffff:192.0.2.1": false,
+	} {
+		if got := IPv6Literal(host); got != want {
+			t.Errorf("IPv6Literal(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
+// A path needs IPv6 when its entry address is an IPv6 literal, whatever the protocol (a relay's arm is just its address).
+func TestNeedsIPv6(t *testing.T) {
+	for name, test := range map[string]struct {
+		p    Profile
+		want bool
+	}{
+		"hysteria2":         {Profile{Protocol: "hysteria2", Hy2: &Hy2{Host: "2001:db8::1", Port: 443}}, true},
+		"hysteria2 name":    {Profile{Protocol: "hysteria2", Hy2: &Hy2{Host: "node.example", Port: 443}}, false},
+		"awg":               {Profile{Protocol: "awg", AWG: &AWG{EndpointHost: "[2001:db8::1]", EndpointPort: 51820}}, true},
+		"awg ipv4":          {Profile{Protocol: "awg", AWG: &AWG{EndpointHost: "192.0.2.1", EndpointPort: 51820}}, false},
+		"vless relay arm":   {Profile{Protocol: "vless", Via: "relay", VLESS: &VLESS{Host: "2001:db8::2", Port: 443}}, true},
+		"trusttunnel":       {Profile{Protocol: "trusttunnel", TT: &TrustTunnel{Addresses: []string{"[2001:db8::1]:443"}}}, true},
+		"trusttunnel mixed": {Profile{Protocol: "trusttunnel", TT: &TrustTunnel{Addresses: []string{"[2001:db8::1]:443", "192.0.2.1:443"}}}, false},
+		"no endpoint":       {Profile{Protocol: "vless"}, false},
+	} {
+		if got := test.p.NeedsIPv6(); got != test.want {
+			t.Errorf("%s: NeedsIPv6 = %v, want %v", name, got, test.want)
+		}
+	}
+}
+
+func TestAutoWavesLeavesIPv6PathsToDevicesWithIPv6(t *testing.T) {
+	v4 := Profile{ID: "a", Protocol: "hysteria2", Hy2: &Hy2{Host: "192.0.2.1", Port: 443}}
+	v6 := Profile{ID: "b", Protocol: "vless", VLESS: &VLESS{Host: "2001:db8::1", Port: 443}}
+	count := func(waves [][]Profile) (n int) {
+		for _, wave := range waves {
+			n += len(wave)
+		}
+		return n
+	}
+	if n := count(AutoWaves([]Profile{v4, v6}, nil, true)); n != 2 {
+		t.Errorf("with IPv6: %d paths, want 2", n)
+	}
+	waves := AutoWaves([]Profile{v4, v6}, []string{"a"}, false) // v4 avoided, v6 unusable: the avoided one is all there is
+	if len(waves) != 1 || len(waves[0]) != 1 || waves[0][0].ID != "a" {
+		t.Errorf("without IPv6: %v, want the IPv4 path only", waves)
+	}
+	if waves := AutoWaves([]Profile{v6}, nil, false); waves != nil {
+		t.Errorf("only IPv6 paths without IPv6: %v, want none", waves)
 	}
 }

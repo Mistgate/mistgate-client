@@ -118,10 +118,10 @@ func interfaceFor(destination netip.Addr, fallback interfaceInfo) interfaceInfo 
 	return fallback
 }
 
-func listenPacketBound(ctx context.Context, physical interfaceInfo) (net.PacketConn, error) {
+func listenPacketBound(ctx context.Context, physical interfaceInfo, network string) (net.PacketConn, error) {
 	var config net.ListenConfig
 	config.Control = netcfg.SocketControl(physical.Index)
-	return config.ListenPacket(ctx, "udp4", ":0")
+	return config.ListenPacket(ctx, network, ":0")
 }
 
 func boundDialer(physical interfaceInfo) *net.Dialer {
@@ -160,7 +160,7 @@ func dnsExchange(ctx context.Context, server netip.Addr, query []byte, physical 
 	if !server.Is4() {
 		return nil, errors.New("physical resolver is not IPv4")
 	}
-	conn, err := listenPacketBound(ctx, physical)
+	conn, err := listenPacketBound(ctx, physical, "udp4") // the resolvers are IPv4
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +235,7 @@ func attemptProfile(ctx context.Context, p profile.Profile, endpoint netip.AddrP
 type hy2BoundFactory struct {
 	ctx      context.Context
 	physical interfaceInfo
+	network  string // udp4 or udp6, by the server's address
 	kind     string
 	password []byte
 	mu       sync.Mutex
@@ -246,7 +247,7 @@ type hy2BoundFactory struct {
 }
 
 func (f *hy2BoundFactory) New(net.Addr) (net.PacketConn, error) {
-	conn, err := listenPacketBound(f.ctx, f.physical)
+	conn, err := listenPacketBound(f.ctx, f.physical, f.network)
 	if err != nil {
 		f.mu.Lock()
 		f.err = err
@@ -339,7 +340,7 @@ func attemptHy2(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort, ph
 		return 0, errNoAnswer
 	}
 	started := time.Now()
-	factory := &hy2BoundFactory{ctx: ctx, physical: physical, kind: p.Obfs, password: []byte(p.ObfsPassword)}
+	factory := &hy2BoundFactory{ctx: ctx, physical: physical, network: networkFor(endpoint.Addr(), "udp"), kind: p.Obfs, password: []byte(p.ObfsPassword)}
 	tlsConfig := client.TLSConfig{ServerName: p.ServerName, InsecureSkipVerify: p.Insecure}
 	if p.HasPin {
 		pin := p.PinSHA256
@@ -406,7 +407,7 @@ func attemptVLESS(ctx context.Context, p *profile.VLESS, endpoint netip.AddrPort
 		return 0, errNoAnswer
 	}
 	started := time.Now()
-	conn, err := dialBound(ctx, "tcp4", endpoint.String(), physical)
+	conn, err := dialBound(ctx, networkFor(endpoint.Addr(), "tcp"), endpoint.String(), physical)
 	if err != nil {
 		return 0, errNoAnswer
 	}
@@ -501,7 +502,11 @@ func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, ph
 	if !ok {
 		return 0, errors.New("AmneziaWG bind cannot select an interface")
 	}
-	if err := interfaceBind.BindSocketToInterface4(physical.Index, false); err != nil {
+	bindTo := interfaceBind.BindSocketToInterface4
+	if endpoint.Addr().Is6() {
+		bindTo = interfaceBind.BindSocketToInterface6
+	}
+	if err := bindTo(physical.Index, false); err != nil {
 		return 0, err
 	}
 	keyBytes, err := hex.DecodeString(p.ServerKey)

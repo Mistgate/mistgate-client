@@ -26,7 +26,7 @@ func NetworkKey([]byte) (key, kind string) { return "", "" }
 
 func interfaceFor(_ netip.Addr, fallback interfaceInfo) interfaceInfo { return fallback }
 
-func listenPacketBound(context.Context, interfaceInfo) (net.PacketConn, error) {
+func listenPacketBound(context.Context, interfaceInfo, string) (net.PacketConn, error) {
 	return nil, errors.New("physical interface binding is unavailable")
 }
 

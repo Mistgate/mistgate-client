@@ -655,7 +655,8 @@ func hostAlive(ctx context.Context, dial dialContextFunc, host string, ports []u
 			defer func() { results <- result }()
 			dialCtx, stop := context.WithTimeout(checkCtx, timeout)
 			defer stop()
-			conn, err := dial(dialCtx, "tcp4", net.JoinHostPort(host, strconv.Itoa(int(port))))
+			address, _ := netip.ParseAddr(host)
+			conn, err := dial(dialCtx, networkFor(address, "tcp"), net.JoinHostPort(host, strconv.Itoa(int(port))))
 			if conn != nil {
 				_ = conn.Close()
 			}
@@ -747,4 +748,12 @@ func parseEndpoint(value string, defaultPort uint16) (string, uint16, error) {
 func numericAddress(host string) (netip.Addr, bool) {
 	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
 	return ip, err == nil && ip.Is4()
+}
+
+// networkFor is proto4 or proto6 by the address's family (an unparsed address is taken for IPv4).
+func networkFor(address netip.Addr, proto string) string {
+	if address.Is6() {
+		return proto + "6"
+	}
+	return proto + "4"
 }

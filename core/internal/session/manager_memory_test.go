@@ -89,6 +89,7 @@ func TestAutoMemory(t *testing.T) {
 		{"a known path that fails is followed by a race, not by the same path", testMemoryKnownFails},
 		{"two failures in a row put a path in quarantine and a success lifts it", testMemoryQuarantine},
 		{"offline is not written down", testMemoryOfflineNotRecorded},
+		{"no_ipv6 is not written down", testMemoryNoIPv6NotRecorded},
 		{"the memory outlives a restart and holds no names", testMemoryRestart},
 		{"a connection that died on one path and comes back on another is a failover", testMemoryFailover},
 		{"the round trip is noted at the first good probe", testMemoryRTT},
@@ -389,5 +390,27 @@ func TestAutoAfterANamedServerInTheIdleHold(t *testing.T) {
 	targets := fake.Targets()
 	if last := targets[len(targets)-1]; last.Server != "auto" || !status.Auto {
 		t.Fatalf("the attempt went to %q, auto %v: the named server came back", last.Server, status.Auto)
+	}
+}
+
+// A path asked for by name that needs IPv6 the device does not have is refused at once, with its own code; it is no
+// fault of the path, so nothing is noted, and a boot connect waits it out like a missing network.
+func testMemoryNoIPv6NotRecorded(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, FailStartCode: "no_ipv6"})
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	c, mem := newClock(), auto.Open("")
+	mem.Success("net", "p1", 40, c.now())
+	manager, subscription := memoryManager(t, fake, mem, c, time.Hour)
+	for range 3 {
+		connectAuto(t, manager)
+		if status := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "error" }); status.Error != "no_ipv6" {
+			t.Fatalf("error = %q, want no_ipv6", status.Error)
+		}
+	}
+	if id, ok := mem.Known("net", []auto.Path{{ID: "p1"}, {ID: "p2"}}, c.now()); !ok || id != "p1" || len(mem.Avoid("net", c.now())) != 0 {
+		t.Fatalf("known = %q, %v; avoid %v: no_ipv6 was written down", id, ok, mem.Avoid("net", c.now()))
+	}
+	if !bootRetryCode("no_ipv6") {
+		t.Error("a boot connect does not wait out no_ipv6")
 	}
 }
