@@ -110,7 +110,7 @@ func TestRefreshOnRejectionAsksOncePerWindow(t *testing.T) {
 	go func() {
 		defer close(done)
 		refreshOnRejection(statuses, func(serverID string) string { return subscriptionOf(list, serverID, "") },
-			func(sub string) { asked = append(asked, sub) }, func() time.Time { return at })
+			func(sub string, _ bool) { asked = append(asked, sub) }, func() time.Time { return at })
 	}()
 	// an event that is no status: once the loop has taken it, it is done with the one before
 	send := func(event session.Event) {
@@ -139,7 +139,9 @@ func TestRefreshOnRejectionAsksOncePerWindow(t *testing.T) {
 
 func TestRefreshOnRejectionIgnoresOtherStatuses(t *testing.T) {
 	events := []session.Event{
-		{Name: "status", Data: session.Status{State: "reconnecting", Error: "no_server_answers", ServerID: "path-a"}},
+		{Name: "status", Data: session.Status{State: "reconnecting", Error: "offline", ServerID: "path-a"}},
+		{Name: "status", Data: session.Status{State: "error", Error: "server_not_found", ServerID: "path-a"}},
+		{Name: "status", Data: session.Status{State: "connected", Error: "no_server_answers", ServerID: "path-a"}},
 		{Name: "status", Data: session.Status{State: "connected", ServerID: "path-a"}},
 		{Name: "status", Data: session.Status{State: "blocked", Error: "auth_rejected", ServerID: "path-a"}},
 		{Name: "status", Data: session.Status{State: "reconnecting", Error: "auth_rejected"}}, // no server, no last subscription
@@ -149,7 +151,28 @@ func TestRefreshOnRejectionIgnoresOtherStatuses(t *testing.T) {
 		statuses <- event
 	}
 	close(statuses)
-	refreshOnRejection(statuses, func(string) string { return "" }, func(sub string) { t.Errorf("refreshed %q", sub) }, time.Now)
+	refreshOnRejection(statuses, func(string) string { return "" }, func(sub string, _ bool) { t.Errorf("refreshed %q", sub) }, time.Now)
+}
+
+// No server answered is a cause of its own, with the same window per subscription as a refused key: whichever came
+// first used the request, and the one that came inside the window did not.
+func TestRefreshOnNoAnswerSharesTheWindowWithRejection(t *testing.T) {
+	status := func(state, code string) session.Event {
+		return session.Event{Name: "status", Data: session.Status{State: state, Error: code, ServerID: "path-a"}}
+	}
+	list := []subs.Subscription{{ID: "s1", Servers: []subs.Server{{ID: "path-a"}}}}
+	at := time.Unix(1_700_000_000, 0)
+	var asked []bool
+	statuses := make(chan session.Event, 8)
+	for _, event := range []session.Event{status("reconnecting", "no_server_answers"), status("error", "auth_rejected")} {
+		statuses <- event
+	}
+	close(statuses)
+	refreshOnRejection(statuses, func(serverID string) string { return subscriptionOf(list, serverID, "") },
+		func(sub string, noAnswer bool) { asked = append(asked, noAnswer) }, func() time.Time { return at })
+	if !slices.Equal(asked, []bool{true}) {
+		t.Fatalf("asked %v, want one request, for no answer, and none for the refusal inside its window", asked)
+	}
 }
 
 func TestSubscriptionOf(t *testing.T) {

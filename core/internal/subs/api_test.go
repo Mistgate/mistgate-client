@@ -882,3 +882,35 @@ func TestClientAPITrustTunnelPaths(t *testing.T) {
 	}
 	t.Fatal("stored TrustTunnel path not found")
 }
+
+func TestResyncSaysHowItEnded(t *testing.T) {
+	ctx := context.Background()
+	panel, store, sub := managedStore(t)
+	other := syncDoc("active", apiServer("Rome", "IT", apiPath("pth_2", "hysteria2", "direct", false, map[string]any{
+		"server": "rome.example", "port": 443, "auth": "api-auth-rome", "tls": "ca",
+	})))
+	panel.set(func() { panel.etag = `"v1"` })
+	if got := store.Resync(ctx, sub.ID); got != "changed" { // the first answer carries the tag: there was none before
+		t.Fatalf("first etag = %q, want changed", got)
+	}
+	if got := store.Resync(ctx, sub.ID); got != "same" { // 304
+		t.Fatalf("304 = %q, want same", got)
+	}
+	panel.set(func() { panel.etag, panel.syncBody = `"v2"`, other })
+	if got := store.Resync(ctx, sub.ID); got != "changed" {
+		t.Fatalf("other etag = %q, want changed", got)
+	}
+	panel.set(func() { panel.etag, panel.syncBody = "", syncDoc("active") })
+	store.Resync(ctx, sub.ID) // the tag is gone: from here on the paths tell
+	if got := store.Resync(ctx, sub.ID); got != "same" {
+		t.Fatalf("same paths without a tag = %q, want same", got)
+	}
+	panel.set(func() { panel.syncBody = other })
+	if got := store.Resync(ctx, sub.ID); got != "changed" {
+		t.Fatalf("other paths without a tag = %q, want changed", got)
+	}
+	panel.set(func() { panel.syncStatus, panel.errBody = 503, "<html>down</html>" })
+	if got := store.Resync(ctx, sub.ID); got != "failed" {
+		t.Fatalf("panel down = %q, want failed", got)
+	}
+}

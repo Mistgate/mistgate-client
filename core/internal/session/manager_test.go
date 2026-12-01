@@ -39,6 +39,7 @@ func TestSessionScenarios(t *testing.T) {
 		{name: "boot connect retries, a human connect does not", run: testBootConnectRetries},
 		{name: "a human connect over a waiting boot connect", run: testBootConnectGivesWayToAHuman},
 		{name: "no_subscription stops the engine and ends in error", run: testNoSubscriptionStopsTheEngine},
+		{name: "a resync reports its result and a changed one retries at once", run: testResyncRetriesWhenChanged},
 		{name: "always unavailable hold is not reported as blocked", run: testAlwaysUnavailableHoldIsNotBlocked},
 		{name: "settings changes apply hold transitions", run: testSettingsChangesApplyHoldTransitions},
 		{name: "off reconnect does not hold", run: testOffReconnectDoesNotHold},
@@ -1358,5 +1359,30 @@ func receiveStatus(t *testing.T, events <-chan Event) Status {
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for status event")
 		return Status{}
+	}
+}
+
+// After no server answered, the service asks the panel again and tells the session how it ended: the status carries it,
+// and only other settings ("changed") start the next attempt before the backoff is over.
+func testResyncRetriesWhenChanged(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, FailStartCode: "no_server_answers"})
+	manager, subscription := retryManager(t, fake, "always", time.Hour)
+	if _, err := manager.Connect(context.Background(), engine.Target{}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "reconnecting" && status.Error == "no_server_answers" })
+	manager.Resync("running")
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.Resync == "running" && status.ResyncUnix != 0 })
+	manager.Resync("same")
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.Resync == "same" })
+	time.Sleep(50 * time.Millisecond)
+	if got := fake.StartCount(); got != 1 {
+		t.Fatalf("Start() calls = %d, want no attempt before the backoff is over", got)
+	}
+	fake.SetFailStartCode("")
+	manager.Resync("changed")
+	status := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" })
+	if got := fake.StartCount(); got != 2 || status.Resync != "" {
+		t.Fatalf("Start() calls = %d, resync = %q; want a new attempt at once and no resync once connected", got, status.Resync)
 	}
 }
