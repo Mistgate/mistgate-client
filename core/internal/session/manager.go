@@ -553,6 +553,16 @@ func (m *Manager) run() {
 					if request.result == "changed" && state.status.State == "reconnecting" {
 						clearTimer(&retryTimer, &retryC)
 						m.networkChanged(&state, "resync", 0, time.Now())
+					} else if request.result == "changed" && state.status.State == "error" && state.status.Error == "no_server_answers" {
+						// the session had ended: one new attempt, as if the person pressed the button, and the status keeps saying why
+						clearTimer(&healthTimer, &healthC)
+						clearTimer(&retryTimer, &retryC)
+						target := state.target
+						target.Server = state.userServer
+						if _, err := m.connect(&state, target, false); err == nil {
+							state.status.Resync, state.status.ResyncUnix = request.result, time.Now().Unix()
+							m.hub.Publish("status", state.status)
+						}
 					}
 				}
 			case networkChangedRequest:
@@ -611,6 +621,7 @@ func (m *Manager) run() {
 					}
 					always := m.currentSettings().KillSwitch == "always"
 					retry := false
+					byRule := state.status.WhitelistByRule
 					switch {
 					case code == "no_subscription":
 						// nothing to connect to, so nothing to hold the network for: let go of it as a disconnect does
@@ -668,6 +679,10 @@ func (m *Manager) run() {
 						if !fatalReconnectCode(code) {
 							m.offerWhitelist(&state)
 						}
+					}
+					if byRule && !retry && code != "no_subscription" {
+						// the window words the end of the channel for allowlists in its own way: the mark outlives the session
+						state.status.Purpose = profile.PurposeWhitelist
 					}
 					if retry {
 						if state.status.State != "reconnecting" {

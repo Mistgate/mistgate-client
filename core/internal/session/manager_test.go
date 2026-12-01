@@ -40,6 +40,8 @@ func TestSessionScenarios(t *testing.T) {
 		{name: "a human connect over a waiting boot connect", run: testBootConnectGivesWayToAHuman},
 		{name: "no_subscription stops the engine and ends in error", run: testNoSubscriptionStopsTheEngine},
 		{name: "a resync reports its result and a changed one retries at once", run: testResyncRetriesWhenChanged},
+		{name: "a changed resync gives an ended first connect one new attempt", run: testResyncRestartsEndedConnect},
+		{name: "the rule-selected allowlist path keeps its mark when the session ends", run: testWhitelistByRuleKeepsMarkOnError},
 		{name: "always unavailable hold is not reported as blocked", run: testAlwaysUnavailableHoldIsNotBlocked},
 		{name: "settings changes apply hold transitions", run: testSettingsChangesApplyHoldTransitions},
 		{name: "off reconnect does not hold", run: testOffReconnectDoesNotHold},
@@ -1384,5 +1386,45 @@ func testResyncRetriesWhenChanged(t *testing.T) {
 	status := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" })
 	if got := fake.StartCount(); got != 2 || status.Resync != "" {
 		t.Fatalf("Start() calls = %d, resync = %q; want a new attempt at once and no resync once connected", got, status.Resync)
+	}
+}
+
+// A first connect that ended in an error is not retried by itself; other settings from the panel are a reason for one
+// new attempt, and one only. The status says why while it runs.
+func testResyncRestartsEndedConnect(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: 20 * time.Millisecond, FailStartCode: "no_server_answers"})
+	manager, subscription := retryManager(t, fake, "off", time.Hour)
+	_, _ = manager.Connect(context.Background(), engine.Target{})
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "error" && status.Error == "no_server_answers" })
+	manager.Resync("running")
+	manager.Resync("same")
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.Resync == "same" })
+	if got := fake.StartCount(); got != 1 {
+		t.Fatalf("Start() calls = %d, want no attempt after the same settings", got)
+	}
+	manager.Resync("changed")
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connecting" && status.Resync == "changed" })
+	failed := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "error" })
+	time.Sleep(50 * time.Millisecond)
+	if got := fake.StartCount(); got != 2 || failed.Error != "no_server_answers" {
+		t.Fatalf("Start() calls = %d, error = %q; want exactly one new attempt", got, failed.Error)
+	}
+	fake.SetFailStartCode("")
+	manager.Resync("changed")
+	connected := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" })
+	if got := fake.StartCount(); got != 3 || connected.Resync != "" {
+		t.Fatalf("Start() calls = %d, resync = %q", got, connected.Resync)
+	}
+}
+
+// Auto moved to the path for allowlists by the rule and that session ended: the status still names the path's purpose
+// and the rule, so the window can say that it was the allowlist channel that did not come up.
+func testWhitelistByRuleKeepsMarkOnError(t *testing.T) {
+	_, fake, subscription := whitelistManager(t, true)
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "reconnecting" && status.WhitelistByRule })
+	fake.SetFailStartCode("unsupported_os") // a failure no retry answers
+	ended := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "blocked" || status.State == "error" })
+	if ended.Purpose != profile.PurposeWhitelist || !ended.WhitelistByRule {
+		t.Fatalf("ended session = %#v; want the purpose and the rule kept", ended)
 	}
 }

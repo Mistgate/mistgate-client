@@ -385,7 +385,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (s.state === 'connected') {
         Object.assign(next, { phase: 'on', secs: Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix), wave: was === 'connecting' });
         if (next.wave) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }
-      } else if (s.state === 'connecting') Object.assign(next, { phase: 'ing', cstep: STEP[s.step] ?? 0 });
+      } else if (s.state === 'connecting') Object.assign(next, { phase: 'ing', cstep: STEP[s.step] ?? 0, ...(s.resync === 'changed' ? { cs: 'rfnew' } : {}) }); // the attempt the new settings started
       else if (s.state === 'reconnecting') Object.assign(next, { phase: 'ing', cs: s.error === 'offline' ? 'offline' : RESYNC[s.resync ?? ''] ?? 'rec' });
       else if (s.state === 'blocked') Object.assign(next, { phase: 'off', cs: 'ks' });
       else if (s.state === 'error' && s.error === 'no_subscription') next.phase = 'off';
@@ -394,8 +394,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.setState(next);
     }
 
-    // How a session that ended in an error is shown. "New settings: connecting again" is not said here: an ended
-    // session is not retried, the person presses the button.
+    // How a session that ended in an error is shown. "New settings: connecting again" is said while that one new
+    // attempt runs (connecting); here it has ended too.
     failed(s: Status): string { return s.resync === 'running' ? 'rf' : s.resync === 'same' ? 'rfsame' : 'error'; }
 
     // ---- subscriptions
@@ -574,7 +574,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // choice 'wl'. Shown those switches for one render, it words the card, the bar and the hover card in the window's
     // language; the data is put in after.
     wls(): Server[] { return this.subsList ? wlOf(this.sub()?.servers ?? []) : []; }
-    wlUsed(): boolean { const s: Status | null = this.live; return !!s && s.purpose === 'whitelist' && ['connected', 'connecting', 'reconnecting'].includes(s.state); }
+    wlUsed(): boolean { const s: Status | null = this.live; return !!s && s.purpose === 'whitelist' && (['connected', 'connecting', 'reconnecting'].includes(s.state) || s.state === 'error' && !!s.whitelist_by_rule); } // the rule's pick stays marked once it has ended
     wlPicked(): boolean { const wls = this.wls(); return wls.length > 0 && (this.wlUsed() || wls.some((x) => x.id === this.st().sel)); }
     renderVals() {
       const wls = this.wls(), wlSel = this.wlPicked(), real = this.state;
