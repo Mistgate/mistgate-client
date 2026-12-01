@@ -1038,11 +1038,6 @@ var directIPv6 = func() bool { // a variable for the tests
 	return ok == 1
 }
 
-func directAddressAllowed(address netip.Addr) bool {
-	return address.IsValid() && !address.IsPrivate() && !address.IsLoopback() && !address.IsLinkLocalUnicast() &&
-		!address.IsLinkLocalMulticast() && !address.IsMulticast() && !address.IsUnspecified()
-}
-
 // hasGlobalIPv6 says whether the interface has an address that IPv6 on the Internet can use.
 func hasGlobalIPv6(index uint32) bool {
 	iface, err := net.InterfaceByIndex(int(index))

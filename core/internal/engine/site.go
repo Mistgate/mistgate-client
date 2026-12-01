@@ -579,3 +579,9 @@ func (entry dnsEntry) hasLiveName(now time.Time) bool {
 	}
 	return false
 }
+
+// directAddressAllowed says whether an address may leave past the tunnel at all: only public unicast ones.
+func directAddressAllowed(address netip.Addr) bool {
+	return address.IsValid() && !address.IsPrivate() && !address.IsLoopback() && !address.IsLinkLocalUnicast() &&
+		!address.IsLinkLocalMulticast() && !address.IsMulticast() && !address.IsUnspecified()
+}
