@@ -305,7 +305,10 @@ Settings are saved as plain JSON in `<data directory>\settings.json`; a missing 
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
 the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless` or `trusttunnel` (default `auto`); `game` prefers AWG
 when protocol selection is automatic (default `false`); `route_mode` is `all`, `smart`, or `selected` (default `all`), and
-`route_region` is `auto`, `none`, or a two-letter lower-case country code (default `auto`). `settings.set` accepts only these keys, updates only the keys
+`route_region` is `auto`, `none`, or a two-letter lower-case country code (default `auto`). `mode` is `vpn` or `bypass`
+(default `vpn`): what `connect` does. In `bypass` no server is used and the kill switch is not in force whatever `kill_switch` says: the
+network is never held, and the service start connects by `autoconnect` or `restore` without a `last_server`. `bypass_direct` (default `true`)
+gives the bypass to the direct flows of `smart` and `selected` in `vpn`. The engine has no `bypass` branch yet: the two keys are stored and nothing more. `settings.set` accepts only these keys, updates only the keys
 provided, and returns `bad_params` for an unknown key or invalid value. Changes apply immediately to the active
 firewall policy and are pushed to subscribers of `settings` as a Settings object. When `connect.protocol` is omitted
 or `auto`, automatic selection uses the configured `protocol`; when that is also `auto`, `game: true` prefers AWG if

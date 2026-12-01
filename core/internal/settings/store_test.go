@@ -25,7 +25,7 @@ func TestStoreRoundTripAndChanges(t *testing.T) {
 		"route_mode":   json.RawMessage(`"smart"`),
 		"route_region": json.RawMessage(`"ru"`),
 	}
-	if got, err := store.Set(patch); err != nil || got != (Settings{KillSwitch: "always", LAN: false, Protocol: "awg", Game: true, RouteMode: "smart", RouteRegion: "ru", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto"}) {
+	if got, err := store.Set(patch); err != nil || got != (Settings{KillSwitch: "always", LAN: false, Protocol: "awg", Game: true, RouteMode: "smart", RouteRegion: "ru", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto", Mode: "vpn", BypassDirect: true}) {
 		t.Fatalf("Set() = %#v, %v", got, err)
 	}
 	select {
@@ -248,5 +248,22 @@ func TestAutoSwitchKey(t *testing.T) {
 	reopened, err := Open(dir)
 	if err != nil || reopened.Get().AutoSwitch {
 		t.Fatalf("reopened = %#v, %v: the key was not saved", reopened.Get(), err)
+	}
+}
+
+func TestMode(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Get(); got.Mode != "vpn" || !got.BypassDirect || got.KillSwitchNow() != "while" {
+		t.Fatalf("defaults: %#v", got)
+	}
+	if _, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"proxy"`)}); err != ErrBadParams {
+		t.Fatalf("an unknown mode: %v", err)
+	}
+	got, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"bypass"`), "kill_switch": json.RawMessage(`"always"`), "bypass_direct": json.RawMessage(`false`)})
+	if err != nil || got.KillSwitch != "always" || got.KillSwitchNow() != "off" || got.BypassDirect {
+		t.Fatalf("bypass: %#v, %v", got, err)
 	}
 }

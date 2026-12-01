@@ -484,7 +484,7 @@ func (m *Manager) run() {
 		m.lastRoutes = m.routes.Snapshot()
 		m.hasRoutes = true
 	}
-	if m.engine != nil && m.currentSettings().KillSwitch == "always" && m.engine.Hold() {
+	if m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold() {
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 		m.hub.Publish("status", state.status)
 	}
@@ -619,7 +619,7 @@ func (m *Manager) run() {
 					if m.nextPath(&state, code, request.info.ServerID) {
 						continue
 					}
-					always := m.currentSettings().KillSwitch == "always"
+					always := m.currentSettings().KillSwitchNow() == "always"
 					retry := false
 					byRule := state.status.WhitelistByRule
 					switch {
@@ -832,7 +832,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	// StepVerify means an in-progress attempt has brought its tunnel up; replacing it must keep the firewall closed.
 	connectingWithTunnel := state.status.State == "connecting" &&
 		(state.target.Hold || state.status.Step == string(engine.StepVerify))
-	switching := (state.status.State == "connected" || connectingWithTunnel) && settingsNow.KillSwitch != "off"
+	switching := (state.status.State == "connected" || connectingWithTunnel) && settingsNow.KillSwitchNow() != "off"
 	// Only while a session is being brought back: the idle hold of "always" (blocked, kill_switch) is no session, and a
 	// person who picks Auto there after a named server must get Auto.
 	if reconnecting {
@@ -1189,7 +1189,7 @@ func (m *Manager) stop(state *actorState) {
 		state.probeCancel()
 		state.probeCancel = nil
 	}
-	held := m.engine != nil && m.currentSettings().KillSwitch == "always" && m.engine.Hold()
+	held := m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold()
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
 	state.generation++
@@ -1247,7 +1247,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.attemptPath = path
 		}
 		state.target.Hold = m.retryHold(state, configured)
-		if configured.KillSwitch == "off" && !state.holdReconnect && state.status.State == "reconnecting" {
+		if configured.KillSwitchNow() == "off" && !state.holdReconnect && state.status.State == "reconnecting" {
 			wasRunning := state.runCancel != nil
 			if wasRunning {
 				state.runCancel()
@@ -1261,12 +1261,12 @@ func (m *Manager) settingsChanged(state *actorState) {
 			}
 		}
 	case "off", "error":
-		if configured.KillSwitch == "always" && m.engine != nil && m.engine.Hold() {
+		if configured.KillSwitchNow() == "always" && m.engine != nil && m.engine.Hold() {
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 			m.hub.Publish("status", state.status)
 		}
 	case "blocked":
-		if state.status.Error == "kill_switch" && configured.KillSwitch != "always" {
+		if state.status.Error == "kill_switch" && configured.KillSwitchNow() != "always" {
 			if m.engine != nil {
 				m.engine.Stop()
 			}
@@ -1274,7 +1274,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.status = Status{State: "off"}
 			state.target = engine.Target{}
 			m.hub.Publish("status", state.status)
-		} else if configured.KillSwitch == "always" && m.engine != nil {
+		} else if configured.KillSwitchNow() == "always" && m.engine != nil {
 			m.engine.Reapply()
 		}
 	}
@@ -1503,7 +1503,7 @@ func (m *Manager) retryHold(state *actorState, configured settings.Settings) boo
 }
 
 func holdFor(configured settings.Settings, reconnecting bool) bool {
-	return configured.KillSwitch == "always" || reconnecting && configured.KillSwitch != "off"
+	return configured.KillSwitchNow() == "always" || reconnecting && configured.KillSwitch != "off"
 }
 
 func (m *Manager) backoffAt(index int) time.Duration {

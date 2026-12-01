@@ -94,7 +94,8 @@ func main() {
 }
 
 func shouldConnectAtStart(configured settings.Settings) bool {
-	return configured.LastServer != "" && (configured.Autoconnect || configured.Restore && configured.LastOn)
+	// "bypass" needs no server, and without a subscription there is no last one
+	return (configured.LastServer != "" || configured.Mode == "bypass") && (configured.Autoconnect || configured.Restore && configured.LastOn)
 }
 
 // shouldResumeAtStart: the tunnel was up when the service stopped without being told to disconnect (last_up stays set
@@ -103,7 +104,7 @@ func shouldConnectAtStart(configured settings.Settings) bool {
 // nothing to hold and the two settings decide as before. A connect that never came up leaves the network open, before
 // a restart and after it.
 func shouldResumeAtStart(configured settings.Settings) bool {
-	return configured.LastServer != "" && configured.LastUp && configured.KillSwitch != "off"
+	return configured.LastServer != "" && configured.LastUp && configured.KillSwitchNow() != "off"
 }
 
 // savedServerGone: the server the service would connect to is no longer in any subscription (removed, or the list
@@ -413,7 +414,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	})
 	diagnostics := diag.NewRunner(diag.Config{Profiles: store.Profiles, Tunnel: func() bool {
 		status, err := manager.Status(ctx)
-		return err == nil && status.State == "connected"
+		return err == nil && status.State == "connected" && status.Route != "bypass" // a bypass session has no tunnel to check
 	}, Connected: func() string {
 		// the status carries the profile's name (its id when it has no name), not the id
 		if status, err := manager.Status(ctx); err == nil && status.State == "connected" {

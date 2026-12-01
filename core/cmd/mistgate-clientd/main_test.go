@@ -25,6 +25,8 @@ func TestShouldConnectAtStart(t *testing.T) {
 		{"restore but was off", settings.Settings{LastServer: "a", Restore: true}, false},
 		{"was on but restore is off", settings.Settings{LastServer: "a", LastOn: true}, false},
 		{"no last server", settings.Settings{Autoconnect: true, Restore: true, LastOn: true}, false},
+		{"bypass needs no last server", settings.Settings{Mode: "bypass", Autoconnect: true}, true},
+		{"bypass, nothing set", settings.Settings{Mode: "bypass"}, false},
 	} {
 		if got := shouldConnectAtStart(c.s); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
@@ -41,6 +43,7 @@ func TestShouldResumeAtStart(t *testing.T) {
 		{"was on, kill switch while", settings.Settings{LastServer: "a", LastUp: true, KillSwitch: "while"}, true},
 		{"was on, kill switch always", settings.Settings{LastServer: "a", LastUp: true, KillSwitch: "always"}, true},
 		{"was on, kill switch off", settings.Settings{LastServer: "a", LastUp: true, KillSwitch: "off"}, false},
+		{"bypass holds nothing", settings.Settings{LastServer: "a", LastUp: true, KillSwitch: "always", Mode: "bypass"}, false},
 		{"asked for, never up", settings.Settings{LastServer: "a", LastOn: true, KillSwitch: "while"}, false},
 		{"was off (the person disconnected), kill switch while", settings.Settings{LastServer: "a", KillSwitch: "while"}, false},
 		{"was off, kill switch always", settings.Settings{LastServer: "a", KillSwitch: "always"}, false},
