@@ -846,11 +846,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		}
 		dns := tunnelDNS(customDNS, selected.PanelDNS, defaultTunnelDNS)
 		configured = r.settings()
-		if err := r.setFirewall(run, configured.KillSwitch == "off", adapter.LUID(), dns, configured.LAN); err != nil {
+		if err := r.setFirewall(run, configured.KillSwitchNow() == "off", adapter.LUID(), dns, configured.LAN); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
 			}
-			if !consoleFirewallUnavailable(err) || configured.KillSwitch == "always" {
+			if !consoleFirewallUnavailable(err) || configured.KillSwitchNow() == "always" {
 				return Info{}, failure("tunnel_failed", "enable firewall rules")
 			}
 		}
@@ -889,11 +889,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		}
 		dns := awgDNS
 		configured = r.settings()
-		if err := r.setFirewall(run, configured.KillSwitch == "off", adapter.LUID(), dns, configured.LAN); err != nil {
+		if err := r.setFirewall(run, configured.KillSwitchNow() == "off", adapter.LUID(), dns, configured.LAN); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
 			}
-			if !consoleFirewallUnavailable(err) || configured.KillSwitch == "always" {
+			if !consoleFirewallUnavailable(err) || configured.KillSwitchNow() == "always" {
 				return Info{}, failure("tunnel_failed", "enable firewall rules")
 			}
 		}
@@ -1209,7 +1209,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	if hold {
 		settings := r.settings()
 		err = r.setFirewall(run, false, 0, nil, settings.LAN)
-		if consoleFirewallUnavailable(err) && settings.KillSwitch != "always" {
+		if consoleFirewallUnavailable(err) && settings.KillSwitchNow() != "always" {
 			err = nil
 		}
 	}
@@ -1305,7 +1305,7 @@ func (r *Real) Reapply() {
 		luid = adapter.LUID()
 	}
 	dns := append([]netip.Addr(nil), run.dns...)
-	doNotRestrict := adapter != nil && configured.KillSwitch == "off"
+	doNotRestrict := adapter != nil && configured.KillSwitchNow() == "off"
 	if adapter == nil && run.hold {
 		doNotRestrict = false
 	}

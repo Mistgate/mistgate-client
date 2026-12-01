@@ -42,6 +42,10 @@ type Settings struct {
 	ProxyLAN bool `json:"proxy_lan"`
 	// Try the panel's marked whitelist path after every ordinary path in the failover round has failed.
 	WhitelistAuto bool `json:"whitelist_auto"`
+	// What connect does: "vpn" goes through a server, "bypass" needs none. BypassDirect: in "vpn" the direct flows of
+	// smart and selected get the bypass too.
+	Mode         string `json:"mode"`
+	BypassDirect bool   `json:"bypass_direct"`
 }
 
 type Store struct {
@@ -54,7 +58,16 @@ type Store struct {
 var ErrBadParams = errors.New("bad settings parameters")
 
 func Defaults() Settings {
-	return Settings{KillSwitch: "while", LAN: true, Protocol: "auto", RouteMode: "all", RouteRegion: "auto", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto"}
+	return Settings{KillSwitch: "while", LAN: true, Protocol: "auto", RouteMode: "all", RouteRegion: "auto", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto", Mode: "vpn", BypassDirect: true}
+}
+
+// KillSwitchNow is the kill switch that is in force: without a server there is no tunnel whose loss could leak, so
+// "bypass" never holds the network.
+func (s Settings) KillSwitchNow() string {
+	if s.Mode == "bypass" {
+		return "off"
+	}
+	return s.KillSwitch
 }
 
 // DNSAddrs is nil for "auto".
@@ -140,6 +153,12 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 			return false
 		}
 		value.KillSwitch = v
+	case "mode":
+		var v string
+		if json.Unmarshal(raw, &v) != nil || v != "vpn" && v != "bypass" {
+			return false
+		}
+		value.Mode = v
 	case "lan":
 		var v bool
 		if !strictBool(raw, &v) {
@@ -170,7 +189,7 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 			return false
 		}
 		value.RouteRegion = v
-	case "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "whitelist_auto", "auto_switch":
+	case "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "whitelist_auto", "auto_switch", "bypass_direct":
 		var v bool
 		if !strictBool(raw, &v) {
 			return false
@@ -186,6 +205,8 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 			value.ProxyLAN = v
 		case "whitelist_auto":
 			value.WhitelistAuto = v
+		case "bypass_direct":
+			value.BypassDirect = v
 		case "auto_switch":
 			value.AutoSwitch = v
 		case "last_up":
@@ -233,7 +254,7 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 
 func knownKey(key string) bool {
 	switch key {
-	case "kill_switch", "lan", "protocol", "game", "route_mode", "route_region", "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "whitelist_auto", "auto_switch", "on_server_down", "dns", "mtu", "last_server", "last_sub":
+	case "kill_switch", "lan", "protocol", "game", "route_mode", "route_region", "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "whitelist_auto", "auto_switch", "on_server_down", "dns", "mtu", "last_server", "last_sub", "mode", "bypass_direct":
 		return true
 	default:
 		return false
