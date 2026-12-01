@@ -262,7 +262,9 @@ While the server in use (connecting or connected) is one marked `purpose: whitel
 ordinary servers do not answer and this subscription has a server for allowlists": it rises when an ordinary server
 failed for a reason of the network (a connect that failed outright; two failed retries in `reconnect`; a whole failed
 round in `next`) and `whitelist_auto` did not act, and falls when an ordinary server connects, the person picks a
-server, or the subscriptions change. The three keys are absent when they do not apply.
+server, or the subscriptions change. The three keys are absent when they do not apply. A session on the server that
+`whitelist_auto` chose which ends (`error`, `blocked`) keeps `purpose` and `whitelist_by_rule`, so that the window can
+say which server it was that did not come up.
 
 `resync` says that the service asked the panel for the subscription again because the session ended an attempt with
 `no_server_answers` (in `reconnecting` or `error`; not for `offline`, `server_not_found` or `auth_rejected`; a
@@ -273,8 +275,9 @@ paths: a `reconnecting` session makes its next attempt at once
 instead of waiting for the retry delay), `same` (a `304`, or the same paths: the retries go on as before, the cause
 is more likely the network) or `failed` (the panel did not answer or refused). `resync_unix` is when the value was set.
 Both keys stay while the session keeps trying, and are gone once it connects, is stopped or `connect` is called; they
-are absent otherwise. A first `connect` that ended in `error` is not retried after `changed`: the person presses it
-again.
+are absent otherwise. A first `connect` that ended in `error` with `no_server_answers` gets one new attempt after
+`changed`, as if the person pressed it again: the status goes to `connecting` and keeps `resync: "changed"` until that
+attempt ends. If it fails too, the session stays in `error`.
 
 `on_server_down` is about a server the person chose by name. `auto` has its own way round the paths: it picks a path at
 every attempt (as above) and leaves out the paths that failed twice since the last success, until every path has had its
