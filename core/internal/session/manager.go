@@ -31,6 +31,10 @@ type Status struct {
 	// Auto: the path in use was picked by Auto (not named by the person). Reason is why: known, only, failover or fastest.
 	Auto   bool   `json:"auto,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Resync: the service asked the panel for the subscription again because no server answered: "running", then how it
+	// ended: "changed" (other settings, a new attempt is made at once), "same" or "failed". ResyncUnix is when it was set.
+	Resync     string `json:"resync,omitempty"`
+	ResyncUnix int64  `json:"resync_unix,omitempty"`
 }
 
 type RouteState struct {
@@ -86,6 +90,7 @@ type resumeRequest struct {
 }
 type settingsChangedRequest struct{}
 type subscriptionsChangedRequest struct{}
+type resyncRequest struct{ result string }
 type networkChangedRequest struct {
 	reason string
 	asleep time.Duration
@@ -342,6 +347,16 @@ func (m *Manager) SubscriptionsChanged() {
 	}
 }
 
+// Resync tells the session that the subscription was asked for again after no server answered ("running"), and what
+// came of it ("changed", "same", "failed"). Only a session that is trying to connect keeps it; "changed" starts the next
+// attempt at once, as a change of network does.
+func (m *Manager) Resync(result string) {
+	select {
+	case m.commands <- resyncRequest{result}:
+	case <-m.done:
+	}
+}
+
 func (m *Manager) NetworkChanged(reason string, asleep time.Duration) {
 	select {
 	case m.commands <- networkChangedRequest{reason: reason, asleep: asleep}:
@@ -531,6 +546,15 @@ func (m *Manager) run() {
 				m.settingsChanged(&state)
 			case subscriptionsChangedRequest:
 				m.subscriptionsChanged(&state)
+			case resyncRequest:
+				if state.status.State == "connecting" || state.status.State == "reconnecting" || state.status.State == "error" {
+					state.status.Resync, state.status.ResyncUnix = request.result, time.Now().Unix()
+					m.hub.Publish("status", state.status)
+					if request.result == "changed" && state.status.State == "reconnecting" {
+						clearTimer(&retryTimer, &retryC)
+						m.networkChanged(&state, "resync", 0, time.Now())
+					}
+				}
 			case networkChangedRequest:
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
@@ -670,6 +694,7 @@ func (m *Manager) run() {
 				} else {
 					state.status.State = "connected"
 					state.status.Error = ""
+					state.status.Resync, state.status.ResyncUnix = "", 0
 					state.status.Server = request.info.Server
 					state.status.ServerID = request.info.ServerID
 					state.status.Protocol = request.info.Protocol

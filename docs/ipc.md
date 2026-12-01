@@ -257,6 +257,18 @@ failed for a reason of the network (a connect that failed outright; two failed r
 round in `next`) and `whitelist_auto` did not act, and falls when an ordinary server connects, the person picks a
 server, or the subscriptions change. The three keys are absent when they do not apply.
 
+`resync` says that the service asked the panel for the subscription again because the session ended an attempt with
+`no_server_answers` (in `reconnecting` or `error`; not for `offline`, `server_not_found` or `auth_rejected`; a
+`auth_rejected` has its own refresh, which sets no `resync`). One request at most in 10 minutes for each subscription,
+shared with that refresh (the panel counts 30 requests an hour per device, a `304` too); it leaves outside the tunnel,
+as `subs.refresh` does. Values: `running` (the request is on its way), then how it ended: `changed` (the panel gave other
+settings, with a new ETag, or other paths when it gives none: a `reconnecting` session makes its next attempt at once
+instead of waiting for the retry delay), `same` (a `304`, or the same content: the retries go on as before, the cause
+is more likely the network) or `failed` (the panel did not answer or refused). `resync_unix` is when the value was set.
+Both keys stay while the session keeps trying, and are gone once it connects, is stopped or `connect` is called; they
+are absent otherwise. A first `connect` that ended in `error` is not retried after `changed`: the person presses it
+again.
+
 `on_server_down` is about a server the person chose by name. `auto` has its own way round the paths: it picks a path at
 every attempt (as above) and leaves out the paths that failed twice since the last success, until every path has had its
 two failures (then the round starts again); a tunnel that came up but carried no traffic (`verify_failed`) counts as two

@@ -377,6 +377,35 @@ func (s *Store) Refresh(ctx context.Context, id string) (Subscription, error) {
 	return s.refresh(ctx, id)
 }
 
+// Resync is Refresh for a session that could reach no server, and says how it ended: "changed" when the panel gave other
+// content (another ETag; with none, other paths), "same" for a 304 or the same content, "failed" when it gave nothing.
+func (s *Store) Resync(ctx context.Context, id string) string {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	etag, raws := s.fingerprint(id)
+	if _, err := s.refresh(ctx, id); err != nil {
+		return "failed"
+	}
+	if after, now := s.fingerprint(id); after != etag || etag == "" && !slices.Equal(now, raws) {
+		return "changed"
+	}
+	return "same"
+}
+
+func (s *Store) fingerprint(id string) (etag string, raws []string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, sub := range s.state.Subscriptions {
+		if sub.ID == id {
+			for _, entry := range sub.Entries {
+				raws = append(raws, entry.Raw)
+			}
+			return sub.ETag, raws
+		}
+	}
+	return "", nil
+}
+
 func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
 	s.mu.RLock()
 	var current storedSubscription

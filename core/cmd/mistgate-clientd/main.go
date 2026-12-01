@@ -134,8 +134,9 @@ func keepLastUp(statuses <-chan session.Event, store *settings.Store) {
 }
 
 // A panel that issued a new key leaves a connected client with auth_rejected until its next scheduled sync, and the
-// session would give up first. One sync of that subscription fetches the new profiles for the next attempt. The panel
-// allows 30 requests an hour per device: one in this window is at most 6.
+// session would give up first. One sync of that subscription fetches the new profiles for the next attempt. The same
+// goes for a session that no server answers: the paths may have changed. The panel allows 30 requests an hour per
+// device: one in this window is at most 6, and both causes share it.
 const refreshAfterRejection = 10 * time.Minute
 
 // subscriptionOf is the subscription of the server a status names; the one the person connected through when the status
@@ -149,13 +150,14 @@ func subscriptionOf(list []subs.Subscription, serverID, lastSub string) string {
 	return lastSub
 }
 
-// refreshOnRejection asks for a refresh of the subscription when a connect or reconnect is refused for its key, at most
-// once per window for each subscription. refresh must not wait for the network: this loop drains the session's events.
-func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID string) string, refresh func(sub string), now func() time.Time) {
+// refreshOnRejection asks for a refresh of the subscription when a connect or reconnect is refused for its key, or when
+// no server answered (noAnswer), at most once per window for each subscription. refresh must not wait for the network:
+// this loop drains the session's events.
+func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID string) string, refresh func(sub string, noAnswer bool), now func() time.Time) {
 	last := make(map[string]time.Time)
 	for event := range statuses {
 		status, ok := event.Data.(session.Status)
-		if !ok || status.Error != "auth_rejected" || status.State != "reconnecting" && status.State != "error" {
+		if !ok || status.Error != "auth_rejected" && status.Error != "no_server_answers" || status.State != "reconnecting" && status.State != "error" {
 			continue
 		}
 		sub := subOf(status.ServerID)
@@ -163,7 +165,7 @@ func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID strin
 			continue
 		}
 		last[sub] = now()
-		refresh(sub)
+		refresh(sub, status.Error == "no_server_answers")
 	}
 }
 
@@ -374,8 +376,15 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
 		go refreshOnRejection(statuses.C, func(serverID string) string {
 			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
-		}, func(sub string) {
-			go store.Refresh(ctx, sub) // the store tells the session when the profiles changed
+		}, func(sub string, noAnswer bool) {
+			go func() {
+				if !noAnswer {
+					store.Refresh(ctx, sub) // the store tells the session when the profiles changed
+					return
+				}
+				manager.Resync("running")
+				manager.Resync(store.Resync(ctx, sub))
+			}()
 		}, time.Now)
 	}
 	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) {
