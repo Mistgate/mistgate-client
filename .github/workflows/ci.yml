@@ -28,6 +28,26 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  # No macOS engine or service yet: this keeps the shared packages building and their tests passing there.
+  # cmd/mistgate-clientd does not build for darwin; widen to ./... when it does.
+  service-macos:
+    name: service (Go, macOS)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go vet ./internal/...
+      - run: go build ./internal/...
+      - run: go test ./internal/...
+
   window:
     name: window (TypeScript, Rust)
     runs-on: windows-latest

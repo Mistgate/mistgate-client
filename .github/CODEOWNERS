@@ -1,0 +1,20 @@
+# Changes here need the maintainer's review: these parts run with system rights,
+# decide what leaves the device, or decide what gets installed on it.
+
+# the service and who may talk to it
+/core/cmd/mistgate-clientd/       @limeflash
+/core/internal/ipc/               @limeflash
+
+# kill switch
+/core/internal/firewall/          @limeflash
+
+# adapter, routes, DNS, tunnel engines
+/core/internal/netcfg/            @limeflash
+/core/internal/engine/            @limeflash
+
+# updates and signing
+/ui/src-tauri/tauri.conf.json     @limeflash
+/ui/tools/                        @limeflash
+
+# CI and repository rules
+/.github/                         @limeflash
