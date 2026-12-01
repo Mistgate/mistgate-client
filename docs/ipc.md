@@ -262,8 +262,8 @@ server, or the subscriptions change. The three keys are absent when they do not 
 `auth_rejected` has its own refresh, which sets no `resync`). One request at most in 10 minutes for each subscription,
 shared with that refresh (the panel counts 30 requests an hour per device, a `304` too); it leaves outside the tunnel,
 as `subs.refresh` does. Values: `running` (the request is on its way), then how it ended: `changed` (the panel gave other
-settings, with a new ETag, or other paths when it gives none: a `reconnecting` session makes its next attempt at once
-instead of waiting for the retry delay), `same` (a `304`, or the same content: the retries go on as before, the cause
+paths: a `reconnecting` session makes its next attempt at once
+instead of waiting for the retry delay), `same` (a `304`, or the same paths: the retries go on as before, the cause
 is more likely the network) or `failed` (the panel did not answer or refused). `resync_unix` is when the value was set.
 Both keys stay while the session keeps trying, and are gone once it connects, is stopped or `connect` is called; they
 are absent otherwise. A first `connect` that ended in `error` is not retried after `changed`: the person presses it

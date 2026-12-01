@@ -890,8 +890,8 @@ func TestResyncSaysHowItEnded(t *testing.T) {
 		"server": "rome.example", "port": 443, "auth": "api-auth-rome", "tls": "ca",
 	})))
 	panel.set(func() { panel.etag = `"v1"` })
-	if got := store.Resync(ctx, sub.ID); got != "changed" { // the first answer carries the tag: there was none before
-		t.Fatalf("first etag = %q, want changed", got)
+	if got := store.Resync(ctx, sub.ID); got != "same" { // a new tag over the same paths is not a change
+		t.Fatalf("new etag, same paths = %q, want same", got)
 	}
 	if got := store.Resync(ctx, sub.ID); got != "same" { // 304
 		t.Fatalf("304 = %q, want same", got)
