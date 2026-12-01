@@ -24,6 +24,11 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/version"
 )
 
+// dnsTunnelEngine says that this build has an engine for dnstunnel paths. While false, a path of that kind is read and
+// counted as unsupported, not offered, and capsHeader leaves "dnstunnel=1" out so that the panel does not send it. The
+// branch with the engine sets it true and adds "dnstunnel=1" to capsHeader. A variable only for the tests.
+var dnsTunnelEngine = false
+
 const (
 	capsHeader         = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1"
 	apiUserAgent       = "Mistgate/" + version.Service + " (Windows)"
@@ -70,6 +75,9 @@ type apiState struct {
 	// The preset's DoH resolver (its URL, and the addresses the panel gave for its host), for the tunnel's questions.
 	DNSDoH    string       `json:"dns_doh,omitempty"`
 	DNSDoHIPs []netip.Addr `json:"dns_doh_ips,omitempty"`
+	// The panel's resolvers for the experimental DNS tunnel. Kept past its ttl (under an allowlist the panel cannot be reached),
+	// and kept by a sync that has a dnstunnel path but no block.
+	DNSTunnel *profile.DNSTunnelResolvers `json:"dns_tunnel,omitempty"`
 	// The ASN of this device's network as the panel saw it; only a block report uses it, the window never gets it.
 	ASN uint32 `json:"asn,omitempty"`
 }
@@ -90,8 +98,9 @@ type syncBody struct {
 		QuotaBytes  int64 `json:"quota_bytes"`
 		UsedBytes   int64 `json:"used_bytes"`
 	} `json:"plan"`
-	DNS   *syncDNS `json:"dns"`
-	Probe *struct {
+	DNS       *syncDNS        `json:"dns"`
+	DNSTunnel json.RawMessage `json:"dns_tunnel"`
+	Probe     *struct {
 		Intake bool `json:"intake"`
 		V      int  `json:"v"`
 	} `json:"probe"`
@@ -628,6 +637,9 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	st.DNS, st.DNSSplit, st.DNSIPv4Only = panelDNS(b.DNS) // absent unless active: the old resolvers go with the old answer
 	st.DNSBlockAds = b.DNS != nil && b.DNS.BlockAds
 	st.DNSDoH, st.DNSDoHIPs = panelDoH(b.DNS)
+	oldDNSTunnel := st.DNSTunnel
+	st.DNSTunnel = panelDNSTunnel(b.DNSTunnel)
+	sawDNSTunnel := false
 	st.Servers, st.Entries, st.Unsupported, st.UnsupportedKinds = []Server{}, nil, 0, nil
 	st.Telegram, st.DevicesUsed, st.DevicesLimit = nil, 0, 0
 	st.Debug = panelDebug(b.Debug)
@@ -663,11 +675,14 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 				continue
 			}
 			path.Via = shortText(path.Via)
-			if path.Purpose != profile.PurposeWhitelist {
+			if path.Protocol == "dnstunnel" {
+				sawDNSTunnel = true
+				path.Purpose = profile.PurposeWhitelist // never an ordinary path, whatever the panel says
+			} else if path.Purpose != profile.PurposeWhitelist {
 				path.Purpose = ""
 			}
 			raw, err := json.Marshal(path)
-			if _, _, _, _, perr := pathProfile(string(raw)); err != nil || perr != nil || path.ID == "" || len(path.ID) > 128 {
+			if _, _, _, _, _, perr := pathProfile(string(raw)); err != nil || perr != nil || path.ID == "" || len(path.ID) > 128 {
 				st.Unsupported++
 				continue
 			}
@@ -697,6 +712,9 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 			st.Servers = append(st.Servers, entry)
 			st.Entries = append(st.Entries, storedEntry{Server: entry, Raw: string(raw)})
 		}
+	}
+	if st.DNSTunnel == nil && sawDNSTunnel {
+		st.DNSTunnel = oldDNSTunnel // a sync with the path but no block keeps the list it had
 	}
 	for _, proxy := range b.Telegram {
 		if len(st.Telegram) < maxTelegram && telegramLink(proxy.Link) {
@@ -814,18 +832,25 @@ func (s *Store) pendingKey(link string) (string, error) {
 }
 
 // pathProfile turns stored panel JSON into a protocol profile using that protocol's settings parser.
-func pathProfile(raw string) (*profile.Hy2, *profile.AWG, *profile.VLESS, *profile.TrustTunnel, error) {
+func pathProfile(raw string) (*profile.Hy2, *profile.AWG, *profile.VLESS, *profile.TrustTunnel, *profile.DNSTunnel, error) {
 	var path syncPath
 	if json.Unmarshal([]byte(raw), &path) != nil {
-		return nil, nil, nil, nil, errors.New("invalid stored path")
+		return nil, nil, nil, nil, nil, errors.New("invalid stored path")
 	}
 	if path.Protocol == "vless" {
 		vless, err := profile.ParseVLESS(path.Settings)
-		return nil, nil, vless, nil, err
+		return nil, nil, vless, nil, nil, err
 	}
 	if path.Protocol == "trusttunnel" {
 		trustTunnel, err := profile.ParseTrustTunnelPath(path.Settings)
-		return nil, nil, nil, trustTunnel, err
+		return nil, nil, nil, trustTunnel, nil, err
+	}
+	if path.Protocol == "dnstunnel" {
+		dnst, err := profile.ParseDNSTunnelPath(path.Settings)
+		if err == nil && !dnsTunnelEngine {
+			err = errors.New("DNS tunnel is not supported by this client") // read and counted, but not offered
+		}
+		return nil, nil, nil, nil, dnst, err
 	}
 	var proxy map[string]any
 	var err error
@@ -838,10 +863,10 @@ func pathProfile(raw string) (*profile.Hy2, *profile.AWG, *profile.VLESS, *profi
 		err = errors.New("unsupported path protocol")
 	}
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	_, hy2, awg, err := parseProxyProfile(proxy)
-	return hy2, awg, nil, nil, err
+	return hy2, awg, nil, nil, nil, err
 }
 
 func hy2Proxy(settings json.RawMessage) (map[string]any, error) {
@@ -929,4 +954,49 @@ func awgProxy(settings json.RawMessage) (map[string]any, error) {
 		proxy["amnezia-wg-option"] = s.Params
 	}
 	return proxy, nil
+}
+
+// maxDNSTunnelResolvers is what is kept of the panel's dns_tunnel list.
+const maxDNSTunnelResolvers = 64
+
+// panelDNSTunnel reads the sync's dns_tunnel block: nil when it is absent or not an object. A resolver that is not
+// "system" or an IP (or IP:port, port 53 by default), or whose proto is not udp, is dropped on its own; so are those
+// past the 64th. The ttl is kept but does not expire the list.
+func panelDNSTunnel(raw json.RawMessage) *profile.DNSTunnelResolvers {
+	var block struct {
+		TTL       int64             `json:"ttl"`
+		ClientASN uint32            `json:"client_asn"`
+		Resolvers []json.RawMessage `json:"resolvers"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &block) != nil {
+		return nil
+	}
+	out := &profile.DNSTunnelResolvers{TTL: max(block.TTL, 0), ClientASN: block.ClientASN}
+	for _, item := range block.Resolvers {
+		var r struct {
+			Addr     string   `json:"addr"`
+			Proto    string   `json:"proto"`
+			ASN      []uint32 `json:"asn"`
+			Operator string   `json:"operator"`
+		}
+		if len(out.Resolvers) >= maxDNSTunnelResolvers {
+			break
+		}
+		if json.Unmarshal(item, &r) != nil || r.Proto != "" && strings.ToLower(r.Proto) != "udp" {
+			continue
+		}
+		addr := r.Addr
+		if addr != "system" {
+			ap, err := netip.ParseAddrPort(addr)
+			if ip, ipErr := netip.ParseAddr(addr); ipErr == nil {
+				ap, err = netip.AddrPortFrom(ip, 53), nil
+			}
+			if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().IsUnspecified() || ap.Addr().IsMulticast() {
+				continue
+			}
+			addr = ap.String()
+		}
+		out.Resolvers = append(out.Resolvers, profile.DNSResolver{Addr: addr, ASN: r.ASN[:min(len(r.ASN), 16)], Operator: shortText(r.Operator)})
+	}
+	return out
 }

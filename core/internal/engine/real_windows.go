@@ -968,8 +968,8 @@ const latencyEvery = 5 * time.Minute
 // either way, so that the clients of one server do not measure together). The tunnel's own probes cannot give it:
 // with the forwarder they are answered inside this process.
 func (r *Real) keepLatency(ctx context.Context, run *realRun, p profile.Profile) {
-	if p.Protocol == "awg" {
-		return // its key is the tunnel's: the time of the tunnel's own handshake stays
+	if p.Protocol == "awg" || p.DNST != nil {
+		return // awg: its key is the tunnel's, the time of its own handshake stays; the DNS tunnel has no server to time
 	}
 	for {
 		if rtt, err := diag.Latency(ctx, p, fastestTimeout); err == nil {
