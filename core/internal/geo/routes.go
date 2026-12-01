@@ -27,6 +27,8 @@ type Rules struct {
 	Direct Selection `json:"direct"`
 	VPN    Selection `json:"vpn"`
 	Block  Selection `json:"block"`
+	// Sites and services that get a bypass strategy at once. No programs. A file written before it has none.
+	Bypass Selection `json:"bypass"`
 }
 
 type SiteCollection struct {
@@ -40,8 +42,10 @@ type SiteRules struct {
 	Direct    *SiteSet
 	VPN       *SiteSet
 	Block     *SiteSet
+	Bypass    *SiteSet // read after every other rule: block, direct and vpn win
 	HasDirect bool
 	HasVPN    bool
+	HasBypass bool
 	HasBlock  bool // the user's block rules, or the panel's ad list (flows are read for their names then)
 	// The panel's ad list when its preset blocks ads and the list is loaded, else nil. ByName checks it first, in every mode.
 	Ads *SiteSet
@@ -59,7 +63,7 @@ func emptySelection() Selection {
 }
 
 func emptyRules() Rules {
-	return Rules{Direct: emptySelection(), VPN: emptySelection(), Block: emptySelection()}
+	return Rules{Direct: emptySelection(), VPN: emptySelection(), Block: emptySelection(), Bypass: emptySelection()}
 }
 
 func (s *Store) loadRules() {
@@ -202,6 +206,8 @@ func (s *Store) rebuildSiteRules() {
 	add(direct, rules.Direct)
 	add(vpn, rules.VPN)
 	add(block, rules.Block)
+	bypass := &SiteSet{domains: make(map[string]struct{})}
+	add(bypass, rules.Bypass)
 	s.mu.Lock()
 	panelNames, blockAds := slices.Clone(s.panelSites), s.blockAds
 	s.mu.Unlock()
@@ -221,6 +227,8 @@ func (s *Store) rebuildSiteRules() {
 		Direct:     direct,
 		VPN:        vpn,
 		Block:      block,
+		Bypass:     bypass,
+		HasBypass:  len(rules.Bypass.Collections)+len(rules.Bypass.Sites) != 0,
 		HasDirect:  len(rules.Direct.Collections)+len(rules.Direct.Sites) != 0,
 		HasVPN:     len(rules.VPN.Collections)+len(rules.VPN.Sites) != 0,
 		HasBlock:   len(rules.Block.Collections)+len(rules.Block.Sites) != 0 || ads.Len() != 0,
@@ -257,7 +265,11 @@ func normalizeRules(rules Rules) (Rules, error) {
 	if err != nil {
 		return Rules{}, err
 	}
-	return Rules{Direct: direct, VPN: vpn, Block: block}, nil
+	bypass, err := normalizeSelection(rules.Bypass, false)
+	if err != nil {
+		return Rules{}, err
+	}
+	return Rules{Direct: direct, VPN: vpn, Block: block, Bypass: bypass}, nil
 }
 
 func normalizeSelection(selection Selection, allowApps bool) (Selection, error) {
@@ -267,7 +279,7 @@ func normalizeSelection(selection Selection, allowApps bool) (Selection, error) 
 	collections := make([]string, 0, len(selection.Collections))
 	seen := make(map[string]struct{}, len(selection.Collections))
 	for _, collection := range selection.Collections {
-		if _, _, ok := siteCachePath("", collection); !ok {
+		if !validCollection(collection) {
 			return Selection{}, ErrBadRules
 		}
 		if _, ok := seen[collection]; !ok {
@@ -345,6 +357,7 @@ func cloneRules(rules Rules) Rules {
 		Direct: cloneSelection(rules.Direct),
 		VPN:    cloneSelection(rules.VPN),
 		Block:  cloneSelection(rules.Block),
+		Bypass: cloneSelection(rules.Bypass),
 	}
 }
 
@@ -353,7 +366,7 @@ func cloneSelection(s Selection) Selection {
 }
 
 func sameRules(a, b Rules) bool {
-	return sameSelection(a.Direct, b.Direct) && sameSelection(a.VPN, b.VPN) && sameSelection(a.Block, b.Block)
+	return sameSelection(a.Direct, b.Direct) && sameSelection(a.VPN, b.VPN) && sameSelection(a.Block, b.Block) && sameSelection(a.Bypass, b.Bypass)
 }
 
 func sameSelection(a, b Selection) bool {
@@ -373,13 +386,69 @@ func sameStrings(a, b []string) bool {
 }
 
 func ruleCollections(rules Rules) []string {
-	seen := make(map[string]struct{}, len(rules.Direct.Collections)+len(rules.VPN.Collections)+len(rules.Block.Collections))
-	collections := make([]string, 0, len(seen))
-	for _, collection := range slices.Concat(rules.Direct.Collections, rules.VPN.Collections, rules.Block.Collections) {
+	seen := make(map[string]struct{})
+	var collections []string
+	for _, collection := range slices.Concat(rules.Direct.Collections, rules.VPN.Collections, rules.Block.Collections, rules.Bypass.Collections) {
 		if _, ok := seen[collection]; !ok {
 			seen[collection] = struct{}{}
 			collections = append(collections, collection)
 		}
 	}
 	return collections
+}
+
+// A collection is a list that is downloaded ("geosite:", "list:") or a service of the bypass catalogue ("service:<id>").
+func validCollection(collection string) bool {
+	if _, ok := serviceID(collection); ok {
+		return true
+	}
+	_, _, ok := siteCachePath("", collection)
+	return ok
+}
+
+func serviceID(collection string) (string, bool) {
+	id, ok := strings.CutPrefix(collection, "service:")
+	if !ok || id == "" || len(id) > 32 {
+		return "", false
+	}
+	for _, c := range []byte(id) {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return "", false
+		}
+	}
+	return id, true
+}
+
+// SetServices gives the catalogue: the domains of a service by its id (nil for one it does not know). The catalogue
+// lives outside this package; a new one is given by calling this again.
+func (s *Store) SetServices(domains func(id string) []string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.services = domains
+	s.mu.Unlock()
+	s.rebuildSiteRules()
+	s.signalChange()
+}
+
+// serviceSet reads a service's domains from the catalogue now: nothing is cached but the result. s.mu is held.
+func (s *Store) serviceSet(collection, id string) *SiteSet {
+	delete(s.siteSets, collection)
+	if s.services == nil {
+		return nil
+	}
+	var set *SiteSet
+	for _, domain := range s.services(id) {
+		if domain, ok := normalizeSiteDomain(domain); ok {
+			if set == nil {
+				set = &SiteSet{}
+			}
+			set.add(domain)
+		}
+	}
+	if set != nil {
+		s.siteSets[collection] = set
+	}
+	return set
 }

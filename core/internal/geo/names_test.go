@@ -94,21 +94,21 @@ func TestCheckNameSaysWhyAndWhere(t *testing.T) {
 		resolver           bool
 		want               Check
 	}{
-		{"all", "ru", "ads.example", true, Check{"vpn", "mode", "", "vpn"}},
-		{"smart", "ru", "sub.ads.example", true, Check{"block", "site", "ads.example", "vpn"}},
-		{"smart", "ru", "a.tracker.example", true, Check{"block", "collection", "geosite:adlist", "vpn"}},
-		{"smart", "ru", "both.example", false, Check{"block", "site", "both.example", "vpn"}},
-		{"smart", "ru", "direct.example", true, Check{"direct", "site", "direct.example", "direct"}},
-		{"smart", "ru", "direct.example", false, Check{"direct", "site", "direct.example", "vpn"}},
-		{"smart", "ru", "yandex.ru", true, Check{"direct", "region", "", "direct"}},
-		{"smart", "ru", "yandex.ru", false, Check{"direct", "region", "", "vpn"}},
-		{"smart", "ru", "example.com", true, Check{"vpn", "default", "", "vpn"}},
-		{"selected", "", "vpn.example", true, Check{"vpn", "site", "vpn.example", "vpn"}},
-		{"selected", "ru", "example.com", true, Check{"direct", "default", "", "direct"}},
-		{"selected", "", "example.com", false, Check{"direct", "default", "", "vpn"}},
+		{"all", "ru", "ads.example", true, Check{"vpn", "mode", "", "vpn", "never"}},
+		{"smart", "ru", "sub.ads.example", true, Check{"block", "site", "ads.example", "vpn", "never"}},
+		{"smart", "ru", "a.tracker.example", true, Check{"block", "collection", "geosite:adlist", "vpn", "never"}},
+		{"smart", "ru", "both.example", false, Check{"block", "site", "both.example", "vpn", "never"}},
+		{"smart", "ru", "direct.example", true, Check{"direct", "site", "direct.example", "direct", "never"}},
+		{"smart", "ru", "direct.example", false, Check{"direct", "site", "direct.example", "vpn", "never"}},
+		{"smart", "ru", "yandex.ru", true, Check{"direct", "region", "", "direct", "never"}},
+		{"smart", "ru", "yandex.ru", false, Check{"direct", "region", "", "vpn", "never"}},
+		{"smart", "ru", "example.com", true, Check{"vpn", "default", "", "vpn", "never"}},
+		{"selected", "", "vpn.example", true, Check{"vpn", "site", "vpn.example", "vpn", "never"}},
+		{"selected", "ru", "example.com", true, Check{"direct", "default", "", "direct", "never"}},
+		{"selected", "", "example.com", false, Check{"direct", "default", "", "vpn", "never"}},
 	}
 	for _, test := range tests {
-		if got := store.CheckName(test.mode, test.region, test.name, test.resolver); got != test.want {
+		if got := store.CheckName(test.mode, test.region, test.name, test.resolver, false); got != test.want {
 			t.Errorf("CheckName(%s, %q, %q, %t) = %+v; want %+v", test.mode, test.region, test.name, test.resolver, got, test.want)
 		}
 	}
@@ -124,7 +124,7 @@ func TestCheckNameSaysWhyAndWhere(t *testing.T) {
 	if _, _, err := other.SetRules(Rules{Direct: Selection{Collections: []string{"geosite:local"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := other.CheckName("smart", "", "a.local.example", false); got != (Check{"direct", "collection", "geosite:local", "vpn"}) {
+	if got := other.CheckName("smart", "", "a.local.example", false, false); got != (Check{"direct", "collection", "geosite:local", "vpn", "never"}) {
 		t.Errorf("direct collection: %+v", got)
 	}
 }
@@ -175,7 +175,7 @@ func TestPanelAdListBlocksInEveryModeAndIsLetGo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(store.dir, "site-category-ads-all.list"), []byte("+.adnet.example\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := store.CheckName("all", "", "x.adnet.example", false); got.Route != NameVPN {
+	if got := store.CheckName("all", "", "x.adnet.example", false, false); got.Route != NameVPN {
 		t.Fatalf("blocked before the preset asked for it: %+v", got)
 	}
 	store.SetPanelSites(nil, true)
@@ -200,17 +200,17 @@ func TestPanelAdListBlocksInEveryModeAndIsLetGo(t *testing.T) {
 	if rules.ByName("all", "adnet.example") != RuleBlock || rules.ByName("all", "direct.example") != NoRule || !rules.HasBlock {
 		t.Error("ByName or HasBlock ignore the ad list")
 	}
-	if got, want := store.CheckName("all", "", "a.adnet.example", true), (Check{"block", "collection", "geosite:category-ads-all", "vpn"}); got != want {
+	if got, want := store.CheckName("all", "", "a.adnet.example", true, false), (Check{"block", "collection", "geosite:category-ads-all", "vpn", "never"}); got != want {
 		t.Errorf("CheckName = %+v; want %+v", got, want)
 	}
-	if got := store.CheckName("smart", "", "a.tracker.example", false); got.Rule != "geosite:adlist" {
+	if got := store.CheckName("smart", "", "a.tracker.example", false, false); got.Rule != "geosite:adlist" {
 		t.Errorf("the user's own list is no longer named: %+v", got)
 	}
 
 	// the preset stops asking: the list goes, and the names with it
 	store.SetPanelSites(nil, false)
 	rules = store.ActiveSiteRules()
-	if rules.Ads != nil || rules.ByName("all", "adnet.example") != NoRule || store.CheckName("all", "", "adnet.example", false).Route != NameVPN {
+	if rules.Ads != nil || rules.ByName("all", "adnet.example") != NoRule || store.CheckName("all", "", "adnet.example", false, false).Route != NameVPN {
 		t.Error("the ad list stayed after the preset dropped it")
 	}
 	if _, ok := store.siteSet("geosite:category-ads-all"); ok {
@@ -292,5 +292,104 @@ func TestNormalizeSiteDomain(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("normalizeSiteDomain(%q) = %q, %t; want %q", value, got, ok, want)
 		}
+	}
+}
+
+func TestBypassRules(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a file written before the bypass selection existed
+	if got := store.GetRules().Bypass; got.Sites == nil || len(got.Sites)+len(got.Collections)+len(got.Apps) != 0 {
+		t.Fatalf("no file: %#v", got)
+	}
+	for _, bad := range []Rules{
+		{Bypass: Selection{Apps: []string{`c:\a\a.exe`}}},
+		{Bypass: Selection{Collections: []string{"service:"}}},
+		{Bypass: Selection{Collections: []string{"service:Video"}}},
+		{Bypass: Selection{Collections: []string{"service:a b"}}},
+	} {
+		if _, _, err := store.SetRules(bad); err != ErrBadRules {
+			t.Errorf("SetRules(%+v) = %v", bad, err)
+		}
+	}
+	rules := Rules{
+		Direct: Selection{Sites: []string{"plain.example", "both.example"}},
+		VPN:    Selection{Sites: []string{"vpn.example"}},
+		Block:  Selection{Sites: []string{"ads.example"}},
+		Bypass: Selection{Sites: []string{"slow.example", "both.example", "vpn.example", "ads.example"}, Collections: []string{"service:video", "service:gone"}},
+	}
+	if _, changed, err := store.SetRules(rules); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	// no catalogue yet: a service has no names
+	if got := store.ActiveSiteRules().ByName("selected", "video.example"); got != NoRule {
+		t.Fatalf("no catalogue: %v", got)
+	}
+	store.SetServices(func(id string) []string {
+		if id == "video" {
+			return []string{"video.example", "Bad Name", "cdn.video.example"}
+		}
+		return nil
+	})
+	active := store.ActiveSiteRules()
+	if !active.HasBypass {
+		t.Fatal("HasBypass is false")
+	}
+	for _, test := range []struct {
+		mode, name string
+		want       RuleVerdict
+	}{
+		{"all", "slow.example", NoRule},
+		{"smart", "slow.example", RuleBypass},
+		{"selected", "a.slow.example", RuleBypass},
+		{"selected", "a.video.example", RuleBypass}, // a service of the catalogue
+		{"smart", "both.example", RuleDirect},       // an exception wins
+		{"selected", "vpn.example", RuleVPN},
+		{"smart", "ads.example", RuleBlock},
+		{"selected", "other.example", NoRule},
+	} {
+		if got := active.ByName(test.mode, test.name); got != test.want {
+			t.Errorf("ByName(%s, %s) = %v; want %v", test.mode, test.name, got, test.want)
+		}
+	}
+	// today's callers read a bypass name as one without a rule
+	if route, by := DecideName("slow.example", "smart", "", active); route != NameVPN || by != byDefault {
+		t.Errorf("DecideName = %s, %s", route, by)
+	}
+	for _, test := range []struct {
+		mode, name string
+		bypass     bool
+		want       string
+	}{
+		{"selected", "slow.example", true, "always"},
+		{"selected", "video.example", true, "always"},
+		{"selected", "other.example", true, "auto"},
+		{"selected", "other.example", false, "never"},
+		{"selected", "vpn.example", true, "never"},  // through the VPN
+		{"smart", "both.example", true, "never"},    // direct, but an exception
+		{"selected", "both.example", true, "never"}, // an exception in every mode
+		{"smart", "ads.example", true, "never"},
+		{"all", "slow.example", true, "never"},
+	} {
+		if got := store.CheckName(test.mode, "", test.name, false, test.bypass).Bypass; got != test.want {
+			t.Errorf("CheckName(%s, %s, %t).Bypass = %s; want %s", test.mode, test.name, test.bypass, got, test.want)
+		}
+	}
+	routes := store.Routes("selected", "none", "")
+	var seen int
+	for _, c := range routes.Collections {
+		if c.ID == "service:video" && c.Available && c.Entries == 2 || c.ID == "service:gone" && !c.Available {
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Errorf("collections: %+v", routes.Collections)
+	}
+	again, err := Open(dir) // a restart
+	if err != nil || !sameRules(again.GetRules(), store.GetRules()) {
+		t.Fatalf("after a restart: %+v, %v", again.GetRules(), err)
 	}
 }

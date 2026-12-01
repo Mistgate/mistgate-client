@@ -305,7 +305,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			if geo.ValidRegion(configured.RouteRegion) {
 				region = configured.RouteRegion
 			}
-			return geoStore.CheckName(configured.RouteMode, region, name, false)
+			return geoStore.CheckName(configured.RouteMode, region, name, false, false)
 		}
 	} else {
 		real := engine.NewReal(store.Profiles, settingsStore.Get, geoStore, verify)

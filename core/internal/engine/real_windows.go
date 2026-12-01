@@ -372,7 +372,8 @@ func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.A
 // CheckSite is routes.check: where the forwarder would send a site now, by the code the flows use.
 func (r *Real) CheckSite(configured settings.Settings, name string) geo.Check {
 	region := r.routeRegion(configured)
-	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid())
+	// no flow gets a bypass strategy yet, so the answer says "never" until the bridge does it
+	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid(), false)
 }
 
 func (r *Real) Routes(configured settings.Settings) geo.Routes {

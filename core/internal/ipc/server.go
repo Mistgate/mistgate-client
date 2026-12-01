@@ -326,6 +326,10 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 				if !mergeSelection(raw, &rules.Block) {
 					return nil, nil, badParams()
 				}
+			case "bypass":
+				if !mergeSelection(raw, &rules.Bypass) {
+					return nil, nil, badParams()
+				}
 			default:
 				return nil, nil, badParams()
 			}

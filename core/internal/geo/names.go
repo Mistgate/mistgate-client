@@ -14,6 +14,9 @@ const (
 	RuleDirect
 	RuleVPN
 	RuleBlock
+	// The name is in the bypass selection and no other rule spoke. Not a route yet: callers that do not know it keep
+	// deciding as with NoRule.
+	RuleBypass
 )
 
 // ByName is the name half of every routing decision (flows and DNS questions use it alike). The panel's ad list blocks
@@ -38,6 +41,9 @@ func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 	}
 	if mode == "selected" && r.VPN.Len() != 0 && r.VPN.Match(name) {
 		return RuleVPN
+	}
+	if r.Bypass.Len() != 0 && r.Bypass.Match(name) {
+		return RuleBypass
 	}
 	return NoRule
 }
@@ -117,12 +123,23 @@ type Check struct {
 	By    string `json:"by"`    // mode, site, collection, region or default
 	Rule  string `json:"rule"`  // the site entry or collection id that matched; empty otherwise
 	DNS   string `json:"dns"`   // where the question about the name goes: direct or vpn (a blocked one is answered here)
+	// always: in the bypass selection, a strategy at once; auto: a strategy after a plain attempt failed; never: the
+	// route is not direct, the name is an exception (the direct selection), or the bypass is not in force.
+	Bypass string `json:"bypass"`
 }
 
-// CheckName decides for a name now by the same code as the flows; resolver says that a direct resolver is known.
-func (s *Store) CheckName(mode, region, name string, resolver bool) Check {
-	route, by := DecideName(name, mode, region, s.ActiveSiteRules())
-	check := Check{Route: route, By: by, DNS: NameVPN}
+// CheckName decides for a name now by the same code as the flows; resolver says that a direct resolver is known,
+// bypass that the bypass is in force for direct flows.
+func (s *Store) CheckName(mode, region, name string, resolver, bypass bool) Check {
+	rules := s.ActiveSiteRules()
+	route, by := DecideName(name, mode, region, rules)
+	check := Check{Route: route, By: by, DNS: NameVPN, Bypass: "never"}
+	if bypass && route == NameDirect && rules != nil && !rules.Direct.Match(name) {
+		check.Bypass = "auto"
+		if rules.Bypass.Match(name) {
+			check.Bypass = "always"
+		}
+	}
 	if by == byRules {
 		check.By, check.Rule = s.matching(route, name)
 	}
