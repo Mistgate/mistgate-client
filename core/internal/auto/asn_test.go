@@ -16,6 +16,7 @@ func TestASNNet(t *testing.T) {
 	if again.ASNNet("s1") != "" {
 		t.Fatal("an unknown network left the old note")
 	}
+	again.Flush() // the change above started a save of its own: it must be over before the directory goes
 	var none *Memory // a nil memory remembers nothing
 	none.SetASNNet("s1", "net-a")
 	if none.ASNNet("s1") != "" {
