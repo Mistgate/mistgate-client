@@ -123,6 +123,12 @@ func (s *Store) Sites(collection string) (*SiteSet, bool) {
 	if s == nil {
 		return nil, false
 	}
+	if id, ok := serviceID(collection); ok {
+		s.mu.Lock()
+		set := s.serviceSet(collection, id)
+		s.mu.Unlock()
+		return set, set != nil
+	}
 	path, _, ok := siteCachePath(s.dir, collection)
 	if !ok {
 		return nil, false

@@ -96,8 +96,8 @@ at home or on the same PC is a real case.
 | `routes.get` | none | Route state, rules, and named collection status |
 | `routes.update` | none | The `routes.get` object as it is now; the downloads go on in the background and a `routes` event follows when they end |
 | `routes.lists` | none | `{"lists": [{"id": "<list id>", "entries": N, "updated_unix": N, "error": "<code>"}], "unique": N, "duplicates": N}` |
-| `routes.set` | `{"direct": Selection, "vpn": Selection, "block": Selection}` (any key may be omitted; an omitted one keeps what is stored). A `Selection` is `{"collections": [...], "sites": [...], "apps": [...]}`, any key may be omitted too, and an omitted one keeps what is stored | The `routes.get` object |
-| `routes.check` | `{"site": "<name>"}`; a host name or an https URL of one, checked like a site entry | `{"route": "direct" \| "vpn" \| "block", "by": "mode" \| "site" \| "collection" \| "region" \| "default", "rule": "<entry or collection id>", "dns": "direct" \| "vpn"}` |
+| `routes.set` | `{"direct": Selection, "vpn": Selection, "block": Selection, "bypass": Selection}` (any key may be omitted; an omitted one keeps what is stored). A `Selection` is `{"collections": [...], "sites": [...], "apps": [...]}`, any key may be omitted too, and an omitted one keeps what is stored | The `routes.get` object |
+| `routes.check` | `{"site": "<name>"}`; a host name or an https URL of one, checked like a site entry | `{"route": "direct" \| "vpn" \| "block", "by": "mode" \| "site" \| "collection" \| "region" \| "default", "rule": "<entry or collection id>", "dns": "direct" | "vpn", "bypass": "always" | "auto" | "never"}` || "vpn"}` |
 | `routes.dismiss` | `{"route": "direct" \| "vpn", "site": "<name>"}`; `route` is the `suggest` list the site was in | The `routes.get` object |
 | `apps.list` | none; a trusted caller only | `{"apps": [{"path": "c:\\tools\\app.exe", "name": "App", "running": true}]}`: the programs for the "Programs" tab (see "Rules by program") |
 | `diag.run` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | Diagnostic State |
@@ -627,9 +627,17 @@ name that has such a resolver. A `geosite:` list the panel names is loaded like 
 cache, downloaded when stale) when the tunnel starts, and read from memory only: a name is matched against a list once it
 has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts (a new `sync` applies to the next connect).
 
+The `bypass` selection names the sites and services that get a bypass strategy at once; it takes no programs, and
+rules saved before it existed read as an empty one. A name in it is read after every other rule: `block`, `direct`
+(an exception: never a strategy) and `vpn` win. `routes.check` answers `bypass`: `always` (in the selection), `auto`
+(a strategy after a plain attempt failed) or `never` (the route is not direct, the name is an exception, or the bypass
+is not in force). No flow gets a strategy yet, so the answer is `never` for now.
+
 Each selection accepts at most 200 collections and 500 sites. A collection is `geosite:<name>` (lower-case letters,
 digits, `!`, `@`, and `-`, up to 48 characters) or `list:<https URL>` (up to 512 URL characters, HTTPS only, no
-credentials). GeoSite collections are fetched from MetaCubeX with a jsDelivr fallback. Lists are limited to 8 MiB,
+credentials). `service:<id>` (lower-case letters, digits, `-` and `_`, up to 32 characters) is a
+service of the bypass catalogue: its domains come from the catalogue, nothing is downloaded, and it is not available
+while the catalogue does not know the id. GeoSite collections are fetched from MetaCubeX with a jsDelivr fallback. Lists are limited to 8 MiB,
 fetched with a 20-second timeout, cached in `<data directory>\geo\` for 24 hours, and refreshed in the
 background; a valid stale cache remains usable while refreshing. A site is a hostname whose labels contain letters,
 digits, or hyphens. An HTTPS URL such as `https://Example.com/x` is accepted and stored as `example.com`. Sites

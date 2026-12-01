@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/mistgate/mistgate-client/core/internal/engine"
@@ -37,7 +38,7 @@ func checkServer(t *testing.T, withCheck bool) (*Server, *settings.Store, func(m
 	if withCheck {
 		server.Check = func(name string) geo.Check {
 			configured := settingsStore.Get()
-			return geoStore.CheckName(configured.RouteMode, "ru", name, true)
+			return geoStore.CheckName(configured.RouteMode, "ru", name, true, false)
 		}
 	}
 	call := func(method, params string) (any, *RPCError) {
@@ -108,12 +109,12 @@ func TestRoutesCheck(t *testing.T) {
 		mode, site string
 		want       geo.Check
 	}{
-		{"all", "ads.example", geo.Check{Route: "vpn", By: "mode", Rule: "", DNS: "vpn"}},
-		{"smart", "https://Sub.Ads.Example/path", geo.Check{Route: "block", By: "site", Rule: "ads.example", DNS: "vpn"}},
-		{"smart", "direct.example", geo.Check{Route: "direct", By: "site", Rule: "direct.example", DNS: "direct"}},
-		{"smart", "yandex.ru.", geo.Check{Route: "direct", By: "region", Rule: "", DNS: "direct"}},
-		{"smart", "example.com", geo.Check{Route: "vpn", By: "default", Rule: "", DNS: "vpn"}},
-		{"selected", "example.com", geo.Check{Route: "direct", By: "default", Rule: "", DNS: "direct"}},
+		{"all", "ads.example", geo.Check{Route: "vpn", By: "mode", Rule: "", DNS: "vpn", Bypass: "never"}},
+		{"smart", "https://Sub.Ads.Example/path", geo.Check{Route: "block", By: "site", Rule: "ads.example", DNS: "vpn", Bypass: "never"}},
+		{"smart", "direct.example", geo.Check{Route: "direct", By: "site", Rule: "direct.example", DNS: "direct", Bypass: "never"}},
+		{"smart", "yandex.ru.", geo.Check{Route: "direct", By: "region", Rule: "", DNS: "direct", Bypass: "never"}},
+		{"smart", "example.com", geo.Check{Route: "vpn", By: "default", Rule: "", DNS: "vpn", Bypass: "never"}},
+		{"selected", "example.com", geo.Check{Route: "direct", By: "default", Rule: "", DNS: "direct", Bypass: "never"}},
 	}
 	for _, test := range tests {
 		if _, err := settingsStore.Set(map[string]json.RawMessage{"route_mode": json.RawMessage(fmt.Sprintf("%q", test.mode))}); err != nil {
@@ -126,13 +127,24 @@ func TestRoutesCheck(t *testing.T) {
 			t.Errorf("routes.check(%s, %s) = %#v, %#v; want %+v", test.mode, test.site, result, rpcErr, test.want)
 		}
 	}
+	// the bypass selection is set like the others, and an omitted key keeps it
+	if _, rpcErr := call("routes.set", `{"bypass":{"sites":["slow.example"],"collections":["service:video"]}}`); rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	kept, rpcErr := call("routes.set", `{"direct":{"sites":["direct.example"]}}`)
+	if text, _ := json.Marshal(kept); rpcErr != nil || !strings.Contains(string(text), `"bypass":{"collections":["service:video"],"sites":["slow.example"],"apps":[]}`) {
+		t.Fatalf("bypass after another set: %s, %v", text, rpcErr)
+	}
+	if _, rpcErr := call("routes.set", `{"bypass":{"apps":["c:\\a\\a.exe"]}}`); rpcErr == nil {
+		t.Fatal("a program in the bypass selection was accepted")
+	}
 	// the wire shape
 	if _, err := settingsStore.Set(map[string]json.RawMessage{"route_mode": json.RawMessage(`"smart"`)}); err != nil {
 		t.Fatal(err)
 	}
 	result, _ := call("routes.check", `{"site":"ads.example"}`)
 	encoded, _ := json.Marshal(result)
-	if string(encoded) != `{"route":"block","by":"site","rule":"ads.example","dns":"vpn"}` {
+	if string(encoded) != `{"route":"block","by":"site","rule":"ads.example","dns":"vpn","bypass":"never"}` {
 		t.Errorf("wire = %s", encoded)
 	}
 
