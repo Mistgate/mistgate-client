@@ -33,7 +33,8 @@ type Config struct {
 	MTU       int
 	Addresses []netip.Prefix
 	DNS       []netip.Addr
-	Bypass    netip.Addr
+	// The server's address, which keeps its route through the physical interface. Invalid: there is no server (bypass).
+	Bypass netip.Addr
 }
 
 type Adapter struct {
@@ -97,7 +98,7 @@ func (a *Adapter) Configure(cfg Config) error {
 	if a.configured {
 		return errors.New("Wintun adapter is already configured")
 	}
-	if cfg.MTU < 576 || !cfg.Bypass.IsValid() {
+	if cfg.MTU < 576 {
 		return errors.New("invalid Wintun configuration")
 	}
 	hasIPv4 := false
@@ -119,8 +120,10 @@ func (a *Adapter) Configure(cfg Config) error {
 	if err := a.luid.SetIPAddresses(cfg.Addresses); err != nil {
 		return fmt.Errorf("assign Wintun addresses: %w", err)
 	}
-	if err := a.addBypass(cfg.Bypass); err != nil {
-		return err
+	if cfg.Bypass.IsValid() {
+		if err := a.addBypass(cfg.Bypass); err != nil {
+			return err
+		}
 	}
 	for _, route := range []struct {
 		prefix  netip.Prefix
