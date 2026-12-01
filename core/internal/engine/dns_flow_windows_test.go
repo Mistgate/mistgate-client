@@ -303,3 +303,28 @@ func TestUDPFlowWithoutRegionalResolverUsesTheVPN(t *testing.T) {
 		t.Fatal("a direct flow was opened without a resolver")
 	}
 }
+
+// A name that goes through a VPN without IPv6 gets no IPv6 addresses: AAAA is answered here with no data, A goes on.
+func TestUDPFlowAnswersAAAAWithNoDataWhenTheVPNHasNoIPv6(t *testing.T) {
+	rig := newDNSRig(t, func(string) (bool, netip.AddrPort) { return false, netip.AddrPort{} })
+	rig.flow.noVPN6 = func() bool { return true }
+	rig.ask(t, dnsQuery(t, 0x0C0D, "site.example", dnsmessage.TypeAAAA, dnsmessage.ClassINET))
+	var parser dnsmessage.Parser
+	header, err := parser.Start(rig.heard(t))
+	if err != nil || header.ID != 0x0C0D || !header.Response || header.RCode != dnsmessage.RCodeSuccess {
+		t.Fatalf("answer header = %+v, %v", header, err)
+	}
+	if err := parser.SkipAllQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parser.AnswerHeader(); err != dnsmessage.ErrSectionDone {
+		t.Fatalf("the answer has a record: %v", err)
+	}
+	nothingSent(t, rig.vpn)
+
+	query := dnsQuery(t, 0x0C0E, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, query)
+	if got, _ := recvPacket(t, rig.vpn); string(got) != string(query) {
+		t.Fatal("the A question did not go through the VPN")
+	}
+}
