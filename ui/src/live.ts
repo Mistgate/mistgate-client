@@ -10,7 +10,10 @@ import { words } from './live-i18n';
 import { pref } from './live-settings';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
-  purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean }; // the channel for allowlists: in use, chosen by the rule, worth offering
+  purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
+  resync?: string; resync_unix?: number }; // the subscription asked for again after no server answered: running, changed, same, failed
+// The design's states for that. "failed" has none: the ordinary state stays.
+const RESYNC: Record<string, string> = { running: 'rf', changed: 'rfnew', same: 'rfsame' };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
 // node, country, city, via (direct | relay | warp) and ipv6 come from a panel's client API only
 export type Server = { id: string; name: string; protocol: string; node?: string; country?: string; city?: string; via?: string; ipv6?: boolean; load?: string; version?: string;
@@ -244,7 +247,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = e.payload; this.paint(); }),
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
         listen('mg://add', () => this.takeLink()),
+        listen<{ whitelist_auto?: boolean }>('mg://settings', (e) => this.setState({ wlAuto: !!e.payload.whitelist_auto })),
       ];
+      rpc<{ whitelist_auto?: boolean }>('settings.get').then((r) => this.setState({ wlAuto: !!r.whitelist_auto }), () => {});
       this.takeLink();
       document.addEventListener('paste', this.onPaste, true);
       document.addEventListener('click', this.onWhere, true);
@@ -381,13 +386,17 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         Object.assign(next, { phase: 'on', secs: Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix), wave: was === 'connecting' });
         if (next.wave) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }
       } else if (s.state === 'connecting') Object.assign(next, { phase: 'ing', cstep: STEP[s.step] ?? 0 });
-      else if (s.state === 'reconnecting') Object.assign(next, { phase: 'ing', cs: s.error === 'offline' ? 'offline' : 'rec' });
+      else if (s.state === 'reconnecting') Object.assign(next, { phase: 'ing', cs: s.error === 'offline' ? 'offline' : RESYNC[s.resync ?? ''] ?? 'rec' });
       else if (s.state === 'blocked') Object.assign(next, { phase: 'off', cs: 'ks' });
       else if (s.state === 'error' && s.error === 'no_subscription') next.phase = 'off';
-      else if (s.state === 'error') Object.assign(next, { phase: 'off', cs: s.error === 'offline' ? 'offline' : 'error' });
+      else if (s.state === 'error') Object.assign(next, { phase: 'off', cs: s.error === 'offline' ? 'offline' : this.failed(s) });
       else next.phase = 'off';
       this.setState(next);
     }
+
+    // How a session that ended in an error is shown. "New settings: connecting again" is not said here: an ended
+    // session is not retried, the person presses the button.
+    failed(s: Status): string { return s.resync === 'running' ? 'rf' : s.resync === 'same' ? 'rfsame' : 'error'; }
 
     // ---- subscriptions
     sub(): Sub | null {
@@ -570,7 +579,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const wls = this.wls(), wlSel = this.wlPicked(), real = this.state;
       let v: any;
-      this.state = { ...real, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}) };
+      // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
+      // once the session has ended: the choice says it)
+      const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
+      this.state = { ...real, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       PROTO.trusttunnel[0] = 'isTt' in (v.cur ?? {}) ? 'tt' : 'vless';
       const s: Status | null = this.live;
@@ -584,7 +596,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the service opens the network and reports off.
       v.csUnblock = () => (s?.error === 'kill_switch' ? void rpc('settings.set', { kill_switch: 'while' }).catch(() => {}) : this.ask('disconnect'));
       v.det = { on: false }; // the detector's chip is the design's sample until the detectors exist
-      if (v.isErr) v.csS = ''; // the design's line counts tried servers; the service does not report that yet
+      if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
+      if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (this.subsList) this.subsVals(v, on ? s : null);
       if (wlSel) v.msTxt.cur = v.cur.ms = '—'; // the channel has no latency number
       return v;
@@ -611,6 +624,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         pick: () => { if (!wlSel) go(c.id); },
         // the service says when the ordinary servers have failed for a reason of the network
         hint: !this.st().wlHintOff && (!!this.live?.whitelist_hint || trying),
+        autoT: () => void rpc<{ whitelist_auto?: boolean }>('settings.set', { whitelist_auto: !this.st().wlAuto }).then((r) => this.setState({ wlAuto: !!r.whitelist_auto }), () => {}),
         // a failed session is not running: choosing alone would not connect
         tryGo: () => { if (trying) return; pref.set('wl', c.id); pref.set('server', c.id); this.setState({ sel: c.id, pop: false, wlTry: true, phase: 'ing', cs: '', cstep: 0, wave: false }, () => this.connect()); },
       });
