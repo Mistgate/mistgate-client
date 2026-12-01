@@ -1610,6 +1610,13 @@ func (r *Real) Probe(ctx context.Context) error {
 		wait = dnstProbeWait
 	}
 	r.mu.Unlock()
+	if dnst := run.tunnel.dnstSnapshot(); dnst != nil {
+		// A session that is coming up (another network, a lost one) gets its time first: the check's own would fail a
+		// tunnel that is only starting. With a session up this returns at once.
+		if err := dnst.up(ctx, dnstSessionWait); err != nil {
+			return err
+		}
+	}
 	rtt, err := run.tunnel.probe(ctx, probeIP, verify, wait)
 	if err != nil {
 		return err

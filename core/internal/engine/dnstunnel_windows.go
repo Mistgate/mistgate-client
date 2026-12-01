@@ -212,35 +212,42 @@ func (o *dnstOutbound) current() *mgdns.Client {
 }
 
 // up brings the session up and waits for it, at most wait. The library starts a session with the first thing asked of
-// it, so a small question (the root's name servers) is asked; its answer is not waited for.
+// it, so a small question (the root's name servers) is asked; its answer is not waited for. A client that renew puts
+// in place meanwhile (another network) is waited for in the old one's stead, in the same time.
 func (o *dnstOutbound) up(ctx context.Context, wait time.Duration) error {
-	client := o.current()
-	if client == nil {
-		return errDNSTClosed
-	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	asked := make(chan struct{})
-	go func() {
-		defer close(asked)
-		_, _ = client.ResolveDNS(ctx, []byte{0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
-	}()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if client.Ready() {
-			return nil
+		client := o.current()
+		if client == nil {
+			return errDNSTClosed
 		}
-		select {
-		case <-asked:
+		asked := make(chan struct{})
+		go func() {
+			defer close(asked)
+			_, _ = client.ResolveDNS(ctx, []byte{0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
+		}()
+		for replaced := false; !replaced; {
 			if client.Ready() {
 				return nil
 			}
-			if err := ctx.Err(); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-				return err
+			select {
+			case <-asked:
+				if client.Ready() {
+					return nil
+				}
+				if err := ctx.Err(); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+					return err
+				}
+				if ctx.Err() != nil || o.current() == client {
+					return errDNSTSilent
+				}
+				replaced = true
+			case <-tick.C:
+				replaced = o.current() != client // its question ends with it
 			}
-			return errDNSTSilent
-		case <-tick.C:
 		}
 	}
 }

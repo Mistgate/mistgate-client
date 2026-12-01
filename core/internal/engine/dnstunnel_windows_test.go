@@ -292,6 +292,33 @@ func TestDNSTunnelSilenceIsNoSession(t *testing.T) {
 	}
 }
 
+// A network change while the session is coming up does not fail the connect: the wait goes on with the new client.
+func TestDNSTunnelUpFollowsARenewedClient(t *testing.T) {
+	if testing.Short() {
+		t.Skip("brings a DNS tunnel session up")
+	}
+	rig := newDNSTRig(t)
+	p := rig.path(dnstTestCredential)
+	working := p.PanelDNST
+	p.PanelDNST = &profile.DNSTunnelResolvers{Resolvers: []profile.DNSResolver{{Addr: "127.0.0.1:9"}}} // nobody answers there
+	out := startTestDNST(t, p, oneNetwork)
+	result := make(chan error, 1)
+	go func() { result <- out.up(context.Background(), time.Minute) }()
+	time.Sleep(300 * time.Millisecond)
+	out.profile.PanelDNST = working // the new network's list; up does not read the profile
+	if changed, err := out.renew(); !changed || err != nil {
+		t.Fatalf("renew = %v, %v", changed, err)
+	}
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("up = %v; the session of the new client is up", err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("up did not return")
+	}
+}
+
 // The resolvers are the panel's list on this network: "system" is the physical interface's DNS, the entries of the
 // person's own network come first, and a list with nothing usable is its own error.
 func TestDNSTunnelConfigTakesThePanelsResolvers(t *testing.T) {
