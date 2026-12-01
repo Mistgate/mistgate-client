@@ -250,9 +250,12 @@ The body (stable key order; the client ignores fields it does not know):
   and up to eight HTTPS entry URLs for the same exit. See [Mist v1](mist-v1.md) for the schema, trust model
   and local checks.
 - `dnstunnel` (DNS tunnel, **experimental, engine not shipped yet**): `{ "v": 1, "domain": "k3x9ab.t.example.com",
-  "key": "<kid>.<base64url>", "udp": false, "kbps_hint": 200 }`. A slow path for networks that pass only an allowlist
+  "key": "<kid>.<base64url>", "server_public_key": "<43 base64url>", "udp": false, "kbps_hint": 200 }`. A slow path for networks that pass only an allowlist
   of sites, sent with `purpose: "whitelist"`; the client treats the path as a whitelist path whatever `purpose` says, so
-  it is never in Auto. `v` other than 1 or a `domain` that is not a DNS name (two or more labels of letters, digits and
+  it is never in Auto. `v` is the format version of the path settings (1; the client reads no other). `server_public_key` is the static X25519
+  public key of the node that serves the zone, one per node: 32 bytes as 43 characters of base64url without padding, or
+  64 of hex. `v` other than 1, a missing or malformed
+  `server_public_key`, or a `domain` that is not a DNS name (two or more labels of letters, digits and
   inner hyphens) makes the path unsupported; `key` is an opaque non-empty string, never parsed, logged or put in an error;
   `udp` is ignored (always false); `kbps_hint` is optional; unknown fields are ignored. The client reads these fields in
   one place (`profile.ParseDNSTunnelPath`). Until the engine ships the client does not announce `dnstunnel=1` in

@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/netip"
@@ -10,13 +12,18 @@ import (
 
 const maxDNSTunnelSettings = 4 * 1024
 
+// DNSTunnelVersion is the format version of the path settings this client reads (the panel's FormatVersion); a path
+// says its own in "v".
+const DNSTunnelVersion = 1
+
 // DNSTunnel is the settings of a panel's "dnstunnel" path (experimental, no engine yet). Key is opaque: it is never
-// parsed, checked, logged or put into an error.
+// parsed, checked, logged or put into an error. ServerKey is the node's static public key (not a secret), as sent.
 type DNSTunnel struct {
-	V        int
-	Domain   string
-	Key      string
-	KbpsHint int
+	V         int
+	Domain    string
+	Key       string
+	ServerKey string
+	KbpsHint  int
 }
 
 // ParseDNSTunnelPath reads the settings object of a dnstunnel path. Unknown fields and "udp" are ignored.
@@ -29,19 +36,36 @@ func ParseDNSTunnelPath(settings json.RawMessage) (*DNSTunnel, error) {
 		Domain   string `json:"domain"`
 		Key      string `json:"key"`
 		KbpsHint int    `json:"kbps_hint"`
+		// The node's key, in the path's own settings (the panel's render_mistgate).
+		ServerKey string `json:"server_public_key"`
 	}
 	if json.Unmarshal(settings, &input) != nil {
 		return nil, errors.New("invalid DNS tunnel settings")
 	}
 	switch {
-	case input.V != 1:
+	case input.V != DNSTunnelVersion:
 		return nil, errors.New("unsupported DNS tunnel version")
 	case !validDNSName(input.Domain):
 		return nil, errors.New("invalid DNS tunnel domain")
 	case input.Key == "" || len(input.Key) > 1024:
 		return nil, errors.New("invalid DNS tunnel key")
+	case !validX25519Public(input.ServerKey):
+		return nil, errors.New("invalid DNS tunnel server key")
 	}
-	return &DNSTunnel{V: 1, Domain: input.Domain, Key: input.Key, KbpsHint: max(input.KbpsHint, 0)}, nil
+	return &DNSTunnel{V: input.V, Domain: input.Domain, Key: input.Key, ServerKey: input.ServerKey, KbpsHint: max(input.KbpsHint, 0)}, nil
+}
+
+// validX25519Public: 32 bytes as 43 characters of unpadded base64url or as 64 of hex. The library refuses the weak points.
+func validX25519Public(key string) bool {
+	switch len(key) {
+	case 43:
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(key)
+		return err == nil && len(raw) == 32
+	case 64:
+		_, err := hex.DecodeString(key)
+		return err == nil
+	}
+	return false
 }
 
 // validDNSName is a name of at least two labels of letters, digits and inner hyphens.

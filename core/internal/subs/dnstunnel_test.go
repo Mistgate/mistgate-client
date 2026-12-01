@@ -61,7 +61,7 @@ func dnstDoc(t *testing.T, block map[string]any, paths ...map[string]any) string
 }
 
 func dnstPath(purpose string) map[string]any {
-	path := apiPath("pth_dns", "dnstunnel", "direct", false, map[string]any{"v": 1, "domain": "k3x9ab.t.example.com", "key": "kid.SECRET", "kbps_hint": 200})
+	path := apiPath("pth_dns", "dnstunnel", "direct", false, map[string]any{"v": 1, "server_public_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", "domain": "k3x9ab.t.example.com", "key": "kid.SECRET", "kbps_hint": 200})
 	if purpose != "" {
 		path["purpose"] = purpose
 	}
