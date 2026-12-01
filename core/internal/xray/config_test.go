@@ -224,3 +224,24 @@ func TestStreamConfigXMux(t *testing.T) {
 		t.Errorf("concurrency and connections 0 = %v", x)
 	}
 }
+
+// "ios" and "edge" reach Xray's config unchanged for REALITY and for TLS, and Xray knows both as uTLS presets.
+func TestStreamConfigKeepsIOSAndEdgeFingerprints(t *testing.T) {
+	for _, fp := range []string{"ios", "edge"} {
+		if tls.GetFingerprint(fp) == nil {
+			t.Fatalf("Xray has no preset %q", fp)
+		}
+		p := sample("reality", "raw")
+		p.Fingerprint = fp
+		security, _ := streamOf(t, p).SecuritySettings[0].GetInstance()
+		if got := security.(*reality.Config).Fingerprint; got != fp {
+			t.Errorf("reality %s = %q", fp, got)
+		}
+		p = sample("tls", "ws")
+		p.Fingerprint = fp
+		security, _ = streamOf(t, p).SecuritySettings[0].GetInstance()
+		if got := security.(*tls.Config).Fingerprint; got != fp {
+			t.Errorf("tls %s = %q", fp, got)
+		}
+	}
+}

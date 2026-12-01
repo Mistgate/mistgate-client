@@ -194,3 +194,18 @@ func TestPickWithVLESS(t *testing.T) {
 		t.Fatalf("Others in a vless round = %#v", others)
 	}
 }
+
+// The subscription names "ios" and "edge" among the hellos; both pass through as given, for REALITY and for TLS.
+func TestParseVLESSKeepsIOSAndEdgeFingerprints(t *testing.T) {
+	for _, fp := range []string{"ios", "edge"} {
+		for name, base := range map[string]map[string]any{"reality": realityVision(), "tls": tlsWS()} {
+			p, err := ParseVLESS(vlessSettings(t, base, map[string]any{"fingerprint": fp}))
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, fp, err)
+			}
+			if p.Fingerprint != fp {
+				t.Errorf("%s %s = %q", name, fp, p.Fingerprint)
+			}
+		}
+	}
+}
