@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
 type countOutbound struct {
@@ -187,6 +189,29 @@ func TestIPv6IntoAVPNWithoutIPv6IsADeadEnd(t *testing.T) {
 	} {
 		if got := bridge.deadEnd6(c.target, c.app); got != c.want {
 			t.Errorf("deadEnd6(%v, app %v) = %v, want %v", c.target, c.app, got, c.want)
+		}
+	}
+}
+
+// An AmneziaWG path whose panel says no IPv6 leaves runs behind the forwarder, which turns IPv6 away; otherwise only
+// the other reasons put it there.
+func TestAWGStackForAPathWithoutIPv6(t *testing.T) {
+	v4 := &profile.AWG{Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.2/32")}}
+	v6 := &profile.AWG{Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.2/32"), netip.MustParsePrefix("2001:db8::2/128")}}
+	for _, c := range []struct {
+		name      string
+		forwarder bool
+		p         profile.Profile
+		want      bool
+	}{
+		{"IPv4 only, IPv6 allowed", false, profile.Profile{AWG: v4}, false},
+		{"IPv4 only, no IPv6 egress", false, profile.Profile{AWG: v4, NoIPv6: true}, true},
+		{"IPv6 address", false, profile.Profile{AWG: v6}, true},
+		{"ad block", false, profile.Profile{AWG: v4, PanelBlockAds: true}, true},
+		{"smart routing", true, profile.Profile{AWG: v4}, true},
+	} {
+		if got := awgNeedsStack(c.forwarder, c.p); got != c.want {
+			t.Errorf("%s: awgNeedsStack = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

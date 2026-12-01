@@ -782,7 +782,9 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		// send IPv6 into a path that carries nothing, and an app without an IPv4 fallback would hang.
 		// ponytail: costs the second stack's throughput; a probe on the plain adapter that drops its IPv6 route if this shows.
 		// The panel's ad block lives in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
-		awgStack = useForwarder || selected.PanelBlockAds || slices.ContainsFunc(selected.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
+		// So does a path the panel says carries no IPv6: only the forwarder answers its AAAA with no data and turns IPv6
+		// flows away; on the plain adapter they would run into the allowed ::/0 and wait.
+		awgStack = awgNeedsStack(useForwarder, selected)
 		if awgStack {
 			// ponytail: two stacks in a row cost throughput; a packet-level split would be faster.
 			addresses := make([]netip.Addr, 0, len(selected.AWG.Addresses))
@@ -1984,4 +1986,9 @@ func awgHandshakeSeen(text, serverKey string) bool {
 		}
 	}
 	return false
+}
+
+// awgNeedsStack says whether an AmneziaWG path runs its own stack behind the forwarder instead of on the plain adapter.
+func awgNeedsStack(useForwarder bool, p profile.Profile) bool {
+	return useForwarder || p.PanelBlockAds || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
 }
