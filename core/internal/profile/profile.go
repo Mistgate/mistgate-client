@@ -663,18 +663,38 @@ func (p Profile) Endpoint() (string, uint16, error) {
 	}
 }
 
+// IPv6Literal says whether host (or "host:port") is an IPv6 address written out, with or without brackets.
+func IPv6Literal(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	address, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && address.Is6() && !address.Is4In6()
+}
+
+// NeedsIPv6 says whether the path's entry address is an IPv6 literal (every one of a TrustTunnel path's), so that a
+// device without IPv6 cannot reach it. The panel's `ipv6` flag does not say it, and a relay's arm is only its address.
+func (p Profile) NeedsIPv6() bool {
+	if p.Protocol == "trusttunnel" {
+		return p.TT != nil && len(p.TT.Addresses) > 0 && !slices.ContainsFunc(p.TT.Addresses, func(a string) bool { return !IPv6Literal(a) })
+	}
+	host, _, err := p.Endpoint()
+	return err == nil && IPv6Literal(host)
+}
+
 const autoWaveSize, autoWaves = 3, 3
 
 // AutoWaves orders the paths Auto may take into the waves it tries one after another: a wave is measured at once, and
 // the first wave with an answer decides. Direct paths come first (the first wave is only direct ones, if there are
 // any), then the rest of them, then relays and WARP exits. Inside a wave a path of another transport family than the
 // one before it, on a host the wave does not have yet, is preferred, so that one block does not take a whole wave.
-// `avoid` are the paths that failed lately; when they would leave nothing, they are not avoided.
+// `avoid` are the paths that failed lately; when they would leave nothing, they are not avoided. Without `ipv6` (the device
+// has none) a path whose address is an IPv6 literal is not taken at all, avoided or not.
 // ponytail: nine paths at most; the rest are reached by `avoid` on the next attempts.
-func AutoWaves(candidates []Profile, avoid []string) [][]Profile {
+func AutoWaves(candidates []Profile, avoid []string, ipv6 bool) [][]Profile {
 	var rest, relays []Profile
 	for _, p := range candidates {
-		if slices.Contains(avoid, p.ID) {
+		if slices.Contains(avoid, p.ID) || !ipv6 && p.NeedsIPv6() {
 			continue
 		}
 		if p.Direct() {
@@ -687,7 +707,7 @@ func AutoWaves(candidates []Profile, avoid []string) [][]Profile {
 		if len(avoid) == 0 {
 			return nil
 		}
-		return AutoWaves(candidates, nil) // nothing but avoided paths: they are all there is
+		return AutoWaves(candidates, nil, ipv6) // nothing but avoided paths: they are all there is
 	}
 	if len(rest) == 0 {
 		rest, relays = relays, nil // no direct path: relays from the first wave

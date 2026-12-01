@@ -540,6 +540,17 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	// the first wave.
 	if target.Server == "" || target.Server == "auto" {
 		_, ring, _ := profile.Ring(profiles, target.Server, target.Protocol, target.Sub, configured.Protocol, configured.Game)
+		ipv6 := directIPv6()
+		if !ipv6 { // none on the device: a path whose address is an IPv6 literal is not Auto's to take, so none is noted either
+			left := dropIPv6(target, ring)
+			if len(left) < len(ring) {
+				slog.Info("auto: IPv6 paths left out count=" + strconv.Itoa(len(ring)-len(left)))
+			}
+			if len(left) == 0 && len(ring) > 0 {
+				return Info{}, failure("no_ipv6", "every path needs IPv6")
+			}
+			ring = left
+		}
 		candidates := ring[:0:0]
 		for _, p := range ring {
 			if !configured.Game || p.Protocol == selected.Protocol { // Game mode has chosen the protocol
@@ -549,7 +560,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		if !slices.ContainsFunc(candidates, func(p profile.Profile) bool { return !slices.Contains(target.Avoid, p.ID) }) {
 			candidates = ring // the chosen protocol failed on every path: the others may be tried
 		}
-		waves := profile.AutoWaves(candidates, target.Avoid)
+		waves := profile.AutoWaves(candidates, target.Avoid, ipv6)
 		answered := false
 		if i := slices.IndexFunc(candidates, func(p profile.Profile) bool { return target.takes(p.ID) }); i >= 0 {
 			selected, answered, waves = candidates[i], true, nil // the path that worked lately here: no race
@@ -572,6 +583,9 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		if !answered && len(waves) > 0 {
 			selected = waves[0][0]
 		}
+	}
+	if err := ipv6Refusal(selected); err != nil {
+		return Info{}, err
 	}
 	started := selected // as the subscriptions gave it: the override below is not theirs
 	if r.verify != "" {
@@ -1000,6 +1014,7 @@ func (r *Real) Next(target Target, after string) (string, bool) {
 		return "", false
 	}
 	configured := r.settings()
+	profiles = dropIPv6(target, profiles)
 	return profile.Next(profiles, target.Server, target.Protocol, target.Sub, configured.Protocol, configured.Game, after)
 }
 
@@ -1016,6 +1031,7 @@ func (r *Real) Select(target Target) (Selection, bool) {
 	if !ok {
 		return Selection{}, false
 	}
+	ring = dropIPv6(target, ring)
 	name := home.Name
 	if name == "" {
 		name = home.ID
@@ -1123,6 +1139,8 @@ func (r *Real) Measure(ctx context.Context, ids []string) (map[string]time.Durat
 	for _, p := range profiles {
 		switch _, live := diag.LiveGuard(p); {
 		case !slices.Contains(ids, p.ID):
+		case p.NeedsIPv6() && !directIPv6(): // nothing to dial; the session leaves it out of the memory
+			skipped = append(skipped, p.ID)
 		case live:
 			skipped = append(skipped, p.ID)
 		default:
@@ -1149,7 +1167,7 @@ func (r *Real) Fastest(ctx context.Context, target Target, except string) (strin
 	configured := r.settings()
 	others := profile.Others(profiles, target.Server, target.Protocol, target.Sub, configured.Protocol, configured.Game, except)
 	others = slices.DeleteFunc(others, func(p profile.Profile) bool { return slices.Contains(target.Avoid, p.ID) }) // Auto's own
-	for _, wave := range profile.AutoWaves(others, nil) {
+	for _, wave := range profile.AutoWaves(others, nil, directIPv6()) {
 		if best := quickestOf(ctx, wave); best >= 0 {
 			return wave[best].ID, true
 		}
@@ -1991,4 +2009,22 @@ func awgHandshakeSeen(text, serverKey string) bool {
 // awgNeedsStack says whether an AmneziaWG path runs its own stack behind the forwarder instead of on the plain adapter.
 func awgNeedsStack(useForwarder bool, p profile.Profile) bool {
 	return useForwarder || p.PanelBlockAds || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
+}
+
+// dropIPv6 leaves out the paths a device without IPv6 cannot reach: those whose address is an IPv6 literal. The path
+// asked for by name stays (ipv6Refusal turns it away at the connect).
+func dropIPv6(target Target, paths []profile.Profile) []profile.Profile {
+	if directIPv6() {
+		return paths
+	}
+	return slices.DeleteFunc(slices.Clone(paths), func(p profile.Profile) bool { return p.NeedsIPv6() && p.ID != target.Server })
+}
+
+// ipv6Refusal is the answer to a path of an IPv6 address on a device without IPv6: at once, not after the wait for a
+// server that cannot be reached.
+func ipv6Refusal(p profile.Profile) error {
+	if p.NeedsIPv6() && !directIPv6() {
+		return failure("no_ipv6", "the path's address is IPv6, this device has none")
+	}
+	return nil
 }

@@ -471,3 +471,34 @@ func mihomoProfileFixture(key string) string {
 		"  - name: Plain WG\n    type: wireguard\n    server: awg4.example\n    port: 51822\n    ip: 10.66.4.4/32\n    private-key: " + key + "\n    public-key: " + key + "\n    allowed-ips: [0.0.0.0/0]\n" +
 		"  - name: Broken proxy\n    type: hysteria2\n    server: broken.example\n    port: 443\n"
 }
+
+// On a device without IPv6 the rows of the paths with an IPv6 address are marked; the paths themselves stay in Profiles.
+func TestListMarksIPv6PathsOnADeviceWithoutIPv6(t *testing.T) {
+	store := openTestStore(t, t.TempDir(), nil)
+	added, err := store.Add(context.Background(), "hy2://auth@[2001:db8::1]:443#v6\nhy2://auth@one.example:443#v4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := func() []bool {
+		var marks []bool
+		for _, server := range store.List()[0].Servers {
+			marks = append(marks, server.NeedsIPv6)
+		}
+		return marks
+	}
+	if got := marked(); len(got) != 2 || got[0] || got[1] {
+		t.Fatalf("no hook: marks = %v, want none", got)
+	}
+	has := true
+	store.IPv6 = func() bool { return has }
+	if got := marked(); got[0] || got[1] {
+		t.Fatalf("device with IPv6: marks = %v, want none", got)
+	}
+	has = false
+	if got := marked(); !got[0] || got[1] {
+		t.Fatalf("device without IPv6: marks = %v, want the first only", got)
+	}
+	if profiles, _ := store.Profiles(); len(profiles) != 2 || profiles[0].Sub != added.ID {
+		t.Fatalf("Profiles = %d, want both paths", len(profiles))
+	}
+}

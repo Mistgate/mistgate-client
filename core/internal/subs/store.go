@@ -99,6 +99,8 @@ type Server struct {
 	NodeLabel  string `json:"node_label,omitempty"`
 	ViaCountry string `json:"via_country,omitempty"`
 	IPv6Egress *bool  `json:"ipv6_egress,omitempty"` // whether IPv6 leaves through this path; nil: the panel did not say
+	// Set when the list is read: the path's entry address is an IPv6 literal and this device has no IPv6, so Auto passes it by.
+	NeedsIPv6 bool `json:"needs_ipv6,omitempty"`
 	// The subscription asks not to check the server's certificate (Hysteria2 "insecure=1", TrustTunnel
 	// "skip_verification"): the window says so on the server's row. Set when the subscription is read, so one saved by a
 	// build before 0.1.7 shows it after its next refresh.
@@ -151,6 +153,8 @@ type Store struct {
 	// ASNSeen is called with the subscription's id when a sync that left outside the tunnel brought an ASN: it is the
 	// network the device is in now. It runs in the syncing goroutine and takes no store lock. May be nil.
 	ASNSeen func(sub string)
+	// IPv6 says that this device reaches IPv6 outside the tunnel. nil: it is taken to (no row is marked needs_ipv6).
+	IPv6 func() bool
 
 	reportMu sync.Mutex // after mu, never before it
 	reports  map[string]*reportState
@@ -234,6 +238,26 @@ func (s *Store) fillVersions() {
 	}
 }
 
+// ponytail: on a device without IPv6 every read of the list parses the entries once more; cache them if that shows.
+func (s *Store) markIPv6(result []Subscription) {
+	if s.IPv6 == nil || s.IPv6() {
+		return
+	}
+	profiles, _ := s.profiles()
+	for _, p := range profiles {
+		if !p.NeedsIPv6() {
+			continue
+		}
+		for i := range result {
+			for j := range result[i].Servers {
+				if result[i].ID == p.Sub && result[i].Servers[j].ID == p.ID {
+					result[i].Servers[j].NeedsIPv6 = true
+				}
+			}
+		}
+	}
+}
+
 func (s *Store) List() []Subscription {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -241,6 +265,7 @@ func (s *Store) List() []Subscription {
 	for i, sub := range s.state.Subscriptions {
 		result[i] = s.withLast(publicCopy(sub.Subscription))
 	}
+	s.markIPv6(result)
 	return result
 }
 
@@ -455,6 +480,10 @@ func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
 func (s *Store) Profiles() ([]profile.Profile, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.profiles()
+}
+
+func (s *Store) profiles() ([]profile.Profile, error) {
 	profiles := make([]profile.Profile, 0)
 	for _, sub := range s.state.Subscriptions {
 		for _, entry := range sub.Entries {

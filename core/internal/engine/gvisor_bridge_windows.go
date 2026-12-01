@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1020,14 +1021,16 @@ func (f countedFlow) ReadFrom() ([]byte, netip.AddrPort, error) {
 
 var direct6 struct{ at, ok atomic.Int64 }
 
-// directIPv6 says whether this machine reaches IPv6 beside the tunnel; the routing table is asked at most once in 30 s.
+// directIPv6 says whether this machine reaches IPv6 beside the tunnel: a route outside the tunnel to a global address,
+// whose interface has a global address of its own (Teredo and 6to4 add a ::/0 route of their own, and with it a false
+// yes). The routing table is asked at most once in 30 s.
 var directIPv6 = func() bool { // a variable for the tests
 	now := time.Now().Unix()
 	if now-direct6.at.Load() < 30 {
 		return direct6.ok.Load() == 1
 	}
 	var ok int64
-	if _, err := netcfg.PhysicalInterfaceIndexFor(netip.MustParseAddr("2001:4860:4860::8888")); err == nil {
+	if index, err := netcfg.PhysicalInterfaceIndexFor(netip.MustParseAddr("2001:4860:4860::8888")); err == nil && hasGlobalIPv6(index) {
 		ok = 1
 	}
 	direct6.ok.Store(ok)
@@ -1039,3 +1042,25 @@ func directAddressAllowed(address netip.Addr) bool {
 	return address.IsValid() && !address.IsPrivate() && !address.IsLoopback() && !address.IsLinkLocalUnicast() &&
 		!address.IsLinkLocalMulticast() && !address.IsMulticast() && !address.IsUnspecified()
 }
+
+// hasGlobalIPv6 says whether the interface has an address that IPv6 on the Internet can use.
+func hasGlobalIPv6(index uint32) bool {
+	iface, err := net.InterfaceByIndex(int(index))
+	if err != nil {
+		return false
+	}
+	addrs, _ := iface.Addrs()
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		prefix, err := netip.ParsePrefix(a.String())
+		return err == nil && globalIPv6(prefix.Addr())
+	})
+}
+
+var tunnelingIPv6 = []netip.Prefix{netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2002::/16")} // Teredo, 6to4
+
+func globalIPv6(a netip.Addr) bool {
+	return a.Is6() && !a.Is4In6() && a.IsGlobalUnicast() && !a.IsPrivate() && !slices.ContainsFunc(tunnelingIPv6, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
+// HasIPv6 says whether this machine reaches IPv6 outside any tunnel.
+func HasIPv6() bool { return directIPv6() }

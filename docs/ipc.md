@@ -125,6 +125,13 @@ all (and while a path is left); only then does it end as any first `connect` doe
 Auto's next choice (see `on_server_down`). `server_id` is the id of the server in use while connected: names repeat,
 ids do not.
 
+A path whose entry address (a relay arm's: the relay's) is an IPv6 literal is not for a device without IPv6 outside the tunnel (a route out of the
+tunnel to a global address, through an interface that has a global address that is not Teredo's or 6to4's; looked up at most every 30 s).
+Auto then takes no such path: not in a race, not in the background probes or a move to a quicker path, and nothing is noted for it in
+the memory or the quarantine (one `info` line `auto: IPv6 paths left out` per attempt). A `connect` to one by name ends
+at once with `no_ipv6`, with no wait for a server that cannot be reached; so does an Auto whose every path is such. `servers.ping` and
+`diag.run` still try these paths as before. The paths stay in `subs.list`, marked `needs_ipv6`.
+
 Auto remembers, for each network, which paths worked: a connect that came up through a path, a failed attempt that
 ended in `verify_failed`, and a `no_server_answers` of the known path Auto went to at once are noted for the network the
 machine is on (a race nobody answered names no path, so an outage of the network sets none aside; `offline`,
@@ -236,7 +243,7 @@ the application as a connection that closes right after it opens.
 `state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked`.
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`. `error`: a code such as `no_server_answers`,
 `no_subscription`, `offline`, `server_not_found`, `auth_rejected`, `tunnel_failed`, `verify_failed`, `unsupported_os`,
-or `kill_switch`.
+`no_ipv6` (the path's address is IPv6 and the device has no IPv6; retried like `server_not_found`), or `kill_switch`.
 
 `reconnecting` means the service detected a dead tunnel and is retrying; whether the network stays closed depends on
 `kill_switch`. `error` may contain the most recent failed retry code. `blocked` means a retry failed with
@@ -678,6 +685,7 @@ on a panel that does not send them):
 | server | `via_country` | Country code where a `relay` path enters, when it is not the node's own |
 | server | `ipv6_egress` | `true` or `false`: whether IPv6 leaves through this path. Absent: the panel did not say. On `false` the engine treats the path as having no IPv6 at once (names get no IPv6 addresses, IPv6 destinations are turned away), without probing |
 | server | `insecure` | `true` when a Hysteria2 link or proxy asks not to check the server's certificate (`insecure=1`, `skip-cert-verify`) and gives no pin: the server is accepted and the window marks its row. Absent otherwise. Set when the subscription is read, from 0.1.7 |
+| server | `needs_ipv6` | `true` when the path's entry address (a relay's arm: the relay's) is an IPv6 literal and this device has no IPv6 outside the tunnel just now; absent otherwise. Auto passes such a path by, a `connect` to it ends at once with `no_ipv6`, and the window may dim its row. It is read afresh with every `subs.list` and `subs` event, never stored, and is not the `ipv6` flag of the panel |
 | server | `purpose` | `whitelist`: a slow last-resort path for networks that pass only an allowlist of sites (the panel marks it). The service never chooses such a server by itself (not in `auto`, not as "the next server") and does not measure it for `rtt`; it is used when named in `connect`, or by `whitelist_auto`. Absent for every other server |
 | subscription | `telegram` | Telegram proxies: `[{"node", "country", "city", "via", "via_country", "ipv6", "link"}]`. `link` opens in Telegram; it is a secret of the same kind as a server's credentials: for the trusted window only, never logged |
 | subscription | `devices_used`, `devices_limit` | Devices of this person on the panel and the allowed number; both absent when the panel does not count |

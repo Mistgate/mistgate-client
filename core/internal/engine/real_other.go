@@ -58,3 +58,6 @@ func (*Real) Measure(context.Context, []string) (map[string]time.Duration, []str
 
 func (*Real) DialVPN(context.Context, string, uint16) (net.Conn, error) { return nil, ErrNoTunnel }
 func (*Real) HomeAddr() string                                          { return "" }
+
+// HasIPv6: off Windows nothing says otherwise.
+func HasIPv6() bool { return true }

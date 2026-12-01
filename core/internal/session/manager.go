@@ -1487,7 +1487,7 @@ func (m *Manager) stillPatient(state *actorState, code string) bool {
 
 // bootRetryCode: the failures a boot connect waits out; the network is not there (yet).
 func bootRetryCode(code string) bool {
-	return code == "offline" || code == "server_not_found" || code == "no_server_answers"
+	return code == "offline" || code == "server_not_found" || code == "no_server_answers" || code == "no_ipv6"
 }
 
 func fatalReconnectCode(code string) bool {

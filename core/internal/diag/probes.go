@@ -30,7 +30,7 @@ func checkSTUN(ctx context.Context, physical interfaceInfo, config Config) []uin
 	if len(config.STUNServers) == 0 {
 		return nil
 	}
-	conn, err := listenPacketBound(ctx, physical)
+	conn, err := listenPacketBound(ctx, physical, "udp4")
 	if err != nil {
 		return nil
 	}

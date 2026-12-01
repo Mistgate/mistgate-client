@@ -252,3 +252,21 @@ func TestServerAddressesAreKeptForAWhile(t *testing.T) {
 		t.Fatalf("after the time ran out: asked %d times, err %v; want a fresh lookup", asked, err)
 	}
 }
+
+// The probes of a server dial in its own family: an IPv6 path is not tried over IPv4 and lost for it.
+func TestProbesFollowTheAddressFamily(t *testing.T) {
+	for host, want := range map[string]string{"192.0.2.1": "tcp4", "2001:db8::1": "tcp6"} {
+		var network string
+		dial := func(_ context.Context, n, _ string) (net.Conn, error) {
+			network = n
+			return nil, errors.New("down")
+		}
+		hostAlive(context.Background(), dial, host, []uint16{443}, 50*time.Millisecond)
+		if network != want {
+			t.Errorf("hostAlive(%s) dialed %q, want %q", host, network, want)
+		}
+	}
+	if got := networkFor(netip.MustParseAddr("2001:db8::1"), "udp"); got != "udp6" {
+		t.Errorf("networkFor(IPv6, udp) = %q", got)
+	}
+}
