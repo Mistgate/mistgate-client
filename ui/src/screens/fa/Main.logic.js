@@ -124,7 +124,7 @@ class Component extends DCLogic {
   toggle() {
     if (this.blk) return;
     if (this.cs === 'offline' || this.cs === 'svc') return;
-    if (this.cs === 'rec') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
     if (this.cs === 'error' || this.cs === 'ks') { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
@@ -212,7 +212,7 @@ class Component extends DCLogic {
     const tipRow = rows.filter((x) => x.id === this.st().tipId)[0];
     if (tipRow) this.lastTip = tipRow.tipD;
     const noUdp = (this.st().udp !== undefined ? this.st().udp : (this.props.udp || 'no')) !== 'yes';
-    if (this.st().tipId === 'wl' && wlHas) this.lastTip = { isWl: true, flag: FLAGS[wlC[0]], title: wlC[1], city: 'برای لیست‌های سفید', host: 'dns.vpn.example.com', ip: '203.0.113.53', route: 'کانال پشتیبان از طریق DNS', pl: [{ c: 'wl', t: 'لیست سفید' }], load: 0, loadC: '', kc: 'wl', ms: wlDown ? 'در دسترس نیست' : 'پشتیبان', msC: wlDown ? 'nov wl' : 'wl', noUdp: noUdp };
+    if (this.st().tipId === 'wl' && wlHas) this.lastTip = { isWl: true, flag: FLAGS[wlC[0]], title: wlC[1], city: 'برای لیست‌های سفید', host: 'dns.vpn.example.com', ip: '203.0.113.53', route: 'کانال پشتیبان از طریق DNS', pl: [{ c: 'wl', t: 'لیست سفید' }], load: 0, loadC: '', kc: 'wl', ms: wlDown ? 'در دسترس نیست' : 'کند', msC: wlDown ? 'nov wl' : 'wl', noUdp: noUdp };
     const tip0 = this.lastTip || (rows[0] ? rows[0].tipD : { pl: [] }), tip = Object.assign({ isWl: false }, tip0, { notWl: !tip0.isWl });
     const rcls = {}, rOn = {}, pickN = {}, nowN = {};
     NODES.forEach((n) => {
@@ -242,12 +242,12 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["در حال اتصال مجدد…", "شبکه تغییر کرد — ترافیک ایمن نگه داشته شده", ""], "offline": ["اینترنت نیست", "به‌محض برگشتن وصل می‌شویم", ""], "error": ["هیچ سروری پاسخ نمی‌دهد", "12 راه روی 8 سرور از شبکه شما امتحان شد", "warn"], "ks": ["اینترنت مسدود است", "‏VPN خاموش است، پس چیزی از این رایانه خارج نمی‌شود", ""], "svc": ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد", "warn"]};
+    const CSX = {"rec": ["در حال اتصال مجدد…", "شبکه تغییر کرد — ترافیک ایمن نگه داشته شده", ""], "offline": ["اینترنت نیست", "به‌محض برگشتن وصل می‌شویم", ""], "error": ["هیچ سروری پاسخ نمی‌دهد", "12 راه روی 8 سرور از شبکه شما امتحان شد", "warn"], "ks": ["اینترنت مسدود است", "‏VPN خاموش است، پس چیزی از این رایانه خارج نمی‌شود", ""], "svc": ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد", "warn"], "rf": ["در حال به‌روزرسانی اشتراک…", "سرورها پاسخ ندادند", ""], "rfnew": ["تنظیمات جدید", "با آن‌ها دوباره وصل می‌شویم", ""], "rfsame": ["تنظیمات همان است", "مشکل از سمت شبکه است", "warn"], "wlerr": ["کانال برقرار نشد", "هیچ سرور DNS پاسخ نمی‌دهد", "warn"]};
     if (this.props.why === 'sleep') CSX.rec[1] = 'رایانه بیدار شد — ترافیک ایمن نگه داشته شده';
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs;
-    const ph = blk ? 'off' : (cs === 'rec' ? 'ing' : (cs ? 'off' : phase));
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
+    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
     const BLK = { none: ['افزودن اشتراک', 'لینک ارائه‌دهنده VPN را جای‌گذاری کنید تا سرورها دریافت شوند', ''], expired: ['اشتراک منقضی شده', 'برای اتصال دوباره، آن را تمدید کنید', 'bad'], nosrv: ['هنوز سروری نیست', 'اشتراک شما اکنون سروری ندارد', ''], removed: ['این رایانه حذف شده', 'دیگر در اشتراک نیست، برای همین VPN وصل نمی‌شود', 'bad'] };
@@ -265,7 +265,7 @@ class Component extends DCLogic {
     const devOpt = (k, v, on, fn) => { dv[k + '_' + v] = on ? 'on' : ''; dvOn[k + '_' + v] = on ? 'true' : 'false'; dvSet[k + '_' + v] = fn; };
     [0, 2, 8, 24].forEach((v) => devOpt('sv', v, svN === v && si !== 5, () => this.setState({ svN: v, si: si === 5 ? 0 : si, tab: 'vpn' })));
     ['off', 'ing', 'on'].forEach((v) => devOpt('ph', v, ph === v && !cs, () => this.setPhase(v)));
-    ['rec', 'offline', 'error', 'ks', 'svc'].forEach((v) => devOpt('cs', v, cs === v, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ cs: v, wave: false, si: si > 3 ? 0 : si, svN: svN || 8 }); }));
+    ['rec', 'offline', 'error', 'ks', 'svc', 'rf', 'rfnew', 'rfsame', 'wlerr'].forEach((v) => devOpt('cs', v, cs === v, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ cs: v, wave: false, si: si > 3 ? 0 : si, svN: svN || 8 }); }));
     [0, 1, 2, 3, 4, 5].forEach((v) => devOpt('pl', v, si === v, () => this.setState({ si: v, subsPop: false })));
     [['ok', false], ['missing', true]].forEach((v) => devOpt('tg', v[0], tgMissing === v[1], () => this.setState({ tgm: v[1], tgw: false, tab: 'telegram' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
@@ -280,11 +280,11 @@ class Component extends DCLogic {
     [['no', true], ['yes', false]].forEach((v) => devOpt('udp', v[0], noUdp === v[1], () => { this.setState({ udp: v[0] }); if (wlHas) setTimeout(() => this.wlTip(), 80); }));
     const wlTrying = !!this.st().wlTry && ph === 'ing';
     const wl = { has: wlHas, flag: FLAGS[wlC[0]], country: wlC[1], multi: wlN > 1 && !wlDown, list: WLL.map((x) => ({ n: x[1], flag: FLAGS[x[0]], c: x[0] === wlC[0] ? 'on' : '', on: x[0] === wlC[0] ? 'true' : 'false', pick: () => { if (wlSel && ph === 'on' && !cs && x[0] !== wlC[0]) { this.setState({ wlCur: x[0] }); this.switchTo('wl'); } else { this.setState({ wlCur: x[0], sel: 'wl', pop: false }); if (phase === 'on' && !cs0 && !wlSel) this.switchTo('wl'); } } })), rcls: (wlSel ? 'on ' : '') + (wlDown ? 'dead' : ''), on: wlSel ? 'true' : 'false', now: wlSel && ph === 'on' && !cs,
-      sub: wlDown ? 'اکنون برقرار نمی‌شود' : 'کانال پشتیبان برای وقتی که سرورهای عادی مسدودند' + (wlN > 1 ? '' : ' · ' + wlC[1]), sigT: wlDown ? 'در دسترس نیست' : 'پشتیبان', sigC: wlDown ? 'off' : '', pick: () => { if (!wlDown) pickSrv('wl'); },
+      sub: wlDown ? 'اکنون برقرار نمی‌شود' : 'کانال اضطراری از طریق DNS. در «خودکار» شرکت نمی‌کند' + (wlN > 1 ? '' : ' · ' + wlC[1]), sigT: wlDown ? 'در دسترس نیست' : 'کند', sigC: wlDown ? 'off' : '', pick: () => { if (!wlDown) pickSrv('wl'); },
       hin: (e) => { const el = e.currentTarget || e.target.closest('.r'), r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl';
         this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); },
       hout: () => this.setState({ tipId: '' }), what: (e) => { if (e && e.preventDefault) e.preventDefault(); if (this.st().tipId === 'wl') this.setState({ tipId: '' }); else this.wlTip(); },
-      onNow: wlSel && ph === 'on' && !cs, hint: wlHintOn, hintOff: () => this.setState({ wlHintOff: true }),
+      onNow: wlSel && ph === 'on' && !cs, hint: wlHintOn, hintOff: () => this.setState({ wlHintOff: true }), autoC: this.st().wlAuto ? 'on' : '', autoA: this.st().wlAuto ? 'true' : 'false', autoT: () => this.setState({ wlAuto: !this.st().wlAuto }),
       tryC: wlTrying ? 'busy' : '', tryT: wlTrying ? 'در حال اتصال…' : 'امتحان کنید',
       tryGo: () => { if (wlTrying) return; clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ sel: 'wl', cs: '', pop: false, wlTry: true, phase: 'ing', sw: false, wave: false, cstep: 2 }); this.t1 = setTimeout(() => { this.setState({ phase: 'on', secs: 0, wave: true, wlTry: false }); this.wlEnd(); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }, 2100); } };
     // ---- баннер в шапке: один, самый важный ----
@@ -317,17 +317,17 @@ class Component extends DCLogic {
     return {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'تغییر سرور' : 'در حال اتصال',
-      stepTxt: this.isSw() ? 'به %s — ترافیک شما ایمن نگه داشته شده'.replace('%s', cur.country) : ['در حال بررسی شبکه', 'به نظر UDP مسدود است — TCP را امتحان می‌کنیم', 'در حال اتصال به %s'.replace('%s', cur.title), 'در حال ایمن‌سازی تونل'][this.st().cstep || 0],
+      stepTxt: this.isSw() ? 'به %s — ترافیک شما ایمن نگه داشته شده'.replace('%s', cur.country) : (wlSel ? 'در جست‌وجوی سرور DNS فعال' : ['در حال بررسی شبکه', 'به نظر UDP مسدود است — TCP را امتحان می‌کنیم', 'در حال اتصال به %s'.replace('%s', cur.title), 'در حال ایمن‌سازی تونل'][this.st().cstep || 0]),
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'اکنون' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' ? '' : 'hide',
-      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (cs === 'error' ? 'cs-err' : '')),
-      csAct: cs === 'error' || cs === 'ks' || cs === 'svc', isErr: cs === 'error', isKs: cs === 'ks', isSvc: cs === 'svc',
-      showBar: !blk && !(cs === 'error' || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline', csNoteT: cs === 'rec' ? 'معمولاً چند ثانیه طول می‌کشد' : 'اتصال هر چند ثانیه بررسی می‌شود',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
+      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (rfErr ? 'cs-err' : '')),
+      csAct: rfErr || cs === 'ks' || cs === 'svc', isErr: rfErr, isKs: cs === 'ks', isSvc: cs === 'svc',
+      showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'نیازی به کاری نیست' : cs === 'rec' || cs === 'rf' ? 'معمولاً چند ثانیه طول می‌کشد' : 'اتصال هر چند ثانیه بررسی می‌شود',
       csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
       fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? 'در حال رفع…' : 'رفع مشکل', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
       blk: !!blk, notBlk: !blk, blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',

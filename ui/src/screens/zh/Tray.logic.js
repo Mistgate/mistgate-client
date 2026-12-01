@@ -48,7 +48,7 @@ class Component extends DCLogic {
       ks: { k: 'Kill Switch', t: '网络已阻断', tC: '', s: '这台电脑没有任何数据外发', menuT: '网络已阻断', menuS: 'Kill Switch 已开启', menuAct: '连接', tip: 'Mistgate · VPN 开启前网络已阻断', orb: '连接' } };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
-    if (wlSel) { HX.on.s = '白名单专用 · 备用通道'; }
+    if (wlSel) { HX.on.s = '白名单专用 · 经由 DNS，较慢'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
     const rows = LIST.map((x) => ({ n: x[1], suf: x[2], ms: x[3], flag: x[4], c: x[0] === sel ? 'on' : '', on: x[0] === sel ? 'true' : 'false',
       fgC: x[0] === '自动' ? 'au' : '', imC: x[0] === '自动' ? 'hide' : '', auC: x[0] === '自动' ? '' : 'hide',

@@ -96,7 +96,7 @@ class Component extends DCLogic {
   toggle() {
     if (this.blk) return;
     if (this.cs === 'offline' || this.cs === 'svc') return;
-    if (this.cs === 'rec') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
     if (this.cs === 'error' || this.cs === 'ks') { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
@@ -184,7 +184,7 @@ class Component extends DCLogic {
     const tipRow = rows.filter((x) => x.id === this.st().tipId)[0];
     if (tipRow) this.lastTip = tipRow.tipD;
     const noUdp = (this.st().udp !== undefined ? this.st().udp : (this.props.udp || 'no')) !== 'yes';
-    if (this.st().tipId === 'wl' && wlHas) this.lastTip = { isWl: true, flag: FLAGS[wlC[0]], title: wlC[1], city: '白名单专用', host: 'dns.vpn.example.com', ip: '203.0.113.53', route: '通过 DNS 的备用通道', pl: [{ c: 'wl', t: '白名单' }], load: 0, loadC: '', kc: 'wl', ms: wlDown ? '不可用' : '备用', msC: wlDown ? 'nov wl' : 'wl', noUdp: noUdp };
+    if (this.st().tipId === 'wl' && wlHas) this.lastTip = { isWl: true, flag: FLAGS[wlC[0]], title: wlC[1], city: '白名单专用', host: 'dns.vpn.example.com', ip: '203.0.113.53', route: '通过 DNS 的备用通道', pl: [{ c: 'wl', t: '白名单' }], load: 0, loadC: '', kc: 'wl', ms: wlDown ? '不可用' : '较慢', msC: wlDown ? 'nov wl' : 'wl', noUdp: noUdp };
     const tip0 = this.lastTip || (rows[0] ? rows[0].tipD : { pl: [] }), tip = Object.assign({ isWl: false }, tip0, { notWl: !tip0.isWl });
     const rcls = {}, rOn = {}, pickN = {}, nowN = {};
     NODES.forEach((n) => {
@@ -214,12 +214,12 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["正在重新连接…", "网络已变更 — 流量已安全暂停", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "已从您的网络在 8 台服务器上尝试 12 种方式", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"]};
+    const CSX = {"rec": ["正在重新连接…", "网络已变更 — 流量已安全暂停", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "已从您的网络在 8 台服务器上尝试 12 种方式", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"]};
     if (this.props.why === 'sleep') CSX.rec[1] = '电脑已唤醒 — 流量已安全暂停';
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs;
-    const ph = blk ? 'off' : (cs === 'rec' ? 'ing' : (cs ? 'off' : phase));
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
+    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
     const BLK = { none: ['添加订阅', '粘贴 VPN 服务商提供的链接以获取服务器', ''], expired: ['订阅已到期', '续订后可再次连接', 'bad'], nosrv: ['暂无服务器', '您的订阅目前没有服务器', ''], removed: ['这台电脑已被移除', '它已不在订阅中，因此 VPN 无法连接', 'bad'] };
@@ -237,7 +237,7 @@ class Component extends DCLogic {
     const devOpt = (k, v, on, fn) => { dv[k + '_' + v] = on ? 'on' : ''; dvOn[k + '_' + v] = on ? 'true' : 'false'; dvSet[k + '_' + v] = fn; };
     [0, 2, 8, 24].forEach((v) => devOpt('sv', v, svN === v && si !== 5, () => this.setState({ svN: v, si: si === 5 ? 0 : si, tab: 'vpn' })));
     ['off', 'ing', 'on'].forEach((v) => devOpt('ph', v, ph === v && !cs, () => this.setPhase(v)));
-    ['rec', 'offline', 'error', 'ks', 'svc'].forEach((v) => devOpt('cs', v, cs === v, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ cs: v, wave: false, si: si > 3 ? 0 : si, svN: svN || 8 }); }));
+    ['rec', 'offline', 'error', 'ks', 'svc', 'rf', 'rfnew', 'rfsame', 'wlerr'].forEach((v) => devOpt('cs', v, cs === v, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ cs: v, wave: false, si: si > 3 ? 0 : si, svN: svN || 8 }); }));
     [0, 1, 2, 3, 4, 5].forEach((v) => devOpt('pl', v, si === v, () => this.setState({ si: v, subsPop: false })));
     [['ok', false], ['missing', true]].forEach((v) => devOpt('tg', v[0], tgMissing === v[1], () => this.setState({ tgm: v[1], tgw: false, tab: 'telegram' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
@@ -252,11 +252,11 @@ class Component extends DCLogic {
     [['no', true], ['yes', false]].forEach((v) => devOpt('udp', v[0], noUdp === v[1], () => { this.setState({ udp: v[0] }); if (wlHas) setTimeout(() => this.wlTip(), 80); }));
     const wlTrying = !!this.st().wlTry && ph === 'ing';
     const wl = { has: wlHas, flag: FLAGS[wlC[0]], country: wlC[1], multi: wlN > 1 && !wlDown, list: WLL.map((x) => ({ n: x[1], flag: FLAGS[x[0]], c: x[0] === wlC[0] ? 'on' : '', on: x[0] === wlC[0] ? 'true' : 'false', pick: () => { if (wlSel && ph === 'on' && !cs && x[0] !== wlC[0]) { this.setState({ wlCur: x[0] }); this.switchTo('wl'); } else { this.setState({ wlCur: x[0], sel: 'wl', pop: false }); if (phase === 'on' && !cs0 && !wlSel) this.switchTo('wl'); } } })), rcls: (wlSel ? 'on ' : '') + (wlDown ? 'dead' : ''), on: wlSel ? 'true' : 'false', now: wlSel && ph === 'on' && !cs,
-      sub: wlDown ? '目前无法建立' : '常规服务器被封锁时的备用通道' + (wlN > 1 ? '' : ' · ' + wlC[1]), sigT: wlDown ? '不可用' : '备用', sigC: wlDown ? 'off' : '', pick: () => { if (!wlDown) pickSrv('wl'); },
+      sub: wlDown ? '目前无法建立' : '经由 DNS 的应急通道，不参与“自动”' + (wlN > 1 ? '' : ' · ' + wlC[1]), sigT: wlDown ? '不可用' : '较慢', sigC: wlDown ? 'off' : '', pick: () => { if (!wlDown) pickSrv('wl'); },
       hin: (e) => { const el = e.currentTarget || e.target.closest('.r'), r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl';
         this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); },
       hout: () => this.setState({ tipId: '' }), what: (e) => { if (e && e.preventDefault) e.preventDefault(); if (this.st().tipId === 'wl') this.setState({ tipId: '' }); else this.wlTip(); },
-      onNow: wlSel && ph === 'on' && !cs, hint: wlHintOn, hintOff: () => this.setState({ wlHintOff: true }),
+      onNow: wlSel && ph === 'on' && !cs, hint: wlHintOn, hintOff: () => this.setState({ wlHintOff: true }), autoC: this.st().wlAuto ? 'on' : '', autoA: this.st().wlAuto ? 'true' : 'false', autoT: () => this.setState({ wlAuto: !this.st().wlAuto }),
       tryC: wlTrying ? 'busy' : '', tryT: wlTrying ? '正在连接…' : '试一试',
       tryGo: () => { if (wlTrying) return; clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ sel: 'wl', cs: '', pop: false, wlTry: true, phase: 'ing', sw: false, wave: false, cstep: 2 }); this.t1 = setTimeout(() => { this.setState({ phase: 'on', secs: 0, wave: true, wlTry: false }); this.wlEnd(); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }, 2100); } };
     // ---- баннер в шапке: один, самый важный ----
@@ -289,17 +289,17 @@ class Component extends DCLogic {
     return {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? '正在切换服务器' : '正在连接',
-      stepTxt: this.isSw() ? '切换到 %s — 流量已安全暂停'.replace('%s', cur.country) : ['正在检查网络', 'UDP 似乎被封锁 — 正在尝试 TCP', '正在连接 %s'.replace('%s', cur.title), '正在加固隧道'][this.st().cstep || 0],
+      stepTxt: this.isSw() ? '切换到 %s — 流量已安全暂停'.replace('%s', cur.country) : (wlSel ? '正在寻找可用的 DNS 服务器' : ['正在检查网络', 'UDP 似乎被封锁 — 正在尝试 TCP', '正在连接 %s'.replace('%s', cur.title), '正在加固隧道'][this.st().cstep || 0]),
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? '当前' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' ? '' : 'hide',
-      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (cs === 'error' ? 'cs-err' : '')),
-      csAct: cs === 'error' || cs === 'ks' || cs === 'svc', isErr: cs === 'error', isKs: cs === 'ks', isSvc: cs === 'svc',
-      showBar: !blk && !(cs === 'error' || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline', csNoteT: cs === 'rec' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
+      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (rfErr ? 'cs-err' : '')),
+      csAct: rfErr || cs === 'ks' || cs === 'svc', isErr: rfErr, isKs: cs === 'ks', isSvc: cs === 'svc',
+      showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
       csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
       fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? '正在修复…' : '修复', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
       blk: !!blk, notBlk: !blk, blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
