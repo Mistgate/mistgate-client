@@ -26,11 +26,11 @@ panel branches, not released yet). The client implements enrol, sync, the block 
 
 ## Capabilities
 
-`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; probe=1`
+`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; dnstunnel=1; probe=1`
 
 A list of `name=version`. The panel does not hand out what is not listed (Gecko obfuscation only to clients that
-announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`), so a new protocol or feature appears without a new format
-version. `v` is this API's version. The experimental Windows engine also announces `mist=1`.
+announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`, DNS tunnel paths only to `dnstunnel=1`, which only the Windows client announces: it alone has the engine), so a new protocol or feature appears without a new format
+version. `v` is this API's version. The Windows client also announces `mist=1`.
 
 ## Discovery
 
@@ -185,7 +185,7 @@ The body (stable key order; the client ignores fields it does not know):
   flow is read as well. In `all` only the DNS questions are checked, so a program that does not ask the system's DNS
   gets nothing blocked there; AmneziaWG then also runs behind the client's forwarder. `dns` is absent when the status is not
   `active` or the panel has no usable preset.
-- `dns_tunnel` (**experimental, engine not shipped yet**), for `dnstunnel` paths: `{ "ttl": 86400, "client_asn": 64496,
+- `dns_tunnel` (**experimental**), for `dnstunnel` paths: `{ "ttl": 86400, "client_asn": 64496,
   "resolvers": [ { "addr": "system" }, { "addr": "192.0.2.53:53", "proto": "udp", "asn": [64496], "operator": "…" } ] }`.
   `addr` is `system` (the DNS servers of the physical interface, IPv4 only) or an IP or `IP:port` (port 53 by default);
   a host name, a CIDR or an unusable address is dropped. `proto` is empty or `udp`; `tcp`, `doh` and the like drop the
@@ -249,7 +249,7 @@ The body (stable key order; the client ignores fields it does not know):
 - `mist` (Windows, managed subscriptions only) requires `mist=1`. Its settings contain one per-device credential
   and up to eight HTTPS entry URLs for the same exit. See [Mist v1](mist-v1.md) for the schema, trust model
   and local checks.
-- `dnstunnel` (DNS tunnel, **experimental, engine not shipped yet**): `{ "v": 1, "domain": "k3x9ab.t.example.com",
+- `dnstunnel` (DNS tunnel, **experimental**, Windows only): `{ "v": 1, "domain": "k3x9ab.t.example.com",
   "key": "<kid>.<base64url>", "server_public_key": "<43 base64url>", "udp": false, "kbps_hint": 200 }`. A slow path for networks that pass only an allowlist
   of sites, sent with `purpose: "whitelist"`; the client treats the path as a whitelist path whatever `purpose` says, so
   it is never in Auto. `v` is the format version of the path settings (1; the client reads no other). `server_public_key` is the static X25519
@@ -258,9 +258,16 @@ The body (stable key order; the client ignores fields it does not know):
   `server_public_key`, or a `domain` that is not a DNS name (two or more labels of letters, digits and
   inner hyphens) makes the path unsupported; `key` is an opaque non-empty string, never parsed, logged or put in an error;
   `udp` is ignored (always false); `kbps_hint` is optional; unknown fields are ignored. The client reads these fields in
-  one place (`profile.ParseDNSTunnelPath`). Until the engine ships the client does not announce `dnstunnel=1` in
-  `X-Mistgate-Caps`, and a path of this kind that arrives all the same is read but counted in `unsupported`, not
-  offered (`subs.dnsTunnelEngine`).
+  one place (`profile.ParseDNSTunnelPath`). The Windows client announces `dnstunnel=1` in `X-Mistgate-Caps` and offers
+  the path; a build without the engine does not announce it, and a path of this kind that arrives all the same is read
+  but counted in `unsupported`, not offered (`subs.dnsTunnelEngine`). What the engine does with the path: the client
+  library of the tunnel (`mgdns`, wire version 2) gets `domain` as its one zone, `key` as the credential and
+  `server_public_key` as given, and the addresses of `dns_tunnel.resolvers` as its resolvers; a path with no usable
+  resolver on the current network fails like a server that does not answer. The server never refuses: a wrong key, a
+  wrong zone and a network that drops the queries are the same silence to the client, which reports `no_server_answers`
+  and asks for the subscription again (`resync`, at most once in 10 minutes). The tunnel carries TCP and the DNS
+  questions of the programs (the tunnel's server resolves them, whatever DNS the preset or the person names); UDP is
+  refused.
 
 **AmneziaWG keys.** The panel generates the device's key pairs and delivers them in `sync` (the owner's ruling). A
 key the client makes itself would be a later capability.
