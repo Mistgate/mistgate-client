@@ -96,7 +96,7 @@ class Component extends DCLogic {
   toggle() {
     if (this.blk) return;
     if (this.cs === 'offline' || this.cs === 'svc') return;
-    if (this.cs === 'rec') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
     if (this.cs === 'error' || this.cs === 'ks') { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
@@ -184,7 +184,7 @@ class Component extends DCLogic {
     const tipRow = rows.filter((x) => x.id === this.st().tipId)[0];
     if (tipRow) this.lastTip = tipRow.tipD;
     const noUdp = (this.st().udp !== undefined ? this.st().udp : (this.props.udp || 'no')) !== 'yes';
-    if (this.st().tipId === 'wl' && wlHas) this.lastTip = { isWl: true, flag: FLAGS[wlC[0]], title: wlC[1], city: 'Beyaz listeler için', host: 'dns.vpn.example.com', ip: '203.0.113.53', route: 'DNS üzerinden yedek kanal', pl: [{ c: 'wl', t: 'Beyaz liste' }], load: 0, loadC: '', kc: 'wl', ms: wlDown ? 'kullanılamıyor' : 'yedek', msC: wlDown ? 'nov wl' : 'wl', noUdp: noUdp };
+    if (this.st().tipId === 'wl' && wlHas) this.lastTip = { isWl: true, flag: FLAGS[wlC[0]], title: wlC[1], city: 'Beyaz listeler için', host: 'dns.vpn.example.com', ip: '203.0.113.53', route: 'DNS üzerinden yedek kanal', pl: [{ c: 'wl', t: 'Beyaz liste' }], load: 0, loadC: '', kc: 'wl', ms: wlDown ? 'kullanılamıyor' : 'yavaş', msC: wlDown ? 'nov wl' : 'wl', noUdp: noUdp };
     const tip0 = this.lastTip || (rows[0] ? rows[0].tipD : { pl: [] }), tip = Object.assign({ isWl: false }, tip0, { notWl: !tip0.isWl });
     const rcls = {}, rOn = {}, pickN = {}, nowN = {};
     NODES.forEach((n) => {
@@ -214,12 +214,12 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Yeniden bağlanıyor…", "Ağ değişti — trafik güvenle bekletiliyor", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Ağınızdan 8 sunucuda 12 yol denendi", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"]};
+    const CSX = {"rec": ["Yeniden bağlanıyor…", "Ağ değişti — trafik güvenle bekletiliyor", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Ağınızdan 8 sunucuda 12 yol denendi", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "rf": ["Abonelik yenileniyor…", "Sunucular yanıt vermedi", ""], "rfnew": ["Yeni ayarlar", "Bunlarla yeniden bağlanıyoruz", ""], "rfsame": ["Ayarlar aynı", "Sorun ağ tarafında", "warn"], "wlerr": ["Kanal kurulamadı", "Hiçbir DNS sunucusu yanıt vermiyor", "warn"]};
     if (this.props.why === 'sleep') CSX.rec[1] = 'Bilgisayar uyandı — trafik güvenle bekletiliyor';
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs;
-    const ph = blk ? 'off' : (cs === 'rec' ? 'ing' : (cs ? 'off' : phase));
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
+    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
     const BLK = { none: ['Abonelik ekleyin', 'Sunucuları almak için VPN sağlayıcınızın bağlantısını yapıştırın', ''], expired: ['Aboneliğin süresi doldu', 'Yeniden bağlanmak için yenileyin', 'bad'], nosrv: ['Henüz sunucu yok', 'Aboneliğinizde şu anda sunucu yok', ''], removed: ['Bu bilgisayar kaldırıldı', 'Artık abonelikte değil, bu yüzden VPN bağlanamıyor', 'bad'] };
@@ -237,7 +237,7 @@ class Component extends DCLogic {
     const devOpt = (k, v, on, fn) => { dv[k + '_' + v] = on ? 'on' : ''; dvOn[k + '_' + v] = on ? 'true' : 'false'; dvSet[k + '_' + v] = fn; };
     [0, 2, 8, 24].forEach((v) => devOpt('sv', v, svN === v && si !== 5, () => this.setState({ svN: v, si: si === 5 ? 0 : si, tab: 'vpn' })));
     ['off', 'ing', 'on'].forEach((v) => devOpt('ph', v, ph === v && !cs, () => this.setPhase(v)));
-    ['rec', 'offline', 'error', 'ks', 'svc'].forEach((v) => devOpt('cs', v, cs === v, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ cs: v, wave: false, si: si > 3 ? 0 : si, svN: svN || 8 }); }));
+    ['rec', 'offline', 'error', 'ks', 'svc', 'rf', 'rfnew', 'rfsame', 'wlerr'].forEach((v) => devOpt('cs', v, cs === v, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ cs: v, wave: false, si: si > 3 ? 0 : si, svN: svN || 8 }); }));
     [0, 1, 2, 3, 4, 5].forEach((v) => devOpt('pl', v, si === v, () => this.setState({ si: v, subsPop: false })));
     [['ok', false], ['missing', true]].forEach((v) => devOpt('tg', v[0], tgMissing === v[1], () => this.setState({ tgm: v[1], tgw: false, tab: 'telegram' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
@@ -252,11 +252,11 @@ class Component extends DCLogic {
     [['no', true], ['yes', false]].forEach((v) => devOpt('udp', v[0], noUdp === v[1], () => { this.setState({ udp: v[0] }); if (wlHas) setTimeout(() => this.wlTip(), 80); }));
     const wlTrying = !!this.st().wlTry && ph === 'ing';
     const wl = { has: wlHas, flag: FLAGS[wlC[0]], country: wlC[1], multi: wlN > 1 && !wlDown, list: WLL.map((x) => ({ n: x[1], flag: FLAGS[x[0]], c: x[0] === wlC[0] ? 'on' : '', on: x[0] === wlC[0] ? 'true' : 'false', pick: () => { if (wlSel && ph === 'on' && !cs && x[0] !== wlC[0]) { this.setState({ wlCur: x[0] }); this.switchTo('wl'); } else { this.setState({ wlCur: x[0], sel: 'wl', pop: false }); if (phase === 'on' && !cs0 && !wlSel) this.switchTo('wl'); } } })), rcls: (wlSel ? 'on ' : '') + (wlDown ? 'dead' : ''), on: wlSel ? 'true' : 'false', now: wlSel && ph === 'on' && !cs,
-      sub: wlDown ? 'Şu anda kurulamıyor' : 'Normal sunucular engellendiğinde yedek kanal' + (wlN > 1 ? '' : ' · ' + wlC[1]), sigT: wlDown ? 'kullanılamıyor' : 'yedek', sigC: wlDown ? 'off' : '', pick: () => { if (!wlDown) pickSrv('wl'); },
+      sub: wlDown ? 'Şu anda kurulamıyor' : 'DNS üzerinden acil durum kanalı. «Otomatik»e dahil değildir' + (wlN > 1 ? '' : ' · ' + wlC[1]), sigT: wlDown ? 'kullanılamıyor' : 'yavaş', sigC: wlDown ? 'off' : '', pick: () => { if (!wlDown) pickSrv('wl'); },
       hin: (e) => { const el = e.currentTarget || e.target.closest('.r'), r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl';
         this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); },
       hout: () => this.setState({ tipId: '' }), what: (e) => { if (e && e.preventDefault) e.preventDefault(); if (this.st().tipId === 'wl') this.setState({ tipId: '' }); else this.wlTip(); },
-      onNow: wlSel && ph === 'on' && !cs, hint: wlHintOn, hintOff: () => this.setState({ wlHintOff: true }),
+      onNow: wlSel && ph === 'on' && !cs, hint: wlHintOn, hintOff: () => this.setState({ wlHintOff: true }), autoC: this.st().wlAuto ? 'on' : '', autoA: this.st().wlAuto ? 'true' : 'false', autoT: () => this.setState({ wlAuto: !this.st().wlAuto }),
       tryC: wlTrying ? 'busy' : '', tryT: wlTrying ? 'Bağlanıyor…' : 'Dene',
       tryGo: () => { if (wlTrying) return; clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ sel: 'wl', cs: '', pop: false, wlTry: true, phase: 'ing', sw: false, wave: false, cstep: 2 }); this.t1 = setTimeout(() => { this.setState({ phase: 'on', secs: 0, wave: true, wlTry: false }); this.wlEnd(); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }, 2100); } };
     // ---- баннер в шапке: один, самый важный ----
@@ -289,17 +289,17 @@ class Component extends DCLogic {
     return {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Sunucu değiştiriliyor' : 'Bağlanıyor',
-      stepTxt: this.isSw() ? 'Yeni sunucu: %s — trafiğiniz güvenle bekletiliyor'.replace('%s', cur.country) : ['Ağınız denetleniyor', 'UDP engelli görünüyor — TCP deneniyor', 'Ulaşılıyor: %s'.replace('%s', cur.title), 'Tünel güvene alınıyor'][this.st().cstep || 0],
+      stepTxt: this.isSw() ? 'Yeni sunucu: %s — trafiğiniz güvenle bekletiliyor'.replace('%s', cur.country) : (wlSel ? 'Çalışan bir DNS sunucusu aranıyor' : ['Ağınız denetleniyor', 'UDP engelli görünüyor — TCP deneniyor', 'Ulaşılıyor: %s'.replace('%s', cur.title), 'Tünel güvene alınıyor'][this.st().cstep || 0]),
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'şimdi' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' ? '' : 'hide',
-      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (cs === 'error' ? 'cs-err' : '')),
-      csAct: cs === 'error' || cs === 'ks' || cs === 'svc', isErr: cs === 'error', isKs: cs === 'ks', isSvc: cs === 'svc',
-      showBar: !blk && !(cs === 'error' || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline', csNoteT: cs === 'rec' ? 'Genellikle birkaç saniye sürer' : 'Bağlantı birkaç saniyede bir denetleniyor',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
+      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (rfErr ? 'cs-err' : '')),
+      csAct: rfErr || cs === 'ks' || cs === 'svc', isErr: rfErr, isKs: cs === 'ks', isSvc: cs === 'svc',
+      showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Bir şey yapmanız gerekmiyor' : cs === 'rec' || cs === 'rf' ? 'Genellikle birkaç saniye sürer' : 'Bağlantı birkaç saniyede bir denetleniyor',
       csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
       fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? 'Düzeltiliyor…' : 'Düzelt', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
       blk: !!blk, notBlk: !blk, blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',

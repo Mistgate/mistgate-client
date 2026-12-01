@@ -48,7 +48,7 @@ class Component extends DCLogic {
       ks: { k: 'Kill switch', t: 'Internet is blocked', tC: '', s: 'Nothing leaves this PC', menuT: 'Internet is blocked', menuS: 'Kill switch is on', menuAct: 'Connect', tip: 'Mistgate · Internet is blocked until VPN is on', orb: 'Connect' } };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
-    if (wlSel) { HX.on.s = 'For allowlists · backup channel'; }
+    if (wlSel) { HX.on.s = 'For allowlists · over DNS, slow'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
     const rows = LIST.map((x) => ({ n: x[1], suf: x[2], ms: x[3], flag: x[4], c: x[0] === sel ? 'on' : '', on: x[0] === sel ? 'true' : 'false',
       fgC: x[0] === 'auto' ? 'au' : '', imC: x[0] === 'auto' ? 'hide' : '', auC: x[0] === 'auto' ? '' : 'hide',
