@@ -134,6 +134,7 @@ func testOrdinaryDeathMarksNothing(t *testing.T) {
 	})
 	connectAuto(t, manager)
 	waitForStatus(t, subscription.C, connected)
+	fake.SetFailStartCode("offline") // one death only: a second young one in a row marks the path, and rightly
 	fake.SetProbeErr(errors.New("the probe failed"))
 	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" })
 	if data := saved(t, mem, dir); strings.Contains(data, `"bad"`) {
