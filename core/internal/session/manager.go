@@ -1503,7 +1503,7 @@ func (m *Manager) retryHold(state *actorState, configured settings.Settings) boo
 }
 
 func holdFor(configured settings.Settings, reconnecting bool) bool {
-	return configured.KillSwitchNow() == "always" || reconnecting && configured.KillSwitch != "off"
+	return configured.KillSwitchNow() == "always" || reconnecting && configured.KillSwitchNow() != "off"
 }
 
 func (m *Manager) backoffAt(index int) time.Duration {
