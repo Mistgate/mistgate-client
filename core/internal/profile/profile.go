@@ -28,6 +28,7 @@ type Profile struct {
 	AWG     *AWG
 	VLESS   *VLESS
 	TT      *TrustTunnel
+	DNST    *DNSTunnel // experimental DNS tunnel path; nil for every other
 	Verify  string
 	// From a panel's client API: how the path reaches the server (direct, relay, warp); empty when not known.
 	Via string
@@ -39,6 +40,8 @@ type Profile struct {
 	// The preset's DoH resolver: its https URL and the addresses of its host (maybe none); empty URL for none.
 	PanelDoH    string
 	PanelDoHIPs []netip.Addr
+	// The sync's dns_tunnel block, for a dnstunnel path: the engine takes its resolvers from it (Endpoints).
+	PanelDNST *DNSTunnelResolvers
 	// The panel said no IPv6 leaves through this path (ipv6_egress false): the engine takes its word and does not probe.
 	NoIPv6 bool
 }

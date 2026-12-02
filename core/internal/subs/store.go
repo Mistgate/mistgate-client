@@ -522,7 +522,10 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 			var err error
 			switch {
 			case strings.HasPrefix(entry.Raw, "{"):
-				p.Hy2, p.AWG, p.VLESS, p.TT, err = pathProfile(entry.Raw)
+				p.Hy2, p.AWG, p.VLESS, p.TT, p.DNST, err = pathProfile(entry.Raw)
+				if p.DNST != nil {
+					p.Purpose, p.PanelDNST = profile.PurposeWhitelist, sub.DNSTunnel // never an ordinary path, even from an older store
+				}
 			case entry.Server.Protocol == "hysteria2":
 				if strings.Contains(entry.Raw, "://") {
 					p.Hy2, err = profile.ParseHy2(entry.Raw)

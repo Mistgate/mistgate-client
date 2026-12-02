@@ -153,10 +153,11 @@ The body (stable key order; the client ignores fields it does not know):
            "servers": [ { "transport": "plain|dot|doh", "address": "…", "ips": ["…"] } ],
            "split": [ { "suffixes": ["ru"], "geo": ["cn"], "servers": [ ] } ],
            "split_direct": false, "block_ads": false, "ipv4_only": false },
+  "dns_tunnel": { "ttl": 86400, "client_asn": 0, "resolvers": [ { "addr": "system" } ] },
   "servers": [
     { "id": "srv_…", "country": "DE", "city": "Frankfurt", "load": "low|medium|high",
       "paths": [
-        { "id": "pth_…", "protocol": "hysteria2|awg|vless|trusttunnel", "via": "direct|relay|warp", "ipv6": false, "settings": { } }
+        { "id": "pth_…", "protocol": "hysteria2|awg|vless|trusttunnel|dnstunnel", "via": "direct|relay|warp", "ipv6": false, "settings": { } }
       ] }
   ]
 }
@@ -184,6 +185,15 @@ The body (stable key order; the client ignores fields it does not know):
   flow is read as well. In `all` only the DNS questions are checked, so a program that does not ask the system's DNS
   gets nothing blocked there; AmneziaWG then also runs behind the client's forwarder. `dns` is absent when the status is not
   `active` or the panel has no usable preset.
+- `dns_tunnel` (**experimental, engine not shipped yet**), for `dnstunnel` paths: `{ "ttl": 86400, "client_asn": 64496,
+  "resolvers": [ { "addr": "system" }, { "addr": "192.0.2.53:53", "proto": "udp", "asn": [64496], "operator": "…" } ] }`.
+  `addr` is `system` (the DNS servers of the physical interface, IPv4 only) or an IP or `IP:port` (port 53 by default);
+  a host name, a CIDR or an unusable address is dropped. `proto` is empty or `udp`; `tcp`, `doh` and the like drop the
+  entry. At most 64 entries are kept; a dropped entry does not fail the sync. `asn` and `operator` are kept. The client
+  gives the engine the list as addresses (`profile.DNSTunnelResolvers.Endpoints`): entries whose `asn` holds
+  `client_asn` first, the rest in order, no duplicates. `ttl` is kept but an expired list is NOT deleted (under an
+  allowlist the panel cannot be reached; an old list beats none). A sync with no block keeps the list while it still
+  carries a `dnstunnel` path, and drops it otherwise.
 - `servers` is `[]` unless the status is `active`. With another status the answer is still `200`, with the status,
   plan, brand, notice, probe and debug.
 - Ids are opaque and stable. A server is one exit node; its IPv6 entry and each relay are more **paths** of the same
@@ -236,6 +246,15 @@ The body (stable key order; the client ignores fields it does not know):
   place (`profile.ParseTrustTunnelPath`); an unknown `transport` or `tls`, a missing `sni` or a bad pin makes the path
   unsupported. The endpoint may answer a refused request with any status: everything but 200 is a refusal, and the
   client does not retry against an endpoint that refuses.
+- `dnstunnel` (DNS tunnel, **experimental, engine not shipped yet**): `{ "v": 1, "domain": "k3x9ab.t.example.com",
+  "key": "<kid>.<base64url>", "udp": false, "kbps_hint": 200 }`. A slow path for networks that pass only an allowlist
+  of sites, sent with `purpose: "whitelist"`; the client treats the path as a whitelist path whatever `purpose` says, so
+  it is never in Auto. `v` other than 1 or a `domain` that is not a DNS name (two or more labels of letters, digits and
+  inner hyphens) makes the path unsupported; `key` is an opaque non-empty string, never parsed, logged or put in an error;
+  `udp` is ignored (always false); `kbps_hint` is optional; unknown fields are ignored. The client reads these fields in
+  one place (`profile.ParseDNSTunnelPath`). Until the engine ships the client does not announce `dnstunnel=1` in
+  `X-Mistgate-Caps`, and a path of this kind that arrives all the same is read but counted in `unsupported`, not
+  offered (`subs.dnsTunnelEngine`).
 
 **AmneziaWG keys.** The panel generates the device's key pairs and delivers them in `sync` (the owner's ruling). A
 key the client makes itself would be a later capability.
