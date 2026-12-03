@@ -189,3 +189,14 @@ func TestNoTunnelOutbound(t *testing.T) {
 		}
 	}
 }
+
+func TestNoTunnelOutboundSendsOtherTCPDirect(t *testing.T) {
+	server := newLoopServer(t, true)
+	direct := &loopOutbound{addr: server.ln.Addr().String()}
+	out := noTunnelOutbound{chain: &dnsChain{}, direct: direct}
+	conn, err := out.DialTCP(context.Background(), netip.MustParseAddrPort("10.1.2.3:8080"))
+	if err != nil || direct.dials.Load() != 1 {
+		t.Fatalf("DialTCP to a private address: %v, %d direct dials", err, direct.dials.Load())
+	}
+	_ = conn.Close()
+}

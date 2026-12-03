@@ -1431,7 +1431,16 @@ func (r *Real) Probe(ctx context.Context) error {
 	run := r.current
 	if run != nil && run.bypass && run.tunnel.adapterSnapshot() != nil {
 		r.mu.Unlock()
-		return nil // no tunnel to lose: a new network or a wake-up only tells the run (bypassWake)
+		// No tunnel to lose: the manager probes after a new network or a wake-up, and the run is told (bypassWake).
+		// Without a network the run is down, and the next attempt waits for one as offline.
+		select {
+		case r.bypassWake <- struct{}{}:
+		default:
+		}
+		if !hasDefaultRoute() {
+			return errors.New("no network")
+		}
+		return nil
 	}
 	if run == nil || !run.probeIP.IsValid() || run.tunnel.adapterSnapshot() == nil {
 		r.mu.Unlock()

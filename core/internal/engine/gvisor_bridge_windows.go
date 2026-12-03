@@ -535,7 +535,7 @@ func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.
 	}
 	if target.Port() == 53 {
 		flow.names, flow.direct, flow.down, flow.noVPN6, flow.doh = b.names, b.direct, &b.dnsDown, b.noVPN6.Load, b.doh
-		flow.bypass = b.bypassDNS.Load()
+		flow.bypass = b.bypassDNS.Load
 	}
 	flow.lastActivity.Store(time.Now().UnixNano())
 	b.mu.Lock()
@@ -575,9 +575,9 @@ type udpFlow struct {
 	names  func(string) (bool, netip.AddrPort)
 	direct outbound
 	down   *atomic.Int64
-	noVPN6 func() bool  // port 53 only: the VPN carries no IPv6
-	doh    *dohResolver // port 53 only; nil: questions for the VPN stay plain
-	bypass *bypassDNS   // port 53 only; nil outside a run with no server
+	noVPN6 func() bool       // port 53 only: the VPN carries no IPv6
+	doh    *dohResolver      // port 53 only; nil: questions for the VPN stay plain
+	bypass func() *bypassDNS // port 53 only; read at each question: the bridge may get it after its first flows
 
 	sendMu  sync.Mutex // the VPN flow takes one writer at a time (Hysteria2 reuses one send buffer)
 	mu      sync.Mutex // guards the fields below; never held across a send
@@ -618,7 +618,7 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 	}
 	// A name the bypass works on gets no HTTPS record: without ECH and the h3 hint the browser sends the real name over
 	// TCP, which is what the strategies and their memory go by.
-	if f.bypass != nil && payload[end-4] == 0 && payload[end-3] == dnsTypeHTTPS && f.bypass.always != nil && f.bypass.always(name) {
+	if bypass := f.bypassNow(); bypass != nil && payload[end-4] == 0 && payload[end-3] == dnsTypeHTTPS && bypass.always != nil && bypass.always(name) {
 		_, _ = f.local.Write(noData(payload, end))
 		return true
 	}
@@ -783,7 +783,7 @@ func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
 		}
 		// With no server the provider's resolver is the one that blocks: a stub address is no answer, and the question
 		// goes to the chain at once (no wait, and the resolver does not rest: the next name may be fine).
-		if f.bypass != nil && stubAnswer(payload) {
+		if f.bypassNow() != nil && stubAnswer(payload) {
 			_ = f.send(ask.payload)
 			continue
 		}
@@ -1087,3 +1087,10 @@ func globalIPv6(a netip.Addr) bool {
 
 // HasIPv6 says whether this machine reaches IPv6 outside any tunnel.
 func HasIPv6() bool { return directIPv6() }
+
+func (f *udpFlow) bypassNow() *bypassDNS {
+	if f.bypass == nil {
+		return nil
+	}
+	return f.bypass()
+}
