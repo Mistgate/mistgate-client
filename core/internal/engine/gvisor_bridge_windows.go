@@ -70,6 +70,8 @@ type gvisorBridge struct {
 	// bypassDNS is set in a run with no server (nil in the VPN modes, which it leaves as they are); flows of port 53
 	// read it when they start.
 	bypassDNS atomic.Pointer[bypassDNS]
+	// bypass is the ladder and the QUIC refusal of a run with the bypass on; nil leaves flows on their old path.
+	bypass atomic.Pointer[bypassFlows]
 
 	mu     sync.Mutex
 	closed bool
@@ -128,8 +130,8 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 	}
 	tcpForwarder := tcp.NewForwarder(st, 0, 1024, bridge.forwardTCP)
 	udpForwarder := udp.NewForwarder(st, func(req *udp.ForwarderRequest) bool {
-		bridge.forwardUDP(req)
-		return true // every UDP flow is ours; an unhandled one would get an ICMP unreachable
+		// every UDP flow is ours but QUIC the bypass refuses: an unhandled one gets an ICMP unreachable
+		return bridge.forwardUDP(req)
 	})
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	st.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
@@ -335,6 +337,9 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 			}
 		}
 		watching = watching && name != ""
+		if b.openTCP(local, target, name, sniffed, app, watching) {
+			return
+		}
 		var err error
 		var route geo.Route
 		remote, route, err = b.dialTCPName(b.ctx, target, name, app)
@@ -397,7 +402,8 @@ func (b *gvisorBridge) readsName(app appVerdict, port uint16) (needsName, watchi
 		return (port == 443 || port == 80) && b.apps.blocks(), false
 	}
 	watching = b.track != nil && port == 443
-	return b.hasSiteRules != nil && b.hasSiteRules() || watching, watching
+	// with the bypass on, a TLS flow's name decides whether the ladder takes it
+	return b.hasSiteRules != nil && b.hasSiteRules() || watching || port == 443 && b.bypass.Load() != nil, watching
 }
 
 var noAnswerAfter = 10 * time.Second // a variable for the test
@@ -472,11 +478,12 @@ func proxyTCP(local, remote net.Conn, watch *flowWatch) {
 	<-done
 }
 
-func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) {
+// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
+func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	id := req.ID()
 	address, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
 	if !ok {
-		return
+		return true
 	}
 	target := netip.AddrPortFrom(address.Unmap(), id.LocalPort)
 	srcAddr, _ := netip.AddrFromSlice(id.RemoteAddress.AsSlice())
@@ -485,10 +492,13 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) {
 	// table snapshot, and the outbound's ListenUDP may redial a dead QUIC session for seconds. So the endpoint is made
 	// first (the flow's next packets queue on it instead of starting new requests) and the rest runs on the flow's goroutine.
 	app, ready := b.appQuick(true, src, target)
+	if ready && b.refusesQUIC(target, app) {
+		return false
+	}
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
-		return
+		return true
 	}
 	local := gonet.NewUDPConn(&queue, endpoint)
 	if !b.startForward(func() {
@@ -499,6 +509,7 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) {
 	}) {
 		_ = local.Close()
 	}
+	return true
 }
 
 // runUDP gives an accepted flow its outbound once the program is known.

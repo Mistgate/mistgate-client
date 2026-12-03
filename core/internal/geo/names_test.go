@@ -67,22 +67,22 @@ func TestDecideNameTable(t *testing.T) {
 		{"selected", "ru", "yandex.ru", NameDirect, "default"},
 	}
 	for _, test := range tests {
-		route, by := DecideName(test.name, test.mode, test.region, rules)
+		route, by := DecideName(test.name, test.mode, test.region, rules, false)
 		if route != test.route || by != test.by {
 			t.Errorf("DecideName(%q, %s, %q) = %s, %s; want %s, %s", test.name, test.mode, test.region, route, by, test.route, test.by)
 		}
 	}
-	if route, by := DecideName("anything.example", "smart", "ru", nil); route != NameVPN || by != "default" {
+	if route, by := DecideName("anything.example", "smart", "ru", nil, false); route != NameVPN || by != "default" {
 		t.Errorf("no rules at all: %s, %s", route, by)
 	}
-	if route, by := DecideName("anything.ru", "smart", "ru", nil); route != NameDirect || by != "region" {
+	if route, by := DecideName("anything.ru", "smart", "ru", nil, false); route != NameDirect || by != "region" {
 		t.Errorf("region without rules: %s, %s", route, by)
 	}
 }
 
 func TestByNameDoesNotAllocateForRegionAndEmptySets(t *testing.T) {
 	rules := nameStore(t).ActiveSiteRules()
-	if allocs := testing.AllocsPerRun(100, func() { _, _ = DecideName("www.example.com", "smart", "ru", rules) }); allocs != 0 {
+	if allocs := testing.AllocsPerRun(100, func() { _, _ = DecideName("www.example.com", "smart", "ru", rules, false) }); allocs != 0 {
 		t.Fatalf("DecideName allocates %v times for a lower-case name", allocs)
 	}
 }
@@ -193,7 +193,7 @@ func TestPanelAdListBlocksInEveryModeAndIsLetGo(t *testing.T) {
 		{"smart", "ads.example", NameBlock, "rules"},
 	}
 	for _, test := range tests {
-		if route, by := DecideName(test.name, test.mode, "", rules); route != test.route || by != test.by {
+		if route, by := DecideName(test.name, test.mode, "", rules, false); route != test.route || by != test.by {
 			t.Errorf("DecideName(%q, %s) = %s, %s; want %s, %s", test.name, test.mode, route, by, test.route, test.by)
 		}
 	}
@@ -356,8 +356,24 @@ func TestBypassRules(t *testing.T) {
 		}
 	}
 	// today's callers read a bypass name as one without a rule
-	if route, by := DecideName("slow.example", "smart", "", active); route != NameVPN || by != byDefault {
+	if route, by := DecideName("slow.example", "smart", "", active, false); route != NameVPN || by != byDefault {
 		t.Errorf("DecideName = %s, %s", route, by)
+	}
+	// with the bypass in force, smart sends a bypass name direct, and routes.check names the rule
+	if route, by := DecideName("slow.example", "smart", "", active, true); route != NameDirect || by != byRules {
+		t.Errorf("DecideName with the bypass = %s, %s", route, by)
+	}
+	if route, _ := DecideName("vpn.example", "smart", "", active, true); route != NameVPN {
+		t.Errorf("a VPN site with the bypass = %s", route)
+	}
+	for name, want := range map[string]Check{
+		"a.slow.example":  {"direct", "site", "slow.example", "vpn", "always"},
+		"a.video.example": {"direct", "collection", "service:video", "vpn", "always"},
+		"both.example":    {"direct", "site", "both.example", "vpn", "never"},
+	} {
+		if got := store.CheckName("smart", "", name, false, true); got != want {
+			t.Errorf("CheckName(smart, %s) = %+v; want %+v", name, got, want)
+		}
 	}
 	for _, test := range []struct {
 		mode, name string

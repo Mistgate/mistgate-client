@@ -66,6 +66,9 @@ type Real struct {
 	gatewayInterfaces    map[winipcfg.LUID]struct{}
 	panelSplit           atomic.Pointer[[]profile.DNSSplit] // the panel's regional resolvers of the profile last started
 
+	// bypassOn: the run has the bypass on (its bridge has a ladder). Read by every flow's routing, like autoRegion.
+	bypassOn atomic.Bool
+
 	// AllowDest, when set before the first connect, vets the addresses a name resolves to inside DialVPN.
 	AllowDest func(netip.Addr) bool
 }
@@ -332,7 +335,11 @@ func (r *Real) routeDirectNames(address netip.Addr, name string, remembered []st
 			}
 		}
 	}
-	return directByRulesNames(address, name, remembered, configured.RouteMode, region, rules)
+	if directByRulesNames(address, name, remembered, configured.RouteMode, region, rules) {
+		return true
+	}
+	// with the bypass on, a name of the bypass selection goes direct in smart too (in selected every unlisted name does)
+	return configured.RouteMode == "smart" && name != "" && r.bypassOn.Load() && directAddressAllowed(address) && rules.ByName("smart", name) == geo.RuleBypass
 }
 
 // nameRoute is the bridge's view of a host name: blocked, or the regional resolver its DNS question goes to (zero: the
@@ -345,7 +352,7 @@ func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {
 	}
 	region := r.routeRegion(configured)
 	// In "all" DecideName only blocks (the panel's ad list); nothing else applies there.
-	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules); route {
+	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules, r.bypassOn.Load()); route {
 	case geo.NameBlock:
 		return true, netip.AddrPort{}
 	case geo.NameDirect:
@@ -372,8 +379,7 @@ func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.A
 // CheckSite is routes.check: where the forwarder would send a site now, by the code the flows use.
 func (r *Real) CheckSite(configured settings.Settings, name string) geo.Check {
 	region := r.routeRegion(configured)
-	// no flow gets a bypass strategy yet, so the answer says "never" until the bridge does it
-	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid(), false)
+	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid(), r.bypassOn.Load())
 }
 
 func (r *Real) Routes(configured settings.Settings) geo.Routes {
