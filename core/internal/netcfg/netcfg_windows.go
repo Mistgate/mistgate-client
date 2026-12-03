@@ -613,3 +613,30 @@ func (d *sessionDevice) Close() error {
 }
 
 func (d *sessionDevice) BatchSize() int { return 1 }
+
+// PhysicalDNS4 is the IPv4 DNS servers of the interface PhysicalInterfaceIndex4 names (the provider's, from DHCP as a
+// rule); none when there is no such interface.
+func PhysicalDNS4() []netip.Addr {
+	index, err := PhysicalInterfaceIndex4()
+	if err != nil || index == 0 {
+		return nil
+	}
+	adapters, err := winipcfg.GetAdaptersAddresses(windows.AF_INET, winipcfg.GAAFlagDefault)
+	if err != nil {
+		return nil
+	}
+	for _, adapter := range adapters {
+		if adapter.IfIndex != index {
+			continue
+		}
+		dns, _ := adapter.LUID.DNS()
+		var out []netip.Addr
+		for _, server := range dns {
+			if server = server.Unmap(); server.Is4() {
+				out = append(out, server)
+			}
+		}
+		return out
+	}
+	return nil
+}
