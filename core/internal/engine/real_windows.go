@@ -29,6 +29,7 @@ import (
 	coreerrs "github.com/apernet/hysteria/core/v2/errors"
 	"github.com/apernet/hysteria/extras/v2/obfs"
 	"github.com/apernet/hysteria/extras/v2/transport/udphop"
+	"github.com/mistgate/mistgate-bypass/flow"
 	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/firewall"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
@@ -69,6 +70,12 @@ type Real struct {
 	// bypassOn: the run has the bypass on (its bridge has a ladder). Read by every flow's routing, like autoRegion.
 	bypassOn atomic.Bool
 
+	// BypassMemory, when set before the first connect, is the file of what the bypass ladder learns; "": RAM only.
+	BypassMemory  string
+	bypassMemOnce sync.Once
+	bypassMem     *flow.Memory
+	bypassWake    chan struct{} // a sign that the network may have changed, for the run of the bypass
+
 	// AllowDest, when set before the first connect, vets the addresses a name resolves to inside DialVPN.
 	AllowDest func(netip.Addr) bool
 }
@@ -87,6 +94,7 @@ type realRun struct {
 	profile profile.Profile // what the tunnel was built from, as the subscriptions gave it (Stale compares it)
 	luid    uint64
 	dns     []netip.Addr
+	bypass  bool // the run of the bypass: no server, nothing to probe
 
 	lastRX      uint64
 	lastTX      uint64
@@ -118,6 +126,7 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 		resolved:          make(map[string]netip.Addr),
 		changed:           make(chan struct{}, 1),
 		interfaceChanges:  make(chan struct{}, 1),
+		bypassWake:        make(chan struct{}, 1),
 		gatewayInterfaces: make(map[winipcfg.LUID]struct{}),
 	}
 	diag.LiveAWG = func() (string, string, time.Duration) {
@@ -216,6 +225,10 @@ func (r *Real) signalChange() {
 	case r.changed <- struct{}{}:
 	default:
 	}
+	select {
+	case r.bypassWake <- struct{}{}:
+	default:
+	}
 }
 
 func (r *Real) debounceInterfaceChanges(quiet time.Duration) {
@@ -266,6 +279,9 @@ func ipv4GatewayInterfaces() (map[winipcfg.LUID]struct{}, error) {
 }
 
 func (r *Real) EffectiveRoute(configured settings.Settings) string {
+	if configured.Mode == "bypass" {
+		return "bypass"
+	}
 	switch configured.RouteMode {
 	case "selected":
 		return "selected"
@@ -283,6 +299,9 @@ func (r *Real) EffectiveRoute(configured settings.Settings) string {
 }
 
 func (r *Real) RoutePath(configured settings.Settings, target Target, activeProtocol string) string {
+	if configured.Mode == "bypass" { // another path: a change of mode is a new attempt
+		return "bypass"
+	}
 	protocol := activeProtocol
 	if protocol == "" || protocol == "auto" {
 		if r.load != nil {
@@ -517,6 +536,9 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	}
 	if err := runCtx.Err(); err != nil {
 		return Info{}, err
+	}
+	if r.settings().Mode == "bypass" {
+		return r.startBypass(runCtx, run, report)
 	}
 
 	if r.load == nil {
@@ -1407,6 +1429,10 @@ func (r *Real) counters() (rx, tx uint64) {
 func (r *Real) Probe(ctx context.Context) error {
 	r.mu.Lock()
 	run := r.current
+	if run != nil && run.bypass && run.tunnel.adapterSnapshot() != nil {
+		r.mu.Unlock()
+		return nil // no tunnel to lose: a new network or a wake-up only tells the run (bypassWake)
+	}
 	if run == nil || !run.probeIP.IsValid() || run.tunnel.adapterSnapshot() == nil {
 		r.mu.Unlock()
 		return errors.New("no active tunnel")
