@@ -585,3 +585,29 @@ func directAddressAllowed(address netip.Addr) bool {
 	return address.IsValid() && !address.IsPrivate() && !address.IsLoopback() && !address.IsLinkLocalUnicast() &&
 		!address.IsLinkLocalMulticast() && !address.IsMulticast() && !address.IsUnspecified()
 }
+
+// tlsHelloEnd is where the TLS records that carry a whole ClientHello end in data, or 0 when data does not start with
+// one: what follows (early data) is the application's and must not be sent again with the ClientHello.
+func tlsHelloEnd(data []byte) int {
+	var handshake []byte
+	for offset := 0; len(data)-offset >= 5; {
+		if data[offset] != 22 || data[offset+1] != 3 {
+			return 0
+		}
+		recordLen := int(data[offset+3])<<8 | int(data[offset+4])
+		if recordLen == 0 || len(data)-offset < 5+recordLen {
+			return 0
+		}
+		handshake = append(handshake, data[offset+5:offset+5+recordLen]...)
+		offset += 5 + recordLen
+		if len(handshake) >= 4 {
+			if handshake[0] != 1 {
+				return 0
+			}
+			if helloLen := int(handshake[1])<<16 | int(handshake[2])<<8 | int(handshake[3]); len(handshake) >= 4+helloLen {
+				return offset
+			}
+		}
+	}
+	return 0
+}

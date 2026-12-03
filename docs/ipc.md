@@ -631,7 +631,8 @@ The `bypass` selection names the sites and services that get a bypass strategy a
 rules saved before it existed read as an empty one. A name in it is read after every other rule: `block`, `direct`
 (an exception: never a strategy) and `vpn` win. `routes.check` answers `bypass`: `always` (in the selection), `auto`
 (a strategy after a plain attempt failed) or `never` (the route is not direct, the name is an exception, or the bypass
-is not in force). No flow gets a strategy yet, so the answer is `never` for now.
+is not in force). While the bypass is in force, `smart` sends a name of the selection direct too (`by` and `rule` then
+name the selection's entry; `vpn` still wins). Nothing turns the bypass on yet, so the answer is `never` for now.
 
 Each selection accepts at most 200 collections and 500 sites. A collection is `geosite:<name>` (lower-case letters,
 digits, `!`, `@`, and `-`, up to 48 characters) or `list:<https URL>` (up to 512 URL characters, HTTPS only, no

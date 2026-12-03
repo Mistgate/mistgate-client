@@ -1,0 +1,129 @@
+//go:build windows
+
+package engine
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"time"
+
+	"github.com/mistgate/mistgate-bypass/flow"
+	"github.com/mistgate/mistgate-client/core/internal/geo"
+)
+
+// bypassFlows is the bypass of a run: the ladder for direct TLS flows, and the QUIC it refuses. nil (the bridge's
+// default) leaves every flow on the path it had before.
+type bypassFlows struct {
+	flows *flow.Flows
+	// never: the name is an exception (the user's direct selection), and its flows are not touched.
+	never func(name string) bool
+	// quicOff: QUIC to the name is refused, so that the browser takes TCP, where the ladder works.
+	quicOff func(name string) bool
+	// fallback: there is a VPN to send a flow to when the ladder finds no way; false in a run with no server.
+	fallback bool
+}
+
+func (b *gvisorBridge) setBypass(l *bypassFlows) { b.bypass.Store(l) }
+
+// openTCP takes a TLS flow the bridge has read the name of, when the bypass is on and the flow goes direct: it opens
+// it through the ladder and starts the copy. false: not such a flow, and the caller dials it as before. hello is all
+// that was read from the application; it holds the ClientHello first.
+func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name string, sniffed []byte, app appVerdict, watching bool) bool {
+	l := b.bypass.Load()
+	if l == nil || app != appNone || target.Port() != 443 || name == "" || l.never != nil && l.never(name) {
+		return false
+	}
+	end := tlsHelloEnd(sniffed)
+	if end == 0 {
+		return false
+	}
+	if _, route := selectOutbound(target, name, nil, b.shouldDirect, app, b.vpn, b.direct); route != geo.ViaDirect {
+		return false
+	}
+	result, err := l.flows.Open(b.ctx, name, sniffed[:end], func(ctx context.Context) (*net.TCPConn, error) {
+		conn, err := b.direct.DialTCP(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		tcp, ok := conn.(*net.TCPConn)
+		if !ok { // not a socket a strategy can be applied to
+			_ = conn.Close()
+			return nil, errors.ErrUnsupported
+		}
+		return tcp, nil
+	})
+	now := time.Now()
+	var remote net.Conn
+	var watch *flowWatch
+	switch {
+	case err == nil:
+		remote = result.Conn
+		if watching && result.Silent {
+			watch = &flowWatch{track: b.track, route: geo.ViaDirect, name: name}
+		} else if watching {
+			b.track.OK(geo.ViaDirect, name, now)
+		}
+		if len(result.First) > 0 {
+			if _, err := local.Write(result.First); err != nil {
+				_ = local.Close()
+				_ = remote.Close()
+				return true
+			}
+		}
+		sniffed = sniffed[end:] // the application's bytes after the ClientHello, which the ladder held back
+	case l.fallback && (errors.Is(err, flow.ErrNoWay) || errors.Is(err, flow.ErrUnreachable)):
+		if watching {
+			b.track.Fail(geo.ViaDirect, name, now)
+		}
+		if remote, err = b.vpn.DialTCP(b.ctx, target); err != nil {
+			if watching && b.ctx.Err() == nil {
+				b.track.Fail(geo.ViaVPN, name, now)
+			}
+			_ = local.Close()
+			return true
+		}
+		if watching {
+			watch = &flowWatch{track: b.track, route: geo.ViaVPN, name: name}
+		}
+	default:
+		if watching && b.ctx.Err() == nil {
+			b.track.Fail(geo.ViaDirect, name, now)
+		}
+		_ = local.Close()
+		return true
+	}
+	for len(sniffed) > 0 {
+		n, err := remote.Write(sniffed)
+		sniffed = sniffed[n:]
+		if err != nil || n == 0 {
+			_ = local.Close()
+			_ = remote.Close()
+			return true
+		}
+	}
+	if !b.startForward(func() { proxyTCP(local, remote, watch) }) {
+		_ = local.Close()
+		_ = remote.Close()
+	}
+	return true
+}
+
+// refusesQUIC says whether a new UDP flow to port 443 is QUIC the bypass turns away: a name the resolver gave its
+// address has its QUIC off and goes direct. It runs on the packet pump, so it only reads memory.
+func (b *gvisorBridge) refusesQUIC(target netip.AddrPort, app appVerdict) bool {
+	l := b.bypass.Load()
+	if l == nil || l.quicOff == nil || target.Port() != 443 || app != appNone {
+		return false
+	}
+	for _, name := range b.dns.lookupNames(target.Addr()) {
+		if !l.quicOff(name) || l.never != nil && l.never(name) {
+			continue
+		}
+		if _, route := selectOutbound(target, name, nil, b.shouldDirect, app, b.vpn, b.direct); route == geo.ViaDirect {
+			return true
+		}
+	}
+	return false
+}

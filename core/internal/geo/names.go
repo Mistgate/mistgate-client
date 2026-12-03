@@ -42,7 +42,8 @@ func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 	if mode == "selected" && r.VPN.Len() != 0 && r.VPN.Match(name) {
 		return RuleVPN
 	}
-	if r.Bypass.Len() != 0 && r.Bypass.Match(name) {
+	// The VPN selection wins over the bypass even in smart, which does not read it otherwise.
+	if r.Bypass.Len() != 0 && r.Bypass.Match(name) && !(r.VPN.Len() != 0 && r.VPN.Match(name)) {
 		return RuleBypass
 	}
 	return NoRule
@@ -62,7 +63,8 @@ const (
 
 // DecideName is what the forwarder decides for a host name alone, without an address. In smart mode "vpn by default"
 // only means that no name rule applies: the address of the flow still decides there.
-func DecideName(name, mode, region string, rules *SiteRules) (route, by string) {
+// bypass: the bypass is in force for direct flows; a name of the bypass selection then goes direct in smart.
+func DecideName(name, mode, region string, rules *SiteRules, bypass bool) (route, by string) {
 	verdict := rules.ByName(mode, name)
 	if verdict == RuleBlock {
 		return NameBlock, byRules
@@ -75,6 +77,10 @@ func DecideName(name, mode, region string, rules *SiteRules) (route, by string) 
 		return NameDirect, byRules
 	case RuleVPN:
 		return NameVPN, byRules
+	case RuleBypass:
+		if bypass && mode == "smart" {
+			return NameDirect, byRules
+		}
 	}
 	if mode == "selected" {
 		return NameDirect, byDefault
@@ -132,7 +138,7 @@ type Check struct {
 // bypass that the bypass is in force for direct flows.
 func (s *Store) CheckName(mode, region, name string, resolver, bypass bool) Check {
 	rules := s.ActiveSiteRules()
-	route, by := DecideName(name, mode, region, rules)
+	route, by := DecideName(name, mode, region, rules, bypass)
 	check := Check{Route: route, By: by, DNS: NameVPN, Bypass: "never"}
 	if bypass && route == NameDirect && rules != nil && !rules.Direct.Match(name) {
 		check.Bypass = "auto"
@@ -162,6 +168,18 @@ func (s *Store) matching(route, name string) (by, rule string) {
 	case NameVPN:
 		selection = rules.VPN
 	}
+	if by, rule := matchingIn(s, selection, name); by != "" {
+		return by, rule
+	}
+	if route == NameDirect { // the direct selection did not have it: a name of the bypass selection (smart)
+		if by, rule := matchingIn(s, rules.Bypass, name); by != "" {
+			return by, rule
+		}
+	}
+	return "site", "" // the lists changed between the decision and this look
+}
+
+func matchingIn(s *Store, selection Selection, name string) (by, rule string) {
 	for _, site := range selection.Sites {
 		if name == site || strings.HasSuffix(name, "."+site) {
 			return "site", site
@@ -172,5 +190,5 @@ func (s *Store) matching(route, name string) (by, rule string) {
 			return "collection", collection
 		}
 	}
-	return "site", "" // the lists changed between the decision and this look
+	return "", ""
 }
