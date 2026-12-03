@@ -277,6 +277,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		fmt.Fprintln(os.Stderr, "cannot open geo cache:", err)
 		return err
 	}
+	geoStore.SetServices(engine.ServiceDomains) // "service:<id>" in the rules: the services of the bypass set
 	slog.SetDefault(logger.With("src", "engine"))
 	var eng engine.Engine
 	var routeState session.RouteState
@@ -311,6 +312,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		real := engine.NewReal(store.Profiles, settingsStore.Get, geoStore, verify)
 		eng = real
 		real.AllowDest = proxy.AllowedAddr
+		real.BypassMemory = filepath.Join(dataDir, "bypass-memory.json")
 		dialVPN = real.DialVPN
 		homeAddr = real.HomeAddr
 		routeState.Effective = real.EffectiveRoute

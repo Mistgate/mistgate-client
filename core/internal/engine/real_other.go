@@ -15,8 +15,9 @@ import (
 )
 
 type Real struct {
-	geo       *geo.Store
-	AllowDest func(netip.Addr) bool
+	geo          *geo.Store
+	AllowDest    func(netip.Addr) bool
+	BypassMemory string
 }
 
 func NewReal(_ func() ([]profile.Profile, error), _ func() settings.Settings, geoStore *geo.Store, _ ...string) *Real {
