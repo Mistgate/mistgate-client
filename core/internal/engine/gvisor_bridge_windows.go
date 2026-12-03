@@ -491,10 +491,10 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	// This runs on the packet pump (readTun), which must never wait: finding the owner of the socket may wait for a
 	// table snapshot, and the outbound's ListenUDP may redial a dead QUIC session for seconds. So the endpoint is made
 	// first (the flow's next packets queue on it instead of starting new requests) and the rest runs on the flow's goroutine.
-	app, ready := b.appQuick(true, src, target)
-	if ready && b.refusesQUIC(target, app) {
+	if b.refusesQUIC(target) {
 		return false
 	}
+	app, ready := b.appQuick(true, src, target)
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {

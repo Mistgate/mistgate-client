@@ -207,26 +207,22 @@ func TestOpenTCPWithoutFallbackClosesTheFlow(t *testing.T) {
 }
 
 func TestRefusesQUIC(t *testing.T) {
-	direct, vpn := &loopOutbound{}, &loopOutbound{}
-	b := bypassBridge(t, direct, vpn, true)
+	b := bypassBridge(t, &loopOutbound{}, &loopOutbound{}, true)
 	address := bypassTarget.Addr()
 	b.dns.rememberAddressAt(address, "video.example", time.Minute, time.Now())
 	quic := netip.AddrPortFrom(address, 443)
-	if b.refusesQUIC(quic, appNone) {
+	if b.refusesQUIC(quic) {
 		t.Fatal("refused without the bypass")
 	}
 	b.setBypass(&bypassFlows{flows: quickFlows(), quicOff: func(name string) bool { return name == "video.example" }})
-	if !b.refusesQUIC(quic, appNone) {
+	if !b.refusesQUIC(quic) {
 		t.Fatal("QUIC to a name with QUIC off was let through")
 	}
-	if b.refusesQUIC(netip.AddrPortFrom(address, 8443), appNone) || b.refusesQUIC(quic, appVPN) || b.refusesQUIC(netip.MustParseAddrPort("93.184.215.15:443"), appNone) {
+	if b.refusesQUIC(netip.AddrPortFrom(address, 8443)) || b.refusesQUIC(netip.MustParseAddrPort("93.184.215.15:443")) {
 		t.Fatal("refused another flow")
 	}
-	if bypassBridge(t, direct, vpn, false).refusesQUIC(quic, appNone) {
-		t.Fatal("refused QUIC that goes through the VPN")
-	}
 	b.setBypass(&bypassFlows{flows: quickFlows(), quicOff: func(string) bool { return true }, never: func(string) bool { return true }})
-	if b.refusesQUIC(quic, appNone) {
+	if b.refusesQUIC(quic) {
 		t.Fatal("refused QUIC to an exception")
 	}
 }
