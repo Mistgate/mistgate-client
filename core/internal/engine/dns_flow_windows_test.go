@@ -97,7 +97,7 @@ func newDNSRigWith(t *testing.T, names func(string) (bool, netip.AddrPort), doh 
 			rig.asked.Add(1)
 			return names(name)
 		},
-		direct: rig.out, down: new(atomic.Int64), doh: doh, bypass: bypass,
+		direct: rig.out, down: new(atomic.Int64), doh: doh, bypass: func() *bypassDNS { return bypass },
 	}
 	rig.flow.lastActivity.Store(time.Now().UnixNano())
 	done := make(chan struct{})

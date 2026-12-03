@@ -48,7 +48,7 @@ func (m *Manager) endLive(state *actorState) {
 
 // autoOwn: the connection is Auto's own pick, on a network the memory knows, and not on the path for allowlists.
 func (m *Manager) autoOwn(state *actorState) bool {
-	return state.status.State == "connected" && state.liveNet != "" && isAuto(state.userServer) && isAuto(state.target.Server) &&
+	return state.status.State == "connected" && state.liveNet != "" && state.status.Route != "bypass" && isAuto(state.userServer) && isAuto(state.target.Server) &&
 		!state.status.WhitelistByRule && state.status.Purpose != profile.PurposeWhitelist
 }
 
@@ -488,6 +488,9 @@ func (m *Manager) noteDeath(state *actorState) {
 	path, now := state.status.ServerID, m.auto.now()
 	if now.Sub(state.liveSince) >= shortLife {
 		state.shortDeath = ""
+		return
+	}
+	if path == "" { // the bypass: no path to set aside
 		return
 	}
 	if state.shortDeath != path {

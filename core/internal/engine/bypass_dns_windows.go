@@ -205,13 +205,21 @@ func askUDP(ctx context.Context, server netip.AddrPort, query []byte) []byte {
 	}
 }
 
-// noTunnelOutbound stands for the VPN in a run with no server: DNS (UDP and TCP port 53) is answered by the chain,
-// anything else has nowhere to go.
-type noTunnelOutbound struct{ chain *dnsChain }
+// noTunnelOutbound stands for the VPN in a run with no server: DNS (UDP and TCP port 53) is answered by the chain.
+// Other TCP the bridge would send to a VPN (private addresses beyond the gateway, IPv6: its probe finds out whether
+// the machine has IPv6) goes direct when direct is set, else nowhere.
+// ponytail: UDP to such addresses has nowhere to go; a flow that also writes direct would carry it.
+type noTunnelOutbound struct {
+	chain  *dnsChain
+	direct outbound
+}
 
 func (o noTunnelOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
 	if target.Port() != 53 {
-		return nil, ErrNoTunnel
+		if o.direct == nil {
+			return nil, ErrNoTunnel
+		}
+		return o.direct.DialTCP(ctx, target)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

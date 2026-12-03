@@ -28,14 +28,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	// the country of the set: the route settings' region, else the one the public address is in, found before the
 	// adapter takes the machine's DNS
 	r.setAutoRegion("")
-	if autoRoute(configured.RouteRegion) {
-		r.setAutoRegion("none")
-		if public, err := publicAddress(ctx); err == nil && r.geo != nil {
-			if detected := r.geo.Detect(public, []string{"ru", "by", "kz", "cn", "ir", "tr"}); detected != "" {
-				r.setAutoRegion(detected)
-			}
-		}
-	}
+	r.bypassRegion(ctx)
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
@@ -81,6 +74,9 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	set := bypassSet()
 	chain := newDNSChain(ctx)
 	mem := r.bypassMemory()
+	// the network before the first flow: the memory is the service's, and still on the last run's network
+	network := bypassNetwork{}
+	network.set(mem, true)
 	flows := flow.New(flow.Config{
 		Memory:     mem,
 		Country:    country,
@@ -105,14 +101,15 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	}
 	direct := func(netip.Addr, string, []string) bool { return true }
 	// no tracker: it learns which names to send through the VPN, and there is none
-	if err := run.tunnel.createBridge(ctx, adapter.Device(), mtu, noTunnelOutbound{chain: chain}, directOutbound{}, direct, hasSiteRules, nil, names, apps, nil); err != nil {
+	if err := run.tunnel.createBridge(ctx, adapter.Device(), mtu, noTunnelOutbound{chain: chain, direct: directOutbound{}}, directOutbound{}, direct, hasSiteRules, nil, names, apps, nil); err != nil {
 		chain.close()
 		if ctx.Err() != nil {
 			return Info{}, ctx.Err()
 		}
 		return Info{}, failure("tunnel_failed", "bypass: bridge")
 	}
-	// ponytail: the first flows of the bridge may come before these two and go plain; a constructor argument closes it
+	// ponytail: a TLS flow in the microseconds before this goes plain (DNS flows read it at each question); a
+	// constructor argument closes that
 	run.tunnel.setBypass(
 		&bypassDNS{always: func(name string) bool {
 			_, known := set.Match(name)
@@ -133,7 +130,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	}
 	run.bypass = true
 	r.mu.Unlock()
-	go r.keepBypass(ctx, mem, chain)
+	go r.keepBypass(ctx, mem, chain, network)
 	return Info{Route: "bypass"}, nil
 }
 
@@ -156,9 +153,53 @@ func (r *Real) ownBypassSite(name string) bool {
 	return false
 }
 
-// keepBypass lives with the run: it tells the memory which network this is at the start and at every sign of a change,
-// writes it once a minute and at the end, and closes the chain's resolvers.
-func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain) {
+// bypassRegion finds the country of the set when the route settings leave it to the public address. It asks the
+// network: never on the packet path.
+func (r *Real) bypassRegion(ctx context.Context) {
+	if !autoRoute(r.settings().RouteRegion) {
+		return
+	}
+	region := "none"
+	if public, err := publicAddress(ctx); err == nil && r.geo != nil {
+		if detected := r.geo.Detect(public, []string{"ru", "by", "kz", "cn", "ir", "tr"}); detected != "" {
+			region = detected
+		}
+	}
+	if ctx.Err() == nil {
+		r.setAutoRegion(region)
+	}
+}
+
+// bypassForget is how often the same network is told again: that is when the memory forgets the names it found down.
+// The manager's health probes wake the run too, and must not wipe them every time.
+const bypassForget = 10 * time.Minute
+
+// bypassNetwork is what the memory was last told.
+type bypassNetwork struct {
+	key string
+	at  time.Time
+}
+
+// set tells the memory the network now, if it is another one or bypassForget has passed (or always); it says whether
+// the network is another one.
+// ponytail: the key is the gateway's address and the interface's kind (diag.NetworkKey); two networks of one kind with
+// the same gateway address share what was learnt.
+func (n *bypassNetwork) set(mem *flow.Memory, always bool) (changed bool) {
+	salt := mem.Salt()
+	key, _ := diag.NetworkKey(salt[:])
+	changed = key != n.key
+	if !changed && !always && time.Since(n.at) < bypassForget {
+		return false
+	}
+	n.key, n.at = key, time.Now()
+	mem.SetNetwork(key) // "": no network, nothing is learnt
+	return changed
+}
+
+// keepBypass lives with the run: at every sign of a change it tells the memory the network and, on a new one, finds the
+// country again; it writes the memory once a minute and at the end, and closes the chain's resolvers.
+// ponytail: nothing waits for the last Save when the service stops; at most a minute of learning is lost.
+func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain, network bypassNetwork) {
 	save := time.NewTicker(time.Minute)
 	defer save.Stop()
 	defer chain.close()
@@ -167,18 +208,14 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			slog.Warn("bypass: memory not saved: " + err.Error())
 		}
 	}()
-	network := func() {
-		salt := mem.Salt()
-		key, _ := diag.NetworkKey(salt[:])
-		mem.SetNetwork(key) // "": no network, nothing is learnt
-	}
-	network()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-r.bypassWake:
-			network()
+			if network.set(mem, false) {
+				r.bypassRegion(ctx)
+			}
 		case <-save.C:
 			_ = mem.Save()
 		}
