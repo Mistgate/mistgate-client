@@ -111,17 +111,16 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 }
 
 // refusesQUIC says whether a new UDP flow to port 443 is QUIC the bypass turns away: a name the resolver gave its
-// address has its QUIC off and goes direct. It runs on the packet pump, so it only reads memory.
-func (b *gvisorBridge) refusesQUIC(target netip.AddrPort, app appVerdict) bool {
+// address has its QUIC off and is no exception. It runs on the packet pump, before the program is known, so it only
+// reads memory and asks neither the route nor the program: a refused flow costs no more than the browser's fallback
+// to TCP, even when that TCP goes through the VPN or by a program's rule.
+func (b *gvisorBridge) refusesQUIC(target netip.AddrPort) bool {
 	l := b.bypass.Load()
-	if l == nil || l.quicOff == nil || target.Port() != 443 || app != appNone {
+	if l == nil || l.quicOff == nil || target.Port() != 443 {
 		return false
 	}
 	for _, name := range b.dns.lookupNames(target.Addr()) {
-		if !l.quicOff(name) || l.never != nil && l.never(name) {
-			continue
-		}
-		if _, route := selectOutbound(target, name, nil, b.shouldDirect, app, b.vpn, b.direct); route == geo.ViaDirect {
+		if l.quicOff(name) && (l.never == nil || !l.never(name)) {
 			return true
 		}
 	}

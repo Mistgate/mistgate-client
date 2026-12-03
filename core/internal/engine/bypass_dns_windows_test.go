@@ -61,31 +61,71 @@ func TestStubAnswer(t *testing.T) {
 	}
 }
 
+// withRcode is an answer with its RCODE and TC set as given.
+func withRcode(answer []byte, rcode byte, truncated bool) []byte {
+	answer = append([]byte(nil), answer...)
+	answer[3] = answer[3]&0xf0 | rcode
+	if truncated {
+		answer[2] |= 0x02
+	}
+	return answer
+}
+
 func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	query := dnsQuery(t, 7, "example.com", dnsmessage.TypeA, dnsmessage.ClassINET)
-	dead := &fakeStep{answer: func([]byte) []byte { return nil }}
+	good := func(q []byte) []byte { return dnsAnswerA(t, q, "93.184.215.14") }
+	failing := &fakeStep{answer: func(q []byte) []byte { return withRcode(good(q), 2, false) }}  // SERVFAIL
+	truncated := &fakeStep{answer: func(q []byte) []byte { return withRcode(good(q), 0, true) }} // TC
 	stub := &fakeStep{answer: func(q []byte) []byte { return dnsAnswerA(t, q, "0.0.0.0") }}
-	good := &fakeStep{answer: func(q []byte) []byte { return dnsAnswerA(t, q, "93.184.215.14") }}
-	chain := &dnsChain{steps: []dnsStep{dead, stub, good}}
-	if answer := chain.exchange(context.Background(), query); answer == nil || stubAnswer(answer) {
+	doh := &fakeStep{answer: good}
+	chain := &dnsChain{steps: []dnsStep{failing, truncated, stub, doh}, sticky: 4}
+	if answer := chain.exchange(context.Background(), query); gradeAnswer(answer) != dnsGood {
 		t.Fatalf("answer = %v", answer)
 	}
-	if dead.calls.Load() != 1 || stub.calls.Load() != 1 || good.calls.Load() != 1 {
-		t.Fatalf("first: %d %d %d", dead.calls.Load(), stub.calls.Load(), good.calls.Load())
+	if failing.calls.Load() != 1 || truncated.calls.Load() != 1 || stub.calls.Load() != 1 || doh.calls.Load() != 1 {
+		t.Fatal("not every step was asked in order")
 	}
-	// the step that answered is asked first now
+	// a sticky step that answered is asked first now
 	_ = chain.exchange(context.Background(), query)
-	if dead.calls.Load() != 1 || good.calls.Load() != 2 {
-		t.Fatalf("second: %d %d", dead.calls.Load(), good.calls.Load())
+	if failing.calls.Load() != 1 || doh.calls.Load() != 2 {
+		t.Fatalf("second: %d %d", failing.calls.Load(), doh.calls.Load())
 	}
 	// and only for a while
 	chain.until = time.Now().Add(-time.Second)
 	_ = chain.exchange(context.Background(), query)
-	if dead.calls.Load() != 2 {
-		t.Fatalf("after the stick: %d", dead.calls.Load())
+	if failing.calls.Load() != 2 {
+		t.Fatalf("after the stick: %d", failing.calls.Load())
 	}
-	if (&dnsChain{steps: []dnsStep{dead, stub}}).exchange(context.Background(), query) != nil {
-		t.Fatal("no real answer, yet one came back")
+	// a step past the sticky ones does not stick
+	chain = &dnsChain{steps: []dnsStep{failing, doh}, sticky: 1}
+	_ = chain.exchange(context.Background(), query)
+	if !chain.until.IsZero() {
+		t.Fatal("a plain UDP step stuck")
+	}
+
+	// nothing good: the best seen comes back, a stub over NXDOMAIN (a local name the physical resolver knows)
+	noName := &fakeStep{answer: func(q []byte) []byte { return withRcode(good(q), 3, false) }}
+	if answer := (&dnsChain{steps: []dnsStep{noName, stub, failing}}).exchange(context.Background(), query); gradeAnswer(answer) != dnsStub {
+		t.Fatalf("best = %v", answer)
+	}
+	if answer := (&dnsChain{steps: []dnsStep{failing, noName}}).exchange(context.Background(), query); gradeAnswer(answer) != dnsNoName {
+		t.Fatalf("NXDOMAIN = %v", answer)
+	}
+	if (&dnsChain{steps: []dnsStep{failing, truncated}}).exchange(context.Background(), query) != nil {
+		t.Fatal("failures came back as an answer")
+	}
+
+	// full slots: no step is asked
+	full := &dnsChain{steps: []dnsStep{doh}, slots: make(chan struct{}, 1)}
+	full.slots <- struct{}{}
+	before := doh.calls.Load()
+	if full.exchange(context.Background(), query) != nil || doh.calls.Load() != before {
+		t.Fatal("a question past the slots was asked")
+	}
+	// and the program gets SERVFAIL with its id and question
+	reply := full.answer(context.Background(), append([]byte(nil), query...))
+	if len(reply) != len(query) || reply[0] != 0 || reply[1] != 7 || reply[3]&0x0f != 2 || reply[2]&0x80 == 0 || !bytes.Equal(reply[12:], query[12:]) {
+		t.Fatalf("SERVFAIL = %v", reply)
 	}
 }
 
