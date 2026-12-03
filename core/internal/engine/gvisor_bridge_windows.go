@@ -67,6 +67,9 @@ type gvisorBridge struct {
 	// server without IPv6). Asked once when the tunnel comes up. Names that go through the VPN then get no IPv6
 	// addresses and IPv6 connections are refused at once, so every app uses IPv4 instead of waiting on a dead path.
 	noVPN6 atomic.Bool
+	// bypassDNS is set in a run with no server (nil in the VPN modes, which it leaves as they are); flows of port 53
+	// read it when they start.
+	bypassDNS atomic.Pointer[bypassDNS]
 
 	mu     sync.Mutex
 	closed bool
@@ -521,6 +524,7 @@ func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.
 	}
 	if target.Port() == 53 {
 		flow.names, flow.direct, flow.down, flow.noVPN6, flow.doh = b.names, b.direct, &b.dnsDown, b.noVPN6.Load, b.doh
+		flow.bypass = b.bypassDNS.Load()
 	}
 	flow.lastActivity.Store(time.Now().UnixNano())
 	b.mu.Lock()
@@ -562,6 +566,7 @@ type udpFlow struct {
 	down   *atomic.Int64
 	noVPN6 func() bool  // port 53 only: the VPN carries no IPv6
 	doh    *dohResolver // port 53 only; nil: questions for the VPN stay plain
+	bypass *bypassDNS   // port 53 only; nil outside a run with no server
 
 	sendMu  sync.Mutex // the VPN flow takes one writer at a time (Hysteria2 reuses one send buffer)
 	mu      sync.Mutex // guards the fields below; never held across a send
@@ -598,6 +603,12 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 	}
 	if block {
 		_, _ = f.local.Write(blockedAnswer(payload, end))
+		return true
+	}
+	// A name the bypass works on gets no HTTPS record: without ECH and the h3 hint the browser sends the real name over
+	// TCP, which is what the strategies and their memory go by.
+	if f.bypass != nil && payload[end-4] == 0 && payload[end-3] == dnsTypeHTTPS && f.bypass.always != nil && f.bypass.always(name) {
+		_, _ = f.local.Write(noData(payload, end))
 		return true
 	}
 	// A name that goes through a VPN without IPv6 gets no IPv6 addresses (see noVPN6).
@@ -757,6 +768,12 @@ func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
 		ask := f.pending[id]
 		f.mu.Unlock()
 		if ask == nil || len(payload) < ask.end || !bytes.Equal(payload[12:ask.end], ask.payload[12:ask.end]) || !f.settle(id, ask) {
+			continue
+		}
+		// With no server the provider's resolver is the one that blocks: a stub address is no answer, and the question
+		// goes to the chain at once (no wait, and the resolver does not rest: the next name may be fine).
+		if f.bypass != nil && stubAnswer(payload) {
+			_ = f.send(ask.payload)
 			continue
 		}
 		if f.dns != nil {
