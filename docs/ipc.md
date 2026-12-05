@@ -635,7 +635,7 @@ rules saved before it existed read as an empty one. A name in it is read after e
 is not in force). While the bypass is in force, `smart` sends a name of the selection direct too (`by` and `rule` then
 name the selection's entry; `vpn` still wins). The bypass of `vpn` (`bypass_direct`) is not in force yet, so the answer is `never` there for now. With `mode` `bypass`,
 `routes.check` answers for that mode, whatever the route settings say: `route` is `direct` (`block` for a name of the
-block list), `dns` is `direct`, the rules read as in `smart`, and `by` is `mode` for a name no rule names.
+block list), `dns` is `direct` (`vpn` for a blocked name, which the service answers itself, as in the other modes), the rules read as in `smart`, and `by` is `mode` for a name no rule names.
 
 Each selection accepts at most 200 collections and 500 sites. A collection is `geosite:<name>` (lower-case letters,
 digits, `!`, `@`, and `-`, up to 48 characters) or `list:<https URL>` (up to 512 URL characters, HTTPS only, no
