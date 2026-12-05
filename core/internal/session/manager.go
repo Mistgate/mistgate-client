@@ -690,7 +690,7 @@ func (m *Manager) run() {
 							state.status.SinceUnix = time.Now().Unix()
 						}
 						state.status.Error = code
-						if !state.bootConnect {
+						if !state.bootConnect && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
 							failedServer := request.info.ServerID
 							if failedServer == "" {
 								failedServer = state.target.Server
@@ -1219,7 +1219,8 @@ func (m *Manager) settingsChanged(state *actorState) {
 	}
 	routeSettingsChanged := state.routeSettings.RouteMode != configured.RouteMode || state.routeSettings.RouteRegion != configured.RouteRegion
 	// The adapter takes its DNS and MTU when it is configured, so a new value needs a new attempt, held like a path change.
-	adapterChanged := state.routeSettings.DNS != configured.DNS || state.routeSettings.MTU != configured.MTU
+	// The bypass takes no DNS of the person's: its questions go to the chain of resolvers.
+	adapterChanged := state.routeSettings.DNS != configured.DNS && configured.Mode != "bypass" || state.routeSettings.MTU != configured.MTU
 	switch state.status.State {
 	case "connected":
 		path := m.routePath(configured, state.target, state.status.Protocol)
@@ -1286,12 +1287,13 @@ func (m *Manager) settingsChanged(state *actorState) {
 
 func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings) {
 	target := state.target
-	target.Hold = true
+	hold := configured.Mode != "bypass" // the bypass never holds the network: there is no tunnel to leak around
+	target.Hold = hold
 	wasConnected := state.status.State == "connected"
 	wasHeld := state.holdReconnect
-	state.holdReconnect = true
+	state.holdReconnect = hold
 	state.routeSettings = configured
-	if m.engine != nil && (wasConnected || !wasHeld) {
+	if m.engine != nil && hold && (wasConnected || !wasHeld) {
 		m.engine.Hold()
 	}
 	if state.runCancel != nil {

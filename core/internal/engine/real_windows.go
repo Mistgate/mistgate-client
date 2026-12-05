@@ -29,6 +29,7 @@ import (
 	coreerrs "github.com/apernet/hysteria/core/v2/errors"
 	"github.com/apernet/hysteria/extras/v2/obfs"
 	"github.com/apernet/hysteria/extras/v2/transport/udphop"
+	"github.com/mistgate/mistgate-bypass/flow"
 	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/firewall"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
@@ -66,6 +67,15 @@ type Real struct {
 	gatewayInterfaces    map[winipcfg.LUID]struct{}
 	panelSplit           atomic.Pointer[[]profile.DNSSplit] // the panel's regional resolvers of the profile last started
 
+	// bypassOn: the run has the bypass on (its bridge has a ladder). Read by every flow's routing, like autoRegion.
+	bypassOn atomic.Bool
+
+	// BypassMemory, when set before the first connect, is the file of what the bypass ladder learns; "": RAM only.
+	BypassMemory  string
+	bypassMemOnce sync.Once
+	bypassMem     *flow.Memory
+	bypassWake    chan struct{} // a sign that the network may have changed, for the run of the bypass
+
 	// AllowDest, when set before the first connect, vets the addresses a name resolves to inside DialVPN.
 	AllowDest func(netip.Addr) bool
 }
@@ -84,6 +94,7 @@ type realRun struct {
 	profile profile.Profile // what the tunnel was built from, as the subscriptions gave it (Stale compares it)
 	luid    uint64
 	dns     []netip.Addr
+	bypass  bool // the run of the bypass: no server, nothing to probe
 
 	lastRX      uint64
 	lastTX      uint64
@@ -115,6 +126,7 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 		resolved:          make(map[string]netip.Addr),
 		changed:           make(chan struct{}, 1),
 		interfaceChanges:  make(chan struct{}, 1),
+		bypassWake:        make(chan struct{}, 1),
 		gatewayInterfaces: make(map[winipcfg.LUID]struct{}),
 	}
 	diag.LiveAWG = func() (string, string, time.Duration) {
@@ -213,6 +225,10 @@ func (r *Real) signalChange() {
 	case r.changed <- struct{}{}:
 	default:
 	}
+	select {
+	case r.bypassWake <- struct{}{}:
+	default:
+	}
 }
 
 func (r *Real) debounceInterfaceChanges(quiet time.Duration) {
@@ -263,6 +279,9 @@ func ipv4GatewayInterfaces() (map[winipcfg.LUID]struct{}, error) {
 }
 
 func (r *Real) EffectiveRoute(configured settings.Settings) string {
+	if configured.Mode == "bypass" {
+		return "bypass"
+	}
 	switch configured.RouteMode {
 	case "selected":
 		return "selected"
@@ -280,6 +299,9 @@ func (r *Real) EffectiveRoute(configured settings.Settings) string {
 }
 
 func (r *Real) RoutePath(configured settings.Settings, target Target, activeProtocol string) string {
+	if configured.Mode == "bypass" { // another path: a change of mode is a new attempt
+		return "bypass"
+	}
 	protocol := activeProtocol
 	if protocol == "" || protocol == "auto" {
 		if r.load != nil {
@@ -332,7 +354,11 @@ func (r *Real) routeDirectNames(address netip.Addr, name string, remembered []st
 			}
 		}
 	}
-	return directByRulesNames(address, name, remembered, configured.RouteMode, region, rules)
+	if directByRulesNames(address, name, remembered, configured.RouteMode, region, rules) {
+		return true
+	}
+	// with the bypass on, a name of the bypass selection goes direct in smart too (in selected every unlisted name does)
+	return configured.RouteMode == "smart" && name != "" && r.bypassOn.Load() && directAddressAllowed(address) && rules.ByName("smart", name) == geo.RuleBypass
 }
 
 // nameRoute is the bridge's view of a host name: blocked, or the regional resolver its DNS question goes to (zero: the
@@ -345,7 +371,7 @@ func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {
 	}
 	region := r.routeRegion(configured)
 	// In "all" DecideName only blocks (the panel's ad list); nothing else applies there.
-	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules); route {
+	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules, r.bypassOn.Load()); route {
 	case geo.NameBlock:
 		return true, netip.AddrPort{}
 	case geo.NameDirect:
@@ -371,9 +397,11 @@ func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.A
 
 // CheckSite is routes.check: where the forwarder would send a site now, by the code the flows use.
 func (r *Real) CheckSite(configured settings.Settings, name string) geo.Check {
+	if configured.Mode == "bypass" {
+		return r.geo.CheckBypassName(name)
+	}
 	region := r.routeRegion(configured)
-	// no flow gets a bypass strategy yet, so the answer says "never" until the bridge does it
-	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid(), false)
+	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid(), r.bypassOn.Load())
 }
 
 func (r *Real) Routes(configured settings.Settings) geo.Routes {
@@ -511,6 +539,9 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	}
 	if err := runCtx.Err(); err != nil {
 		return Info{}, err
+	}
+	if r.settings().Mode == "bypass" {
+		return r.startBypass(runCtx, run, report)
 	}
 
 	if r.load == nil {
@@ -1205,6 +1236,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	r.mu.Lock()
 	old := r.current
 	r.current = run
+	r.bypassOn.Store(false) // a run of the bypass says so once its ladder is in the bridge
 	r.mu.Unlock()
 	var err error
 	if hold {
@@ -1238,6 +1270,7 @@ func (r *Real) finish(run *realRun) {
 		r.mu.Lock()
 		if r.current == run {
 			r.current = nil
+			r.bypassOn.Store(false)
 		}
 		r.mu.Unlock()
 	}
@@ -1250,6 +1283,7 @@ func (r *Real) Stop() {
 	r.mu.Lock()
 	run := r.current
 	r.current = nil
+	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	if run != nil {
 		run.cancel()
@@ -1268,6 +1302,7 @@ func (r *Real) Hold() bool {
 	r.mu.Lock()
 	old := r.current
 	r.current = run
+	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	configured := r.settings()
 	err := r.setFirewall(run, false, 0, nil, configured.LAN)
@@ -1306,7 +1341,8 @@ func (r *Real) Reapply() {
 		luid = adapter.LUID()
 	}
 	dns := append([]netip.Addr(nil), run.dns...)
-	doNotRestrict := adapter != nil && configured.KillSwitchNow() == "off"
+	// the bypass keeps the DNS-only form whatever the kill switch says, as when it started (startBypass)
+	doNotRestrict := adapter != nil && (configured.KillSwitchNow() == "off" || run.bypass)
 	if adapter == nil && run.hold {
 		doNotRestrict = false
 	}
@@ -1401,6 +1437,19 @@ func (r *Real) counters() (rx, tx uint64) {
 func (r *Real) Probe(ctx context.Context) error {
 	r.mu.Lock()
 	run := r.current
+	if run != nil && run.bypass && run.tunnel.adapterSnapshot() != nil {
+		r.mu.Unlock()
+		// No tunnel to lose: the manager probes after a new network or a wake-up, and the run is told (bypassWake).
+		// Without a network the run is down, and the next attempt waits for one as offline.
+		select {
+		case r.bypassWake <- struct{}{}:
+		default:
+		}
+		if !hasDefaultRoute() {
+			return errors.New("no network")
+		}
+		return nil
+	}
 	if run == nil || !run.probeIP.IsValid() || run.tunnel.adapterSnapshot() == nil {
 		r.mu.Unlock()
 		return errors.New("no active tunnel")

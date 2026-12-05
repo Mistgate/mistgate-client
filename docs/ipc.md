@@ -97,7 +97,7 @@ at home or on the same PC is a real case.
 | `routes.update` | none | The `routes.get` object as it is now; the downloads go on in the background and a `routes` event follows when they end |
 | `routes.lists` | none | `{"lists": [{"id": "<list id>", "entries": N, "updated_unix": N, "error": "<code>"}], "unique": N, "duplicates": N}` |
 | `routes.set` | `{"direct": Selection, "vpn": Selection, "block": Selection, "bypass": Selection}` (any key may be omitted; an omitted one keeps what is stored). A `Selection` is `{"collections": [...], "sites": [...], "apps": [...]}`, any key may be omitted too, and an omitted one keeps what is stored | The `routes.get` object |
-| `routes.check` | `{"site": "<name>"}`; a host name or an https URL of one, checked like a site entry | `{"route": "direct" \| "vpn" \| "block", "by": "mode" \| "site" \| "collection" \| "region" \| "default", "rule": "<entry or collection id>", "dns": "direct" | "vpn", "bypass": "always" | "auto" | "never"}` || "vpn"}` |
+| `routes.check` | `{"site": "<name>"}`; a host name or an https URL of one, checked like a site entry | `{"route": "direct" \| "vpn" \| "block", "by": "mode" \| "site" \| "collection" \| "region" \| "default", "rule": "<entry or collection id>", "dns": "direct" \| "vpn", "bypass": "always" \| "auto" \| "never"}` |
 | `routes.dismiss` | `{"route": "direct" \| "vpn", "site": "<name>"}`; `route` is the `suggest` list the site was in | The `routes.get` object |
 | `apps.list` | none; a trusted caller only | `{"apps": [{"path": "c:\\tools\\app.exe", "name": "App", "running": true}]}`: the programs for the "Programs" tab (see "Rules by program") |
 | `diag.run` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | Diagnostic State |
@@ -308,7 +308,8 @@ when protocol selection is automatic (default `false`); `route_mode` is `all`, `
 `route_region` is `auto`, `none`, or a two-letter lower-case country code (default `auto`). `mode` is `vpn` or `bypass`
 (default `vpn`): what `connect` does. In `bypass` no server is used and the kill switch is not in force whatever `kill_switch` says: the
 network is never held, and the service start connects by `autoconnect` or `restore` without a `last_server`. `bypass_direct` (default `true`)
-gives the bypass to the direct flows of `smart` and `selected` in `vpn`. The engine has no `bypass` branch yet: the two keys are stored and nothing more. `settings.set` accepts only these keys, updates only the keys
+gives the bypass to the direct flows of `smart` and `selected` in `vpn`. In `bypass` every flow goes direct, TLS through the bypass, DNS through resolvers the service asks itself; the
+rules read as in `smart` (the direct selection are exceptions, the block list blocks). `bypass_direct` does nothing yet. `settings.set` accepts only these keys, updates only the keys
 provided, and returns `bad_params` for an unknown key or invalid value. Changes apply immediately to the active
 firewall policy and are pushed to subscribers of `settings` as a Settings object. When `connect.protocol` is omitted
 or `auto`, automatic selection uses the configured `protocol`; when that is also `auto`, `game: true` prefers AWG if
@@ -631,7 +632,10 @@ The `bypass` selection names the sites and services that get a bypass strategy a
 rules saved before it existed read as an empty one. A name in it is read after every other rule: `block`, `direct`
 (an exception: never a strategy) and `vpn` win. `routes.check` answers `bypass`: `always` (in the selection), `auto`
 (a strategy after a plain attempt failed) or `never` (the route is not direct, the name is an exception, or the bypass
-is not in force). No flow gets a strategy yet, so the answer is `never` for now.
+is not in force). While the bypass is in force, `smart` sends a name of the selection direct too (`by` and `rule` then
+name the selection's entry; `vpn` still wins). The bypass of `vpn` (`bypass_direct`) is not in force yet, so the answer is `never` there for now. With `mode` `bypass`,
+`routes.check` answers for that mode, whatever the route settings say: `route` is `direct` (`block` for a name of the
+block list), `dns` is `direct` (`vpn` for a blocked name, which the service answers itself, as in the other modes), the rules read as in `smart`, and `by` is `mode` for a name no rule names.
 
 Each selection accepts at most 200 collections and 500 sites. A collection is `geosite:<name>` (lower-case letters,
 digits, `!`, `@`, and `-`, up to 48 characters) or `list:<https URL>` (up to 512 URL characters, HTTPS only, no
@@ -657,7 +661,8 @@ for the answer TTL clamped to 60 seconds through 1 hour, in a cache capped at 50
 not visible here; QUIC without a known DNS name cannot be matched; and ECH can hide the actual TLS server name.
 Site names, DNS questions, and destination addresses are never logged.
 
-`status.route` is `all`, `smart:<cc>` when a smart region list is available, `smart` when it is not, or `selected`.
+`status.route` is `all`, `smart:<cc>` when a smart region list is available, `smart` when it is not, `selected`, or
+`bypass` (`mode` is `bypass`: no server, `server` and `protocol` are empty). Changing `mode` starts a new attempt.
 Changing route rules or refreshing a list does not reconnect. An AmneziaWG session reconnects with the network held
 only when switching between its native path in `all` and its forwarder path in `smart` or `selected`.
 

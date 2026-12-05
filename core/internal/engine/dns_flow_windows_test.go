@@ -80,6 +80,12 @@ func newDNSRig(t *testing.T, names func(string) (bool, netip.AddrPort)) *dnsRig 
 // newDNSRigDoH is newDNSRig with the preset's DoH resolver for the questions that go through the VPN.
 func newDNSRigDoH(t *testing.T, names func(string) (bool, netip.AddrPort), doh *dohResolver) *dnsRig {
 	t.Helper()
+	return newDNSRigWith(t, names, doh, nil)
+}
+
+// newDNSRigWith is newDNSRigDoH in a run with no server when bypass is set.
+func newDNSRigWith(t *testing.T, names func(string) (bool, netip.AddrPort), doh *dohResolver, bypass *bypassDNS) *dnsRig {
+	t.Helper()
 	rig := &dnsRig{vpn: newScriptFlow(), direct: newScriptFlow()}
 	rig.out = &countOutbound{flow: rig.direct}
 	app, local := net.Pipe()
@@ -91,7 +97,7 @@ func newDNSRigDoH(t *testing.T, names func(string) (bool, netip.AddrPort), doh *
 			rig.asked.Add(1)
 			return names(name)
 		},
-		direct: rig.out, down: new(atomic.Int64), doh: doh,
+		direct: rig.out, down: new(atomic.Int64), doh: doh, bypass: func() *bypassDNS { return bypass },
 	}
 	rig.flow.lastActivity.Store(time.Now().UnixNano())
 	done := make(chan struct{})
@@ -327,4 +333,71 @@ func TestUDPFlowAnswersAAAAWithNoDataWhenTheVPNHasNoIPv6(t *testing.T) {
 	if got, _ := recvPacket(t, rig.vpn); string(got) != string(query) {
 		t.Fatal("the A question did not go through the VPN")
 	}
+}
+
+func TestUDPFlowWithoutServerSendsStubAnswersToTheChain(t *testing.T) {
+	rig := newDNSRigWith(t, func(string) (bool, netip.AddrPort) { return false, testResolver }, nil, &bypassDNS{})
+	query := dnsQuery(t, 0x0C0D, "blocked.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	rig.direct.recv <- scriptPacket{replyFor(t, query, 0x0C0D, [4]byte{0, 0, 0, 0}), testResolver}
+	// at once, not after dnsDirectWait, and the app does not see the stub
+	select {
+	case got := <-rig.vpn.sent:
+		<-rig.vpn.targets
+		if string(got) != string(query) {
+			t.Fatal("another question went to the chain")
+		}
+	case <-time.After(dnsDirectWait / 2):
+		t.Fatal("the stub answer did not send the question to the chain")
+	}
+	rig.silent(t)
+	if rig.flow.down.Load() != 0 {
+		t.Fatal("one stub rested the provider's resolver")
+	}
+	// a real answer is the app's as before
+	query = dnsQuery(t, 0x0C0E, "fine.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	answer := replyFor(t, query, 0x0C0E, [4]byte{93, 184, 215, 14})
+	rig.direct.recv <- scriptPacket{answer, testResolver}
+	if string(rig.heard(t)) != string(answer) {
+		t.Fatal("the app got another answer")
+	}
+	nothingSent(t, rig.vpn)
+}
+
+func TestUDPFlowStubAnswersStayInTheVPNModes(t *testing.T) {
+	rig := newDNSRig(t, func(string) (bool, netip.AddrPort) { return false, testResolver })
+	query := dnsQuery(t, 0x0C0F, "blocked.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	answer := replyFor(t, query, 0x0C0F, [4]byte{0, 0, 0, 0})
+	rig.direct.recv <- scriptPacket{answer, testResolver}
+	if string(rig.heard(t)) != string(answer) {
+		t.Fatal("a VPN mode changed what the regional resolver said")
+	}
+}
+
+func TestUDPFlowWithoutServerGivesBypassNamesNoHTTPSRecord(t *testing.T) {
+	rig := newDNSRigWith(t, func(string) (bool, netip.AddrPort) { return false, netip.AddrPort{} }, nil,
+		&bypassDNS{always: func(name string) bool { return name == "video.example" }})
+	rig.ask(t, dnsQuery(t, 0x0D01, "video.example", dnsmessage.TypeHTTPS, dnsmessage.ClassINET))
+	var parser dnsmessage.Parser
+	header, err := parser.Start(rig.heard(t))
+	if err != nil || header.ID != 0x0D01 || !header.Response || header.RCode != dnsmessage.RCodeSuccess {
+		t.Fatalf("answer header = %+v, %v", header, err)
+	}
+	if err := parser.SkipAllQuestions(); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := parser.AllAnswers(); err != nil || len(all) != 0 {
+		t.Fatalf("answers = %v, %v", all, err)
+	}
+	nothingSent(t, rig.vpn)
+	// its A record, and another name's HTTPS record, are asked as usual
+	rig.ask(t, dnsQuery(t, 0x0D02, "video.example", dnsmessage.TypeA, dnsmessage.ClassINET))
+	recvPacket(t, rig.vpn)
+	rig.ask(t, dnsQuery(t, 0x0D03, "other.example", dnsmessage.TypeHTTPS, dnsmessage.ClassINET))
+	recvPacket(t, rig.vpn)
 }

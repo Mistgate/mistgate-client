@@ -7,6 +7,7 @@ import (
 
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 const (
@@ -153,4 +154,50 @@ func tunnelDNS(lists ...[]netip.Addr) []netip.Addr {
 		}
 	}
 	return nil
+}
+
+// stubAnswer says whether an answer gives an address no public service has: unspecified, loopback, private, shared or
+// reserved space. Resolvers that block a name answer with such addresses, so the answer is no answer.
+func stubAnswer(message []byte) bool {
+	var parser dnsmessage.Parser
+	if _, err := parser.Start(message); err != nil || parser.SkipAllQuestions() != nil {
+		return false
+	}
+	answers, err := parser.AllAnswers()
+	if err != nil {
+		return false
+	}
+	for _, answer := range answers {
+		var address netip.Addr
+		switch body := answer.Body.(type) {
+		case *dnsmessage.AResource:
+			address = netip.AddrFrom4(body.A)
+		case *dnsmessage.AAAAResource:
+			address = netip.AddrFrom16(body.AAAA).Unmap()
+		default:
+			continue
+		}
+		if stubAddr(address) {
+			return true
+		}
+	}
+	return false
+}
+
+var stubNets = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+func stubAddr(a netip.Addr) bool {
+	if a.IsUnspecified() || a.IsLoopback() || a.IsPrivate() || !a.IsGlobalUnicast() {
+		return true
+	}
+	for _, p := range stubNets {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }

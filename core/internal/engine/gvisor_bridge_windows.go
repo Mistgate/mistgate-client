@@ -67,6 +67,11 @@ type gvisorBridge struct {
 	// server without IPv6). Asked once when the tunnel comes up. Names that go through the VPN then get no IPv6
 	// addresses and IPv6 connections are refused at once, so every app uses IPv4 instead of waiting on a dead path.
 	noVPN6 atomic.Bool
+	// bypassDNS is set in a run with no server (nil in the VPN modes, which it leaves as they are); flows of port 53
+	// read it when they start.
+	bypassDNS atomic.Pointer[bypassDNS]
+	// bypass is the ladder and the QUIC refusal of a run with the bypass on; nil leaves flows on their old path.
+	bypass atomic.Pointer[bypassFlows]
 
 	mu     sync.Mutex
 	closed bool
@@ -125,8 +130,8 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 	}
 	tcpForwarder := tcp.NewForwarder(st, 0, 1024, bridge.forwardTCP)
 	udpForwarder := udp.NewForwarder(st, func(req *udp.ForwarderRequest) bool {
-		bridge.forwardUDP(req)
-		return true // every UDP flow is ours; an unhandled one would get an ICMP unreachable
+		// every UDP flow is ours but QUIC the bypass refuses: an unhandled one gets an ICMP unreachable
+		return bridge.forwardUDP(req)
 	})
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	st.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
@@ -332,6 +337,9 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 			}
 		}
 		watching = watching && name != ""
+		if b.openTCP(local, target, name, sniffed, app, watching) {
+			return
+		}
 		var err error
 		var route geo.Route
 		remote, route, err = b.dialTCPName(b.ctx, target, name, app)
@@ -394,7 +402,8 @@ func (b *gvisorBridge) readsName(app appVerdict, port uint16) (needsName, watchi
 		return (port == 443 || port == 80) && b.apps.blocks(), false
 	}
 	watching = b.track != nil && port == 443
-	return b.hasSiteRules != nil && b.hasSiteRules() || watching, watching
+	// with the bypass on, a TLS flow's name decides whether the ladder takes it
+	return b.hasSiteRules != nil && b.hasSiteRules() || watching || port == 443 && b.bypass.Load() != nil, watching
 }
 
 var noAnswerAfter = 10 * time.Second // a variable for the test
@@ -469,11 +478,12 @@ func proxyTCP(local, remote net.Conn, watch *flowWatch) {
 	<-done
 }
 
-func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) {
+// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
+func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	id := req.ID()
 	address, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
 	if !ok {
-		return
+		return true
 	}
 	target := netip.AddrPortFrom(address.Unmap(), id.LocalPort)
 	srcAddr, _ := netip.AddrFromSlice(id.RemoteAddress.AsSlice())
@@ -481,11 +491,14 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) {
 	// This runs on the packet pump (readTun), which must never wait: finding the owner of the socket may wait for a
 	// table snapshot, and the outbound's ListenUDP may redial a dead QUIC session for seconds. So the endpoint is made
 	// first (the flow's next packets queue on it instead of starting new requests) and the rest runs on the flow's goroutine.
+	if b.refusesQUIC(target) {
+		return false
+	}
 	app, ready := b.appQuick(true, src, target)
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
-		return
+		return true
 	}
 	local := gonet.NewUDPConn(&queue, endpoint)
 	if !b.startForward(func() {
@@ -496,6 +509,7 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) {
 	}) {
 		_ = local.Close()
 	}
+	return true
 }
 
 // runUDP gives an accepted flow its outbound once the program is known.
@@ -521,6 +535,7 @@ func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.
 	}
 	if target.Port() == 53 {
 		flow.names, flow.direct, flow.down, flow.noVPN6, flow.doh = b.names, b.direct, &b.dnsDown, b.noVPN6.Load, b.doh
+		flow.bypass = b.bypassDNS.Load
 	}
 	flow.lastActivity.Store(time.Now().UnixNano())
 	b.mu.Lock()
@@ -560,8 +575,9 @@ type udpFlow struct {
 	names  func(string) (bool, netip.AddrPort)
 	direct outbound
 	down   *atomic.Int64
-	noVPN6 func() bool  // port 53 only: the VPN carries no IPv6
-	doh    *dohResolver // port 53 only; nil: questions for the VPN stay plain
+	noVPN6 func() bool       // port 53 only: the VPN carries no IPv6
+	doh    *dohResolver      // port 53 only; nil: questions for the VPN stay plain
+	bypass func() *bypassDNS // port 53 only; read at each question: the bridge may get it after its first flows
 
 	sendMu  sync.Mutex // the VPN flow takes one writer at a time (Hysteria2 reuses one send buffer)
 	mu      sync.Mutex // guards the fields below; never held across a send
@@ -598,6 +614,12 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 	}
 	if block {
 		_, _ = f.local.Write(blockedAnswer(payload, end))
+		return true
+	}
+	// A name the bypass works on gets no HTTPS record: without ECH and the h3 hint the browser sends the real name over
+	// TCP, which is what the strategies and their memory go by.
+	if bypass := f.bypassNow(); bypass != nil && payload[end-4] == 0 && payload[end-3] == dnsTypeHTTPS && bypass.always != nil && bypass.always(name) {
+		_, _ = f.local.Write(noData(payload, end))
 		return true
 	}
 	// A name that goes through a VPN without IPv6 gets no IPv6 addresses (see noVPN6).
@@ -757,6 +779,12 @@ func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
 		ask := f.pending[id]
 		f.mu.Unlock()
 		if ask == nil || len(payload) < ask.end || !bytes.Equal(payload[12:ask.end], ask.payload[12:ask.end]) || !f.settle(id, ask) {
+			continue
+		}
+		// With no server the provider's resolver is the one that blocks: a stub address is no answer, and the question
+		// goes to the chain at once (no wait, and the resolver does not rest: the next name may be fine).
+		if f.bypassNow() != nil && stubAnswer(payload) {
+			_ = f.send(ask.payload)
 			continue
 		}
 		if f.dns != nil {
@@ -1059,3 +1087,10 @@ func globalIPv6(a netip.Addr) bool {
 
 // HasIPv6 says whether this machine reaches IPv6 outside any tunnel.
 func HasIPv6() bool { return directIPv6() }
+
+func (f *udpFlow) bypassNow() *bypassDNS {
+	if f.bypass == nil {
+		return nil
+	}
+	return f.bypass()
+}

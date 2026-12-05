@@ -64,7 +64,7 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 		state.autoNet, state.autoPath = r.net, path
 	}
 	state.status.Auto, state.status.Reason = false, ""
-	if isAuto(state.target.Server) {
+	if isAuto(state.target.Server) && r.info.Route != "bypass" {
 		// back on the path the connection died on (the network went and came back) is no failover, whatever failed meanwhile
 		back := state.deadPath != "" && state.deadPath == path
 		failover := !back && (len(state.roundFailures) > 0 || state.deadPath != "")
