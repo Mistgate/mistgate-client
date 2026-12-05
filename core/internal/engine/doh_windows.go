@@ -36,6 +36,7 @@ type dohResolver struct {
 	client *http.Client
 	addrs  atomic.Pointer[[]netip.Addr] // nil until known; without it no question is sent
 	down   atomic.Int64                 // unix nanoseconds until which it rests
+	misses atomic.Int32                 // failures in a row, for restLonger
 }
 
 var errNoDoHAddress = errors.New("no DoH address")
@@ -116,6 +117,25 @@ func (d *dohResolver) ready() bool {
 }
 
 func (d *dohResolver) rest() { d.down.Store(time.Now().Add(dohPause).UnixNano()) }
+
+// dohPauseMax bounds restLonger.
+var dohPauseMax = 10 * time.Minute
+
+// restLonger rests the resolver twice as long after each failure in a row, from dohPause up to dohPauseMax: a resolver
+// the path drops for good would otherwise cost a question its wait every dohPause. answered starts the count again.
+// The questions that were in flight together fail together: only the first of them counts.
+func (d *dohResolver) restLonger() {
+	if time.Now().UnixNano() < d.down.Load() {
+		return
+	}
+	pause := dohPause
+	for n := d.misses.Add(1); n > 1 && pause < dohPauseMax; n-- {
+		pause *= 2
+	}
+	d.down.Store(time.Now().Add(min(pause, dohPauseMax)).UnixNano())
+}
+
+func (d *dohResolver) answered() { d.misses.Store(0) }
 
 // ask sends a DNS message and returns the answer, or nil: nothing in the failure is kept (the error of the client names
 // the URL). Only a 200 with the right type and a body of at most dohMaxBody counts.

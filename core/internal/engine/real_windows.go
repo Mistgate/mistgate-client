@@ -397,6 +397,9 @@ func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.A
 
 // CheckSite is routes.check: where the forwarder would send a site now, by the code the flows use.
 func (r *Real) CheckSite(configured settings.Settings, name string) geo.Check {
+	if configured.Mode == "bypass" {
+		return r.geo.CheckBypassName(name)
+	}
 	region := r.routeRegion(configured)
 	return r.geo.CheckName(configured.RouteMode, region, name, r.directResolver(name, region, r.geo.ActiveSiteRules()).IsValid(), r.bypassOn.Load())
 }
@@ -1233,6 +1236,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	r.mu.Lock()
 	old := r.current
 	r.current = run
+	r.bypassOn.Store(false) // a run of the bypass says so once its ladder is in the bridge
 	r.mu.Unlock()
 	var err error
 	if hold {
@@ -1266,6 +1270,7 @@ func (r *Real) finish(run *realRun) {
 		r.mu.Lock()
 		if r.current == run {
 			r.current = nil
+			r.bypassOn.Store(false)
 		}
 		r.mu.Unlock()
 	}
@@ -1278,6 +1283,7 @@ func (r *Real) Stop() {
 	r.mu.Lock()
 	run := r.current
 	r.current = nil
+	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	if run != nil {
 		run.cancel()
@@ -1296,6 +1302,7 @@ func (r *Real) Hold() bool {
 	r.mu.Lock()
 	old := r.current
 	r.current = run
+	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	configured := r.settings()
 	err := r.setFirewall(run, false, 0, nil, configured.LAN)
@@ -1334,7 +1341,8 @@ func (r *Real) Reapply() {
 		luid = adapter.LUID()
 	}
 	dns := append([]netip.Addr(nil), run.dns...)
-	doNotRestrict := adapter != nil && configured.KillSwitchNow() == "off"
+	// the bypass keeps the DNS-only form whatever the kill switch says, as when it started (startBypass)
+	doNotRestrict := adapter != nil && (configured.KillSwitchNow() == "off" || run.bypass)
 	if adapter == nil && run.hold {
 		doNotRestrict = false
 	}

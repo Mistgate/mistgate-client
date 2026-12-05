@@ -394,6 +394,18 @@ func TestBypassRules(t *testing.T) {
 			t.Errorf("CheckName(%s, %s, %t).Bypass = %s; want %s", test.mode, test.name, test.bypass, got, test.want)
 		}
 	}
+	// the mode with no server: everything direct but the block list, rules as in smart
+	for name, want := range map[string]Check{
+		"a.slow.example":  {"direct", "site", "slow.example", "direct", "always"},
+		"a.video.example": {"direct", "collection", "service:video", "direct", "always"},
+		"both.example":    {"direct", "site", "both.example", "direct", "never"},
+		"other.example":   {"direct", "mode", "", "direct", "auto"},
+		"ads.example":     {"block", "site", "ads.example", "vpn", "never"},
+	} {
+		if got := store.CheckBypassName(name); got != want {
+			t.Errorf("CheckBypassName(%s) = %+v; want %+v", name, got, want)
+		}
+	}
 	routes := store.Routes("selected", "none", "")
 	var seen int
 	for _, c := range routes.Collections {
