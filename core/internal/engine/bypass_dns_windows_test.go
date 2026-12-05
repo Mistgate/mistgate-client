@@ -200,3 +200,93 @@ func TestNoTunnelOutboundSendsOtherTCPDirect(t *testing.T) {
 	}
 	_ = conn.Close()
 }
+
+// The same question asked while the chain works on it (another id, another case: Windows repeats a question and asks
+// its second server) waits for that answer: the chain runs once, and each asker gets a copy of its own.
+func TestDNSChainSharesAQuestionInFlight(t *testing.T) {
+	release := make(chan struct{})
+	step := &fakeStep{answer: func(q []byte) []byte {
+		<-release
+		return dnsAnswerA(t, q, "93.184.215.14")
+	}}
+	chain := &dnsChain{steps: []dnsStep{step}, slots: make(chan struct{}, dnsChainSlots)}
+	first := dnsQuery(t, 1, "example.com", dnsmessage.TypeA, dnsmessage.ClassINET)
+	again := dnsQuery(t, 2, "EXAMPLE.com", dnsmessage.TypeA, dnsmessage.ClassINET)
+	other := dnsQuery(t, 3, "example.com", dnsmessage.TypeAAAA, dnsmessage.ClassINET)
+	answers := make(chan []byte, 3)
+	go func() { answers <- chain.answer(context.Background(), first) }()
+	for deadline := time.Now().Add(time.Second); step.calls.Load() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the first question never reached the step")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	go func() { answers <- chain.answer(context.Background(), again) }()
+	go func() { answers <- chain.answer(context.Background(), other) }()
+	for deadline := time.Now().Add(time.Second); step.calls.Load() < 2; {
+		if time.Now().After(deadline) {
+			t.Fatal("another question was held back")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // time for the repeated question to start a round of its own, if it would
+	close(release)
+	ids := map[uint16]bool{}
+	for range 3 {
+		answer := <-answers
+		if gradeAnswer(answer) != dnsGood {
+			t.Fatalf("answer %x", answer)
+		}
+		ids[binary.BigEndian.Uint16(answer)] = true
+	}
+	if got := step.calls.Load(); got != 2 {
+		t.Fatalf("the step was asked %d times; want 2 (the repeat shares the first round)", got)
+	}
+	if !ids[1] || !ids[2] || !ids[3] {
+		t.Fatalf("ids of the answers %v: each asker must get its own id", ids)
+	}
+	chain.mu.Lock()
+	left := len(chain.calls)
+	chain.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d questions still counted in flight", left)
+	}
+}
+
+// A resolver that keeps failing rests longer each time up to dohPauseMax; questions that failed together count once,
+// and an answer starts the count again.
+func TestDoHRestLonger(t *testing.T) {
+	d := &dohResolver{}
+	rest := func() time.Duration {
+		d.down.Store(0) // the rest is over
+		d.restLonger()
+		return time.Duration(d.down.Load() - time.Now().UnixNano())
+	}
+	near := func(got, want time.Duration) bool { return got <= want && got > want-time.Second }
+	for i := range 7 {
+		want := min(dohPause<<i, dohPauseMax)
+		if got := rest(); !near(got, want) {
+			t.Fatalf("failure %d rests %s; want %s", i+1, got, want)
+		}
+	}
+	d.answered()
+	if got := rest(); !near(got, dohPause) {
+		t.Fatalf("after an answer the rest is %s; want %s", got, dohPause)
+	}
+	misses := d.misses.Load()
+	d.restLonger() // another question of the same round, failing while the resolver already rests
+	if d.misses.Load() != misses {
+		t.Fatal("a failure while resting counted")
+	}
+}
+
+// The resolver Windows is given in the bypass is the adapter's own neighbour, never a public one a browser would
+// upgrade to DoH.
+func TestBypassAdapterDNS(t *testing.T) {
+	adapter := netip.MustParsePrefix("198.18.0.1/30")
+	for _, server := range bypassAdapterDNS {
+		if !adapter.Masked().Contains(server) || server == adapter.Addr() || server == adapter.Masked().Addr() {
+			t.Errorf("%s is not a host of the adapter's /30 other than its own address", server)
+		}
+	}
+}

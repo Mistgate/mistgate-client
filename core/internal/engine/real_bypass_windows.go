@@ -46,7 +46,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		return Info{}, context.Canceled
 	}
 	// DNS only, as with the kill switch off: Windows must not ask the network's resolvers around the chain
-	dns := defaultTunnelDNS
+	dns := bypassAdapterDNS
 	if err := r.setFirewall(run, true, adapter.LUID(), dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
 		if ctx.Err() != nil {
 			return Info{}, ctx.Err()
@@ -129,10 +129,17 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		return Info{}, context.Canceled
 	}
 	run.bypass = true
+	r.bypassOn.Store(true)
 	r.mu.Unlock()
 	go r.keepBypass(ctx, mem, chain, network)
 	return Info{Route: "bypass"}, nil
 }
+
+// bypassAdapterDNS is the resolver Windows is given in the bypass: an address of the adapter's own /30, which the
+// bridge answers through the chain. A well-known resolver (1.1.1.1, 8.8.8.8) would not do: browsers in their automatic
+// secure-DNS mode upgrade it to DoH, and their questions would then pass as TLS, around the chain, the HTTPS record
+// that is held back and the cache the QUIC refusal reads.
+var bypassAdapterDNS = []netip.Addr{netip.MustParseAddr("198.18.0.2")}
 
 // bypassMemory is opened once per service: it holds the installation's salt, and what was learnt stays across runs.
 func (r *Real) bypassMemory() *flow.Memory {
