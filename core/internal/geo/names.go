@@ -155,6 +155,25 @@ func (s *Store) CheckName(mode, region, name string, resolver, bypass bool) Chec
 	return check
 }
 
+// CheckBypassName is routes.check in the mode with no server: every name goes direct but a blocked one, its question
+// goes to the service's own resolvers, and the rules read as in smart (the direct selection are the exceptions).
+func (s *Store) CheckBypassName(name string) Check {
+	rules := s.ActiveSiteRules()
+	check := Check{Route: NameDirect, By: byMode, DNS: NameDirect, Bypass: "auto"}
+	switch rules.ByName("smart", name) {
+	case RuleBlock:
+		check.Route, check.DNS, check.Bypass = NameBlock, NameVPN, "never"
+	case RuleDirect:
+		check.Bypass = "never"
+	case RuleBypass:
+		check.Bypass = "always"
+	default:
+		return check
+	}
+	check.By, check.Rule = s.matching(check.Route, name)
+	return check
+}
+
 // matching names the entry of the side's selection that matched: a site entry first, else a collection.
 func (s *Store) matching(route, name string) (by, rule string) {
 	rules := s.GetRules()

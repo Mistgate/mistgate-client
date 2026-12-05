@@ -60,6 +60,32 @@ type dnsChain struct {
 	mu     sync.Mutex
 	first  int
 	until  time.Time
+	calls  map[string]*dnsCall // the questions in flight, by dnsCallKey
+}
+
+// dnsCall is a question in flight: the same question asked again meanwhile (Windows repeats one after a second, and
+// asks its second server too) waits for its answer instead of running the chain again.
+type dnsCall struct {
+	done   chan struct{}
+	answer []byte
+}
+
+// dnsCallKey is what makes two questions the same: the flags RD and CD, and the question in lower case. "" when the
+// question cannot be read.
+func dnsCallKey(query []byte) string {
+	_, end, ok := dnsQuestion(query)
+	if !ok {
+		return ""
+	}
+	key := make([]byte, 0, 2+end-12)
+	key = append(key, query[2]&0x01, query[3]&0x10)
+	for _, b := range query[12:end] {
+		if 'A' <= b && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		key = append(key, b)
+	}
+	return string(key)
 }
 
 // newDNSChain is the built-in order: DoH by address (no name to cut by), plain UDP to public resolvers (a path may
@@ -81,10 +107,44 @@ func newDNSChain(ctx context.Context) *dnsChain {
 	return &dnsChain{steps: steps, sticky: sticky, slots: make(chan struct{}, dnsChainSlots)}
 }
 
+// exchange is the chain's answer to a question, shared with the same question asked while it runs. The answer is the
+// caller's own copy.
 func (c *dnsChain) exchange(ctx context.Context, query []byte) []byte {
 	if len(query) < 12 {
 		return nil
 	}
+	key := dnsCallKey(query)
+	if key == "" {
+		return c.lookup(ctx, query)
+	}
+	c.mu.Lock()
+	if call, ok := c.calls[key]; ok {
+		c.mu.Unlock()
+		select {
+		case <-call.done:
+			return bytes.Clone(call.answer)
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	call := &dnsCall{done: make(chan struct{})}
+	if c.calls == nil {
+		c.calls = make(map[string]*dnsCall)
+	}
+	c.calls[key] = call
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.calls, key)
+		c.mu.Unlock()
+		close(call.done)
+	}()
+	call.answer = c.lookup(ctx, query)
+	return bytes.Clone(call.answer)
+}
+
+// lookup runs the chain for one question.
+func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 	if c.slots != nil {
 		select {
 		case c.slots <- struct{}{}:
@@ -131,14 +191,18 @@ func (c *dnsChain) close() {
 
 type dohStep struct{ *dohResolver }
 
-// ask skips a resolver that is resting, and a failure of its own rests it: a dead one would cost every question its wait.
+// ask skips a resolver that is resting, and a failure of its own rests it, longer each time in a row: a dead one would
+// cost every question its wait.
 func (d dohStep) ask(ctx context.Context, query []byte) []byte {
 	if !d.ready() {
 		return nil
 	}
 	answer := d.dohResolver.ask(ctx, query)
-	if answer == nil && ctx.Err() == nil {
-		d.rest()
+	switch {
+	case answer != nil:
+		d.answered()
+	case ctx.Err() == nil:
+		d.restLonger()
 	}
 	return answer
 }
