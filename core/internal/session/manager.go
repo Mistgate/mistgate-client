@@ -623,6 +623,13 @@ func (m *Manager) run() {
 					retry := false
 					byRule := state.status.WhitelistByRule
 					switch {
+					case code == "kill_switch_unsupported":
+						m.engine.Stop()
+						state.holdReconnect = false
+						state.status.State = "error"
+						state.status.Error = code
+						state.status.Purpose = ""
+						clearTimer(&retryTimer, &retryC)
 					case code == "no_subscription":
 						// nothing to connect to, so nothing to hold the network for: let go of it as a disconnect does
 						// ("always" keeps it closed while the VPN is off, there as here)
@@ -1288,6 +1295,14 @@ func (m *Manager) settingsChanged(state *actorState) {
 func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings) {
 	target := state.target
 	hold := configured.Mode != "bypass" // the bypass never holds the network: there is no tunnel to leak around
+	// An engine that cannot hold may restart openly only when the setting explicitly permits it.
+	supportsHold := true
+	if capability, ok := m.engine.(interface{ SupportsHold() bool }); ok {
+		supportsHold = capability.SupportsHold()
+		if !supportsHold && configured.KillSwitchNow() == "off" {
+			hold = false
+		}
+	}
 	target.Hold = hold
 	wasConnected := state.status.State == "connected"
 	wasHeld := state.holdReconnect
@@ -1305,6 +1320,9 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 		state.probeCancel = nil
 	}
 	m.endLive(state)
+	if !hold && !supportsHold && m.engine != nil {
+		m.engine.Stop()
+	}
 	if wasConnected {
 		state.status.State = "reconnecting"
 		state.status.SinceUnix = time.Now().Unix()
@@ -1534,7 +1552,7 @@ func bootRetryCode(code string) bool {
 
 func fatalReconnectCode(code string) bool {
 	switch code {
-	case "auth_rejected", "no_subscription", "unsupported_os":
+	case "auth_rejected", "no_subscription", "unsupported_os", "kill_switch_unsupported":
 		return true
 	default:
 		return false
