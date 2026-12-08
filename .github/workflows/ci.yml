@@ -39,7 +39,7 @@ jobs:
   # takes only Avrea labels in runs-on.
   service-macos:
     name: service (Go, macOS)
-    runs-on: avrea-macos-26-8-vcpu
+    runs-on: ${{ vars.RUNNER_MACOS || 'avrea-macos-26-8-vcpu' }} # set hourly by Mistgate/mistgate's runner-budget workflow
     defaults:
       run:
         working-directory: core
