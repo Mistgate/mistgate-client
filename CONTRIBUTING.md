@@ -49,6 +49,22 @@ sign-off line (`git commit -s`), by which you state the
 right to submit it under this licence. If you write code as part of your job, make sure your employer lets you
 contribute it.
 
+Before your first pull request is merged, sign the [Contributor License Agreement](CLA.md): you keep the copyright in
+your work and give the project a licence to use it, including under other licences later. A bot comments on your pull
+request with the link; you sign by replying with the sentence it gives, once for all your contributions to this
+repository.
+
+- The required status is `cla`. It covers whoever opened the pull request, the author of every commit and its committer
+  (GitHub's own web-flow account as committer is not counted). A commit whose author or committer email is not linked
+  to a GitHub account cannot be signed for: add the email to your account or commit with a linked one, then push again.
+- To sign, reply on the pull request with exactly `I have read the CLA Document and I hereby sign the CLA` and nothing
+  else. It is recorded by GitHub account id in `signatures/cla.json` on the `cla-signatures` branch.
+- Reply `recheck` to run the check again. A first-time contributor's check waits for a maintainer to approve the
+  workflow run; `recheck` starts it without that.
+- The maintainers and bots who need not sign are the logins in the repository variable `CLA_ALLOWLIST`.
+- The code is `tools/cla` (Go, standard library only); the workflows are `cla-request.yml` and `cla.yml`. The check runs
+  from the default branch, never checks out the pull request and does not use `pull_request_target`.
+
 Code copied or adapted from another project is named in the pull request, with its licence, and keeps its notices.
 
 ## Code written with AI tools
