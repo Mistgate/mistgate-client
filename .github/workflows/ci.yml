@@ -35,9 +35,11 @@ jobs:
 
   # No macOS engine or service yet: this keeps the shared packages building and their tests passing there.
   # cmd/mistgate-clientd does not build for darwin; widen to ./... when it does.
+  # On Avrea (Apple Silicon): GitHub's own macOS runners were often cancelled for want of capacity. An Avrea runner
+  # takes only Avrea labels in runs-on.
   service-macos:
     name: service (Go, macOS)
-    runs-on: macos-15
+    runs-on: avrea-macos-26-8-vcpu
     defaults:
       run:
         working-directory: core
