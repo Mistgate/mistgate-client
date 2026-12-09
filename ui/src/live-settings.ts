@@ -11,7 +11,7 @@ import type { Sub } from './live';
 import { words } from './live-i18n';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
-type Status = { state: string; server: string; server_id?: string; protocol?: string };
+type Status = { state: string; server: string; server_id?: string; protocol?: string; route?: string };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
 type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
@@ -61,6 +61,14 @@ export function startShell() {
   });
 }
 
+// What a press on "connect" does on the VPN's screens. The service takes its mode from the setting, and the setting stays
+// `bypass` after the bypass was switched off, so the VPN's own button puts it back first.
+export async function connectVPN(params: object) {
+  const s = await rpc<{ mode?: string }>('settings.get').catch(() => null);
+  if (s?.mode === 'bypass') await rpc('settings.set', { mode: 'vpn' });
+  return rpc('connect', params);
+}
+
 // The chip in the title bar of every screen but Home: connected or not, where to, and a button for it.
 export function liveChip(Base: typeof DCLogic): typeof DCLogic {
   return class LiveChip extends (Base as any) {
@@ -84,6 +92,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     }
     mounted() {}
     status(s: Status) {
+      if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
       this.server = s.state === 'connected' ? s.server : '';
       this.proto = s.state === 'connected' ? s.protocol ?? '' : '';
       this.serverId = s.state === 'connected' ? s.server_id ?? '' : '';
@@ -95,7 +104,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
         const off = (this.state?.vp ?? 'on') === 'off';
         Object.assign(v.tbs, {
           m: this.server, mc: this.server ? '' : 'hide',
-          go: () => void rpc(off ? 'connect' : 'disconnect', off ? { server: pref.get('server') || 'auto', sub: pref.get('sub') } : {}).catch(() => {}),
+          go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : rpc('disconnect')).catch(() => {}),
         });
       }
       return v;
