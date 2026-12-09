@@ -77,6 +77,12 @@ const offLinks = (): string[] => { try { return JSON.parse(localStorage.getItem(
 const keepOff = (ids: string[]) => { try { localStorage.setItem(OFF_KEY, JSON.stringify(ids)); } catch { /* the row is lost with the window */ } };
 const MODE: Record<string, string> = { smart: 'except', selected: 'only', all: 'all' };
 
+// What was pasted may hold links and junk. The service refuses the whole set for one bad name, so only names it
+// takes are kept (its own rule: letters, digits and hyphens in labels of up to 63, 253 in all).
+export const siteNames = (text: string) => text.split(/[\s,;]+/)
+  .map((x) => x.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').replace(/:\d*$/, '').replace(/\.$/, ''))
+  .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
+
 export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
   return class LiveRoutes extends (liveChip(Base) as any) {
     routes: Routes | null = null;
@@ -197,11 +203,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     };
     addSites(row: Element | null) {
       const input = row?.querySelector('input') as HTMLInputElement | null;
-      // What was pasted may hold links and junk. The service refuses the whole set for one bad name, so only names it
-      // takes are kept (its own rule: letters, digits and hyphens in labels of up to 63, 253 in all).
-      const names = (input?.value ?? '').split(/[\s,;]+/)
-        .map((x) => x.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').replace(/:\d*$/, '').replace(/\.$/, ''))
-        .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
+      const names = siteNames(input?.value ?? '');
       if (!names.length) return;
       input!.value = '';
       this.addNames(names);

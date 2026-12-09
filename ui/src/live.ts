@@ -7,11 +7,11 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
-import { pref } from './live-settings';
+import { connectVPN, pref } from './live-settings';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
-  resync?: string; resync_unix?: number }; // the subscription asked for again after no server answered: running, changed, same, failed
+  resync?: string; resync_unix?: number; route?: string }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The design's states for that. "failed" has none: the ordinary state stays.
 const RESYNC: Record<string, string> = { running: 'rf', changed: 'rfnew', same: 'rfsame' };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -369,13 +369,15 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
     }
     ask(method: string, params?: object) {
-      rpc(method, params).then((s) => this.apply(s), (err) => {
+      (method === 'connect' ? (connectVPN(params ?? {}) as Promise<Status>) : rpc(method, params)).then((s) => this.apply(s), (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
         if (err?.code === 'service_down' || err?.code === 'timeout') this.setState({ cs: 'svc', wave: false });
         else if (method !== 'status') this.ask('status'); // a refused call sends no event: show what is true
       });
     }
     apply(s: Status) {
+      // the bypass has its own screens: here the VPN is off, and its errors are not this card's
+      if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false };
       const was = this.live?.state;
       this.live = s;
       if (s.state !== 'connected') this.traffic = null;

@@ -7,9 +7,9 @@ import type { DCLogic } from './dc';
 import GLYPHS from './design/tray-icons.json';
 import { words } from './live-i18n';
 import { nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
-import { pref } from './live-settings';
+import { connectVPN, pref } from './live-settings';
 
-type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string };
+type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
 type Sub = { id: string; name: string; servers: Server[] };
 
@@ -59,11 +59,13 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   let last = '', seq = 0;
   const show = (s: Status | null) => {
     const state = view(s);
-    const key = state + '|' + (s?.server ?? '');
+    // until the design has the mode's own state, the mode's word stands where the server's name does
+    const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
+    const key = state + '|' + server;
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
-    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, state, state === 'on' ? s!.server : '') }));
+    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, state, state === 'on' ? server : '') }));
   };
   void listen<Status>('mg://status', (e) => show(e.payload));
   void listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? rpc<Status>('status').then(show, () => show(null)) : show(null)));
@@ -133,7 +135,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.setState({ ts: view(s), sw: false, step: s.step === 'resolve' ? 0 : 3 });
     }
     sub() { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
-    connect() { void rpc('connect', { server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => {}); }
+    connect() { void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => {}); }
     switchTo(id: string) { this.pick(id); }
     pick(id: string) {
       pref.set('server', id);
@@ -194,7 +196,8 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       if (state === 'on' && s) {
         const secs = Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix);
         v.H.t = Math.floor(secs / 3600) + ':' + String(Math.floor(secs / 60) % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
-        if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
+        if (s.route === 'bypass') v.H.s = words().bypass; // no server: the mode's word
+        else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = ''; // the design counts tried servers; the service does not report that yet
       v.toggle = () => (state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());

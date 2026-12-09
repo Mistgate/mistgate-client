@@ -37,7 +37,7 @@ if (inApp && !inTray) void import('./shell').then((m) => m.attachWindow());
 // the main window looks for a new version a little after the start, then four times a day; quietly
 if (inApp && !inTray && !inSetup) void import('./updates').then(({ updates }) => { setTimeout(() => void updates.check(true), 15000); setInterval(() => void updates.check(true), 6 * 3600 * 1000); });
 // In the app window Home talks to the service; in a browser it stays the design's mock.
-const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes')]) : null;
+const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), import('./live-bypass')]) : null;
 
 // A window nobody looks at draws nothing: its animations stop while it is hidden or out of focus.
 // (The quick panel is only on screen while it has the focus: it never rests. Nor does the setup window: its steps
@@ -58,7 +58,7 @@ if (inApp && !inSetup) { collect(); void import('@tauri-apps/api/event').then(({
 void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : null]).then(([screens, l, setup]) => {
   if (setup) screens.Setup = setup.liveSetup(screens.Setup);
   if (l) {
-    const [home, rest, tray, diag, routes] = l;
+    const [home, rest, tray, diag, routes, bypass] = l;
     if (inTray) screens.Tray = tray.liveTray(screens.Tray);
     else {
       tray.startTrayIcon(screens.Tray);
@@ -67,6 +67,8 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
     screens.Main = home.liveHome(screens.Main);
     screens.Settings = rest.liveSettings(screens.Settings);
     screens.Routes = routes.liveRoutes(screens.Routes);
+    screens.Bypass = bypass.liveBypass(screens.Bypass);
+    screens.RoutesBypass = bypass.liveRoutesBypass(screens.RoutesBypass);
     screens.Diag = diag.liveDiag(screens.Diag);
   }
   function App() {

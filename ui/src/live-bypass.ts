@@ -1,0 +1,369 @@
+// The Bypass screens on the real service: Home of the mode ("Bypass") and its Routes ("RoutesBypass").
+// As elsewhere, the design's logic stays as generated. These subclasses put the service's state (`bypass.get` and the
+// event `bypass`, docs/ipc.md) into it: what the design computes from its sample (`mode()`, `data()`, `cat()`,
+// `parts()`) is answered from the service, and its own code then words every row. The words are the design's: where a
+// real number or time goes in, the design's sample text is read once (in the window's language) and the number is
+// put in its place. What the service has no data for is not shown (shell.css), and what the design has no state
+// for is the nearest one of its own, listed for the designer where it is used (D1-D8 of the plan).
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { DCLogic } from './dc';
+import { words } from './live-i18n';
+import { siteNames } from './live-routes';
+import { pref } from './live-settings';
+
+type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
+type Svc = { id: string; on: boolean; parts: Part[] };
+type SiteState = { site: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
+type Catalog = { categories: string[]; services: { id: string; name: string; icon: string; categories: string[]; ways: boolean }[] };
+export type BypassState = {
+  active: boolean; set: { seq: number; date_unix: number }; network: { kind: string; known: boolean; changed_unix: number }; allowlist: boolean;
+  check: { running: boolean; first: boolean; done: number; total: number; last_unix: number };
+  services: Svc[]; sites: SiteState[]; catalog?: Catalog; // the catalogue comes with `bypass.get` only
+};
+type Sel = { collections: string[]; sites: string[] };
+type Routes = { rules?: { bypass?: Sel; direct: Sel & { apps?: string[] } } };
+type Status = { state: string; route?: string };
+
+const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
+
+// ---- what the service says: one copy for the window, the screens draw from it
+const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false };
+const watchers = new Set<() => void>();
+const bump = () => watchers.forEach((f) => f());
+const lost = (e: any) => { if (e?.code === 'service_down' || e?.code === 'timeout') { S.down = true; bump(); } };
+const put = (b: BypassState) => { if (b.catalog) S.cat = b.catalog; S.b = b; S.down = false; bump(); };
+const putRoutes = (r: Routes) => { S.routes = r; bump(); };
+const loadBypass = () => rpc<BypassState>('bypass.get').then(put, lost);
+const loadAll = () => {
+  void loadBypass();
+  rpc<Status>('status').then((s) => { S.st = s; S.down = false; bump(); }, lost);
+  rpc<{ mode?: string }>('settings.get').then((s) => { S.mode = s.mode ?? ''; bump(); }, lost);
+  rpc<Routes>('routes.get').then(putRoutes, lost);
+  rpc<{ subs: unknown[] }>('subs.list').then((r) => { S.subs = r.subs.length; bump(); }, lost);
+};
+let started = false;
+function start() {
+  if (started) return;
+  started = true;
+  void listen<BypassState>('mg://bypass', (e) => put(e.payload));
+  void listen<Status>('mg://status', (e) => { S.st = e.payload; S.down = false; bump(); });
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
+  void listen<{ mode?: string }>('mg://settings', (e) => { S.mode = e.payload.mode ?? S.mode; bump(); });
+  // the rules changed: which services are on is the service's to say
+  void listen<Routes>('mg://routes', (e) => { putRoutes(e.payload); void loadBypass(); });
+  void listen<{ subs: unknown[] }>('mg://subs', (e) => { S.subs = e.payload.subs.length; bump(); });
+  loadAll();
+}
+
+// The design's states of the mode. A failed start, no network and the like are `off` until the design has them (D3).
+function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
+  const st = S.st?.state;
+  if (S.down) return 'err';
+  if ((S.mode === 'bypass' || S.st?.route === 'bypass') && (st === 'connecting' || st === 'reconnecting')) return 'start';
+  if (st === 'connected' && S.st?.route === 'bypass') return S.b?.check.running ? (S.b.check.first ? 'probe' : 're') : 'on';
+  return 'off';
+}
+const running = () => ['on', 'probe', 're'].includes(phase());
+
+// The power button. The first time, the services that have ways are chosen for the person (an empty screen would
+// show nothing to open), and the choice is theirs from then on. The setting `mode` stays `bypass` after switching off,
+// so that the start with Windows brings the bypass up again.
+async function enable() {
+  const routes = S.routes ?? await rpc<Routes>('routes.get');
+  const cat = S.cat ?? (await rpc<BypassState>('bypass.get')).catalog;
+  const have = routes.rules?.bypass?.collections ?? [];
+  if (!have.some((c) => c.startsWith('service:')) && !pref.get('bp.seeded')) {
+    const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
+    if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
+  }
+  if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
+  if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) await rpc('connect', {});
+}
+
+// ---- the design's words, read from its own samples once per screen class
+type P = { n: string; o: string; m: string; chk: boolean }; // a part as the design's `data()` has it, and whether it is still being checked
+type Sample = {
+  parts: Record<string, { n: string }[]>; tone: Record<string, string>; cats: [string, string, string][];
+  meta: string; old: string; now: string; // "method 4", "2 min ago", "just now"
+  net: { home: any; mobile: any }; rows: Record<string, any>; // the rows of the sites, by the design's code
+};
+const samples = new WeakMap<object, Sample>();
+function sampleOf(Base: any): Sample {
+  let s = samples.get(Base);
+  if (s) return s;
+  const vals = (state: object) => { const l = new Base({}); l.state = state; return l.renderVals(); };
+  const ctx = { net: () => 'home', tg: () => true };
+  const home: any[] = Base.prototype.data ? Base.prototype.data.call(ctx) : [];
+  const cat = Base.prototype.cat ? Base.prototype.cat.call(ctx) : null;
+  const parts = Object.fromEntries(home.length ? home.map((d) => [d.id, d.parts]) : ['yt', 'dc', 'tg', 'wa'].map((id) => [id, Base.prototype.parts.call(ctx, id)]));
+  const tone = Object.fromEntries(home.length ? home.map((d) => [d.id, d.tone]) : Object.entries(cat.S).map(([id, x]: [string, any]) => [id, x[2]]));
+  // "2 min ago" and "just now" are the two tails of the design's line, the way the line is worded
+  const a: string = vals({ mode: 'on' }).reS, b: string = vals({ mode: 'on', fresh: true }).reS;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const on = vals({ mode: 'on', net: 'home' }), mob = vals({ mode: 'on', net: 'mobile' }), off = vals({ mode: 'off' });
+  s = {
+    parts, tone, cats: cat?.C ?? [], meta: parts.yt[0].m, old: a.slice(i), now: b.slice(i), net: { home: on.net, mobile: mob.net },
+    rows: { self: on.sites[0], by: on.sites[1], ip: on.sites[2], wl: mob.sites[0], none: off.sites[0] },
+  };
+  samples.set(Base, s);
+  return s;
+}
+
+// "just now" as the design says it, or how long ago in the window's language
+function since(sm: Sample, unix: number) {
+  const mins = Math.floor((Date.now() / 1000 - unix) / 60);
+  if (!unix || mins < 1) return sm.now;
+  const f = new Intl.RelativeTimeFormat(words().locale, { style: 'short', numeric: 'auto' });
+  return mins < 60 ? f.format(-mins, 'minute') : mins < 1440 ? f.format(-Math.floor(mins / 60), 'hour') : f.format(-Math.floor(mins / 1440), 'day');
+}
+// the newest time the service knows: this run's check, or else the newest result kept from before
+const lastAt = (b: BypassState | null) => !b ? 0 : b.check.last_unix || Math.max(0, ...b.services.flatMap((s) => s.parts.map((p) => p.at_unix ?? 0)), ...b.sites.map((s) => s.at_unix ?? 0));
+const dateOf = (unix: number) => new Date(unix * 1000).toLocaleDateString(words().locale, { day: 'numeric', month: 'short' });
+
+// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4).
+const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', unchecked: 'none', quic_off: 'tcp' };
+// the parts of the design's samples, in the order the design lists them (their names are its words)
+const PART_AT: Record<string, string[]> = { yt: ['site', 'video', 'quic'], dc: ['chat', 'voice'], tg: ['messages', 'calls'], wa: ['service'] };
+
+function partsOf(sm: Sample, svc: Svc): P[] {
+  return svc.parts.filter((p) => p.outcome !== 'unsupported').map((p) => {
+    const at = PART_AT[svc.id]?.indexOf(p.id) ?? -1;
+    return {
+      n: (at >= 0 && sm.parts[svc.id]?.[at]?.n) || sm.parts.wa[0].n, // a part the design has no name for is its one "Service"
+      o: CODE[p.outcome] ?? 'none', m: p.outcome === 'bypass' && p.strategy ? sm.meta.replace(/\d+/, String(p.strategy)) : '', chk: !!p.checking,
+    };
+  });
+}
+// the parts that are ready, counted from the first: the design walks its parts in order, the service checks several at once
+const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i < 0 ? all.length : i; };
+
+// A site's row in the design's words: the row the design draws for its code, with the real name, number and time.
+function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
+  // "no options left", "checking" and "not checked while the bypass is on" have no row of their own (D5): the nearest are used
+  const code = !on ? 'none' : s.outcome === 'exhausted' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
+  const text = (x: string) => {
+    let y = x.split(sm.old).join('\u0001'); // the time, out of the way of the number
+    if (code === 'by' && s.strategy) y = y.replace(/\d+/, String(s.strategy));
+    return y.split('\u0001').join(when);
+  };
+  return { r: sm.rows[code], text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
+}
+
+// ---- what both screens have: the store, the states of the design from it, the power button, the check
+function withStore(Base: any) {
+  return class WithStore extends Base {
+    tick = 0;
+    componentDidMount() {
+      super.componentDidMount?.();
+      start();
+      watchers.add(this.onStore);
+      this.tick = window.setInterval(() => !document.hidden && this.forceUpdate(), 30_000); // "2 min ago" ages
+    }
+    componentWillUnmount() {
+      super.componentWillUnmount?.();
+      watchers.delete(this.onStore);
+      window.clearInterval(this.tick);
+    }
+    onStore = () => { this.storeChanged(); this.forceUpdate(); };
+    storeChanged() {}
+    sm() { return sampleOf(Base); }
+    mode() { return phase(); }
+    // "only the listed sites" is drawn as the mobile network, the one the design has for it (D2)
+    net() { return S.b?.allowlist ? 'mobile' : 'home'; }
+    tg() { return true; } // the design's "not linked" case is for a service the bypass does not point to the client
+    hasSub() { return S.subs > 0; }
+    st() { return { ...super.st(), done: this.doneN() }; }
+    doneN() { return 0; }
+    toggle() {
+      const m = phase();
+      if (m !== 'err') void (m === 'off' ? enable() : rpc('disconnect')).catch(() => {});
+    }
+    // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
+    runProbe() { void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e); void loadBypass(); }); }
+  };
+}
+
+// ---- Home of the mode
+export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
+  return class LiveBypass extends (withStore(Base) as any) {
+    prev = '';
+    seen = -1;
+    wv = 0;
+    rows: { cut: boolean }[] = [];
+    componentDidMount() { super.componentDidMount(); this.prev = phase(); }
+    componentWillUnmount() { super.componentWillUnmount(); window.clearTimeout(this.wv); }
+    // the design's motion: a pulse for each part done, and the wave when the first search ends
+    storeChanged() {
+      const p = phase(), c = S.b?.check.done ?? 0;
+      if ((p === 'probe' || p === 're') && c !== this.seen) this._mxPulse?.(.75);
+      this.seen = c;
+      if (this.prev === 'probe' && p === 'on' && !S.b?.allowlist) {
+        this.setState({ wave: true });
+        window.clearTimeout(this.wv);
+        this.wv = window.setTimeout(() => this.setState({ wave: false }), 2100);
+      }
+      this.prev = p;
+    }
+    // the services that are on, with the parts the bypass can do (a part it cannot do yet is not drawn, D4)
+    data() {
+      const sm = this.sm(), out: any[] = [];
+      this.rows = [];
+      for (const s of S.b?.services ?? []) {
+        const meta = S.cat?.services.find((x) => x.id === s.id), parts = partsOf(sm, s);
+        if (!s.on || !meta || !parts.length) continue;
+        out.push({ id: s.id, name: meta.name, ic: meta.icon, tone: sm.tone[s.id] ?? 'neu', parts });
+        this.rows.push({ cut: s.parts.some((p) => p.outcome === 'unsupported') });
+      }
+      return out;
+    }
+    total() { return this.data().reduce((n: number, d: any) => n + d.parts.length, 0); }
+    doneN() { return readyN(this.data().flatMap((d: any) => d.parts)); }
+
+    renderVals() {
+      const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
+      const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
+      // the network: the design's Wi-Fi and mobile tiles; wired and other kinds have no tile of their own (D1)
+      const kind = b?.network.kind, was = v.net.t;
+      const tile = { ...(kind === 'mobile' ? sm.net.mobile : sm.net.home) };
+      if (kind === 'ethernet' || kind === 'other') tile.t = words().ethernet;
+      if (b && !b.network.known) Object.assign(tile, { s: String(sm.net.mobile.s).split(sm.old).join(since(sm, b.network.changed_unix)), newC: 'new' });
+      else Object.assign(tile, { s: sm.net.home.s, newC: '' });
+      v.net = tile;
+      v.headS = when(v.headS).replace(was, () => tile.t);
+      v.reS = when(v.reS);
+      v.allN = n;
+      v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
+      if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
+      v.fix = () => loadAll();
+      // "Via VPN" and "Back" are the second stage of the bypass: no action on a row yet
+      v.svcs = v.svcs.map((s: any, i: number) => ({
+        ...s, when: when(s.when), hasAct: false,
+        // "Voice is checked on your first call" is said of a part that is not drawn
+        ...(this.rows[i]?.cut && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+      }));
+      v.sites = (b?.sites ?? []).map((s) => {
+        const { r, text, none } = siteRow(sm, s, running(), at);
+        return { ...r, host: s.site, sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
+      });
+      v.sitesN = v.sites.length;
+      return v;
+    }
+  } as unknown as typeof DCLogic;
+}
+
+// ---- Routes of the mode
+const selFrom = (cols: string[]) => Object.fromEntries(cols.filter((c) => c.startsWith('service:')).map((c) => [c.slice(8), 1]));
+
+export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
+  return class LiveRoutesBypass extends (withStore(Base) as any) {
+    sent = ''; // the rules as last heard from or sent to the service
+    pending = 0; // routes.set calls not answered yet
+    setSeq = 0;
+
+    componentDidMount() {
+      super.componentDidMount();
+      this.apply();
+      document.addEventListener('click', this.onClick);
+      document.addEventListener('keydown', this.onKey);
+      document.addEventListener('input', this.onInput);
+    }
+    componentWillUnmount() {
+      super.componentWillUnmount();
+      document.removeEventListener('click', this.onClick);
+      document.removeEventListener('keydown', this.onKey);
+      document.removeEventListener('input', this.onInput);
+    }
+    storeChanged() { if (!this.pending) this.apply(); }
+
+    // the catalogue as the design's own: the services that have ways, in its categories (one it does not know is not shown, D8)
+    cat() {
+      const sm = this.sm(), svc: Record<string, [string, string, string]> = {}, list: Record<string, string[]> = { popular: [], social: [], media: [], ai: [], games: [] };
+      for (const s of S.cat?.services ?? []) {
+        if (!s.ways) continue;
+        svc[s.id] = [s.name, s.icon, sm.tone[s.id] ?? 'neu'];
+        for (const c of s.categories) (list[c] ??= []).push(s.id);
+      }
+      return { S: svc, L: list, C: (sm.cats as string[][]).filter((c) => list[c[0]]?.length) };
+    }
+    sel() { return this.state?.sel ?? selFrom(S.routes?.rules?.bypass?.collections ?? []); }
+    st() { const s = super.st(); return { ...s, cat: s.cat || this.cat().C[0]?.[0] || 'popular' }; }
+    parts(id: string) {
+      const svc = S.b?.services.find((s) => s.id === id), sm = this.sm();
+      const parts = svc ? partsOf(sm, svc) : [];
+      return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false }];
+    }
+    doneN() { return readyN((this.ids() as string[]).flatMap((id) => this.parts(id))); }
+
+    // ---- the rules: what the service has is put into the design's state, what the person changes there is sent
+    apply() {
+      const r = S.routes?.rules;
+      if (!r) return;
+      const next = { sel: selFrom(r.bypass?.collections ?? []), bs: [...(r.bypass?.sites ?? [])], ex: [...(r.direct?.sites ?? [])] };
+      this.sent = JSON.stringify(this.wanted(next));
+      this.setState(next);
+    }
+    // the exceptions are the direct sites (`rules.direct`), which are the VPN's too; programs there are left as they are
+    wanted(s: any) {
+      const cats = this.cat().S, ids = Object.keys(cats).filter((k) => s.sel?.[k]);
+      const keep = (S.routes?.rules?.bypass?.collections ?? []).filter((c) => !c.startsWith('service:') || !cats[c.slice(8)]); // a list the window does not draw stays
+      return { bypass: { collections: [...ids.map((k) => 'service:' + k), ...keep].sort(), sites: s.bs ?? [] }, direct: { sites: s.ex ?? [] } };
+    }
+    componentDidUpdate(...a: unknown[]) {
+      super.componentDidUpdate?.(...a);
+      if (!this.state?.sel || !S.routes?.rules) return;
+      const want = this.wanted(this.state), key = JSON.stringify(want);
+      if (key === this.sent) return;
+      this.sent = key;
+      this.pending++;
+      // only the answer to the newest request is shown: an older one would flip the tiles back for a moment
+      const seq = ++this.setSeq, newest = (r: Routes) => { if (seq === this.setSeq) { putRoutes(r); this.apply(); void loadBypass(); } };
+      void rpc<Routes>('routes.set', want).then(newest, () => rpc<Routes>('routes.get').then(newest, () => {})).finally(() => { this.pending--; });
+    }
+
+    // the plain markup of the design: the search field, "add a site" and the cross of a site
+    onInput = (e: Event) => {
+      const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
+      if (find) this.setState({ q: find.value.trim().toLowerCase() });
+    };
+    onClick = (e: MouseEvent) => {
+      const t = e.target as Element, rm = t.closest('.slist .site .rm');
+      if (rm) {
+        const i = [...(rm.closest('.slist')?.querySelectorAll('.site') ?? [])].indexOf(rm.closest('.site')!);
+        if (this.state?.tab === 'sites' && i >= 0) this.setState({ bs: (this.state.bs as string[]).filter((_, k) => k !== i) });
+      } else if (t.closest('.addb')) this.add(t.closest('.addrow'));
+    };
+    onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') this.add((e.target as Element | null)?.closest?.('.addrow') ?? null); };
+    add(row: Element | null) {
+      const input = row?.querySelector('input'), names = siteNames(input?.value ?? '');
+      if (!input || !names.length) return;
+      input.value = '';
+      const key = this.state?.tab === 'exc' ? 'ex' : 'bs', cur: string[] = this.state?.[key] ?? [];
+      this.setState({ [key]: [...cur, ...[...new Set(names)].filter((x) => !cur.includes(x)).slice(0, Math.max(0, 500 - cur.length))] }); // the service's cap
+    }
+
+    renderVals() {
+      const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b);
+      const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
+      if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
+      v.reS = when(v.reS);
+      v.tbs = { ...v.tbs, go: () => this.toggle() };
+      const q: string = this.state?.q ?? '';
+      if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
+      if (v.dt.open) {
+        const cut = b?.services.find((s) => s.id === this.state?.dt)?.parts.some((p) => p.outcome === 'unsupported');
+        v.dt = { ...v.dt, when: when(v.dt.when), hasAct: false, ...(cut && v.dt.noteI === 'info-circle' ? { hasNote: false } : {}) };
+      }
+      // the person's sites with what the service found; an exception has no row of its own yet (D6), only the count
+      v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {
+        const s = b?.sites.find((x) => x.site === host) ?? { site: host, outcome: 'unchecked' };
+        const { r, text, none } = siteRow(sm, s, running(), at);
+        return { ...r, host, meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
+      });
+      v.sitesN = v.sites.length;
+      v.excN = ((this.state?.ex ?? []) as string[]).length + (S.routes?.rules?.direct.apps?.length ?? 0);
+      return v;
+    }
+  } as unknown as typeof DCLogic;
+}
