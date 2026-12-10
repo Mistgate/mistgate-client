@@ -75,6 +75,9 @@ type Real struct {
 	bypassMemOnce sync.Once
 	bypassMem     *flow.Memory
 	bypassWake    chan struct{} // a sign that the network may have changed, for the run of the bypass
+	// OnBypass, when set before the first connect, hears the state of the bypass, at most twice a second (bypass_state.go).
+	OnBypass  func(BypassState)
+	bypassRun atomic.Pointer[bypassRun] // what the run of the bypass knows in RAM; read only while bypassOn
 
 	// AllowDest, when set before the first connect, vets the addresses a name resolves to inside DialVPN.
 	AllowDest func(netip.Addr) bool

@@ -41,6 +41,13 @@ const (
 	DefaultQueue   = 64
 )
 
+// BypassFuncs are what the service answers bypass.get and bypass.check with. Check starts a check when none is under way
+// and returns the state at once; engine.ErrBypassOff and engine.ErrBypassOffline are its two refusals.
+type BypassFuncs struct {
+	Get   func() engine.BypassState
+	Check func() (engine.BypassState, error)
+}
+
 type Server struct {
 	Manager      *session.Manager
 	Diag         *diag.Runner
@@ -50,6 +57,7 @@ type Server struct {
 	Routes       func() geo.Routes
 	Check        func(name string) geo.Check // routes.check
 	Apps         func() []engine.AppInfo     // apps.list
+	Bypass       BypassFuncs                 // bypass.get, bypass.check
 	Ping         PingFunc                    // servers.ping
 	Logs         *LogStore
 	Proxy        *proxy.Proxy
@@ -367,6 +375,29 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "route check is unavailable"}
 		}
 		return s.Check(name), nil, nil
+	case "bypass.get", "bypass.check":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		if request.Method == "bypass.get" {
+			if s.Bypass.Get == nil {
+				return nil, nil, &RPCError{Code: "service_error", Message: "bypass state is unavailable"}
+			}
+			return s.Bypass.Get(), nil, nil
+		}
+		if s.Bypass.Check == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "bypass check is unavailable"}
+		}
+		state, err := s.Bypass.Check()
+		switch {
+		case errors.Is(err, engine.ErrBypassOff):
+			return nil, nil, &RPCError{Code: "bypass_off", Message: "the bypass is off"}
+		case err != nil && engine.ErrorCode(err) == "offline":
+			return nil, nil, &RPCError{Code: "offline", Message: "there is no network"}
+		case err != nil:
+			return nil, nil, &RPCError{Code: "service_error", Message: "the check could not be started"}
+		}
+		return state, nil, nil
 	case "routes.dismiss":
 		var params struct {
 			Route string `json:"route"`
@@ -893,13 +924,13 @@ func (c *clientConn) closeLocked() {
 	})
 }
 
-func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess) error {
+func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if logger == nil {
 		logger = slog.Default()
 	}
-	server := &Server{Manager: manager, Diag: diagnostics, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Ping: ping, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
+	server := &Server{Manager: manager, Diag: diagnostics, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
 	if store != nil {
 		server.Report = &probereport.Reporter{Subs: store, Log: logger.With("src", "report")}
 	}

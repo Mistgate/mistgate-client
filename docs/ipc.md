@@ -80,7 +80,7 @@ at home or on the same PC is a real case.
 | `status` | — | Status |
 | `connect` | `{"server": "auto" \| "<server id>", "protocol": "auto" \| "hysteria2" \| "awg" \| "vless", "sub": "<subscription id>"}` (all optional) | Status |
 | `disconnect` | — | Status |
-| `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes"]}` | `{}`; the events then arrive on this connection |
+| `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}` | `{}`; the events then arrive on this connection |
 | `subs.list` | — | `{"subs": [Subscription…]}` |
 | `subs.preview` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription, not saved (`id` is empty) |
 | `subs.add` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription |
@@ -99,6 +99,8 @@ at home or on the same PC is a real case.
 | `routes.set` | `{"direct": Selection, "vpn": Selection, "block": Selection, "bypass": Selection}` (any key may be omitted; an omitted one keeps what is stored). A `Selection` is `{"collections": [...], "sites": [...], "apps": [...]}`, any key may be omitted too, and an omitted one keeps what is stored | The `routes.get` object |
 | `routes.check` | `{"site": "<name>"}`; a host name or an https URL of one, checked like a site entry | `{"route": "direct" \| "vpn" \| "block", "by": "mode" \| "site" \| "collection" \| "region" \| "default", "rule": "<entry or collection id>", "dns": "direct" \| "vpn", "bypass": "always" \| "auto" \| "never"}` |
 | `routes.dismiss` | `{"route": "direct" \| "vpn", "site": "<name>"}`; `route` is the `suggest` list the site was in | The `routes.get` object |
+| `bypass.get` | none | BypassState (see "Bypass state"), with the catalogue |
+| `bypass.check` | none | BypassState with `check.running` true, or the error `bypass_off` or `offline`; starts a check unless one is under way |
 | `apps.list` | none; a trusted caller only | `{"apps": [{"path": "c:\\tools\\app.exe", "name": "App", "running": true}]}`: the programs for the "Programs" tab (see "Rules by program") |
 | `diag.run` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | Diagnostic State |
 | `diag.get` | none | Diagnostic State |
@@ -669,7 +671,7 @@ only when switching between its native path in `all` and its forwarder path in `
 Events: `status` (a Status, on every change), `traffic` (`{"rx_bps": 0, "tx_bps": 0, "rtt_ms": 0}`, once a second while
 connected), `log` (`{"t_unix_ms": 0, "level": "info", "msg": "…"}`), `subs` (`{"subs": [Subscription…]}`)
 after subscription data changes, `settings` (a Settings object) after settings change, and `routes` (the same object
-as `routes.get`) after any route state changes. Subscribe to `subs`, `settings` or `routes` to receive those updates.
+as `routes.get`) after any route state changes, and `bypass` (a BypassState without the catalogue, at most twice a second, see "Bypass state"). Subscribe to `subs`, `settings`, `routes` or `bypass` to receive those updates.
 
 `subs.link` returns the link of a `url` subscription, so the window can open its page or copy the link. The link holds the
 subscription token: the service never logs it, and the other kinds (pasted server links, AmneziaWG configs) answer
@@ -806,6 +808,65 @@ same shape returned by `log.get`. `log.get` returns `{"entries": [...]}` with en
 `{"t_unix_ms": 0, "level": "info", "msg": "...", "src": "ipc"}`.
 The log ring is in memory only and holds at most 500 entries. `src` is `ipc`, `session`, `engine`, `diag`, or `subs`.
 
+### Bypass state
+
+`bypass.get` and the event `bypass` carry what the window draws of the bypass (the mode `bypass`, see `status.route`).
+`bypass.get` takes no params. `bypass.check` takes none either: it starts a check of the services that are on and of the
+person's own sites, unless one is under way, and answers at once with the state (`check.running` is `true`; the window
+sees how it goes in the events). A call during a check starts nothing and answers with the state. `bypass.check`
+answers `bypass_off` when the bypass is not on, and `offline` when it is on and there is no network.
+
+```json
+{ "active": true,
+  "set": {"seq": 2, "date_unix": 1796083200},
+  "network": {"kind": "wifi", "known": true, "changed_unix": 0},
+  "allowlist": false,
+  "check": {"running": false, "first": false, "done": 3, "total": 3, "last_unix": 0},
+  "services": [ {"id": "svc", "on": true,
+                 "parts": [ {"id": "site",  "outcome": "bypass", "strategy": 6, "at_unix": 0, "checking": false},
+                            {"id": "quic",  "outcome": "quic_off"},
+                            {"id": "voice", "outcome": "unsupported"} ] } ],
+  "sites": [ {"site": "example.com", "outcome": "self", "strategy": 1, "at_unix": 0, "checking": false} ],
+  "catalog": { "seq": 2, "date_unix": 1796083200, "categories": ["popular"], "services": [ … ] } }
+```
+
+- `active` is `true` while the service runs the bypass. When it is `false` no part or site has a result (`unchecked`),
+  and `network` and `check` are empty.
+- `set` is the set of strategies in use. `network.kind` is `wifi`, `ethernet`, `mobile`, `other`, or `""` when it is not
+  known; `known` says the service has met this network before (a new one is checked by itself, a known one is not);
+  `changed_unix` is when the run came to this network. The network is never named or identified here.
+- `allowlist` is `true` when every target of the last check was closed and only the sites the network allows opened.
+- `check`: `first` is a check of a network the service has not met; `done` of `total` targets are ready; `last_unix`
+  is the end of the last check of this run (0 before the first).
+- `catalog` is the catalogue of the set (`id`, `name`, `icon`, `categories`, `ways`, and the `parts` of each service). It
+  is in the answer of `bypass.get` only, never in an event; it holds no domain names or addresses.
+- `services` are the catalogue's services that have a way to try in the country (`ways`), in the order of the set;
+  `on` is `true` when `service:<id>` is in `rules.bypass.collections`. `parts` are the parts the set does not hide, in its order.
+- `sites` are `rules.bypass.sites`, in order. The names are the person's own, so they are in the state.
+- `outcome` is one of `self` (it opens as it is), `bypass` (a strategy opens it, `strategy` says which), `address_closed`,
+  `allowlist`, `exhausted` (it connects and no strategy opened it), `no_address` (the name did not resolve),
+  `unchecked`, `quic_off` (QUIC to the part is refused so that the app falls to TCP; only a part that the set
+  refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first six come
+  from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` when it is `false`.
+- A part or a site has the newer of two answers: the last check of this run, and what the memory of the ladder holds for
+  the network (`1` is `self`, a larger number is `bypass` with that strategy). A tie goes to the check. With neither,
+  `unchecked`. `checking` is `true` for a target of the check under way that is not ready yet; its `outcome` is
+  still the previous one.
+- The event `bypass` is sent at most twice a second: changes make one event, half a second after the first of them,
+  and one more says `active: false` when the bypass ends. The hub drops a connection whose queue is full, so
+  nothing may send more. The window reads `bypass.get` again when the rules change.
+- A check looks at the visible `tls` parts of the services that are on and have a check address, and at the first 16 own
+  sites. It does not look at a part the set hides: the ladder learns those. What a check finds is kept in the
+  memory of the ladder (`bypass-memory.json`, per network, see PRIVACY.md) as a hint for the next connection.
+- The service log never has a name of a site or a service, an address, the network key or its kind; of the network it
+  says only that it changed, to a known one or a new one.
+
+In this version the service answers the state of the run (the network, what the ladder and the memory hold) and
+`bypass.check` does not start a probe on the real engine yet; the check runs in the fake engine (below).
+`mistgate-clientd run -fake` takes the bypass mode too: with `MG_FAKE_BYPASS` set in the environment its checks end as
+`allowlist`, `closed` (`address_closed`) or `exhausted`; unset, `yt` is `bypass` with strategy 6 and the rest `self`. Each
+target takes 600 ms.
+
 ## Link guard, sleep, and adapter DNS
 
 While connected, the service probes the tunnel every 10 seconds. After a failed probe it tries again 5 seconds after
@@ -939,7 +1000,7 @@ selection to one subscription.
 
 The window only talks to a `mistgate-clientd.exe` that sits in its own directory, so for a development run copy the
 service beside the window binary (`ui/src-tauri/target/debug/`). `run -fake -data <directory>` uses the fake engine
-and does not need `wintun.dll`.
+and does not need `wintun.dll`. With `MG_FAKE_BYPASS` in the environment (`allowlist`, `closed` or `exhausted`) the checks of its bypass end that way (see "Bypass state").
 
 ## The kill switch and the Windows service
 

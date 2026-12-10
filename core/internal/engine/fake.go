@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
@@ -22,6 +23,14 @@ type FakeConfig struct {
 	ProbeErr      error
 	ProbeErrs     []error
 	Changed       chan struct{}
+	// The bypass (fake_bypass.go): with Mode() "bypass" Start brings the bypass up. Rules says which services and
+	// sites it checks; OnBypass hears its state, at most twice a second; Bypass is the scenario of the checks ("",
+	// "allowlist", "closed", "exhausted"); BypassStep is the time one target of a check takes (0: 600 ms).
+	Mode       func() string
+	Rules      func() geo.Rules
+	OnBypass   func(BypassState)
+	Bypass     string
+	BypassStep time.Duration
 }
 
 type Fake struct {
@@ -53,6 +62,7 @@ type Fake struct {
 	holds         atomic.Uint64
 	stops         atomic.Uint64
 	reapplies     atomic.Uint64
+	bypass        fakeBypass
 }
 
 func NewFake(config FakeConfig) *Fake {
@@ -126,7 +136,14 @@ func (f *Fake) Start(ctx context.Context, target Target, report func(Step)) (Inf
 			return info.Home, &Failure{Code: code, Err: errors.New("fake engine failure")}
 		}
 	}
-	return info.Home, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return info.Home, err
+	}
+	if config.Mode != nil && config.Mode() == "bypass" {
+		f.startBypass(ctx)
+		return Info{Route: "bypass"}, nil
+	}
+	return info.Home, nil
 }
 
 // pickAuto is the path Auto takes: the one asked for (Target.Prefer), else the first of the order that is not to be
@@ -160,7 +177,10 @@ func (f *Fake) pickAuto(target Target, selection Selection) Info {
 	return Info{Server: pick, ServerID: pick, Protocol: selection.Home.Protocol}
 }
 
-func (f *Fake) Stop() { f.stops.Add(1) }
+func (f *Fake) Stop() {
+	f.stops.Add(1)
+	f.stopBypass()
+}
 
 func (f *Fake) Hold() bool {
 	f.holds.Add(1)

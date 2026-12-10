@@ -283,7 +283,7 @@ async fn run_connected(
     let subscribe_line = encode_request_line(
         subscribe_id,
         "subscribe",
-        json!({"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes"]}),
+        json!({"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}),
     )
     .map_err(|error| error.message)?;
     writer
@@ -419,6 +419,7 @@ fn emit_service_event(app: &AppHandle, event: &str, data: Value) {
         "settings" => "mg://settings",
         "diag" => "mg://diag",
         "routes" => "mg://routes",
+        "bypass" => "mg://bypass",
         _ => return,
     };
     let _ = app.emit(target, data);
