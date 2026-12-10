@@ -1046,8 +1046,6 @@ func (f countedFlow) ReadFrom() ([]byte, netip.AddrPort, error) {
 	return payload, source, err
 }
 
-
-
 // hasGlobalIPv6 says whether the interface has an address that IPv6 on the Internet can use.
 func hasGlobalIPv6(index uint32) bool {
 	iface, err := net.InterfaceByIndex(int(index))
