@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -21,12 +22,12 @@ var (
 
 // Outcomes of a part or a site, as the window gets them. They are codes: they carry no name or address.
 const (
-	outSelf          = "self"           // it opens as it is
-	outBypass        = "bypass"         // a strategy opens it
-	outAddressClosed = "address_closed" // no connection can be made to it
-	outAllowlist     = "allowlist"      // everything is closed but the sites the network allows
-	outExhausted     = "exhausted"      // it connects, and no strategy of the list opened it
-	outNoAddress     = "no_address"     // the name did not resolve
+	outSelf          = flow.OutSelf          // it opens as it is
+	outBypass        = flow.OutBypass        // a strategy opens it
+	outAddressClosed = flow.OutAddressClosed // no connection can be made to it
+	outAllowlist     = flow.OutAllowlist     // everything is closed but the sites the network allows
+	outExhausted     = flow.OutExhausted     // it connects, and no strategy of the list opened it
+	outNoAddress     = flow.OutNoAddress     // the name did not resolve
 	outUnchecked     = "unchecked"
 	outQUICOff       = "quic_off"    // QUIC to it is refused, so that the app falls to TCP
 	outUnsupported   = "unsupported" // a part the library cannot act on yet
@@ -91,79 +92,132 @@ type BypassResult struct {
 	Checking bool   `json:"checking,omitempty"`
 }
 
-// bypassKey is a target of a check: a part of a service, or a site of the person's.
-type bypassKey struct{ Service, Part, Site string }
-
-// bypassFound is the result of a check for one target.
-type bypassFound struct {
-	Outcome  string
-	Strategy int
-	At       time.Time
-}
-
 // bypassRun is what a run of the bypass knows in RAM: the network it is on and the check made on it. The window's
 // state is built from it and from the memory of the ladder.
+//
+// gen changes with every network and every check. What a check reports (record, finish) carries the gen it began with,
+// and is dropped if the run has moved on: a check that is being cancelled cannot write into the state of the next.
+// mu guards the fields and is held for nothing but them: no call goes out under it (the state is built from a copy).
 type bypassRun struct {
 	mu        sync.Mutex
+	gen       uint64
 	network   BypassNetwork
 	allowlist bool
 	check     BypassCheck
-	checking  map[bypassKey]struct{} // the targets of the check under way that are not ready
-	found     map[bypassKey]bypassFound
+	checking  map[flow.Target]struct{} // the targets of the check under way that are not ready
+	found     map[flow.Target]flow.Found
+	opened    map[flow.Target]time.Time // when the ladder last said a connection opened, for what the check found closed
 }
 
-// setNetwork is a new network: what was found on the last one is not about this one.
+// setNetwork is a new network: what was found on the last one is not about this one, and a check still reporting is
+// of the last one.
 func (r *bypassRun) setNetwork(kind string, known bool, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.gen++
 	r.network = BypassNetwork{Kind: kind, Known: known, ChangedUnix: unixOf(at)}
-	r.allowlist, r.found, r.checking = false, nil, nil
+	r.allowlist, r.found, r.checking, r.opened = false, nil, nil, nil
 	r.check = BypassCheck{}
 }
 
-// begin starts a check of the targets unless one is under way; it says whether it did. The results of the earlier
-// check stay until each target is done again.
-func (r *bypassRun) begin(first bool, targets []bypassKey) bool {
+// networkKnown says whether the memory knew the network the run is on.
+func (r *bypassRun) networkKnown() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.network.Known
+}
+
+// begin starts a check of the targets unless one is under way; it says whether it did, and the gen the check reports
+// with. The results of the earlier check stay until each target is done again.
+func (r *bypassRun) begin(first bool, targets []flow.Target) (gen uint64, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.check.Running {
-		return false
+		return 0, false
 	}
-	r.checking = make(map[bypassKey]struct{}, len(targets))
+	r.gen++
+	r.checking = make(map[flow.Target]struct{}, len(targets))
 	for _, key := range targets {
 		r.checking[key] = struct{}{}
 	}
 	r.check = BypassCheck{Running: true, First: first, Total: len(targets), LastUnix: r.check.LastUnix}
-	return true
+	return r.gen, true
 }
 
-// record is the result of one target of the check under way.
-func (r *bypassRun) record(key bypassKey, found bypassFound) {
+// record is the result of one target of the check of generation gen.
+func (r *bypassRun) record(gen uint64, found flow.Found) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.found == nil {
-		r.found = map[bypassKey]bypassFound{}
+	if gen != r.gen || !r.check.Running {
+		return
 	}
-	r.found[key] = found
-	if _, waiting := r.checking[key]; waiting {
-		delete(r.checking, key)
+	if r.found == nil {
+		r.found = map[flow.Target]flow.Found{}
+	}
+	r.found[found.Target] = found
+	if _, waiting := r.checking[found.Target]; waiting {
+		delete(r.checking, found.Target)
 		r.check.Done++
 	}
 }
 
-// finish ends the check under way.
-func (r *bypassRun) finish(at time.Time, allowlist bool) {
+// finish ends the check of generation gen.
+func (r *bypassRun) finish(gen uint64, at time.Time, allowlist bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if gen != r.gen || !r.check.Running {
+		return
+	}
 	r.check.Running, r.check.LastUnix, r.allowlist = false, unixOf(at), allowlist
 	r.checking = nil
 }
 
+// confirm notes that the ladder opened a connection to a part or an own site, which is a better witness than a probe
+// that found it closed before.
+func (r *bypassRun) confirm(e flow.Event) {
+	if e.Kind != flow.EventOpened {
+		return
+	}
+	key := openedKey(flow.Target{Service: e.Service, Part: e.Part, Site: e.Name})
+	at := e.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.opened == nil {
+		r.opened = map[flow.Target]time.Time{}
+	}
+	r.opened[key] = at
+}
+
+// openedKey: an own site is told by the ladder in lower case.
+func openedKey(t flow.Target) flow.Target {
+	t.Site = strings.ToLower(strings.TrimSuffix(t.Site, "."))
+	return t
+}
+
+// bypassSnap is what buildBypassState reads of a run: a copy, so that nothing is called under the run's lock.
+type bypassSnap struct {
+	network   BypassNetwork
+	allowlist bool
+	check     BypassCheck
+	checking  map[flow.Target]struct{}
+	found     map[flow.Target]flow.Found
+	opened    map[flow.Target]time.Time
+}
+
+func (r *bypassRun) snapshot() bypassSnap {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return bypassSnap{r.network, r.allowlist, r.check, maps.Clone(r.checking), maps.Clone(r.found), maps.Clone(r.opened)}
+}
+
 // bypassTargets are what a check looks at: the visible parts of the services that are on and have a check address,
 // then the first bypassMaxSites of the person's own sites.
-func bypassTargets(set *sets.Set, country string, rules geo.Rules) []bypassKey {
+func bypassTargets(set *sets.Set, country string, rules geo.Rules) []flow.Target {
 	on := bypassOn(rules)
-	var out []bypassKey
+	var out []flow.Target
 	for i := range set.Services {
 		sv := &set.Services[i]
 		if !on[sv.ID] || !bypassHasWays(set, country, sv) {
@@ -171,7 +225,7 @@ func bypassTargets(set *sets.Set, country string, rules geo.Rules) []bypassKey {
 		}
 		for _, part := range sv.Parts {
 			if part.Kind == sets.KindTLS && !part.Hidden && len(part.Checks) > 0 {
-				out = append(out, bypassKey{Service: sv.ID, Part: part.ID})
+				out = append(out, flow.Target{Service: sv.ID, Part: part.ID})
 			}
 		}
 	}
@@ -179,7 +233,7 @@ func bypassTargets(set *sets.Set, country string, rules geo.Rules) []bypassKey {
 		if i == bypassMaxSites {
 			break
 		}
-		out = append(out, bypassKey{Site: site})
+		out = append(out, flow.Target{Site: site})
 	}
 	return out
 }
@@ -206,9 +260,16 @@ func bypassHasWays(set *sets.Set, country string, sv *sets.Service) bool {
 }
 
 // buildBypassState is the one place the state is made, for the real engine and the fake. When the bypass is not active
-// no part has a result: the window shows "not checked". Otherwise a part or a site has the newer of two answers, the
-// last check of this run (run) and what the memory of the ladder holds for the network (parts, site); a target that
-// has neither is unchecked.
+// no part has a result: the window shows "not checked". Otherwise a part or a site has one answer out of two: the last
+// check of this run (run) and what the memory of the ladder holds for the network (parts, site); a target that has
+// neither is unchecked. The run is copied first and nothing is called under its lock: site goes to the memory, which
+// has a lock of its own.
+//
+// A check that opened a target (self, bypass) has written it to the memory itself, unless a real connection had written
+// it since the check began, or the memory kept a fresher strategy than "as it is": the memory is the final word then,
+// and the check's answer is only for a target the memory holds nothing of. A check that found a target closed writes
+// nothing, so it is shown when it is newer than the memory's result, and than the last time the ladder opened the
+// target (the memory's time moves at most once an hour, and on disk it is a day); a tie goes to the check.
 func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rules, parts []flow.PartResult, site func(string) (strategy int, at time.Time, ok bool), run *bypassRun) BypassState {
 	state := BypassState{
 		Active:   active,
@@ -216,22 +277,18 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 		Services: []BypassService{},
 		Sites:    []BypassSite{},
 	}
-	var found map[bypassKey]bypassFound
-	var checking map[bypassKey]struct{}
+	var snap bypassSnap
 	if active && run != nil {
-		run.mu.Lock()
-		defer run.mu.Unlock()
-		state.Network, state.Allowlist, state.Check = run.network, run.allowlist, run.check
-		found, checking = run.found, run.checking
+		snap = run.snapshot()
+		state.Network, state.Allowlist, state.Check = snap.network, snap.allowlist, snap.check
 	}
-	remembered := map[bypassKey]flow.PartResult{}
+	remembered := map[flow.Target]flow.PartResult{}
 	if active {
 		for _, p := range parts {
-			remembered[bypassKey{Service: p.Service, Part: p.Part}] = p
+			remembered[flow.Target{Service: p.Service, Part: p.Part}] = p
 		}
 	}
-	// the newer of the check's answer and the memory's; a tie goes to the check, which was made on purpose
-	result := func(key bypassKey, strategy int, at time.Time, known bool) BypassResult {
+	result := func(key flow.Target, strategy int, at time.Time, known bool) BypassResult {
 		var out BypassResult
 		if known && strategy > 0 {
 			out = BypassResult{Outcome: outSelf, Strategy: strategy, AtUnix: unixOf(at)}
@@ -239,13 +296,16 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 				out.Outcome = outBypass
 			}
 		}
-		if f, ok := found[key]; ok && (out.Outcome == "" || !at.After(f.At)) {
-			out = BypassResult{Outcome: f.Outcome, Strategy: f.Strategy, AtUnix: unixOf(f.At)}
+		if f, ok := snap.found[key]; ok {
+			opened := f.Outcome == flow.OutSelf || f.Outcome == flow.OutBypass
+			if out.Outcome == "" || (!opened && !at.After(f.At) && !snap.opened[openedKey(key)].After(f.At)) {
+				out = BypassResult{Outcome: f.Outcome, Strategy: f.Strategy, AtUnix: unixOf(f.At)}
+			}
 		}
 		if out.Outcome == "" {
 			out.Outcome = outUnchecked
 		}
-		_, out.Checking = checking[key]
+		_, out.Checking = snap.checking[key]
 		return out
 	}
 
@@ -262,7 +322,7 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 			}
 			switch {
 			case part.Kind == sets.KindTLS:
-				key := bypassKey{Service: sv.ID, Part: part.ID}
+				key := flow.Target{Service: sv.ID, Part: part.ID}
 				p := remembered[key]
 				service.Parts = append(service.Parts, BypassPart{ID: part.ID, BypassResult: result(key, p.Strategy, p.At, p.Strategy != 0)})
 			case part.Kind == sets.KindQUICOff:
@@ -282,7 +342,7 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 		if active && site != nil {
 			strategy, at, known = site(name)
 		}
-		state.Sites = append(state.Sites, BypassSite{Site: name, BypassResult: result(bypassKey{Site: name}, strategy, at, known)})
+		state.Sites = append(state.Sites, BypassSite{Site: name, BypassResult: result(flow.Target{Site: name}, strategy, at, known)})
 	}
 	return state
 }
