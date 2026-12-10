@@ -19,7 +19,6 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
-	"github.com/mistgate/mistgate-client/core/internal/netcfg"
 	ttclient "github.com/mistgate/mistgate-client/core/internal/trusttunnel"
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -1047,24 +1046,7 @@ func (f countedFlow) ReadFrom() ([]byte, netip.AddrPort, error) {
 	return payload, source, err
 }
 
-var direct6 struct{ at, ok atomic.Int64 }
 
-// directIPv6 says whether this machine reaches IPv6 beside the tunnel: a route outside the tunnel to a global address,
-// whose interface has a global address of its own (Teredo and 6to4 add a ::/0 route of their own, and with it a false
-// yes). The routing table is asked at most once in 30 s.
-var directIPv6 = func() bool { // a variable for the tests
-	now := time.Now().Unix()
-	if now-direct6.at.Load() < 30 {
-		return direct6.ok.Load() == 1
-	}
-	var ok int64
-	if index, err := netcfg.PhysicalInterfaceIndexFor(netip.MustParseAddr("2001:4860:4860::8888")); err == nil && hasGlobalIPv6(index) {
-		ok = 1
-	}
-	direct6.ok.Store(ok)
-	direct6.at.Store(now)
-	return ok == 1
-}
 
 // hasGlobalIPv6 says whether the interface has an address that IPv6 on the Internet can use.
 func hasGlobalIPv6(index uint32) bool {
