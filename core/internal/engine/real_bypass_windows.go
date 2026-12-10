@@ -76,11 +76,15 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	mem := r.bypassMemory()
 	// the network before the first flow: the memory is the service's, and still on the last run's network
 	network := bypassNetwork{}
-	network.set(mem, true)
+	_, known, kind := network.set(mem, true)
+	state := &bypassRun{}
+	state.setNetwork(kind, known, time.Now())
+	pub := newBypassPublisher()
 	flows := flow.New(flow.Config{
 		Memory:     mem,
 		Country:    country,
 		Own:        func(name string) bool { return r.ownBypassSite(name) },
+		Events:     func(flow.Event) { pub.signal() }, // what the ladder finds is in the memory the state reads
 		NoFallback: func() bool { return true },
 	})
 	names := func(name string) (bool, netip.AddrPort) {
@@ -129,9 +133,11 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		return Info{}, context.Canceled
 	}
 	run.bypass = true
+	r.bypassRun.Store(state)
 	r.bypassOn.Store(true)
 	r.mu.Unlock()
-	go r.keepBypass(ctx, mem, chain, network)
+	pub.signal()
+	go r.keepBypass(ctx, mem, chain, network, state, pub)
 	return Info{Route: "bypass"}, nil
 }
 
@@ -188,25 +194,27 @@ type bypassNetwork struct {
 }
 
 // set tells the memory the network now, if it is another one or bypassForget has passed (or always); it says whether
-// the network is another one.
+// the network is another one, and what the memory made of it: kind is wifi, ethernet, mobile or other (or "" with no
+// network), known says the memory had the network from before.
 // ponytail: the key is the gateway's address and the interface's kind (diag.NetworkKey); two networks of one kind with
 // the same gateway address share what was learnt.
-func (n *bypassNetwork) set(mem *flow.Memory, always bool) (changed bool) {
+func (n *bypassNetwork) set(mem *flow.Memory, always bool) (changed, known bool, kind string) {
 	salt := mem.Salt()
-	key, _ := diag.NetworkKey(salt[:])
+	key, kind := diag.NetworkKey(salt[:])
 	changed = key != n.key
 	if !changed && !always && time.Since(n.at) < bypassForget {
-		return false
+		return false, true, kind
 	}
 	n.key, n.at = key, time.Now()
-	mem.SetNetwork(key) // "": no network, nothing is learnt
-	return changed
+	known = mem.SetNetwork(key) // "": no network, nothing is learnt
+	return changed, known, kind
 }
 
 // keepBypass lives with the run: at every sign of a change it tells the memory the network and, on a new one, finds the
-// country again; it writes the memory once a minute and at the end, and closes the chain's resolvers.
+// country again; it writes the memory once a minute and at the end, and closes the chain's resolvers. It also publishes
+// the state for the window (OnBypass): each signal of pub is, a moment later, one event; the last one says it is off.
 // ponytail: nothing waits for the last Save when the service stops; at most a minute of learning is lost.
-func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain, network bypassNetwork) {
+func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain, network bypassNetwork, state *bypassRun, pub *bypassPublisher) {
 	save := time.NewTicker(time.Minute)
 	defer save.Stop()
 	defer chain.close()
@@ -215,18 +223,71 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			slog.Warn("bypass: memory not saved: " + err.Error())
 		}
 	}()
+	if r.OnBypass != nil {
+		published := make(chan struct{})
+		go func() {
+			defer close(published)
+			pub.run(ctx, func() { r.OnBypass(r.BypassState(false)) })
+		}()
+		defer func() {
+			<-published // an event still on its way must not come after the last one
+			r.OnBypass(r.bypassState(false, false))
+		}()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-r.bypassWake:
-			if network.set(mem, false) {
+			if changed, known, kind := network.set(mem, false); changed {
+				state.setNetwork(kind, known, time.Now())
+				if known {
+					slog.Info("bypass: network changed (known)")
+				} else {
+					slog.Info("bypass: network changed (new)")
+				}
+				pub.signal()
 				r.bypassRegion(ctx)
+				pub.signal() // the country may have changed what the window lists
 			}
 		case <-save.C:
 			_ = mem.Save()
 		}
 	}
+}
+
+// BypassState is the state of the bypass for the window; catalog says whether the set's catalogue goes with it.
+func (r *Real) BypassState(catalog bool) BypassState {
+	return r.bypassState(r.bypassOn.Load(), catalog)
+}
+
+func (r *Real) bypassState(active, catalog bool) BypassState {
+	set := bypassSet()
+	country := r.routeRegion(r.settings())
+	var parts []flow.PartResult
+	var site func(string) (int, time.Time, bool)
+	if active { // the memory is opened by a run of the bypass, not by asking about one that is not on
+		mem := r.bypassMemory()
+		parts, site = mem.Parts(), mem.Site
+	}
+	state := buildBypassState(active, set, country, r.geo.GetRules(), parts, site, r.bypassRun.Load())
+	if catalog {
+		state = state.withCatalog(set, country)
+	}
+	return state
+}
+
+// BypassCheck is bypass.check. ponytail: PR S2 has keepBypass start the check here; until then it only answers with
+// the state.
+func (r *Real) BypassCheck() (BypassState, error) {
+	if !r.bypassOn.Load() {
+		return BypassState{}, ErrBypassOff
+	}
+	salt := r.bypassMemory().Salt()
+	if key, _ := diag.NetworkKey(salt[:]); key == "" {
+		return BypassState{}, ErrBypassOffline
+	}
+	return r.BypassState(false), nil
 }
 
 func (t *realTunnel) setBypass(dns *bypassDNS, flows *bypassFlows) {

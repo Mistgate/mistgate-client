@@ -18,6 +18,7 @@ type Real struct {
 	geo          *geo.Store
 	AllowDest    func(netip.Addr) bool
 	BypassMemory string
+	OnBypass     func(BypassState) // never called: there is no bypass off Windows
 }
 
 func NewReal(_ func() ([]profile.Profile, error), _ func() settings.Settings, geoStore *geo.Store, _ ...string) *Real {
@@ -41,6 +42,19 @@ func (*Real) Next(Target, string) (string, bool)      { return "", false }
 func (*Real) Select(Target) (Selection, bool)         { return Selection{}, false }
 func (*Real) Stale() bool                             { return false }
 func (*Real) EffectiveRoute(settings.Settings) string { return "all" }
+
+// BypassState: off Windows the bypass is never on, the window still gets the catalogue.
+func (r *Real) BypassState(catalog bool) BypassState {
+	set := bypassSet()
+	state := buildBypassState(false, set, "", r.geo.GetRules(), nil, nil, nil)
+	if catalog {
+		state = state.withCatalog(set, "")
+	}
+	return state
+}
+
+func (*Real) BypassCheck() (BypassState, error) { return BypassState{}, ErrBypassOff }
+
 func (r *Real) Routes(configured settings.Settings) geo.Routes {
 	return r.geo.Routes(configured.RouteMode, configured.RouteRegion, "")
 }

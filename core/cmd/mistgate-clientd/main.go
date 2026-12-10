@@ -258,6 +258,15 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			hub.Publish("log", data)
 		}
 	}, logs)
+	// the state of the bypass for the window; the engine calls it at most twice a second
+	publishBypass := func(state engine.BypassState) {
+		eventMu.RLock()
+		hub := eventHub
+		eventMu.RUnlock()
+		if hub != nil {
+			hub.Publish("bypass", state)
+		}
+	}
 	slog.SetDefault(logger.With("src", "subs"))
 	if allowListReadFailed {
 		logger.Warn("IPC allow-list read failed", "code", "read_failed")
@@ -285,14 +294,28 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	var check func(string) geo.Check
 	var dialVPN func(context.Context, string, uint16) (net.Conn, error)
 	var homeAddr func() string
+	var bypass ipc.BypassFuncs
 	// the list's numbers: a round trip, not a session (VLESS and TrustTunnel: one TCP connect)
 	ping := ipc.PingFunc(diag.Latency)
 	if useFake {
-		fake := engine.NewFake(engine.FakeConfig{StepDelay: 300 * time.Millisecond})
+		// MG_FAKE_BYPASS: how the checks of the bypass end ("", allowlist, closed, exhausted)
+		fake := engine.NewFake(engine.FakeConfig{
+			StepDelay: 300 * time.Millisecond,
+			Mode:      func() string { return settingsStore.Get().Mode },
+			Rules:     geoStore.GetRules,
+			OnBypass:  publishBypass,
+			Bypass:    os.Getenv("MG_FAKE_BYPASS"),
+		})
 		eng = fake
 		dialVPN = fake.DialVPN
 		homeAddr = func() string { return "" }
-		routeState.Effective = func(settings.Settings) string { return "all" }
+		routeState.Effective = func(configured settings.Settings) string {
+			if configured.Mode == "bypass" {
+				return "bypass"
+			}
+			return "all"
+		}
+		bypass = ipc.BypassFuncs{Get: func() engine.BypassState { return fake.BypassState(true) }, Check: fake.BypassCheck}
 		routes = func() geo.Routes {
 			configured := settingsStore.Get()
 			return geoStore.Routes(configured.RouteMode, configured.RouteRegion, "")
@@ -313,6 +336,8 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		eng = real
 		real.AllowDest = proxy.AllowedAddr
 		real.BypassMemory = filepath.Join(dataDir, "bypass-memory.json")
+		real.OnBypass = publishBypass
+		bypass = ipc.BypassFuncs{Get: func() engine.BypassState { return real.BypassState(true) }, Check: real.BypassCheck}
 		dialVPN = real.DialVPN
 		homeAddr = real.HomeAddr
 		routeState.Effective = real.EffectiveRoute
@@ -435,7 +460,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	})
 	defer localProxy.Close()
 	localProxy.Reload()
-	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, logs, geoStore, routes, check, apps, ping, localProxy, callerAccess); err != nil {
+	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, logs, geoStore, routes, check, apps, ping, localProxy, callerAccess, bypass); err != nil {
 		logger.With("src", "ipc").Error("service stopped", "error", err)
 		return err
 	}
