@@ -1,3 +1,12 @@
 {
-  "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "akirill0v",
+      "id": 496721,
+      "comment_id": 7577560628,
+      "created_at": "2026-12-10T06:35:10Z",
+      "repoId": 1451572923,
+      "pullRequestNo": 14
+    }
+  ]
 }
