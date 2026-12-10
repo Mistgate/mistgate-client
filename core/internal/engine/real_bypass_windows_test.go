@@ -3,11 +3,15 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/mistgate/mistgate-bypass/flow"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
@@ -113,5 +117,68 @@ func TestRealKeepBypassPublishesAndSaysOff(t *testing.T) {
 	}
 	if last.Active {
 		t.Fatalf("the last event says the bypass is on: %+v", last)
+	}
+}
+
+// An old run that ends after a new one has begun does not say "off": the new run's state is the truth then.
+func TestRealKeepBypassOfOldRunStaysSilent(t *testing.T) {
+	r := NewReal(nil, settings.Defaults, nil)
+	events := make(chan BypassState, 8)
+	r.OnBypass = func(s BypassState) { events <- s }
+	old, next := &bypassRun{}, &bypassRun{}
+	r.bypassRun.Store(old)
+	r.bypassOn.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.keepBypass(ctx, r.bypassMemory(), newDNSChain(ctx), bypassNetwork{}, old, newBypassPublisher())
+	}()
+	r.bypassRun.Store(next) // the next run is up before the old one is out of its loop
+	cancel()
+	<-done
+	select {
+	case s := <-events:
+		t.Fatalf("the old run published %+v after the new one began", s)
+	default:
+	}
+}
+
+func TestChangesBypassState(t *testing.T) {
+	for _, c := range []struct {
+		event flow.Event
+		want  bool
+	}{
+		{flow.Event{Kind: flow.EventOpened, Service: "xs", Part: "site"}, true},
+		{flow.Event{Kind: flow.EventBroken, Service: "xs", Part: "site"}, true},
+		{flow.Event{Kind: flow.EventOpened, Name: "example.com"}, true},
+		{flow.Event{Kind: flow.EventOpened}, false},                // a name outside the set, only counted
+		{flow.Event{Kind: flow.EventFailed, Service: "xs"}, false}, // a failure changes no result
+		{flow.Event{Kind: flow.EventFailed, Name: "example.com"}, false},
+	} {
+		if got := changesBypassState(c.event); got != c.want {
+			t.Fatalf("%+v: %v, want %v", c.event, got, c.want)
+		}
+	}
+}
+
+// A new network: the run's state follows, one event is due, and the log says known or new and nothing else.
+func TestAnnounceBypassNetwork(t *testing.T) {
+	var logged bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(old)
+	run, pub := &bypassRun{}, newBypassPublisher()
+	announceBypassNetwork(run, pub, "mobile", false)
+	if run.network.Kind != "mobile" || run.network.Known || run.network.ChangedUnix == 0 || len(pub.sig) != 1 {
+		t.Fatalf("run = %+v, signals %d", run.network, len(pub.sig))
+	}
+	announceBypassNetwork(run, pub, "wifi", true)
+	if !run.network.Known || run.network.Kind != "wifi" {
+		t.Fatalf("run = %+v", run.network)
+	}
+	text := logged.String()
+	if !strings.Contains(text, "network changed (new)") || !strings.Contains(text, "network changed (known)") || strings.Contains(text, "mobile") || strings.Contains(text, "wifi") {
+		t.Fatalf("log = %q", text)
 	}
 }

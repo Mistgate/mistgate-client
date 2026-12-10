@@ -81,10 +81,14 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	state.setNetwork(kind, known, time.Now())
 	pub := newBypassPublisher()
 	flows := flow.New(flow.Config{
-		Memory:     mem,
-		Country:    country,
-		Own:        func(name string) bool { return r.ownBypassSite(name) },
-		Events:     func(flow.Event) { pub.signal() }, // what the ladder finds is in the memory the state reads
+		Memory:  mem,
+		Country: country,
+		Own:     func(name string) bool { return r.ownBypassSite(name) },
+		Events: func(e flow.Event) { // what the ladder found is in the memory the state reads
+			if changesBypassState(e) {
+				pub.signal()
+			}
+		},
 		NoFallback: func() bool { return true },
 	})
 	names := func(name string) (bool, netip.AddrPort) {
@@ -231,7 +235,11 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		}()
 		defer func() {
 			<-published // an event still on its way must not come after the last one
-			r.OnBypass(r.bypassState(false, false))
+			// A newer run has its own state by now and says what is true itself: "off" from this one could come after
+			// the new run's first event (that is sent half a second after the run starts, so it cannot come before).
+			if r.bypassRun.Load() == state {
+				r.OnBypass(r.bypassState(false, false))
+			}
 		}()
 	}
 	for {
@@ -240,13 +248,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			return
 		case <-r.bypassWake:
 			if changed, known, kind := network.set(mem, false); changed {
-				state.setNetwork(kind, known, time.Now())
-				if known {
-					slog.Info("bypass: network changed (known)")
-				} else {
-					slog.Info("bypass: network changed (new)")
-				}
-				pub.signal()
+				announceBypassNetwork(state, pub, kind, known)
 				r.bypassRegion(ctx)
 				pub.signal() // the country may have changed what the window lists
 			}
@@ -254,6 +256,23 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			_ = mem.Save()
 		}
 	}
+}
+
+// changesBypassState: whether a ladder's event changes what the state shows. A name outside the set that is not the
+// person's own is only counted, and a failure changes no result (Parts and Site stay as they were).
+func changesBypassState(e flow.Event) bool {
+	return e.Kind != flow.EventFailed && (e.Service != "" || e.Name != "")
+}
+
+// announceBypassNetwork: the run is on another network. The log says whether the memory knew it, and not what kind it is.
+func announceBypassNetwork(state *bypassRun, pub *bypassPublisher, kind string, known bool) {
+	state.setNetwork(kind, known, time.Now())
+	if known {
+		slog.Info("bypass: network changed (known)")
+	} else {
+		slog.Info("bypass: network changed (new)")
+	}
+	pub.signal()
 }
 
 // BypassState is the state of the bypass for the window; catalog says whether the set's catalogue goes with it.
