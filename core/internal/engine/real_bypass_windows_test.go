@@ -152,7 +152,9 @@ func startLifecycle(t *testing.T, key string, know bool, checkFn func(ctx contex
 	if _, _, err := store.SetRules(rules); err != nil {
 		t.Fatal(err)
 	}
-	l.r = NewReal(nil, settings.Defaults, store)
+	// A set region, not "auto": "auto" asks the network for the public address on every change of network, which
+	// makes the test as slow as this machine's network.
+	l.r = NewReal(nil, func() settings.Settings { s := settings.Defaults(); s.RouteRegion = "none"; return s }, store)
 	l.r.OnBypass = func(s BypassState) {
 		l.mu.Lock()
 		l.events = append(l.events, s)
