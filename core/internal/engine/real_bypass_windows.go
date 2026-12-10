@@ -81,7 +81,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	mem := r.bypassMemory()
 	// the network before the first flow: the memory is the service's, and still on the last run's network
 	network := bypassNetwork{}
-	_, known, kind := network.set(mem, true)
+	_, known, kind := r.meetBypassNetwork(&network, mem, true)
 	state := &bypassRun{}
 	state.setNetwork(kind, known, time.Now())
 	pub := newBypassPublisher()
@@ -91,7 +91,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		Own:     func(name string) bool { return r.ownBypassSite(name) },
 		Events: func(e flow.Event) { // what the ladder found is in the memory the state reads
 			if changesBypassState(e) {
-				state.confirm(e)
+				state.confirm(r.withOwnEntry(e))
 				pub.signal()
 			}
 		},
@@ -144,6 +144,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	}
 	run.bypass = true
 	r.bypassRun.Store(state)
+	r.answerCheckRequests() // those that came before this run are not asking it
 	r.bypassOn.Store(true)
 	r.mu.Unlock()
 	pub.signal()
@@ -164,16 +165,28 @@ func (r *Real) bypassMemory() *flow.Memory {
 }
 
 // ownBypassSite: a site the person put in the bypass selection themself (not a service's collection).
-func (r *Real) ownBypassSite(name string) bool {
+func (r *Real) ownBypassSite(name string) bool { return r.ownBypassEntry(name) != "" }
+
+// withOwnEntry names the person's site in an event by its entry in the rules: the ladder says the connection's name
+// (www.example.com), the state knows the entry (example.com).
+func (r *Real) withOwnEntry(e flow.Event) flow.Event {
+	if e.Name != "" {
+		e.Name = r.ownBypassEntry(e.Name)
+	}
+	return e
+}
+
+// ownBypassEntry is the entry of the person's bypass sites that name is, or a name under; "" if none.
+func (r *Real) ownBypassEntry(name string) string {
 	if r.geo == nil {
-		return false
+		return ""
 	}
 	for _, site := range r.geo.GetRules().Bypass.Sites {
 		if name == site || strings.HasSuffix(name, "."+site) {
-			return true
+			return site
 		}
 	}
-	return false
+	return ""
 }
 
 // bypassRegion finds the country of the set when the route settings leave it to the public address. It asks the
@@ -232,6 +245,41 @@ func (n *bypassNetwork) set(mem *flow.Memory, always bool) (changed, known bool,
 type bypassAuto struct {
 	mu sync.Mutex
 	at map[string]time.Time
+	// familiar: a network not in it has not been met in this process; false: met, and not known from the file nor
+	// checked to the end since; true: known from the file when first met, or a check of it ended here. The memory's
+	// own "known" is no use for this: it holds a network from its first sight, checked or not.
+	familiar map[string]bool
+}
+
+// bypassMaxNetworks bounds familiar: the memory keeps 32 networks, and a process meets few more.
+const bypassMaxNetworks = 256
+
+// meet records the first sight of a network in this process, and whether the memory had it from the file.
+func (a *bypassAuto) meet(key string, known bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, met := a.familiar[key]; met || key == "" || len(a.familiar) >= bypassMaxNetworks {
+		return
+	}
+	if a.familiar == nil {
+		a.familiar = map[string]bool{}
+	}
+	a.familiar[key] = known
+}
+
+// checked records that a check of the network ended.
+func (a *bypassAuto) checked(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, met := a.familiar[key]; met {
+		a.familiar[key] = true
+	}
+}
+
+func (a *bypassAuto) isFamiliar(key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.familiar[key]
 }
 
 // due says whether the network may be checked now, and counts it as checked if so.
@@ -251,6 +299,14 @@ func (a *bypassAuto) due(key string, now time.Time) bool {
 	}
 	a.at[key] = now
 	return true
+}
+
+// meetBypassNetwork is network.set with what the run knows of the network: known is whether it is familiar (see
+// bypassAuto), not the memory's word.
+func (r *Real) meetBypassNetwork(network *bypassNetwork, mem *flow.Memory, always bool) (changed, known bool, kind string) {
+	changed, inMemory, kind := network.set(mem, always)
+	r.bypassAuto.meet(network.key, inMemory)
+	return changed, r.bypassAuto.isFamiliar(network.key), kind
 }
 
 // bypassChecker is Flows.Check (a variable of the run for the tests).
@@ -296,9 +352,6 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			}
 		}()
 	}
-	r.answerCheckRequests() // those of an earlier run are not asking this one
-	defer r.answerCheckRequests()
-
 	var job *bypassJob
 	start := func(first bool) {
 		if job != nil || network.key == "" {
@@ -327,7 +380,8 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		}
 		slog.Info(fmt.Sprintf("bypass: check started (%d parts, %d sites)", len(targets)-sites, sites))
 		pub.signal()
-		go runBypassCheck(cctx, cancel, job.done, check, targets, probe, state, gen, pub)
+		key := network.key
+		go runBypassCheck(cctx, cancel, job.done, check, targets, probe, state, gen, pub, func() { r.bypassAuto.checked(key) })
 	}
 	stop := func() {
 		if job != nil {
@@ -338,7 +392,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 	}
 	// a network the memory does not know, and has not been checked of late
 	auto := func(first bool) {
-		if network.key != "" && !state.networkKnown() && r.bypassAuto.due(network.key, time.Now()) {
+		if network.key != "" && !r.bypassAuto.isFamiliar(network.key) && r.bypassAuto.due(network.key, time.Now()) {
 			start(first)
 		}
 	}
@@ -355,10 +409,12 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		case <-jobDone:
 			job = nil
 		case ack := <-r.bypassCheckReq:
-			start(false)
+			if ctx.Err() == nil {
+				start(false)
+			}
 			close(ack)
 		case <-r.bypassWake:
-			if changed, known, kind := network.set(mem, false); changed {
+			if changed, known, kind := r.meetBypassNetwork(&network, mem, false); changed {
 				stop() // what it finds is of the last network
 				announceBypassNetwork(state, pub, kind, known)
 				r.bypassRegion(ctx)
@@ -367,6 +423,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			}
 		case <-save.C:
 			_ = mem.Save()
+			auto(false) // a network that came back within bypassAutoEvery and was not checked to the end
 		}
 	}
 }
@@ -385,7 +442,7 @@ func (r *Real) answerCheckRequests() {
 
 // runBypassCheck is the check of one generation: it ends the generation in the state unless it was cut short. Only
 // counts and codes go to the log.
-func runBypassCheck(ctx context.Context, cancel context.CancelFunc, done chan<- struct{}, check bypassChecker, targets []flow.Target, probe flow.Probe, state *bypassRun, gen uint64, pub *bypassPublisher) {
+func runBypassCheck(ctx context.Context, cancel context.CancelFunc, done chan<- struct{}, check bypassChecker, targets []flow.Target, probe flow.Probe, state *bypassRun, gen uint64, pub *bypassPublisher, checked func()) {
 	defer close(done)
 	defer cancel()
 	defer pub.signal()
@@ -408,6 +465,7 @@ func runBypassCheck(ctx context.Context, cancel context.CancelFunc, done chan<- 
 		allowlist = allowlist && f.Outcome == flow.OutAllowlist
 	}
 	state.finish(gen, time.Now(), allowlist)
+	checked() // also a check the person asked for
 	slog.Info(fmt.Sprintf("bypass: check done: %d of %d open", opened, len(targets)))
 }
 

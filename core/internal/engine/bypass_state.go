@@ -120,13 +120,6 @@ func (r *bypassRun) setNetwork(kind string, known bool, at time.Time) {
 	r.check = BypassCheck{}
 }
 
-// networkKnown says whether the memory knew the network the run is on.
-func (r *bypassRun) networkKnown() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.network.Known
-}
-
 // begin starts a check of the targets unless one is under way; it says whether it did, and the gen the check reports
 // with. The results of the earlier check stay until each target is done again.
 func (r *bypassRun) begin(first bool, targets []flow.Target) (gen uint64, ok bool) {
@@ -173,7 +166,10 @@ func (r *bypassRun) finish(gen uint64, at time.Time, allowlist bool) {
 }
 
 // confirm notes that the ladder opened a connection to a part or an own site, which is a better witness than a probe
-// that found it closed before.
+// that found it closed before. e.Name is the entry of the person's sites the
+// connection was for (the caller maps it). The ladder says it only when a result is new or a ladder was run, so a win that
+// changes nothing is not heard, and a check's closed answer can stand for up to an hour (touchEach of the memory) after a
+// connection opened the target; a limit of what the library tells.
 func (r *bypassRun) confirm(e flow.Event) {
 	if e.Kind != flow.EventOpened {
 		return
