@@ -830,8 +830,9 @@ answers `bypass_off` when the bypass is not on, and `offline` when it is on and 
   "catalog": { "seq": 2, "date_unix": 1796083200, "categories": ["popular"], "services": [ … ] } }
 ```
 
-- `active` is `true` while the service runs the bypass. When it is `false` no part or site has a result (`unchecked`),
-  and `network` and `check` are empty.
+- `active` is `true` while the service runs the bypass. When it is `false` no part or site that a check can reach has a
+  result (`unchecked`), and `network` and `check` are empty; `quic_off` and `unsupported` are facts of the set and stay as
+  they are.
 - `set` is the set of strategies in use. `network.kind` is `wifi`, `ethernet`, `mobile`, `other`, or `""` when it is not
   known; `known` says the service has met this network before (a new one is checked by itself, a known one is not);
   `changed_unix` is when the run came to this network. The network is never named or identified here.
@@ -849,7 +850,8 @@ answers `bypass_off` when the bypass is not on, and `offline` when it is on and 
   refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first six come
   from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` when it is `false`.
 - A part or a site has the newer of two answers: the last check of this run, and what the memory of the ladder holds for
-  the network (`1` is `self`, a larger number is `bypass` with that strategy). A tie goes to the check. With neither,
+  the network (`1` is `self`, a larger number is `bypass` with that strategy). A tie goes to the check. The time of a
+  result from the memory is to the day once the service has been restarted (that is all the memory keeps). With neither,
   `unchecked`. `checking` is `true` for a target of the check under way that is not ready yet; its `outcome` is
   still the previous one.
 - The event `bypass` is sent at most twice a second: changes make one event, half a second after the first of them,

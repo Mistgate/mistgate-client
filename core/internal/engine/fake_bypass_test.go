@@ -73,7 +73,8 @@ func TestFakeBypassStartAndCheck(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	defer slog.SetDefault(old)
 
-	fake, events := newBypassFake("", 2*time.Millisecond)
+	// steps long enough that the first check is still under way when Start returns, however loaded the machine is
+	fake, events := newBypassFake("", 100*time.Millisecond)
 	info, err := fake.Start(context.Background(), Target{Server: "auto"}, nil)
 	if err != nil || info.Route != "bypass" {
 		t.Fatalf("Start = %+v, %v", info, err)
