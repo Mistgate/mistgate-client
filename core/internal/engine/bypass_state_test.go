@@ -109,47 +109,69 @@ func TestBuildBypassStateQUICOff(t *testing.T) {
 	}
 }
 
-func TestBuildBypassStateNewerOfCheckAndMemory(t *testing.T) {
-	run := &bypassRun{found: map[bypassKey]bypassFound{
-		{Service: "xs", Part: "site"}:  {Outcome: outBypass, Strategy: 6, At: t0},
-		{Service: "xs", Part: "video"}: {Outcome: outAddressClosed, At: t0},
-		{Service: "xt", Part: "main"}:  {Outcome: outSelf, Strategy: 1, At: t0},
-	}}
+// A check that opened a target has written it to the memory itself, so the memory has the last word on it; one that found
+// a target closed writes nothing, and counts only if it is newer than what the memory and the ladder know.
+func TestBuildBypassStateCheckAgainstMemory(t *testing.T) {
+	run := &bypassRun{
+		found: map[flow.Target]flow.Found{
+			{Service: "xs", Part: "site"}:  {Outcome: outBypass, Strategy: 6, At: t0},
+			{Service: "xs", Part: "video"}: {Outcome: outExhausted, At: t0},
+			{Service: "xt", Part: "main"}:  {Outcome: outAddressClosed, At: t0},
+			{Site: "example.com"}:          {Outcome: outExhausted, At: t0},
+			{Site: "example.net"}:          {Outcome: outSelf, Strategy: 1, At: t0},
+		},
+		opened: map[flow.Target]time.Time{{Site: "example.com"}: t0.Add(time.Second)},
+	}
 	memory := []flow.PartResult{
-		{Service: "xs", Part: "site", Strategy: 1, At: t0.Add(-time.Minute)},  // older than the check
-		{Service: "xs", Part: "video", Strategy: 4, At: t0.Add(time.Minute)},  // newer than the check
-		{Service: "xt", Part: "main", Strategy: 3, At: t0},                    // same time: the check
-		{Service: "xs", Part: "api", Strategy: 2, At: t0.Add(time.Minute)},    // hidden
-		{Service: "gone", Part: "main", Strategy: 5, At: t0.Add(time.Minute)}, // not in the set
+		{Service: "xs", Part: "site", Strategy: 3, At: t0.Add(-time.Minute)}, // a success: the memory says what the ladder will use
+		{Service: "xs", Part: "video", Strategy: 4, At: t0.Add(time.Minute)}, // newer than the failure
+		{Service: "xt", Part: "main", Strategy: 3, At: t0.Add(-time.Hour)},   // older than the failure
+		{Service: "xs", Part: "api", Strategy: 2, At: t0.Add(time.Minute)},   // hidden
+		{Service: "gone", Part: "main", Strategy: 5, At: t0},                 // not in the set
 	}
-	state := buildBypassState(true, testSet(t), "*", rulesOn("xs"), memory, nil, run)
-	site, _ := partOf(state, "xs", "site")
-	if site.Outcome != "bypass" || site.Strategy != 6 || site.AtUnix != t0.Unix() {
-		t.Fatalf("site = %+v: the check is newer", site)
+	rules := rulesOn("xs", "xt")
+	rules.Bypass.Sites = []string{"example.com", "example.net"}
+	site := func(name string) (int, time.Time, bool) { // the memory's time moves once an hour at most, so it is old
+		if name == "example.com" {
+			return 2, t0.Add(-time.Minute), true
+		}
+		return 0, time.Time{}, false
 	}
-	video, _ := partOf(state, "xs", "video")
-	if video.Outcome != "bypass" || video.Strategy != 4 || video.AtUnix != t0.Add(time.Minute).Unix() {
-		t.Fatalf("video = %+v: the memory is newer", video)
-	}
-	main, _ := partOf(state, "xt", "main")
-	if main.Outcome != "self" || main.Strategy != 1 {
-		t.Fatalf("main = %+v: a tie goes to the check", main)
-	}
-	// the memory alone: 1 is "opens as it is", more is a strategy
-	state = buildBypassState(true, testSet(t), "*", rulesOn("xs"), memory[:2], nil, nil)
-	if p, _ := partOf(state, "xs", "site"); p.Outcome != "self" || p.Strategy != 1 {
-		t.Fatalf("site from the memory = %+v", p)
+	state := buildBypassState(true, testSet(t), "*", rules, memory, site, run)
+	if p, _ := partOf(state, "xs", "site"); p.Outcome != "bypass" || p.Strategy != 3 || p.AtUnix != t0.Add(-time.Minute).Unix() {
+		t.Fatalf("site = %+v: the memory has the last word on a success", p)
 	}
 	if p, _ := partOf(state, "xs", "video"); p.Outcome != "bypass" || p.Strategy != 4 {
-		t.Fatalf("video from the memory = %+v", p)
+		t.Fatalf("video = %+v: the memory is newer than the failure", p)
+	}
+	if p, _ := partOf(state, "xt", "main"); p.Outcome != "address_closed" || p.Strategy != 0 || p.AtUnix != t0.Unix() {
+		t.Fatalf("main = %+v: the failure is newer than the memory", p)
+	}
+	if got := state.Sites[0]; got.Outcome != "bypass" || got.Strategy != 2 {
+		t.Fatalf("example.com = %+v: the ladder opened it after the failure, though the memory's time did not move", got)
+	}
+	if got := state.Sites[1]; got.Outcome != "self" || got.Strategy != 1 {
+		t.Fatalf("example.net = %+v: a success the memory has no word on is the check's", got)
+	}
+	// a tie goes to the failure; with nothing known the check's word stands whenever it was
+	run.opened = nil
+	memory[2].At = t0
+	state = buildBypassState(true, testSet(t), "*", rules, memory[:3], nil, run)
+	if p, _ := partOf(state, "xt", "main"); p.Outcome != "address_closed" {
+		t.Fatalf("main = %+v: a tie goes to the check", p)
+	}
+	// the memory alone: 1 is "opens as it is", more is a strategy
+	state = buildBypassState(true, testSet(t), "*", rules, memory[:2], nil, nil)
+	if p, _ := partOf(state, "xs", "site"); p.Outcome != "bypass" || p.Strategy != 3 {
+		t.Fatalf("site from the memory = %+v", p)
 	}
 }
 
 func TestBuildBypassStateCheckingKeepsThePreviousOutcome(t *testing.T) {
 	run := &bypassRun{
 		check:    BypassCheck{Running: true, Done: 1, Total: 2},
-		checking: map[bypassKey]struct{}{{Service: "xs", Part: "video"}: {}, {Site: "example.com"}: {}},
-		found: map[bypassKey]bypassFound{
+		checking: map[flow.Target]struct{}{{Service: "xs", Part: "video"}: {}, {Site: "example.com"}: {}},
+		found: map[flow.Target]flow.Found{
 			{Service: "xs", Part: "site"}:  {Outcome: outSelf, Strategy: 1, At: t0},
 			{Service: "xs", Part: "video"}: {Outcome: outExhausted, At: t0},
 		},
@@ -176,7 +198,7 @@ func TestBuildBypassStateOffHasNoResults(t *testing.T) {
 		network:   BypassNetwork{Kind: "wifi", Known: true, ChangedUnix: 5},
 		allowlist: true,
 		check:     BypassCheck{Running: true, First: true, Total: 3},
-		found:     map[bypassKey]bypassFound{{Service: "xs", Part: "site"}: {Outcome: outSelf, Strategy: 1, At: t0}},
+		found:     map[flow.Target]flow.Found{{Service: "xs", Part: "site"}: {Outcome: outSelf, Strategy: 1, At: t0}},
 	}
 	memory := []flow.PartResult{{Service: "xs", Part: "video", Strategy: 4, At: t0}}
 	rules := rulesOn("xs")
@@ -200,7 +222,7 @@ func TestBuildBypassStateOffHasNoResults(t *testing.T) {
 }
 
 func TestBuildBypassStateSites(t *testing.T) {
-	run := &bypassRun{found: map[bypassKey]bypassFound{{Site: "example.net"}: {Outcome: outNoAddress, At: t0}}}
+	run := &bypassRun{found: map[flow.Target]flow.Found{{Site: "example.net"}: {Outcome: outNoAddress, At: t0}}}
 	rules := geo.Rules{}
 	rules.Bypass.Sites = []string{"example.com", "example.net", "example.org"}
 	site := func(name string) (int, time.Time, bool) {
@@ -225,8 +247,8 @@ func TestBypassStateJSON(t *testing.T) {
 		network:   BypassNetwork{Kind: "wifi", Known: true, ChangedUnix: 100},
 		allowlist: false,
 		check:     BypassCheck{Running: true, First: true, Done: 1, Total: 3, LastUnix: 200},
-		checking:  map[bypassKey]struct{}{{Service: "xs", Part: "video"}: {}},
-		found: map[bypassKey]bypassFound{
+		checking:  map[flow.Target]struct{}{{Service: "xs", Part: "video"}: {}},
+		found: map[flow.Target]flow.Found{
 			{Service: "xs", Part: "site"}: {Outcome: outBypass, Strategy: 6, At: time.Unix(150, 0)},
 			{Site: "example.com"}:         {Outcome: outSelf, Strategy: 1, At: time.Unix(160, 0)},
 		},
@@ -274,35 +296,71 @@ func TestBypassTargets(t *testing.T) {
 	}
 	got := bypassTargets(testSet(t), "*", rules)
 	// xs: the two visible parts that have a check address (not the hidden one, nor quic or voice); xn has no way
-	if len(got) != 2+bypassMaxSites || got[0] != (bypassKey{Service: "xs", Part: "site"}) || got[1] != (bypassKey{Service: "xs", Part: "video"}) || got[2].Site != "sitea.example" {
+	if len(got) != 2+bypassMaxSites || got[0] != (flow.Target{Service: "xs", Part: "site"}) || got[1] != (flow.Target{Service: "xs", Part: "video"}) || got[2].Site != "sitea.example" {
 		t.Fatalf("targets = %v", got)
 	}
 }
 
 func TestBypassRunCheckLifecycle(t *testing.T) {
 	run := &bypassRun{}
-	targets := []bypassKey{{Service: "xs", Part: "site"}, {Site: "example.com"}}
-	if !run.begin(true, targets) {
+	targets := []flow.Target{{Service: "xs", Part: "site"}, {Site: "example.com"}}
+	gen, ok := run.begin(true, targets)
+	if !ok {
 		t.Fatal("no check was under way")
 	}
-	if run.begin(false, targets) {
+	if _, ok := run.begin(false, targets); ok {
 		t.Fatal("a second check began while one was under way")
 	}
-	run.record(targets[0], bypassFound{Outcome: outSelf, Strategy: 1, At: t0})
-	run.record(targets[0], bypassFound{Outcome: outSelf, Strategy: 1, At: t0}) // twice: counted once
+	found := flow.Found{Target: targets[0], Outcome: outSelf, Strategy: 1, At: t0}
+	run.record(gen, found)
+	run.record(gen, found) // twice: counted once
 	if run.check.Done != 1 || run.check.Total != 2 || !run.check.First {
 		t.Fatalf("check = %+v", run.check)
 	}
-	run.finish(t0, true)
+	run.finish(gen, t0, true)
 	if run.check.Running || run.check.LastUnix != t0.Unix() || !run.allowlist || len(run.checking) != 0 {
 		t.Fatalf("check = %+v, allowlist %v", run.check, run.allowlist)
 	}
-	if !run.begin(false, targets) || run.check.LastUnix != t0.Unix() {
+	gen, ok = run.begin(false, targets)
+	if !ok || run.check.LastUnix != t0.Unix() {
 		t.Fatalf("a new check keeps the time of the last: %+v", run.check)
 	}
 	run.setNetwork("mobile", false, t0)
 	if run.check != (BypassCheck{}) || run.allowlist || run.found != nil || run.network.Kind != "mobile" || run.network.Known {
 		t.Fatalf("a new network starts clean: %+v", run)
+	}
+	// the check of the network that was left, still reporting
+	run.record(gen, found)
+	run.finish(gen, t0, true)
+	if run.found != nil || run.check != (BypassCheck{}) || run.allowlist {
+		t.Fatalf("a late report of the old check is in the new network's state: %+v", run)
+	}
+}
+
+// What an old check says after a newer one has begun is not in the state, and the state read meanwhile is a copy.
+func TestBypassRunGenerations(t *testing.T) {
+	run := &bypassRun{}
+	targets := []flow.Target{{Service: "xs", Part: "site"}}
+	old, _ := run.begin(false, targets)
+	run.setNetwork("wifi", true, t0)
+	next, ok := run.begin(true, targets)
+	if !ok || next == old {
+		t.Fatalf("gen %d after %d, %v", next, old, ok)
+	}
+	run.record(old, flow.Found{Target: targets[0], Outcome: outExhausted, At: t0})
+	run.finish(old, t0, true)
+	if snap := run.snapshot(); len(snap.found) != 0 || !snap.check.Running || snap.allowlist || snap.check.Done != 0 {
+		t.Fatalf("the old check wrote into the new one: %+v", snap)
+	}
+	snap := run.snapshot()
+	run.record(next, flow.Found{Target: targets[0], Outcome: outSelf, Strategy: 1, At: t0})
+	if len(snap.found) != 0 {
+		t.Fatal("the snapshot changed with the run")
+	}
+	run.confirm(flow.Event{Kind: flow.EventOpened, Name: "Example.COM"})
+	run.confirm(flow.Event{Kind: flow.EventFailed, Service: "xs", Part: "site"})
+	if got := run.snapshot().opened; len(got) != 1 || got[flow.Target{Site: "example.com"}].IsZero() {
+		t.Fatalf("opened = %v", got)
 	}
 }
 

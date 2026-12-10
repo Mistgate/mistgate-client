@@ -4,15 +4,20 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mistgate/mistgate-bypass/flow"
 	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/netcfg"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 )
 
 // startBypass is Start in the mode with no server: the adapter takes every flow, the bridge sends them all direct, TLS
@@ -76,7 +81,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	mem := r.bypassMemory()
 	// the network before the first flow: the memory is the service's, and still on the last run's network
 	network := bypassNetwork{}
-	_, known, kind := network.set(mem, true)
+	_, known, kind := r.meetBypassNetwork(&network, mem, true)
 	state := &bypassRun{}
 	state.setNetwork(kind, known, time.Now())
 	pub := newBypassPublisher()
@@ -86,6 +91,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		Own:     func(name string) bool { return r.ownBypassSite(name) },
 		Events: func(e flow.Event) { // what the ladder found is in the memory the state reads
 			if changesBypassState(e) {
+				state.confirm(r.withOwnEntry(e))
 				pub.signal()
 			}
 		},
@@ -138,10 +144,11 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	}
 	run.bypass = true
 	r.bypassRun.Store(state)
+	r.answerCheckRequests() // those that came before this run are not asking it
 	r.bypassOn.Store(true)
 	r.mu.Unlock()
 	pub.signal()
-	go r.keepBypass(ctx, mem, chain, network, state, pub)
+	go r.keepBypass(ctx, mem, chain, network, state, pub, flows.Check)
 	return Info{Route: "bypass"}, nil
 }
 
@@ -158,16 +165,28 @@ func (r *Real) bypassMemory() *flow.Memory {
 }
 
 // ownBypassSite: a site the person put in the bypass selection themself (not a service's collection).
-func (r *Real) ownBypassSite(name string) bool {
+func (r *Real) ownBypassSite(name string) bool { return r.ownBypassEntry(name) != "" }
+
+// withOwnEntry names the person's site in an event by its entry in the rules: the ladder says the connection's name
+// (www.example.com), the state knows the entry (example.com).
+func (r *Real) withOwnEntry(e flow.Event) flow.Event {
+	if e.Name != "" {
+		e.Name = r.ownBypassEntry(e.Name)
+	}
+	return e
+}
+
+// ownBypassEntry is the entry of the person's bypass sites that name is, or a name under; "" if none.
+func (r *Real) ownBypassEntry(name string) string {
 	if r.geo == nil {
-		return false
+		return ""
 	}
 	for _, site := range r.geo.GetRules().Bypass.Sites {
 		if name == site || strings.HasSuffix(name, "."+site) {
-			return true
+			return site
 		}
 	}
-	return false
+	return ""
 }
 
 // bypassRegion finds the country of the set when the route settings leave it to the public address. It asks the
@@ -191,6 +210,12 @@ func (r *Real) bypassRegion(ctx context.Context) {
 // The manager's health probes wake the run too, and must not wipe them every time.
 const bypassForget = 10 * time.Minute
 
+// bypassAutoEvery is how often a network is checked on its own; the person's own request is not held to it.
+const bypassAutoEvery = 10 * time.Minute
+
+// bypassNetworkKey is how the run tells which network it is on (a variable for the tests).
+var bypassNetworkKey = diag.NetworkKey
+
 // bypassNetwork is what the memory was last told.
 type bypassNetwork struct {
 	key string
@@ -204,7 +229,7 @@ type bypassNetwork struct {
 // the same gateway address share what was learnt.
 func (n *bypassNetwork) set(mem *flow.Memory, always bool) (changed, known bool, kind string) {
 	salt := mem.Salt()
-	key, kind := diag.NetworkKey(salt[:])
+	key, kind := bypassNetworkKey(salt[:])
 	changed = key != n.key
 	if !changed && !always && time.Since(n.at) < bypassForget {
 		return false, true, kind
@@ -214,11 +239,96 @@ func (n *bypassNetwork) set(mem *flow.Memory, always bool) (changed, known bool,
 	return changed, known, kind
 }
 
-// keepBypass lives with the run: at every sign of a change it tells the memory the network and, on a new one, finds the
-// country again; it writes the memory once a minute and at the end, and closes the chain's resolvers. It also publishes
-// the state for the window (OnBypass): each signal of pub is, a moment later, one event; the last one says it is off.
+// bypassAuto is the networks that were checked on their own lately, so that one is not checked again within
+// bypassAutoEvery however often it comes back (a flapping link, the bypass turned off and on). The keys are the hashes
+// the memory has; they stay in RAM and only for that long.
+type bypassAuto struct {
+	mu sync.Mutex
+	at map[string]time.Time
+	// familiar: a network not in it has not been met in this process; false: met, and not known from the file nor
+	// checked to the end since; true: known from the file when first met, or a check of it ended here. The memory's
+	// own "known" is no use for this: it holds a network from its first sight, checked or not.
+	familiar map[string]bool
+}
+
+// bypassMaxNetworks bounds familiar: the memory keeps 32 networks, and a process meets few more.
+const bypassMaxNetworks = 256
+
+// meet records the first sight of a network in this process, and whether the memory had it from the file.
+func (a *bypassAuto) meet(key string, known bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, met := a.familiar[key]; met || key == "" || len(a.familiar) >= bypassMaxNetworks {
+		return
+	}
+	if a.familiar == nil {
+		a.familiar = map[string]bool{}
+	}
+	a.familiar[key] = known
+}
+
+// checked records that a check of the network ended.
+func (a *bypassAuto) checked(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, met := a.familiar[key]; met {
+		a.familiar[key] = true
+	}
+}
+
+func (a *bypassAuto) isFamiliar(key string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.familiar[key]
+}
+
+// due says whether the network may be checked now, and counts it as checked if so.
+func (a *bypassAuto) due(key string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, at := range a.at {
+		if now.Sub(at) >= bypassAutoEvery {
+			delete(a.at, k)
+		}
+	}
+	if _, lately := a.at[key]; lately {
+		return false
+	}
+	if a.at == nil {
+		a.at = map[string]time.Time{}
+	}
+	a.at[key] = now
+	return true
+}
+
+// meetBypassNetwork is network.set with what the run knows of the network: known is whether it is familiar (see
+// bypassAuto), not the memory's word.
+func (r *Real) meetBypassNetwork(network *bypassNetwork, mem *flow.Memory, always bool) (changed, known bool, kind string) {
+	changed, inMemory, kind := network.set(mem, always)
+	r.bypassAuto.meet(network.key, inMemory)
+	return changed, r.bypassAuto.isFamiliar(network.key), kind
+}
+
+// bypassChecker is Flows.Check (a variable of the run for the tests).
+type bypassChecker func(ctx context.Context, targets []flow.Target, p flow.Probe) []flow.Found
+
+// bypassJob is the check under way: its owner is keepBypass.
+type bypassJob struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// keepBypass lives with the run, and is the only one that starts or stops a check. At every sign of a change it tells
+// the memory the network and, on a new one, finds the country again; it writes the memory once a minute and at the end,
+// and closes the chain's resolvers. It also publishes the state for the window (OnBypass): each signal of pub is, a
+// moment later, one event; the last one says it is off.
+//
+// A check starts by itself when the run begins on a network the memory does not know, and when the network changes to
+// one it does not know (each network at most once in bypassAutoEvery), and when the person asks (bypassCheckReq). It
+// ends when the network changes (the new one has its own check, if it needs one), when the run ends and when the bypass
+// is turned off, which is the run ending.
 // ponytail: nothing waits for the last Save when the service stops; at most a minute of learning is lost.
-func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain, network bypassNetwork, state *bypassRun, pub *bypassPublisher) {
+func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain, network bypassNetwork, state *bypassRun, pub *bypassPublisher, check bypassChecker) {
 	save := time.NewTicker(time.Minute)
 	defer save.Stop()
 	defer chain.close()
@@ -242,19 +352,150 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 			}
 		}()
 	}
+	var job *bypassJob
+	start := func(first bool) {
+		if job != nil || network.key == "" {
+			return
+		}
+		targets := bypassTargets(bypassSet(), r.routeRegion(r.settings()), r.geo.GetRules())
+		if len(targets) == 0 {
+			return
+		}
+		gen, ok := state.begin(first, targets)
+		if !ok {
+			return
+		}
+		cctx, cancel := context.WithCancel(ctx)
+		job = &bypassJob{cancel: cancel, done: make(chan struct{})}
+		probe := bypassProbe(chain)
+		probe.Progress = func(found flow.Found) {
+			state.record(gen, found)
+			pub.signal()
+		}
+		sites := 0
+		for _, target := range targets {
+			if target.Site != "" {
+				sites++
+			}
+		}
+		slog.Info(fmt.Sprintf("bypass: check started (%d parts, %d sites)", len(targets)-sites, sites))
+		pub.signal()
+		key := network.key
+		go runBypassCheck(cctx, cancel, job.done, check, targets, probe, state, gen, pub, func() { r.bypassAuto.checked(key) })
+	}
+	stop := func() {
+		if job != nil {
+			job.cancel()
+			<-job.done // it uses the chain, which is closed after this
+			job = nil
+		}
+	}
+	// a network the memory does not know, and has not been checked of late
+	auto := func(first bool) {
+		if network.key != "" && !r.bypassAuto.isFamiliar(network.key) && r.bypassAuto.due(network.key, time.Now()) {
+			start(first)
+		}
+	}
+	auto(true)
 	for {
+		var jobDone <-chan struct{}
+		if job != nil {
+			jobDone = job.done
+		}
 		select {
 		case <-ctx.Done():
+			stop()
 			return
+		case <-jobDone:
+			job = nil
+		case ack := <-r.bypassCheckReq:
+			if ctx.Err() == nil {
+				start(false)
+			}
+			close(ack)
 		case <-r.bypassWake:
-			if changed, known, kind := network.set(mem, false); changed {
+			if changed, known, kind := r.meetBypassNetwork(&network, mem, false); changed {
+				stop() // what it finds is of the last network
 				announceBypassNetwork(state, pub, kind, known)
 				r.bypassRegion(ctx)
 				pub.signal() // the country may have changed what the window lists
+				auto(false)
 			}
 		case <-save.C:
 			_ = mem.Save()
+			auto(false) // a network that came back within bypassAutoEvery and was not checked to the end
 		}
+	}
+}
+
+// answerCheckRequests lets go of those who asked for a check while no run could take it.
+func (r *Real) answerCheckRequests() {
+	for {
+		select {
+		case ack := <-r.bypassCheckReq:
+			close(ack)
+		default:
+			return
+		}
+	}
+}
+
+// runBypassCheck is the check of one generation: it ends the generation in the state unless it was cut short. Only
+// counts and codes go to the log.
+func runBypassCheck(ctx context.Context, cancel context.CancelFunc, done chan<- struct{}, check bypassChecker, targets []flow.Target, probe flow.Probe, state *bypassRun, gen uint64, pub *bypassPublisher, checked func()) {
+	defer close(done)
+	defer cancel()
+	defer pub.signal()
+	defer func() {
+		if p := recover(); p != nil {
+			safe.Report("bypass check", p)
+			state.finish(gen, time.Now(), false)
+		}
+	}()
+	found := check(ctx, targets, probe)
+	if ctx.Err() != nil {
+		slog.Info("bypass: check canceled")
+		return
+	}
+	opened, allowlist := 0, len(found) > 0
+	for _, f := range found {
+		if f.Outcome == flow.OutSelf || f.Outcome == flow.OutBypass {
+			opened++
+		}
+		allowlist = allowlist && f.Outcome == flow.OutAllowlist
+	}
+	state.finish(gen, time.Now(), allowlist)
+	checked() // also a check the person asked for
+	slog.Info(fmt.Sprintf("bypass: check done: %d of %d open", opened, len(targets)))
+}
+
+// bypassProbe is how a check reaches the network: names go to the chain the bypass answers with, connections leave by
+// the physical interface (not by the adapter, which would hand them to the bypass), and the certificates are checked
+// against the system's roots.
+func bypassProbe(chain *dnsChain) flow.Probe {
+	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		// The resolver talks to a connection that is not a packet one in frames of TCP (RFC 1035 4.2.2), which is what
+		// serveTCP answers; the address it was given is the system's and is not used.
+		app, ours := net.Pipe()
+		go noTunnelOutbound{chain: chain}.serveTCP(ctx, ours)
+		return app, nil
+	}}
+	return flow.Probe{
+		Resolve: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return resolver.LookupNetIP(ctx, "ip", host+".") // rooted: no search suffix of the machine's is added
+		},
+		Dial: func(ctx context.Context, to netip.AddrPort) (*net.TCPConn, error) {
+			conn, err := directOutbound{}.DialTCP(ctx, to)
+			if err != nil {
+				return nil, err
+			}
+			tcp, ok := conn.(*net.TCPConn)
+			if !ok {
+				_ = conn.Close()
+				return nil, errors.New("not a TCP connection")
+			}
+			return tcp, nil
+		},
 	}
 }
 
@@ -296,15 +537,24 @@ func (r *Real) bypassState(active, catalog bool) BypassState {
 	return state
 }
 
-// BypassCheck is bypass.check. ponytail: PR S2 has keepBypass start the check here; until then it only answers with
-// the state.
+// BypassCheck is bypass.check: it asks the run to check, unless a check is under way, and answers with the state, in
+// which the check is running by then. It does not wait for the check.
 func (r *Real) BypassCheck() (BypassState, error) {
 	if !r.bypassOn.Load() {
 		return BypassState{}, ErrBypassOff
 	}
 	salt := r.bypassMemory().Salt()
-	if key, _ := diag.NetworkKey(salt[:]); key == "" {
+	if key, _ := bypassNetworkKey(salt[:]); key == "" {
 		return BypassState{}, ErrBypassOffline
+	}
+	ack := make(chan struct{})
+	select {
+	case r.bypassCheckReq <- ack:
+		select {
+		case <-ack:
+		case <-time.After(2 * time.Second): // the run is busy or going: the state says what is true
+		}
+	default: // a request is waiting already
 	}
 	return r.BypassState(false), nil
 }

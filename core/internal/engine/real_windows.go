@@ -64,10 +64,12 @@ type Real struct {
 	bypassOn atomic.Bool
 
 	// BypassMemory, when set before the first connect, is the file of what the bypass ladder learns; "": RAM only.
-	BypassMemory  string
-	bypassMemOnce sync.Once
-	bypassMem     *flow.Memory
-	bypassWake    chan struct{} // a sign that the network may have changed, for the run of the bypass
+	BypassMemory   string
+	bypassMemOnce  sync.Once
+	bypassMem      *flow.Memory
+	bypassWake     chan struct{}      // a sign that the network may have changed, for the run of the bypass
+	bypassCheckReq chan chan struct{} // bypass.check asking the run for a check; the run closes the channel when it has taken it
+	bypassAuto     bypassAuto
 	// OnBypass, when set before the first connect, hears the state of the bypass, at most twice a second (bypass_state.go).
 	OnBypass  func(BypassState)
 	bypassRun atomic.Pointer[bypassRun] // what the run of the bypass knows in RAM; read only while bypassOn
@@ -123,6 +125,7 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 		changed:           make(chan struct{}, 1),
 		interfaceChanges:  make(chan struct{}, 1),
 		bypassWake:        make(chan struct{}, 1),
+		bypassCheckReq:    make(chan chan struct{}, 1),
 		gatewayInterfaces: make(map[winipcfg.LUID]struct{}),
 	}
 	diag.LiveAWG = func() (string, string, time.Duration) {
