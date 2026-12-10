@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // nameStore is a store with one collection per side cached on disk (so nothing is fetched).
@@ -439,8 +440,25 @@ func TestIDNSitesMatchPunycode(t *testing.T) {
 			t.Errorf("ByName(%q) = %v", name, got)
 		}
 	}
-	if check := store.CheckName("smart", "none", "www.xn--e1afmkfd.xn--p1ai", true, false); check.By != "site" || check.Rule != "xn--e1afmkfd.xn--p1ai" {
+	// stored as punycode, answered in UTF-8: the rules, the rule of a check and a suggestion alike
+	if check := store.CheckName("smart", "none", "www.xn--e1afmkfd.xn--p1ai", true, false); check.By != "site" || check.Rule != "пример.рф" {
 		t.Errorf("CheckName = %+v", check)
+	}
+	failing, _ := normalizeSiteDomain("www.испытание.example") // a flow carries the punycode
+	now := time.Now()
+	store.Failures().OK(ViaDirect, "other.example", now)
+	for i := range 3 {
+		store.Failures().Fail(ViaDirect, failing, now.Add(time.Duration(i)*time.Second))
+	}
+	routes := store.Routes("smart", "none", "")
+	if !slices.Equal(routes.Rules.Direct.Sites, []string{"пример.рф"}) {
+		t.Errorf("Routes sites = %v", routes.Rules.Direct.Sites)
+	}
+	if len(routes.Suggest.VPN) != 1 || routes.Suggest.VPN[0].Site != "испытание.example" {
+		t.Errorf("Routes suggest = %+v", routes.Suggest)
+	}
+	if got := DisplaySite("xn--zz.example"); got != "xn--zz.example" { // IDNA cannot read it back: as stored
+		t.Errorf("DisplaySite = %q", got)
 	}
 }
 

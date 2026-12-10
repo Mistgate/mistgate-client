@@ -282,7 +282,7 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 		if active && site != nil {
 			strategy, at, known = site(name)
 		}
-		state.Sites = append(state.Sites, BypassSite{Site: name, BypassResult: result(bypassKey{Site: name}, strategy, at, known)})
+		state.Sites = append(state.Sites, BypassSite{Site: geo.DisplaySite(name), BypassResult: result(bypassKey{Site: name}, strategy, at, known)})
 	}
 	return state
 }

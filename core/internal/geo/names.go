@@ -201,7 +201,7 @@ func (s *Store) matching(route, name string) (by, rule string) {
 func matchingIn(s *Store, selection Selection, name string) (by, rule string) {
 	for _, site := range selection.Sites {
 		if name == site || strings.HasSuffix(name, "."+site) {
-			return "site", site
+			return "site", DisplaySite(site)
 		}
 	}
 	for _, collection := range selection.Collections {

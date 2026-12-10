@@ -132,6 +132,18 @@ func normalizeSiteDomain(value string) (string, bool) {
 	return value, true
 }
 
+// DisplaySite is a stored name as answers give it: punycode labels in UTF-8, by the IDNA profile entries are checked
+// with, so every answer shows a name the same way. One IDNA cannot read back stays as stored.
+func DisplaySite(name string) string {
+	if !strings.Contains(name, "xn--") {
+		return name
+	}
+	if display, err := idna.Lookup.ToUnicode(name); err == nil {
+		return display
+	}
+	return name
+}
+
 // NormalizeSite is the check every site entry passes: a host name, or an https URL of one.
 func NormalizeSite(value string) (string, bool) { return normalizeUserSite(value) }
 
