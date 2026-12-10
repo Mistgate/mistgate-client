@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
 type SiteSet struct {
@@ -92,7 +95,20 @@ func parseSites(data []byte) (*SiteSet, error) {
 }
 
 func normalizeSiteDomain(value string) (string, bool) {
-	value = strings.ToLower(strings.TrimSuffix(value, "."))
+	value = strings.TrimSuffix(value, ".")
+	for i := 0; i < len(value); i++ {
+		if value[i] >= utf8.RuneSelf {
+			// An IDN is kept and matched in its punycode form, the one names carry on the wire. Names from the wire
+			// are ASCII, so this does not run per DNS question.
+			ascii, err := idna.Lookup.ToASCII(value)
+			if err != nil {
+				return "", false
+			}
+			value = ascii
+			break
+		}
+	}
+	value = strings.ToLower(value)
 	if value == "" || len(value) > 253 || strings.ContainsAny(value, " /:\\?#@") {
 		return "", false
 	}
@@ -107,7 +123,7 @@ func normalizeSiteDomain(value string) (string, bool) {
 			return "", false
 		}
 		for _, r := range label {
-			if r == '-' || r >= '0' && r <= '9' || unicode.IsLetter(r) {
+			if r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' {
 				continue
 			}
 			return "", false

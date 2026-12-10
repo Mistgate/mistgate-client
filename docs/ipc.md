@@ -648,8 +648,13 @@ fetched with a 20-second timeout, cached in `<data directory>\geo\` for 24 hours
 background; a valid stale cache remains usable while refreshing. A site is a hostname whose labels contain letters,
 digits, or hyphens. An HTTPS URL such as `https://Example.com/x` is accepted and stored as `example.com`. Sites
 are lower-cased, a trailing dot is removed, and matching includes subdomains. IDNs may be entered as UTF-8 or
-punycode and are stored in that form after lower-casing. Invalid route data and over-limit selections return
-`bad_params`.
+punycode (`пример.рф` or `xn--e1afmkfd.xn--p1ai`) and are stored as lower-case punycode (IDNA lookup rules), the form
+names carry in DNS questions, SNI and `Host`; `routes.check`, `routes.dismiss` and downloaded site lists take either
+form the same way. `routes.get`, the `routes` event, `suggest`, the `rule` of `routes.check` and the bypass state give
+the stored punycode, never UTF-8: it is what `routes.set` takes back unchanged. Showing a name as UTF-8 is the window's
+job. A `routes.json` from an older version that holds UTF-8 entries loads them as punycode (the file is rewritten at the
+next `routes.set` that changes the rules); an entry IDNA refuses (for example a label mixing Latin and Hebrew) is dropped on load, and the rest
+of the file is kept. Invalid route data and over-limit selections return `bad_params`.
 
 Site list lines may be bare (`example.com`), dot-prefixed (`.example.com`), wildcard-prefixed
 (`*.example.com`), or plus-wildcard-prefixed (`+.example.com`). All four forms include the name and its
