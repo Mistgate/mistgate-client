@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mistgate/mistgate-bypass/flow"
 	"github.com/mistgate/mistgate-bypass/sets"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 )
@@ -81,7 +82,11 @@ func (f *Fake) startCheck(first bool) {
 	run, pub, ctx := b.run, b.pub, b.ctx
 	b.mu.Unlock()
 	targets := bypassTargets(sets.Embedded(), fakeCountry, f.bypassRules())
-	if run == nil || !run.begin(first, targets) {
+	if run == nil {
+		return
+	}
+	gen, ok := run.begin(first, targets)
+	if !ok {
 		return
 	}
 	pub.signal()
@@ -98,18 +103,18 @@ func (f *Fake) startCheck(first bool) {
 				return
 			case <-timer.C:
 			}
-			run.record(key, f.bypassFound(key))
+			run.record(gen, f.bypassFound(key))
 			pub.signal()
 		}
-		run.finish(time.Now(), f.config.Bypass == "allowlist" && len(targets) > 0)
+		run.finish(gen, time.Now(), f.config.Bypass == "allowlist" && len(targets) > 0)
 		pub.signal()
 	}()
 }
 
 // bypassFound is what the scenario (MG_FAKE_BYPASS) says of a target: by default YouTube needs strategy 6 and the rest
 // opens as it is.
-func (f *Fake) bypassFound(key bypassKey) bypassFound {
-	found := bypassFound{Outcome: outSelf, Strategy: 1, At: time.Now()}
+func (f *Fake) bypassFound(key flow.Target) flow.Found {
+	found := flow.Found{Target: key, Outcome: outSelf, Strategy: 1, At: time.Now()}
 	switch f.config.Bypass {
 	case "allowlist":
 		found.Outcome, found.Strategy = outAllowlist, 0

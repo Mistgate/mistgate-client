@@ -290,3 +290,51 @@ func TestBypassAdapterDNS(t *testing.T) {
 		}
 	}
 }
+
+// The names of a check go to the chain the bypass answers with, framed as DNS over TCP, and not to the system's
+// resolver (the adapter's own address, which the chain answers too, or the machine's): a step of the chain that answers
+// 192.0.2.1 is what the check gets.
+func TestBypassProbeResolvesThroughTheChain(t *testing.T) {
+	asked := make(chan string, 8)
+	step := &fakeStep{answer: func(q []byte) []byte {
+		var p dnsmessage.Parser
+		header, err := p.Start(q)
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		question, err := p.Question()
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		asked <- question.Name.String()
+		if question.Type != dnsmessage.TypeA { // nothing of the other kinds: NOERROR, no answers
+			header.Response = true
+			b := dnsmessage.NewBuilder(nil, header)
+			_ = b.StartQuestions()
+			_ = b.Question(question)
+			out, _ := b.Finish()
+			return out
+		}
+		return dnsAnswerA(t, q, "192.0.2.1")
+	}}
+	chain := &dnsChain{steps: []dnsStep{step}, slots: make(chan struct{}, dnsChainSlots)}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	addrs, err := bypassProbe(chain).Resolve(ctx, "example.com")
+	if err != nil || len(addrs) != 1 || addrs[0] != netip.MustParseAddr("192.0.2.1") {
+		t.Fatalf("Resolve = %v, %v", addrs, err)
+	}
+	if name := <-asked; name != "example.com." {
+		t.Fatalf("the chain was asked for %q", name)
+	}
+	if step.calls.Load() == 0 {
+		t.Fatal("the chain's step was not asked")
+	}
+	// a name the chain has nothing for is an error, with no address and no name of the resolver in it
+	nothing := &dnsChain{steps: []dnsStep{&fakeStep{answer: func([]byte) []byte { return nil }}}}
+	if addrs, err := bypassProbe(nothing).Resolve(ctx, "example.com"); err == nil || len(addrs) != 0 {
+		t.Fatalf("Resolve with no answer = %v, %v", addrs, err)
+	}
+}
