@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -331,6 +332,28 @@ func TestBypassProbeResolvesThroughTheChain(t *testing.T) {
 	}
 	if step.calls.Load() == 0 {
 		t.Fatal("the chain's step was not asked")
+	}
+	// the name is asked for rooted, so no suffix of the machine's is tried after it: one name, whatever the answer
+	seen := map[string]bool{}
+	var seenMu sync.Mutex
+	noName := &dnsChain{steps: []dnsStep{&fakeStep{answer: func(q []byte) []byte {
+		var p dnsmessage.Parser
+		if _, err := p.Start(q); err == nil {
+			if question, err := p.Question(); err == nil {
+				seenMu.Lock()
+				seen[question.Name.String()] = true
+				seenMu.Unlock()
+			}
+		}
+		return withRcode(dnsAnswerA(t, q, "192.0.2.1"), 3, false)
+	}}}}
+	if _, err := bypassProbe(noName).Resolve(ctx, "example.com"); err == nil {
+		t.Fatal("a name that does not exist resolved")
+	}
+	seenMu.Lock()
+	defer seenMu.Unlock()
+	if len(seen) != 1 || !seen["example.com."] {
+		t.Fatalf("names asked = %v, want only the rooted one", seen)
 	}
 	// a name the chain has nothing for is an error, with no address and no name of the resolver in it
 	nothing := &dnsChain{steps: []dnsStep{&fakeStep{answer: func([]byte) []byte { return nil }}}}

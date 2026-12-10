@@ -165,7 +165,7 @@ func startLifecycle(t *testing.T, key string, know bool, checkFn func(ctx contex
 		mem.SetNetwork(key)
 	}
 	network := bypassNetwork{}
-	_, known, kind := network.set(mem, true)
+	_, known, kind := l.r.meetBypassNetwork(&network, mem, true)
 	l.run = &bypassRun{}
 	l.run.setNetwork(kind, known, time.Now())
 	l.r.bypassRun.Store(l.run)
@@ -206,6 +206,13 @@ func (l *lifecycle) setKey(key string) {
 	case l.r.bypassWake <- struct{}{}:
 	default:
 	}
+}
+
+// forgetAuto lets every network be checked by itself again at once, so that only what the run knows of the network holds a check back.
+func (l *lifecycle) forgetAuto() {
+	l.r.bypassAuto.mu.Lock()
+	l.r.bypassAuto.at = nil
+	l.r.bypassAuto.mu.Unlock()
 }
 
 func (l *lifecycle) nextCheck() lifecycleCheck {
@@ -317,9 +324,10 @@ func TestKeepBypassNetworkChangeRestartsTheCheck(t *testing.T) {
 	if site := state.Sites[0]; site.Outcome != "unchecked" || !site.Checking || state.Check.Done != 0 {
 		t.Fatalf("the late report of the old check shows: site %+v, check %+v", site, state.Check)
 	}
-	// a known network ends the check and starts none
-	l.r.bypassMemory().SetNetwork("net-two") // it is known now, as a return to it would find
-	l.setKey("net-one")
+	// a network the file had ends the check and starts none, though nothing holds a check back by time
+	l.r.bypassMemory().SetNetwork("net-three")
+	l.forgetAuto()
+	l.setKey("net-three")
 	waitFor(t, "the check of the new network is cancelled", func() bool { return next.ctx.Err() != nil })
 	l.noCheck()
 	if s := l.r.BypassState(false); s.Check.Running || !s.Network.Known {
@@ -331,6 +339,43 @@ func TestKeepBypassNetworkChangeRestartsTheCheck(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("no %q in the log %q", want, text)
 		}
+	}
+}
+
+// A check cut short by a change of network is not forgotten: the network is checked when it comes back (once the time
+// between automatic checks has passed), and a network whose check ended is not.
+func TestKeepBypassChecksAgainWhatWasCutShort(t *testing.T) {
+	l := startLifecycle(t, "net-a", false, func(ctx context.Context, targets []flow.Target, p flow.Probe) []flow.Found {
+		<-ctx.Done()
+		return nil
+	})
+	l.nextCheck()
+	l.setKey("net-b")
+	l.nextCheck()
+	l.noCheck()
+	l.forgetAuto()
+	l.setKey("net-a") // cut short, so not familiar
+	l.nextCheck()
+	l.noCheck()
+}
+
+func TestKeepBypassDoesNotCheckAgainWhatWasChecked(t *testing.T) {
+	l := startLifecycle(t, "net-a", false, func(ctx context.Context, targets []flow.Target, p flow.Probe) []flow.Found {
+		found := flow.Found{Target: targets[0], Outcome: flow.OutSelf, Strategy: 1, At: time.Now()}
+		p.Progress(found)
+		return []flow.Found{found}
+	})
+	l.nextCheck()
+	waitFor(t, "net-a is checked", func() bool { return l.r.bypassAuto.isFamiliar("net-a") })
+	l.setKey("net-b")
+	l.nextCheck()
+	waitFor(t, "net-b is checked", func() bool { return l.r.bypassAuto.isFamiliar("net-b") })
+	l.forgetAuto()
+	l.setKey("net-a")
+	waitFor(t, "back on net-a", func() bool { return l.r.BypassState(false).Network.Known })
+	l.noCheck()
+	if l.r.BypassState(false).Check.Running {
+		t.Fatal("a check is running on a network that was checked")
 	}
 }
 
@@ -453,6 +498,44 @@ func TestBypassAutoDue(t *testing.T) {
 	}
 	if len(auto.at) != 1 {
 		t.Fatalf("%d networks held: the ones past the time are let go", len(auto.at))
+	}
+}
+
+// The ladder names a connection (www.example.com); the state keeps what it heard under the entry of the rules.
+func TestOpenedEventIsUnderTheOwnSiteEntry(t *testing.T) {
+	store, err := geo.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := geo.Rules{}
+	rules.Bypass.Sites = []string{"example.com"}
+	if _, _, err := store.SetRules(rules); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReal(nil, settings.Defaults, store)
+	run := &bypassRun{}
+	run.confirm(r.withOwnEntry(flow.Event{Kind: flow.EventOpened, Name: "www.example.com"}))
+	if got := run.snapshot().opened; len(got) != 1 || got[flow.Target{Site: "example.com"}].IsZero() {
+		t.Fatalf("opened = %v", got)
+	}
+	if r.ownBypassSite("notexample.com") || !r.ownBypassSite("example.com") || r.ownBypassEntry("example.org") != "" {
+		t.Fatal("the rule for a name under an entry changed")
+	}
+}
+
+// Requests that came while no run was there are answered, not left to be served by the next.
+func TestAnswerCheckRequests(t *testing.T) {
+	r := NewReal(nil, settings.Defaults, nil)
+	ack := make(chan struct{})
+	r.bypassCheckReq <- ack
+	r.answerCheckRequests()
+	select {
+	case <-ack:
+	default:
+		t.Fatal("the request was not answered")
+	}
+	if len(r.bypassCheckReq) != 0 {
+		t.Fatal("the request is still there")
 	}
 }
 

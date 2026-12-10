@@ -835,7 +835,7 @@ a check starts nothing and answers with the state. A request is not held to the 
   result (`unchecked`), and `network` and `check` are empty; `quic_off` and `unsupported` are facts of the set and stay as
   they are.
 - `set` is the set of strategies in use. `network.kind` is `wifi`, `ethernet`, `mobile`, `other`, or `""` when it is not
-  known; `known` says the service has met this network before (a new one is checked by itself, a known one is not);
+  known; `known` says the service has this network from before: its memory had it in the file, or a check of it has ended in this run of the service (a network that is not known is checked by itself, a known one is not);
   `changed_unix` is when the run came to this network. The network is never named or identified here.
 - `allowlist` is `true` when every target of the last check was closed and only the sites the network allows opened.
 - `check`: `first` is a check of a network the service has not met; `done` of `total` targets are ready; `last_unix`
@@ -856,7 +856,8 @@ a check starts nothing and answers with the state. A request is not held to the 
   after the check began is a better witness than the probe, and a fresher strategy is not taken down to `self`); the
   check's own answer is shown only when the memory has none. A check that found a target closed (`address_closed`,
   `allowlist`, `exhausted`, `no_address`) writes nothing: its answer is shown unless the memory's result is newer, or
-  the ladder has opened the target since (a tie goes to the check). The time of a result from the memory moves once an
+  the ladder has opened the target since (a tie goes to the check). The ladder is heard only when a result is new or it ran a ladder, so a win that changes nothing is not seen: the answer
+  of a check can then stay until the memory's time moves, an hour at most. The time of a result from the memory moves once an
   hour at most, and is to the day once the service has been restarted. With neither, `unchecked`.
   `checking` is `true` for a target of the check under way that is not ready yet; its `outcome` is still the previous one.
 - The event `bypass` is sent at most twice a second: changes make one event, half a second after the first of them,
@@ -866,14 +867,16 @@ a check starts nothing and answers with the state. A request is not held to the 
   sites. It does not look at a part the set hides: the ladder learns those. What a check finds open (`self`, `bypass`) is
   kept in the memory of the ladder (`bypass-memory.json`, per network, see PRIVACY.md) as a hint for the next connection;
   what it finds closed is kept in RAM until the network changes, and nothing else is written.
-- A check starts by itself in two cases, and only when the memory has not met the network (`network.known` is `false`):
-  when the bypass is turned on, and when the network changes. A network is checked by itself at most once in 10 minutes,
+- A check starts by itself in two cases, and only for a network that is not known (`network.known` is `false`):
+  when the bypass is turned on, when the network changes, and from time to time while it stays unchecked (a check that was cut
+  short by a change of network, or by turning the bypass off, is made again once the 10 minutes below have passed). A network is checked by itself at most once in 10 minutes,
   however often it comes back, and a known one is not checked unless the person asks. A check ends when the network changes
   (the new network gets its own, if it needs one), when the bypass is turned off and when the service stops; what it
   still reported after that is not in the state.
 - Limits of a check: 4 connections at a time, two targets worked on at once (the services that are on before the person's
   sites), 4 seconds for one connection, 90 seconds for the whole check; a target not done by then has no result. The
-  names are looked up through the chain of resolvers the bypass answers with (not the system's), the connections leave
+  names are looked up as the Go resolver does on Windows, the hosts file first and then the chain of resolvers the bypass
+  answers with (not the system's resolver), the connections leave
   by the physical interface and not by the adapter, and the certificates are checked against the roots of the system.
 - The service log never has a name of a site or a service, an address, the network key or its kind; of the network it
   says only that it changed, to a known one or a new one; of a check, only counts and that it was cancelled (`check started
