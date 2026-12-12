@@ -160,9 +160,7 @@ type Store struct {
 	reports  map[string]*reportState
 }
 
-func Open(dir string) (*Store, error) {
-	return openStore(dir, protect, unprotect, secureDirectory)
-}
+var errProtectionUnavailable = errors.New("subscription store protection unavailable")
 
 func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, error), secureDir func(string) error) (*Store, error) {
 	if err := prepareStoreDirectory(dir, secureDir); err != nil {
@@ -178,6 +176,9 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	data, err := os.ReadFile(s.path)
 	if err == nil {
 		plain, decryptErr := unprotectData(data)
+		if errors.Is(decryptErr, errProtectionUnavailable) {
+			return nil, decryptErr
+		}
 		var state diskState
 		if decryptErr == nil && json.Unmarshal(plain, &state) == nil && validInstallID(state.InstallID) {
 			if state.Subscriptions == nil {
