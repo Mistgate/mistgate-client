@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -108,8 +110,11 @@ func TestOpenFailsClosedWhenKeychainUnavailable(t *testing.T) {
 	}
 	dir := t.TempDir()
 	store, err := Open(dir)
-	if store != nil || err == nil {
-		t.Fatalf("Open(%q) = (%v, %v), want failure", dir, store, err)
+	if store != nil || !errors.Is(err, errProtectionUnavailable) {
+		t.Fatalf("Open(%q) = (%v, %v), want errProtectionUnavailable", dir, store, err)
+	}
+	if !strings.Contains(err.Error(), "System Keychain") {
+		t.Fatalf("Open(%q) error = %q, missing System Keychain reason", dir, err)
 	}
 	entries, readErr := os.ReadDir(dir)
 	if readErr != nil || len(entries) != 0 {
@@ -132,5 +137,92 @@ func TestOpenFailsClosedWhenKeychainUnavailable(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "subscriptions.bad")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("unexpected quarantine: %v", statErr)
+	}
+}
+
+func TestKeychainStoreRejectsTruncatedAndTamperedCiphertext(t *testing.T) {
+	srcDir := t.TempDir()
+	var key [32]byte
+	key[0] = 7
+	load := func(bool) ([32]byte, error) { return key, nil }
+	src, err := openKeychainStore(srcDir, load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Add(context.Background(), "hy2://fake-auth@node.example:443#Node"); err != nil {
+		t.Fatal(err)
+	}
+	valid, err := os.ReadFile(filepath.Join(srcDir, fileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	flippedEnvelope := append([]byte(nil), valid...)
+	flippedEnvelope[len(storeEnvelope)-1] ^= 0x03
+	flippedBody := append([]byte(nil), valid...)
+	flippedBody[len(flippedBody)-1] ^= 0x01
+
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{name: "truncated", data: append([]byte(storeEnvelope), []byte("short")...)},
+		{name: "tampered_envelope", data: flippedEnvelope},
+		{name: "tampered_ciphertext", data: flippedBody},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, fileName)
+			if err := os.WriteFile(path, tc.data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if reopened, err := openKeychainStore(dir, load); reopened != nil || !errors.Is(err, errProtectionUnavailable) {
+				t.Fatalf("openKeychainStore(%s) = (%v, %v), want errProtectionUnavailable", tc.name, reopened, err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, tc.data) {
+				t.Fatalf("%s store file was modified: %v", tc.name, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "subscriptions.bad")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s unexpected quarantine: %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestKeychainStoreConcurrentProtect(t *testing.T) {
+	dir := t.TempDir()
+	var key [32]byte
+	key[0] = 9
+	store, err := openKeychainStore(dir, func(bool) ([32]byte, error) { return key, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 80)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 10; i++ {
+				sealed, sealErr := store.protect([]byte(`{"install_id":"concurrent"}`))
+				if sealErr != nil {
+					errs <- sealErr
+					return
+				}
+				if !bytes.HasPrefix(sealed, []byte(storeEnvelope)) {
+					errs <- errors.New("missing store envelope prefix")
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

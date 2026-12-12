@@ -58,8 +58,24 @@ import (
 )
 
 // A headless daemon cannot answer Keychain prompts. Legacy Keychain UI
-// policy is process-wide; set it once and leave interaction disabled.
-var disableKeychainUI = sync.OnceValue(func() C.OSStatus { return C.disable_keychain_ui() })
+// policy is process-wide; cache success so interaction stays disabled while allowing retry on transient error.
+var (
+	disableKeychainUIMu sync.Mutex
+	keychainUIDisabled  bool
+)
+
+func disableKeychainUI() C.OSStatus {
+	disableKeychainUIMu.Lock()
+	defer disableKeychainUIMu.Unlock()
+	if keychainUIDisabled {
+		return 0
+	}
+	status := C.disable_keychain_ui()
+	if status == 0 {
+		keychainUIDisabled = true
+	}
+	return status
+}
 
 func systemKeychainKey(create bool) (key [32]byte, err error) {
 	if os.Geteuid() != 0 {

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"io"
 	"log/slog"
@@ -957,6 +958,9 @@ func (s *Store) save(state diskState) error {
 	}
 	data, err = s.protect(data)
 	if err != nil {
+		if errors.Is(err, errProtectionUnavailable) {
+			return fmt.Errorf("cannot protect subscription store: %w", err)
+		}
 		return errors.New("cannot protect subscription store")
 	}
 	temp, err := os.CreateTemp(s.dir, ".subscriptions-*.tmp")
