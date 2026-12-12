@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"io"
 	"log/slog"
@@ -160,9 +161,7 @@ type Store struct {
 	reports  map[string]*reportState
 }
 
-func Open(dir string) (*Store, error) {
-	return openStore(dir, protect, unprotect, secureDirectory)
-}
+var errProtectionUnavailable = errors.New("subscription store protection unavailable")
 
 func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, error), secureDir func(string) error) (*Store, error) {
 	if err := prepareStoreDirectory(dir, secureDir); err != nil {
@@ -178,6 +177,9 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	data, err := os.ReadFile(s.path)
 	if err == nil {
 		plain, decryptErr := unprotectData(data)
+		if errors.Is(decryptErr, errProtectionUnavailable) {
+			return nil, decryptErr
+		}
 		var state diskState
 		if decryptErr == nil && json.Unmarshal(plain, &state) == nil && validInstallID(state.InstallID) {
 			if state.Subscriptions == nil {
@@ -956,6 +958,9 @@ func (s *Store) save(state diskState) error {
 	}
 	data, err = s.protect(data)
 	if err != nil {
+		if errors.Is(err, errProtectionUnavailable) {
+			return fmt.Errorf("cannot protect subscription store: %w", err)
+		}
 		return errors.New("cannot protect subscription store")
 	}
 	temp, err := os.CreateTemp(s.dir, ".subscriptions-*.tmp")
