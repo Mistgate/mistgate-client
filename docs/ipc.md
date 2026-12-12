@@ -733,6 +733,10 @@ on a panel that does not send them):
 
 Subscriptions expose `notice` (empty when the panel sent no message), the panel's `Announce` response header decoded
 from plain text or `base64:<value>`.
+Experimental, engine not shipped yet: a `dnstunnel` path (a DNS tunnel for allowlisted networks, see `docs/client-api.md`)
+and the sync's `dns_tunnel` resolver block are read and kept, but no such server is offered: `servers.list` and the
+profiles do not have it, and it is counted in `unsupported`. When the engine ships it will be a `purpose: whitelist`
+server of protocol `dnstunnel`; it is never in `auto`, and the connection checks and `rtt` skip it.
 `tt://` links of TrustTunnel are read too (the binary form of its DEEP_LINK.md, versions up to 2, with or without the
 `?`; protocol `trusttunnel`): the client connects over HTTP/2 only, whatever the link asks; `anti_dpi` and
 `dns_upstreams` are not used; a link that needs a TLS client random (`client_random_prefix`,

@@ -263,7 +263,7 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	}
 	selected := make([]profile.Profile, 0)
 	for _, p := range profiles {
-		if p.Sub == sub {
+		if p.Sub == sub && p.DNST == nil { // the DNS tunnel is not a server to dial
 			selected = append(selected, p)
 		}
 	}
@@ -536,6 +536,9 @@ func LiveGuard(p profile.Profile) (time.Duration, bool) {
 // Handshake is one handshake attempt to p's server outside the tunnel, on the physical interface, resolve included,
 // in timeout at most. It returns the round trip. The engine uses it to find the quickest server.
 func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (time.Duration, error) {
+	if p.DNST != nil {
+		return 0, errNoAnswer // not a server to dial
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	endpoint, physical, err := resolveProfile(ctx, p)
@@ -548,6 +551,9 @@ func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (t
 // Latency is the round trip to p's server, for a number on the screen. For VLESS and TrustTunnel, one TCP connect to
 // the server's port is the same circle, without a session through the server every time the number is asked for.
 func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (time.Duration, error) {
+	if p.DNST != nil {
+		return 0, errNoAnswer // not a server to dial
+	}
 	if p.Protocol != "vless" && p.Protocol != "trusttunnel" {
 		return Handshake(ctx, p, timeout)
 	}
