@@ -396,3 +396,13 @@ func TestBypassPublisherLimitsRate(t *testing.T) {
 		t.Fatalf("it published after its context ended: %d, was %d", published, got)
 	}
 }
+
+// An IDN entry is shown in UTF-8, and the memory is asked by the punycode the flows carry.
+func TestBuildBypassStateShowsIDNInUTF8(t *testing.T) {
+	var asked string
+	site := func(name string) (int, time.Time, bool) { asked = name; return 0, time.Time{}, false }
+	state := buildBypassState(true, testSet(t), "*", geo.Rules{Bypass: geo.Selection{Sites: []string{"xn--e1afmkfd.xn--p1ai"}}}, nil, site, nil)
+	if len(state.Sites) != 1 || state.Sites[0].Site != "пример.рф" || asked != "xn--e1afmkfd.xn--p1ai" {
+		t.Fatalf("sites = %+v, memory asked for %q", state.Sites, asked)
+	}
+}

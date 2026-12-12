@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
 type SiteSet struct {
@@ -92,7 +95,20 @@ func parseSites(data []byte) (*SiteSet, error) {
 }
 
 func normalizeSiteDomain(value string) (string, bool) {
-	value = strings.ToLower(strings.TrimSuffix(value, "."))
+	value = strings.TrimSuffix(value, ".")
+	for i := 0; i < len(value); i++ {
+		if value[i] >= utf8.RuneSelf {
+			// An IDN is kept and matched in its punycode form, the one names carry on the wire. Names from the wire
+			// are ASCII, so this does not run per DNS question.
+			ascii, err := idna.Lookup.ToASCII(value)
+			if err != nil {
+				return "", false
+			}
+			value = ascii
+			break
+		}
+	}
+	value = strings.ToLower(value)
 	if value == "" || len(value) > 253 || strings.ContainsAny(value, " /:\\?#@") {
 		return "", false
 	}
@@ -107,13 +123,25 @@ func normalizeSiteDomain(value string) (string, bool) {
 			return "", false
 		}
 		for _, r := range label {
-			if r == '-' || r >= '0' && r <= '9' || unicode.IsLetter(r) {
+			if r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' {
 				continue
 			}
 			return "", false
 		}
 	}
 	return value, true
+}
+
+// DisplaySite is a stored name as answers give it: punycode labels in UTF-8, by the IDNA profile entries are checked
+// with, so every answer shows a name the same way. One IDNA cannot read back stays as stored.
+func DisplaySite(name string) string {
+	if !strings.Contains(name, "xn--") {
+		return name
+	}
+	if display, err := idna.Lookup.ToUnicode(name); err == nil {
+		return display
+	}
+	return name
 }
 
 // NormalizeSite is the check every site entry passes: a host name, or an https URL of one.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -102,7 +103,7 @@ func TestRoutesSetKeepsBlockWhenAbsentAndReportsBlockActive(t *testing.T) {
 
 func TestRoutesCheck(t *testing.T) {
 	_, settingsStore, call := checkServer(t, true)
-	if _, rpcErr := call("routes.set", `{"direct":{"sites":["direct.example"]},"block":{"sites":["ads.example"]}}`); rpcErr != nil {
+	if _, rpcErr := call("routes.set", `{"direct":{"sites":["direct.example"]},"block":{"sites":["ads.example","пример.рф"]}}`); rpcErr != nil {
 		t.Fatal(rpcErr)
 	}
 	tests := []struct {
@@ -112,6 +113,9 @@ func TestRoutesCheck(t *testing.T) {
 		{"all", "ads.example", geo.Check{Route: "vpn", By: "mode", Rule: "", DNS: "vpn", Bypass: "never"}},
 		{"smart", "https://Sub.Ads.Example/path", geo.Check{Route: "block", By: "site", Rule: "ads.example", DNS: "vpn", Bypass: "never"}},
 		{"smart", "direct.example", geo.Check{Route: "direct", By: "site", Rule: "direct.example", DNS: "direct", Bypass: "never"}},
+		// an IDN, entered or asked as UTF-8 or punycode, is the punycode entry
+		{"smart", "https://Www.Пример.РФ/x", geo.Check{Route: "block", By: "site", Rule: "пример.рф", DNS: "vpn", Bypass: "never"}},
+		{"smart", "www.xn--e1afmkfd.xn--p1ai", geo.Check{Route: "block", By: "site", Rule: "пример.рф", DNS: "vpn", Bypass: "never"}},
 		{"smart", "yandex.ru.", geo.Check{Route: "direct", By: "region", Rule: "", DNS: "direct", Bypass: "never"}},
 		{"smart", "example.com", geo.Check{Route: "vpn", By: "default", Rule: "", DNS: "vpn", Bypass: "never"}},
 		{"selected", "example.com", geo.Check{Route: "direct", By: "default", Rule: "", DNS: "direct", Bypass: "never"}},
@@ -125,6 +129,16 @@ func TestRoutesCheck(t *testing.T) {
 		got, ok := result.(geo.Check)
 		if rpcErr != nil || !ok || got != test.want {
 			t.Errorf("routes.check(%s, %s) = %#v, %#v; want %+v", test.mode, test.site, result, rpcErr, test.want)
+		}
+	}
+	// an IDN set as UTF-8 or as punycode is one entry, and routes.get gives it in UTF-8
+	for _, form := range []string{"пример.рф", "xn--e1afmkfd.xn--p1ai"} {
+		if _, rpcErr := call("routes.set", fmt.Sprintf(`{"vpn":{"sites":[%q]}}`, form)); rpcErr != nil {
+			t.Fatal(rpcErr)
+		}
+		got, rpcErr := call("routes.get", `{}`)
+		if routes, ok := got.(geo.Routes); rpcErr != nil || !ok || !slices.Equal(routes.Rules.VPN.Sites, []string{"пример.рф"}) || !slices.Contains(routes.Rules.Block.Sites, "пример.рф") {
+			t.Fatalf("routes.get after %s = %#v, %v", form, got, rpcErr)
 		}
 	}
 	// the bypass selection is set like the others, and an omitted key keeps it

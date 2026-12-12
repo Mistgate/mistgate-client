@@ -3,8 +3,10 @@ package geo
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // nameStore is a store with one collection per side cached on disk (so nothing is fetched).
@@ -282,7 +284,8 @@ func TestRoutesFileWithoutBlockStillLoads(t *testing.T) {
 func TestNormalizeSiteDomain(t *testing.T) {
 	for value, want := range map[string]string{
 		"example.com": "example.com", "Example.COM": "example.com", "example.com.": "example.com", "a.": "a", "a.b.": "a.b",
-		"a-b.com": "a-b.com", "пример.рф": "пример.рф", "ПРИМЕР.РФ": "пример.рф", "xn--p1ai": "xn--p1ai", "1.2.3.4": "1.2.3.4",
+		"a-b.com": "a-b.com", "пример.рф": "xn--e1afmkfd.xn--p1ai", "ПРИМЕР.РФ.": "xn--e1afmkfd.xn--p1ai", "XN--E1AFMKFD.xn--p1ai": "xn--e1afmkfd.xn--p1ai",
+		"a‍b.рф": "", "aא.example": "", "-пример.рф": "", "xn--p1ai": "xn--p1ai", "1.2.3.4": "1.2.3.4",
 		strings.Repeat("a", 63) + ".com": strings.Repeat("a", 63) + ".com", strings.Repeat("a.", 126) + "a": strings.Repeat("a.", 126) + "a",
 		// refused: empty labels, a hyphen at an edge, a character a host name cannot hold, a label or a name too long
 		"example.com..": "", ".": "", "..": "", ".a": "", "a..b": "", "-a.com": "", "a-.com": "", "a_b.com": "", "exa mple.com": "",
@@ -419,5 +422,62 @@ func TestBypassRules(t *testing.T) {
 	again, err := Open(dir) // a restart
 	if err != nil || !sameRules(again.GetRules(), store.GetRules()) {
 		t.Fatalf("after a restart: %+v, %v", again.GetRules(), err)
+	}
+}
+
+// IDN entries are stored as punycode and match the ASCII names flows carry.
+func TestIDNSitesMatchPunycode(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, _, err := store.SetRules(Rules{Direct: Selection{Sites: []string{"пример.рф", "https://Пример.РФ/x", "xn--e1afmkfd.xn--p1ai"}}})
+	if err != nil || !slices.Equal(rules.Direct.Sites, []string{"xn--e1afmkfd.xn--p1ai"}) {
+		t.Fatalf("SetRules = %v, %v", rules.Direct.Sites, err)
+	}
+	for _, name := range []string{"xn--e1afmkfd.xn--p1ai", "www.xn--e1afmkfd.xn--p1ai", "www.пример.рф"} {
+		if got := store.ActiveSiteRules().ByName("smart", name); got != RuleDirect {
+			t.Errorf("ByName(%q) = %v", name, got)
+		}
+	}
+	// stored as punycode, answered in UTF-8: the rules, the rule of a check and a suggestion alike
+	if check := store.CheckName("smart", "none", "www.xn--e1afmkfd.xn--p1ai", true, false); check.By != "site" || check.Rule != "пример.рф" {
+		t.Errorf("CheckName = %+v", check)
+	}
+	failing, _ := normalizeSiteDomain("www.испытание.example") // a flow carries the punycode
+	now := time.Now()
+	store.Failures().OK(ViaDirect, "other.example", now)
+	for i := range 3 {
+		store.Failures().Fail(ViaDirect, failing, now.Add(time.Duration(i)*time.Second))
+	}
+	routes := store.Routes("smart", "none", "")
+	if !slices.Equal(routes.Rules.Direct.Sites, []string{"пример.рф"}) {
+		t.Errorf("Routes sites = %v", routes.Rules.Direct.Sites)
+	}
+	if len(routes.Suggest.VPN) != 1 || routes.Suggest.VPN[0].Site != "испытание.example" {
+		t.Errorf("Routes suggest = %+v", routes.Suggest)
+	}
+	if got := DisplaySite("xn--zz.example"); got != "xn--zz.example" { // IDNA cannot read it back: as stored
+		t.Errorf("DisplaySite = %q", got)
+	}
+}
+
+// A routes.json of an older version keeps its UTF-8 entries: they load as punycode, and one IDNA refuses (a mixed Latin and Hebrew label) costs only itself.
+func TestRoutesFileWithUnicodeSitesLoads(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"direct":{"collections":[],"sites":["Пример.РФ","a.example"]},"vpn":{"collections":[],"sites":[]},"bypass":{"collections":[],"sites":["aא.example","sub.пример.рф"]}}`
+	if err := os.WriteFile(filepath.Join(dir, "routes.json"), []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := store.GetRules()
+	if !slices.Equal(rules.Direct.Sites, []string{"xn--e1afmkfd.xn--p1ai", "a.example"}) || !slices.Equal(rules.Bypass.Sites, []string{"sub.xn--e1afmkfd.xn--p1ai"}) {
+		t.Fatalf("rules = %+v", rules)
+	}
+	if got := store.ActiveSiteRules().ByName("smart", "www.xn--e1afmkfd.xn--p1ai"); got != RuleDirect {
+		t.Errorf("ByName = %v", got)
 	}
 }

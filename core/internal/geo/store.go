@@ -322,11 +322,21 @@ func (s *Store) Routes(mode, region, autoRegion string) Routes {
 	}
 	if mode != "all" {
 		routes.Suggest = s.suggest.List(time.Now())
+		for _, list := range [...][]SuggestSite{routes.Suggest.VPN, routes.Suggest.Direct} {
+			for i := range list {
+				list[i].Site = DisplaySite(list[i].Site)
+			}
+		}
 	}
 	s.mu.Lock()
 	s.effective = effective
 	s.mu.Unlock()
 	routes.Rules = s.GetRules()
+	for _, selection := range [...]*Selection{&routes.Rules.Direct, &routes.Rules.VPN, &routes.Rules.Block, &routes.Rules.Bypass} {
+		for i, site := range selection.Sites {
+			selection.Sites[i] = DisplaySite(site) // stored and matched as punycode, shown in UTF-8
+		}
+	}
 	for _, collection := range ruleCollections(routes.Rules) {
 		_, _ = s.Sites(collection)
 		set, available := s.siteSet(collection)

@@ -76,6 +76,10 @@ func (s *Store) loadRules() {
 	if json.Unmarshal(data, &rules) != nil {
 		return
 	}
+	// An entry an older version stored and IDNA now refuses costs that entry, not the whole file.
+	for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
+		selection.Sites = slices.DeleteFunc(selection.Sites, func(site string) bool { _, ok := normalizeUserSite(site); return !ok })
+	}
 	if rules, err = normalizeRules(rules); err == nil {
 		s.rules = rules
 	}

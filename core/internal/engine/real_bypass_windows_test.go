@@ -603,3 +603,20 @@ func TestAnnounceBypassNetwork(t *testing.T) {
 		t.Fatalf("log = %q", text)
 	}
 }
+
+// An IDN entered as UTF-8 is stored as punycode, so the names flows carry find it.
+func TestOwnBypassSiteIDN(t *testing.T) {
+	store, err := geo.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.SetRules(geo.Rules{Bypass: geo.Selection{Sites: []string{"Пример.РФ"}}}); err != nil {
+		t.Fatal(err)
+	}
+	r := &Real{geo: store}
+	for name, want := range map[string]bool{"xn--e1afmkfd.xn--p1ai": true, "www.xn--e1afmkfd.xn--p1ai": true, "example.com": false} {
+		if got := r.ownBypassSite(name); got != want {
+			t.Errorf("ownBypassSite(%q) = %t", name, got)
+		}
+	}
+}
