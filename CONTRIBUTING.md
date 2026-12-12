@@ -39,7 +39,7 @@ layer and tunnel engines, updates and signing, CI. Changes there are welcome but
 keep them apart from everything else.
 
 These stay with the maintainers and are not accepted in pull requests: code signing and notarization, the release
-builds and their publication, the update signing key and the public key in `ui/src-tauri/tauri.conf.json`, CI secrets.
+builds and their publication, the update signing key and the public key in `ui/src-tauri/tauri.windows.conf.json`, CI secrets.
 
 ## Licence and sign-off
 
