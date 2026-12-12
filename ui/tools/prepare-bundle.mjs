@@ -31,7 +31,7 @@ if (process.platform === 'win32') {
     if (sum(dll) !== WINTUN.sha256) { rmSync(dll); throw new Error('wintun.dll: the downloaded file is not the pinned one'); }
   }
 } else if (process.platform === 'darwin') {
-  // the port's local target is arm64 macOS, so the daemon is built for it even on another build host
+  // the port's local target is arm64 macOS; CGO_ENABLED=1 is required for Security.framework (Keychain) and SystemConfiguration DNS
   execFileSync('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', join(bin, 'mistgate-clientd'), './cmd/mistgate-clientd'],
     { cwd: join(ui, '..', 'core'), stdio: 'inherit', env: { ...process.env, GOFLAGS: '-mod=mod', GOOS: 'darwin', GOARCH: 'arm64', CGO_ENABLED: '1' } });
 } else {

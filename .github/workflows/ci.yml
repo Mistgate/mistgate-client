@@ -77,6 +77,7 @@ jobs:
           cache-dependency-path: ui/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
+      - run: node tools/check-updater-gating.mjs
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
       - run: node tools/prepare-bundle.mjs

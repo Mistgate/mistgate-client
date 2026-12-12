@@ -13,7 +13,8 @@
 /core/internal/engine/            @limeflash
 
 # updates and signing
-/ui/src-tauri/tauri.conf.json     @limeflash
+/ui/src-tauri/tauri*.conf.json    @limeflash
+/ui/src-tauri/capabilities/       @limeflash
 /ui/tools/                        @limeflash
 
 # CI and repository rules
