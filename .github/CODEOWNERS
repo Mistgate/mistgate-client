@@ -15,6 +15,8 @@
 # updates and signing
 /ui/src-tauri/tauri*.conf.json    @limeflash
 /ui/src-tauri/capabilities/       @limeflash
+/ui/src-tauri/Info.plist          @limeflash
+/ui/src-tauri/installer.nsh       @limeflash
 /ui/tools/                        @limeflash
 
 # CI and repository rules
