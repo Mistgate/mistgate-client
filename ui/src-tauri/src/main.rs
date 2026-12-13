@@ -373,15 +373,18 @@ fn main() {
             }
         }
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // One Mistgate per user session: a second start hands its arguments to the first and leaves. The first
         // brings its window up, and takes a mistgate:// link if that is what the start was for.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !offer_link(app, &args) {
                 show_main_window(app, None);
             }
-        }))
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        }));
+    // Updates replace a Windows installer: macOS builds carry no updater.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .manage(Shell {
             close_to_tray: AtomicBool::new(true),
             anchor: Mutex::new((0.0, 0.0)),
