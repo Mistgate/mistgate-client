@@ -160,10 +160,6 @@ type Store struct {
 	reports  map[string]*reportState
 }
 
-func Open(dir string) (*Store, error) {
-	return openStore(dir, protect, unprotect, secureDirectory)
-}
-
 func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, error), secureDir func(string) error) (*Store, error) {
 	if err := prepareStoreDirectory(dir, secureDir); err != nil {
 		return nil, errors.New("cannot create subscription data directory")
