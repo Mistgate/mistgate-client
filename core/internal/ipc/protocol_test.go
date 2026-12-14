@@ -13,6 +13,7 @@ import (
 
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/session"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
@@ -54,6 +55,10 @@ func TestParseRequestAndDispatchErrors(t *testing.T) {
 	manager := session.NewManager(engine.NewFake(engine.FakeConfig{}), settings.Defaults)
 	defer manager.Close()
 	server := &Server{Manager: manager, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	mistCode := ""
+	if !profile.MistAvailable {
+		mistCode = "bad_params"
+	}
 	tests := []struct {
 		name       string
 		line       string
@@ -65,6 +70,7 @@ func TestParseRequestAndDispatchErrors(t *testing.T) {
 		{name: "bad connect params", line: `{"id":8,"method":"connect","params":{"protocol":"wireguard"}}`, trusted: true, wantCode: "bad_params"},
 		{name: "connect with vless", line: `{"id":14,"method":"connect","params":{"protocol":"vless"}}`, trusted: true, wantResult: true},
 		{name: "connect with trusttunnel", line: `{"id":15,"method":"connect","params":{"protocol":"trusttunnel"}}`, trusted: true, wantResult: true},
+		{name: "connect with mist", line: `{"id":16,"method":"connect","params":{"protocol":"mist"}}`, trusted: true, wantCode: mistCode, wantResult: profile.MistAvailable},
 		{name: "null connect value", line: `{"id":13,"method":"connect","params":{"server":null}}`, trusted: true, wantCode: "bad_params"},
 		{name: "bad JSON params", line: `{"id":9,"method":"hello","params":{"client":7}}`, trusted: true, wantCode: "bad_params"},
 		{name: "untrusted connect", line: `{"id":10,"method":"connect","params":{}}`, trusted: false, wantCode: "not_trusted"},

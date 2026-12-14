@@ -518,7 +518,7 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 			var err error
 			switch {
 			case strings.HasPrefix(entry.Raw, "{"):
-				p.Hy2, p.AWG, p.VLESS, p.TT, err = pathProfile(entry.Raw)
+				err = pathProfile(entry.Raw, &p)
 			case entry.Server.Protocol == "hysteria2":
 				if strings.Contains(entry.Raw, "://") {
 					p.Hy2, err = profile.ParseHy2(entry.Raw)
@@ -1025,6 +1025,10 @@ func publicCopy(sub Subscription) Subscription {
 		sub.UnsupportedKinds = kinds
 	}
 	sub.Servers = append([]Server(nil), sub.Servers...)
+	if !profile.MistAvailable {
+		// A previous experimental build may have cached an active Mist entry.
+		sub.Servers = slices.DeleteFunc(sub.Servers, func(s Server) bool { return s.Protocol == "mist" })
+	}
 	if sub.Servers == nil {
 		sub.Servers = []Server{}
 	}

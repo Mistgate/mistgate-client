@@ -28,6 +28,7 @@ type Profile struct {
 	AWG     *AWG
 	VLESS   *VLESS
 	TT      *TrustTunnel
+	Mist    *Mist `json:"-"`
 	Verify  string
 	// From a panel's client API: how the path reaches the server (direct, relay, warp); empty when not known.
 	Via string
@@ -633,6 +634,12 @@ func (p Profile) Direct() bool { return p.Via == "" || p.Via == "direct" }
 // Endpoint is the host and port the path's server is reached at, as the profile gives them.
 func (p Profile) Endpoint() (string, uint16, error) {
 	switch p.Protocol {
+	case "mist":
+		if p.Mist == nil || len(p.Mist.Paths) == 0 {
+			return "", 0, errors.New("invalid Mist profile")
+		}
+		entry := p.Mist.Paths[0]
+		return entry.Host, entry.Port, nil
 	case "hysteria2":
 		if p.Hy2 == nil || p.Hy2.Host == "" || p.Hy2.Port == 0 {
 			return "", 0, errors.New("invalid profile")
@@ -675,6 +682,9 @@ func IPv6Literal(host string) bool {
 // NeedsIPv6 says whether the path's entry address is an IPv6 literal (every one of a TrustTunnel path's), so that a
 // device without IPv6 cannot reach it. The panel's `ipv6` flag does not say it, and a relay's arm is only its address.
 func (p Profile) NeedsIPv6() bool {
+	if p.Protocol == "mist" {
+		return p.Mist != nil && len(p.Mist.Paths) > 0 && !slices.ContainsFunc(p.Mist.Paths, func(a MistPath) bool { return !IPv6Literal(a.Host) })
+	}
 	if p.Protocol == "trusttunnel" {
 		return p.TT != nil && len(p.TT.Addresses) > 0 && !slices.ContainsFunc(p.TT.Addresses, func(a string) bool { return !IPv6Literal(a) })
 	}
@@ -740,7 +750,7 @@ func AutoWaves(candidates []Profile, avoid []string, ipv6 bool) [][]Profile {
 
 // transportFamily: UDP (Hysteria2, AmneziaWG) or TCP (VLESS, TrustTunnel); a block of one tends to leave the other.
 func transportFamily(p Profile) string {
-	if p.Protocol == "vless" || p.Protocol == "trusttunnel" {
+	if p.Protocol == "vless" || p.Protocol == "trusttunnel" || p.Protocol == "mist" {
 		return "tcp"
 	}
 	return "udp"

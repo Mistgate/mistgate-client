@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
 const fileName = "settings.json"
@@ -122,6 +124,10 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 			return s, nil
 		}
 	}
+	// A downgrade must not discard other preferences, including the kill switch.
+	if !profile.MistAvailable && value.Protocol == "mist" {
+		value.Protocol = "auto"
+	}
 	s.value = value
 	return s, nil
 }
@@ -137,7 +143,7 @@ func (s *Store) Set(patch map[string]json.RawMessage) (Settings, error) {
 	defer s.mu.Unlock()
 	value := s.value
 	for key, raw := range patch {
-		if !apply(&value, key, raw) {
+		if !apply(&value, key, raw) || !profile.MistAvailable && value.Protocol == "mist" {
 			return s.value, ErrBadParams
 		}
 	}
@@ -186,7 +192,7 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 		value.LAN = v
 	case "protocol":
 		var v string
-		if json.Unmarshal(raw, &v) != nil || v != "auto" && v != "hysteria2" && v != "awg" && v != "vless" && v != "trusttunnel" {
+		if json.Unmarshal(raw, &v) != nil || v != "auto" && v != "hysteria2" && v != "awg" && v != "vless" && v != "trusttunnel" && v != "mist" {
 			return false
 		}
 		value.Protocol = v

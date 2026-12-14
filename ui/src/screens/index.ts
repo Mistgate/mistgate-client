@@ -16,7 +16,14 @@ export async function loadScreens(lang: Lang) {
   const files = Object.keys(html).filter((f) => f.startsWith(`./${lang}/`));
   const [, ...loaded] = await Promise.all([css, ...files.map(async (file) => {
     const name = file.slice(lang.length + 3, -5);
-    return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), await html[file]())] as const;
+    let markup = await html[file]();
+    if (name === 'Settings') {
+      // The generated radio group is identical in all five translations.
+      const tt = '<button role="radio" class="{{pr.tt}}" aria-checked="{{prA.tt}}" onClick="{{prSet.tt}}">TrustTunnel</button>';
+      const mist = '<button role="radio" class="{{pr.mist}}" aria-checked="{{prA.mist}}" onClick="{{prSet.mist}}">Mist</button>';
+      markup = markup.replace(tt, tt + '<sc-if value="{{mistAvailable}}" hint-placeholder-val="{{false}}">' + mist + '</sc-if>');
+    }
+    return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;
   })]);
   return Object.fromEntries(loaded);
 }

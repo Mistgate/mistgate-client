@@ -78,7 +78,7 @@ at home or on the same PC is a real case.
 |---|---|---|
 | `hello` | `{"client": "0.0.1"}` | `{"service": "0.0.1", "trusted": true, "api": 0}` |
 | `status` | — | Status |
-| `connect` | `{"server": "auto" \| "<server id>", "protocol": "auto" \| "hysteria2" \| "awg" \| "vless", "sub": "<subscription id>"}` (all optional) | Status |
+| `connect` | `{"server": "auto" \| "<server id>", "protocol": "auto" \| "hysteria2" \| "awg" \| "vless" \| "trusttunnel" \| "mist", "sub": "<subscription id>"}` (all optional) | Status |
 | `disconnect` | — | Status |
 | `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}` | `{}`; the events then arrive on this connection |
 | `subs.list` | — | `{"subs": [Subscription…]}` |
@@ -118,7 +118,7 @@ Status:
 
 `connect` with server `auto` makes handshakes to the paths the settings allow, a wave of three at a time (outside the
 tunnel; the paths of a wave start 250 ms apart, a little at random), and takes the quickest direct path of the first
-wave that answers. A wave takes the paths of different transports (UDP: Hysteria2, AmneziaWG; TCP: VLESS, TrustTunnel)
+wave that answers. A wave takes the paths of different transports (UDP: Hysteria2, AmneziaWG; TCP: VLESS, TrustTunnel, Mist)
 and different hosts first. The first wave is direct paths only; relays and WARP exits come in the waves after them, or
 first when the subscription has no direct path. At most three waves are tried; when none answers, the first path of the
 first wave is tried anyway. A first `connect` of Auto whose path failed with `server_not_found`, `no_server_answers` or
@@ -227,7 +227,7 @@ The log has, for these, lines with the path's id and numbers only: `auto: proof 
 probes of the window), `auto: switch path=… reason=degraded|upgrade` and `auto: probed count=…`.
 
 While connecting, `server` and `protocol` reflect the request. Once connected, they hold the profile name and
-protocol that are actually in use (`hysteria2`, `awg`, `vless` or `trusttunnel`; a window that only knows the first two must show an
+protocol that are actually in use (`hysteria2`, `awg`, `vless`, `trusttunnel` or `mist`; a window that only knows the first two must show an
 unknown value as plain text, not guess).
 
 VLESS runs on an embedded Xray-core (REALITY or TLS; raw, xhttp or ws transport; Vision flow), only from a panel's
@@ -305,7 +305,7 @@ means the user's original choice, not the one the retries moved to).
 
 Settings are saved as plain JSON in `<data directory>\settings.json`; a missing or broken file starts with defaults.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
-the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless` or `trusttunnel` (default `auto`); `game` prefers AWG
+the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless`, `trusttunnel` or `mist` (default `auto`); `game` prefers AWG
 when protocol selection is automatic (default `false`); `route_mode` is `all`, `smart`, or `selected` (default `all`), and
 `route_region` is `auto`, `none`, or a two-letter lower-case country code (default `auto`). `mode` is `vpn` or `bypass`
 (default `vpn`): what `connect` does. In `bypass` no server is used and the kill switch is not in force whatever `kill_switch` says: the
