@@ -222,6 +222,8 @@ func attemptProfile(ctx context.Context, p profile.Profile, endpoint netip.AddrP
 		return attemptVLESS(ctx, p.VLESS, endpoint, physical)
 	case "trusttunnel":
 		return attemptTT(ctx, p.TT, endpoint, physical)
+	case "mist":
+		return attemptMist(ctx, p.Mist, endpoint, physical)
 	case "awg":
 		if rtt, live := LiveGuard(p); live {
 			return rtt, nil // in use, or a twin of its key: it works, and must not be handshaken beside the tunnel

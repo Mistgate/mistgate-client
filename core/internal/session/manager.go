@@ -496,6 +496,10 @@ func (m *Manager) run() {
 	if m.engine != nil {
 		changed = m.engine.Changed()
 	}
+	// A terminal session event bypasses the network-probe grace period. A
+	// per-run channel also remembers a failure between Start and its result.
+	terminal, _ := m.engine.(interface{ SessionDone() <-chan struct{} })
+	var sessionDone <-chan struct{}
 	clearTimer := func(timer **time.Timer, ch *<-chan time.Time) {
 		if *timer != nil && !(*timer).Stop() {
 			select {
@@ -524,6 +528,9 @@ func (m *Manager) run() {
 	defer clearTimer(&proofTimer, &proofC)
 
 	for {
+		if state.status.State != "connected" {
+			sessionDone = nil
+		}
 		select {
 		case raw := <-m.commands:
 			switch request := raw.(type) {
@@ -720,6 +727,9 @@ func (m *Manager) run() {
 					state.status.Server = request.info.Server
 					state.status.ServerID = request.info.ServerID
 					state.status.Protocol = request.info.Protocol
+					if terminal != nil {
+						sessionDone = terminal.SessionDone()
+					}
 					state.status.Route = request.info.Route
 					state.status.Purpose = request.info.Purpose
 					state.status.WhitelistHint = false
@@ -820,6 +830,16 @@ func (m *Manager) run() {
 				target.Hold = m.retryHold(&state, m.currentSettings())
 				m.startAttempt(&state, target)
 			}
+		case <-sessionDone:
+			// A replacement or manual stop can also close the previous
+			// channel. Only the active session is allowed to trigger a retry.
+			if current := terminal.SessionDone(); sessionDone != current {
+				sessionDone = current
+				continue
+			}
+			clearTimer(&healthTimer, &healthC)
+			clearTimer(&proofTimer, &proofC)
+			m.beginReconnect(&state, false)
 		case _, ok := <-changed:
 			if !ok {
 				changed = nil

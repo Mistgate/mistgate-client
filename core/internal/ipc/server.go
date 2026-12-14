@@ -237,6 +237,11 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 				return nil, nil, badParams()
 			}
 			switch protocol {
+			case "mist":
+				if !profile.MistAvailable {
+					return nil, nil, badParams()
+				}
+				target.Protocol = protocol
 			case "auto", "hysteria2", "awg", "vless", "trusttunnel":
 				target.Protocol = protocol
 			default:
@@ -665,6 +670,8 @@ func (s *Server) serverHosts(ctx context.Context, sub string) (map[string]Server
 			host = p.VLESS.Host
 		case p.TT != nil:
 			host = p.TT.Host
+		case p.Mist != nil:
+			host, _, _ = p.Endpoint()
 		}
 		if host == "" {
 			continue

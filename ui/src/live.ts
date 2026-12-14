@@ -35,6 +35,7 @@ export const PROTO: Record<string, [fam: string, label: string, full: string]> =
   // TrustTunnel has a family of its own where the design draws one (ttFamily, set by Home); in a language whose
   // screens are older it wears the VLESS colour and icon.
   trusttunnel: ['vless', 'TT', 'TrustTunnel'],
+  mist: ['vless', 'Mist', 'Mist v1'],
 };
 // The servers a panel marks as its channel for allowlists: a slow last resort, never a row of the list.
 export const wlOf = (servers: Server[]) => servers.filter((x) => x.purpose === 'whitelist');
@@ -177,7 +178,7 @@ const PINGS: Record<string, number> = {};
 // would give the same. A path that reaches the node itself before one through a relay; VLESS first (one TCP connect),
 // then Hysteria2, AmneziaWG last: its handshake is a burst of junk packets under the device's key, and one per path
 // of every node on each start of the window looks like a flood from this address.
-const PROBE_ORDER = ['vless', 'trusttunnel', 'hysteria2', 'awg'];
+const PROBE_ORDER = ['vless', 'trusttunnel', 'mist', 'hysteria2', 'awg'];
 const probe = (n: { entries: { s: Server }[] }): string[] => {
   const rank = (s: Server) => (!s.via || s.via === 'direct' ? 0 : 10) + (PROBE_ORDER.indexOf(s.protocol) + 1 || 9);
   const first = [...n.entries].sort((a, b) => rank(a.s) - rank(b.s))[0];

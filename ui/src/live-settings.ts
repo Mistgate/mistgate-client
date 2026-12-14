@@ -14,7 +14,7 @@ import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify'
 type Status = { state: string; server: string; server_id?: string; protocol?: string; route?: string };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
 type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
-type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
+type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -112,8 +112,8 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
   } as unknown as typeof DCLogic;
 }
 
-const PR: Record<string, Settings['protocol']> = { auto: 'auto', h2: 'hysteria2', awg: 'awg', vless: 'vless', tt: 'trusttunnel' };
-const PR_BACK: Record<string, string> = { auto: 'auto', hysteria2: 'h2', awg: 'awg', vless: 'vless', trusttunnel: 'tt' };
+const PR: Record<string, Settings['protocol']> = { auto: 'auto', h2: 'hysteria2', awg: 'awg', vless: 'vless', tt: 'trusttunnel', mist: 'mist' };
+const PR_BACK: Record<string, string> = { auto: 'auto', hysteria2: 'h2', awg: 'awg', vless: 'vless', trusttunnel: 'tt', mist: 'mist' };
 
 // the design's own words for a switch it shows switched off, in the window's language
 const repTexts = new Map<string, string>();
@@ -285,6 +285,13 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       v.tg.min = () => flip('min');
       v.tg.tray = () => flip('tray');
       for (const k of Object.keys(PR)) v.prSet[k] = () => this.save({ protocol: PR[k] });
+      // Only a capable service returns Mist paths. Keep a saved choice visible
+      // when the subscription expires, so the user can switch back to Auto.
+      const mist = this.state?.pr === 'mist';
+      v.mistAvailable = mist || this.subs.some((s) => s.managed && s.servers.some((p) => p.protocol === 'mist'));
+      v.pr.mist = mist ? 'on' : '';
+      v.prA.mist = String(mist);
+      if (mist) v.prNote = 'Mist v1';
       // Privacy. Block reports: the person's switch for the subscription on screen, there only when its panel takes
       // them. The log is the service's.
       const u = this.sub();
