@@ -55,7 +55,8 @@ type Input struct {
 	Parts                          []string
 	Note                           string
 	Version, Mode, State, Protocol string
-	Checks                         *diag.Result      // the last finished check; nil when none ran
+	Checks                         *diag.Result // the last finished check; nil when none ran
+	OtherVPN                       diag.OtherVPN
 	Vias                           map[string]string // server (path) id -> direct, relay or warp
 	Logs                           []Entry
 }
@@ -189,6 +190,13 @@ func Build(in Input) (Bundle, error) {
 		case "system":
 			msg := fmt.Sprintf("mistgate %s %s %s %s", in.Version, runtime.GOOS, osBuild(), runtime.GOARCH)
 			add(line(now.UnixMilli(), "info", "system", msg, map[string]string{"version": in.Version, "mode": in.Mode, "state": in.State, "protocol": in.Protocol}), false)
+			if len(in.OtherVPN.Adapters) > 0 {
+				state := "present"
+				if in.OtherVPN.DefaultRoute {
+					state = "default_route"
+				}
+				add(line(now.UnixMilli(), "info", "system", "other vpn", map[string]string{"engine": strings.Join(in.OtherVPN.Adapters, ","), "state": state, "count": fmt.Sprint(len(in.OtherVPN.Adapters))}), false)
+			}
 		case "checks":
 			// a check from days ago says nothing about now, and the panel refuses old lines
 			if r := in.Checks; r != nil && (r.AtUnix == 0 || now.Sub(time.Unix(r.AtUnix, 0)) <= logWindow) {
