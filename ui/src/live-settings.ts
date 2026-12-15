@@ -53,6 +53,28 @@ export function startShell() {
     e.preventDefault();
     void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
   }, true);
+  // The window is shown or focused again: the subscription on screen is asked for now, not at its next sync. A panel's, so
+  // that what support asks (diagnostics) is seen soon: at most once in 10 minutes, the panel limits the syncs of a device.
+  // And any that gives no VPN, since it may have been renewed just now: at most once in 5; the service connects by itself.
+  let asked = 0, looking = false;
+  const fresh = async () => {
+    const since = Date.now() - asked;
+    if (document.hidden || looking || since < 5 * 60_000) return;
+    looking = true;
+    try {
+      const [{ subs }, s] = await Promise.all([rpc<{ subs: Sub[] }>('subs.list'), rpc<{ state: string; error: string }>('status')]);
+      const u = subs.find((x) => x.id === pref.get('sub')) ?? subs[0];
+      // this device's own trouble with the panel: a refresh by hand
+      if (!u || u.kind !== 'url' || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
+      const ended = ['off', 'error', 'blocked'].includes(s.state)
+        && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
+      if (!ended && (!u.managed || since < 10 * 60_000)) return;
+      asked = Date.now();
+      await rpc('subs.refresh', { id: u.id });
+    } catch { /* the next look asks again */ } finally { looking = false; }
+  };
+  window.addEventListener('focus', fresh);
+  document.addEventListener('visibilitychange', fresh);
   // Quit: "exit" is 'keep' (the VPN stays on, the default) or 'disconnect'.
   // ponytail: no control for it in the design yet, and no "ask" (that needs a designed dialog).
   void listen('mg://quit', async () => {
