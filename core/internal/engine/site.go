@@ -352,6 +352,9 @@ func directByRulesNames(address netip.Addr, name string, remembered []string, mo
 		if rules.ByName(mode, name) == geo.RuleDirect {
 			return true
 		}
+		if geo.SmartVPN(name) {
+			return false
+		}
 		return region != nil && region.Contains(address)
 	case "selected":
 		return rules.ByName(mode, name) != geo.RuleVPN

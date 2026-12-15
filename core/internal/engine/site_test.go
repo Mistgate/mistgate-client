@@ -240,6 +240,11 @@ func TestDecisionTable(t *testing.T) {
 		{"smart", "203.0.113.9", "siblingexample", region, false},
 		{"smart", "203.0.113.9", "vpn.example", region, false},
 		{"smart", "203.0.113.7", "unknown.example", nil, false},
+		// a service the provider slows, on an address inside the region (a cache at the provider): still the VPN
+		{"smart", "203.0.113.7", "rr3---sn-abc.googlevideo.com", region, false},
+		{"smart", "203.0.113.7", "gateway.discord.gg", region, false},
+		{"smart", "203.0.113.7", "Media.Discordapp.NET.", region, false},
+		{"smart", "203.0.113.7", "notdiscord.gg", region, true},
 		{"selected", "203.0.113.9", "vpn.example", region, false},
 		{"selected", "203.0.113.9", "sub.vpn.example", nil, false},
 		{"selected", "203.0.113.9", "unknown.example", nil, true},
