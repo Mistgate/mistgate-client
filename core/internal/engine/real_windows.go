@@ -360,6 +360,48 @@ func (r *Real) routeDirectNames(address netip.Addr, name string, remembered []st
 	return configured.RouteMode == "smart" && name != "" && r.bypassOn.Load() && directAddressAllowed(address) && rules.ByName("smart", name) == geo.RuleBypass
 }
 
+// DebugRoutes snapshots the active forwarder's settings without resolving or recording sites.
+func (r *Real) DebugRoutes() []DebugRoute {
+	configured := r.settings()
+	if configured.Mode == "bypass" {
+		return nil
+	}
+	r.mu.Lock()
+	run := r.current
+	if run == nil || run.tunnel == nil {
+		r.mu.Unlock()
+		return nil
+	}
+	tunnel := run.tunnel
+	tunnel.mu.Lock()
+	bridge := tunnel.bridge
+	tunnel.mu.Unlock()
+	r.mu.Unlock()
+	if bridge == nil || bridge.names == nil {
+		return nil
+	}
+	var rules *geo.SiteRules
+	var region *geo.Set
+	regionName := r.routeRegion(configured)
+	if r.geo != nil {
+		rules = r.geo.ActiveSiteRules()
+		if configured.RouteMode == "smart" && regionName != "" {
+			region, _ = r.geo.Region(regionName)
+		}
+	}
+	var split []profile.DNSSplit
+	if p := r.panelSplit.Load(); p != nil {
+		split = *p
+	}
+	directDNS := bridge.direct != nil && time.Now().UnixNano() >= bridge.dnsDown.Load()
+	var result []DebugRoute
+	for _, site := range debugSites {
+		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), bridge.doh.ready(), directDNS)
+		result = append(result, DebugRoute{site.label, decision.Route, decision.Why, decision.DNS})
+	}
+	return result
+}
+
 // nameRoute is the bridge's view of a host name: blocked, or the regional resolver its DNS question goes to (zero: the
 // VPN as before). It runs for every DNS question of the machine, so it only reads.
 func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {

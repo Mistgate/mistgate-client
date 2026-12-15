@@ -1558,3 +1558,11 @@ func fatalReconnectCode(code string) bool {
 		return false
 	}
 }
+
+// DebugRoutes reads the optional engine's fixed diagnostic route list.
+func (m *Manager) DebugRoutes() []engine.DebugRoute {
+	if source, ok := m.engine.(interface{ DebugRoutes() []engine.DebugRoute }); ok {
+		return source.DebugRoutes()
+	}
+	return nil
+}

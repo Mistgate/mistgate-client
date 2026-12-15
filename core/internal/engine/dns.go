@@ -116,22 +116,34 @@ func regionResolver(region string, split []profile.DNSSplit) netip.AddrPort {
 // or a list that has it: inList says so for a "geosite:<name>" id), else the region's resolver. The zero value says there
 // is none, and the question goes through the VPN. The panel does not say whether a name goes direct, only where.
 func nameResolver(name, region string, split []profile.DNSSplit, inList func(collection string) bool) netip.AddrPort {
+	address, _ := nameResolverKind(name, region, split, inList)
+	return address
+}
+
+func nameResolverKind(name, region string, split []profile.DNSSplit, inList func(collection string) bool) (netip.AddrPort, string) {
 	for _, entry := range split {
 		if len(entry.Servers) == 0 {
 			continue
 		}
 		for _, suffix := range entry.Suffixes {
 			if name == suffix || strings.HasSuffix(name, "."+suffix) {
-				return netip.AddrPortFrom(entry.Servers[0], 53)
+				return netip.AddrPortFrom(entry.Servers[0], 53), "panel"
 			}
 		}
 		for _, collection := range entry.Sites {
 			if inList(collection) {
-				return netip.AddrPortFrom(entry.Servers[0], 53)
+				return netip.AddrPortFrom(entry.Servers[0], 53), "panel"
 			}
 		}
 	}
-	return regionResolver(region, split)
+	if region != "" {
+		for _, entry := range split {
+			if len(entry.Servers) != 0 && slices.Contains(entry.Geo, region) {
+				return netip.AddrPortFrom(entry.Servers[0], 53), "panel"
+			}
+		}
+	}
+	return regionResolver(region, nil), "region"
 }
 
 // panelSites are the geosite lists a split names, for the geo store to load.
