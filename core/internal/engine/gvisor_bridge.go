@@ -494,6 +494,9 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 		return false
 	}
 	app, ready := b.appQuick(true, src, target)
+	if b.udpDeadEnd6(target, app, ready) {
+		return false
+	}
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
@@ -931,13 +934,24 @@ func (b *gvisorBridge) Close() {
 // deadEnd6 says whether an IPv6 flow would go into a VPN that carries no IPv6, judged before the flow is accepted: by
 // its program, its address and the names remembered for it.
 // ponytail: a site rule known only by the name inside the flow is not seen here, so such a site loses its direct IPv6
-// and goes direct over IPv4; read the name first if that ever matters. UDP is left alone: QUIC gives up by itself.
+// and goes direct over IPv4; read the name first if that ever matters. UDP asks udpDeadEnd6.
 func (b *gvisorBridge) deadEnd6(target netip.AddrPort, app appVerdict) bool {
 	if !target.Addr().Is6() || !b.noVPN6.Load() {
 		return false
 	}
 	_, route := selectOutbound(target, "", b.rememberedNames(target, app, ""), b.shouldDirect, app, b.vpn, b.direct)
 	return route == geo.ViaVPN
+}
+
+// udpDeadEnd6 is deadEnd6 for a UDP flow, asked on the packet pump: refused there, the flow gets an ICMPv6 unreachable,
+// so QUIC and voice turn to IPv4 at once instead of sending into a VPN that carries no IPv6 until they time out. With
+// no IPv6 beside the VPN every such flow is refused; with it, only one whose program is already known (a flow still
+// waiting for its owner may be a program the rules send direct). DNS is the bridge's own and is left alone.
+func (b *gvisorBridge) udpDeadEnd6(target netip.AddrPort, app appVerdict, ready bool) bool {
+	if target.Port() == 53 || !target.Addr().Is6() || !b.noVPN6.Load() {
+		return false
+	}
+	return !directIPv6() || ready && b.deadEnd6(target, app)
 }
 
 // rememberedNames are the names the resolver gave this address: what the rules have when a flow shows no name.

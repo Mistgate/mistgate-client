@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/debugsend"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
 )
@@ -111,6 +112,14 @@ func (s *Server) debugSub(id, request string) (subs.Subscription, *RPCError) {
 
 func (s *Server) debugPreview(ctx context.Context, sub subs.Subscription, parts []string, note, request string) (any, *RPCError) {
 	in := debugsend.Input{Parts: parts, Note: note, Version: ServiceVersion, Vias: map[string]string{}}
+	for _, part := range parts {
+		if part == "system" {
+			checkCtx, cancel := context.WithTimeout(ctx, time.Second)
+			in.OtherVPN, _ = diag.DetectOtherVPN(checkCtx)
+			cancel()
+			break
+		}
+	}
 	if status, err := s.Manager.Status(ctx); err == nil {
 		in.State, in.Protocol = status.State, status.Protocol
 	}
