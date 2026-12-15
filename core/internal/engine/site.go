@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/mistgate/mistgate-client/core/internal/geo"
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -361,6 +362,89 @@ func directByRulesNames(address netip.Addr, name string, remembered []string, mo
 	default:
 		return false
 	}
+}
+
+// RouteExplanation is a name and address decision, plus the first DNS transport attempted.
+type RouteExplanation struct{ Route, Why, DNS string }
+
+// ExplainRoute mirrors the forwarder's flow and DNS decisions. An absent address leaves the
+// address-dependent smart decision unknown; name-only rules still apply.
+func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo.Set, rules *geo.SiteRules, split []profile.DNSSplit, bypass, doh, directDNS bool) RouteExplanation {
+	verdict := rules.ByName(mode, name)
+	out := RouteExplanation{Route: "vpn", Why: "default", DNS: "tunnel"}
+	if doh {
+		out.DNS = "doh"
+	}
+	if verdict == geo.RuleBlock {
+		out.Route, out.Why, out.DNS = "block", "rules", ""
+		return out
+	}
+	if address.IsValid() && !directAddressAllowed(address) {
+		out.Why = "address"
+	} else {
+		switch mode {
+		case "smart":
+			switch {
+			case verdict == geo.RuleDirect:
+				out.Route, out.Why = "direct", "rules"
+			case bypass && verdict == geo.RuleBypass:
+				out.Route, out.Why = "direct", "bypass"
+			case geo.SmartVPN(name):
+				out.Why = "smart_vpn"
+			case address.IsValid() && region != nil && region.Contains(address):
+				out.Route, out.Why = "direct", "region"
+			case !address.IsValid():
+				out.Why = "unknown"
+			}
+		case "selected":
+			if verdict == geo.RuleVPN {
+				out.Why = "rules"
+			} else {
+				out.Route = "direct"
+			}
+		default:
+			out.Why = "mode"
+		}
+	}
+	dnsRoute, _ := geo.DecideName(name, mode, regionName, rules, bypass)
+	if dnsRoute == geo.NameDirect && !(mode == "selected" && appsListed(mode, rules)) && directDNS {
+		resolver, kind := nameResolverKind(name, regionName, split, func(collection string) bool { return rules.InPanelSite(collection, name) })
+		if resolver.IsValid() {
+			out.DNS = kind
+		}
+	}
+	return out
+}
+
+// OfflineDebugRoutes uses loaded name rules only; no resolver or address is known.
+func OfflineDebugRoutes(mode, region string, rules *geo.SiteRules) []DebugRoute {
+	if rules == nil {
+		return nil
+	}
+	var routes []DebugRoute
+	for _, site := range debugSites {
+		decision := ExplainRoute(netip.Addr{}, site.name, mode, region, nil, rules, nil, false, false, false)
+		routes = append(routes, DebugRoute{site.label, decision.Route, decision.Why, ""})
+	}
+	return routes
+}
+
+// addressForName uses only unexpired answers already observed by the forwarder.
+func (m *dnsMemory) addressForName(name string) netip.Addr {
+	if m == nil {
+		return netip.Addr{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	for address, entry := range m.entries {
+		for _, saved := range entry.names {
+			if saved.name == name && saved.expires.After(now) {
+				return address
+			}
+		}
+	}
+	return netip.Addr{}
 }
 
 // appVerdict is what the rules say about the program that owns a flow. A program's rule beats the site and address

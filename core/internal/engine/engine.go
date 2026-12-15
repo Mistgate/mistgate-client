@@ -144,3 +144,13 @@ func ErrorCode(err error) string {
 	}
 	return "engine_failure"
 }
+
+// DebugRoute contains only a fixed public label and routing categories.
+type DebugRoute struct{ Label, Route, Why, DNS string }
+
+var debugSites = [...]struct{ label, name string }{
+	{"youtube", "www.youtube.com"}, {"googlevideo", "r1.googlevideo.com"},
+	{"discord", "discord.com"}, {"discord_gateway", "gateway.discord.gg"},
+	{"discord_media", "media.discordapp.net"}, {"telegram", "web.telegram.org"},
+	{"google", "www.google.com"},
+}

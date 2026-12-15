@@ -25,6 +25,7 @@ type Server struct {
 	Verdict  string `json:"verdict"`
 	Reason   string `json:"reason"`
 	RTTMS    int64  `json:"rtt_ms"`
+	Err      string `json:"-"`
 }
 
 type Result struct {
@@ -459,10 +460,19 @@ func checkProfiles(ctx context.Context, profiles []profile.Profile, physical int
 	return anyOK, anyAlive
 }
 
+func shortError(err error) string {
+	s := err.Error()
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
 func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo, config Config) (Server, bool) {
 	server := serverForProfile(p)
 	host, port, err := p.Endpoint()
 	if err != nil {
+		server.Err = shortError(err)
 		return server, false
 	}
 	resolveCtx, cancel := context.WithTimeout(ctx, config.DNSTimeout)
@@ -495,6 +505,7 @@ func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo
 		server.Verdict, server.Reason = "config", "bad_config"
 		return server, false
 	case !errors.Is(err, errNoAnswer):
+		server.Err = shortError(err)
 		return server, false
 	}
 	ports := uniquePorts(port, 443, 80)

@@ -49,12 +49,17 @@ type Entry struct {
 	Level, Src, Msg string
 }
 
+type RouteLine struct {
+	Label, Route, Why, DNS string
+}
+
 // Input is everything a bundle is made of. Parts are "system", "checks" and "log".
 type Input struct {
 	Now                            time.Time
 	Parts                          []string
 	Note                           string
 	Version, Mode, State, Protocol string
+	Routes                         []RouteLine
 	Checks                         *diag.Result // the last finished check; nil when none ran
 	OtherVPN                       diag.OtherVPN
 	Vias                           map[string]string // server (path) id -> direct, relay or warp
@@ -211,8 +216,11 @@ func Build(in Input) (Bundle, error) {
 				}
 				for _, server := range r.Servers {
 					add(line(ts, "info", "check", "server path", map[string]string{"server": server.ID, "protocol": server.Protocol,
-						"via": in.Vias[server.ID], "status": server.Verdict, "reason": server.Reason, "ms": fmt.Sprint(server.RTTMS)}), false)
+						"via": in.Vias[server.ID], "status": server.Verdict, "reason": server.Reason, "err": server.Err, "ms": fmt.Sprint(server.RTTMS)}), false)
 				}
+			}
+			for _, route := range in.Routes {
+				add(line(now.UnixMilli(), "info", "check", "site route", map[string]string{"path": route.Label, "status": route.Route, "reason": route.Why, "net": route.DNS, "mode": in.Mode}), false)
 			}
 		case "log":
 			since, until := now.Add(-logWindow).UnixMilli(), now.Add(24*time.Hour).UnixMilli()
