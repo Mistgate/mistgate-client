@@ -53,6 +53,20 @@ export function startShell() {
     e.preventDefault();
     void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
   }, true);
+  // The window is shown or focused again: the subscription on screen is asked for now, not at the hourly sync, so
+  // that what support asks (diagnostics) is seen soon. Only a panel's subscription, and at most once in 10 minutes:
+  // the panel limits the syncs of a device.
+  let synced = 0;
+  const fresh = () => {
+    if (document.hidden || Date.now() - synced < 10 * 60_000) return;
+    synced = Date.now();
+    void rpc<{ subs: Sub[] }>('subs.list').then((r) => {
+      const u = r.subs.find((x) => x.id === pref.get('sub')) ?? r.subs[0];
+      if (u?.managed) void rpc('subs.refresh', { id: u.id }).catch(() => {});
+    }, () => {});
+  };
+  window.addEventListener('focus', fresh);
+  document.addEventListener('visibilitychange', fresh);
   // Quit: "exit" is 'keep' (the VPN stays on, the default) or 'disconnect'.
   // ponytail: no control for it in the design yet, and no "ask" (that needs a designed dialog).
   void listen('mg://quit', async () => {
