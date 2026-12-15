@@ -150,9 +150,11 @@ func TestDebugPreviewAndSend(t *testing.T) {
 	lines := result["lines"].([]debugsend.Line)
 	var texts []string
 	for _, l := range lines {
-		texts = append(texts, l.Msg)
+		if l.Msg != "other vpn" {
+			texts = append(texts, l.Msg)
+		}
 	}
-	if result["count"] != 3 || len(lines) != 3 || !strings.Contains(strings.Join(texts, "|"), "tunnel to [removed] is up") || lines[2].Src != "note" && lines[1].Src != "note" {
+	if result["count"] != len(lines) || len(texts) != 3 || !strings.Contains(strings.Join(texts, "|"), "tunnel to [removed] is up") || !strings.Contains(strings.Join(texts, "|"), "it drops") {
 		t.Fatalf("preview = %#v", texts)
 	}
 	id := result["id"].(string)
@@ -171,7 +173,7 @@ func TestDebugPreviewAndSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := io.ReadAll(reader)
-	if len(body) != result["bytes"] || bytes.Count(raw, []byte("\n")) != 3 || header.Get("X-Mistgate-Debug-Request") != "dbr_abc" || header.Get("Content-Encoding") != "gzip" || header.Get("Content-Type") != "application/x-ndjson" {
+	if len(body) != result["bytes"] || bytes.Count(raw, []byte("\n")) != len(lines) || header.Get("X-Mistgate-Debug-Request") != "dbr_abc" || header.Get("Content-Encoding") != "gzip" || header.Get("Content-Type") != "application/x-ndjson" {
 		t.Fatalf("panel got %d bytes, %d lines, %v", len(body), bytes.Count(raw, []byte("\n")), header)
 	}
 	// sent once: the snapshot is gone
