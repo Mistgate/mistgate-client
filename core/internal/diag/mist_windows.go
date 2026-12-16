@@ -1,5 +1,3 @@
-//go:build mistv1
-
 package diag
 
 import (
@@ -11,7 +9,7 @@ import (
 	"net/netip"
 	"time"
 
-	"git.mistgate.app/mistgate/mist/pipe"
+	"github.com/mistgate/mist/pipe"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 

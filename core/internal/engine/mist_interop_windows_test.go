@@ -1,4 +1,4 @@
-//go:build windows && mistinterop && mistv1
+//go:build windows && mistinterop
 
 package engine
 

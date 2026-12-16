@@ -1,6 +1,6 @@
 # Mist v1 on Windows
 
-Only a Windows service built with `-tags mistv1` advertises `mist=1` in `X-Mistgate-Caps`.
+The Windows service advertises `mist=1` in `X-Mistgate-Caps`; macOS does not have Mist yet.
 A managed subscription can then return a path with protocol `mist`. Select
 that path in the server list or use `connect` with its server ID. The client
 also considers it in automatic mode. The protocol preference appears when
@@ -50,21 +50,14 @@ failed flow directly. The existing split-routing policy still applies.
 
 ## Local checks
 
-Before a private module version is available, put the `mist` checkout beside
-the client checkout. From the client root, create a local workspace once.
-Keep `go.work` and `go.work.sum` out of commits.
+The protocol is the public module [`github.com/mistgate/mist`](https://github.com/Mistgate/mist), part of the ordinary build:
 
 ```sh
-go work init ./core ../mist
 cd core
-go test -tags mistv1 -run TestMist ./internal/profile ./internal/subs ./internal/engine
-go build -tags mistv1 ./...
+go test -run TestMist ./internal/profile ./internal/subs ./internal/engine
 ```
 
-The default build has no dependency on the private Mist module. Set
-`GOWORK=off` and run `go build ./...` in `core` to check it separately.
-It skips any cached Mist paths. A saved preference for Mist reverts to
-automatic selection on that build, keeping the other settings intact.
+To test against a local Mist checkout beside the client, use a Go workspace (`go work init ./core ../mist`) and keep `go.work` and `go.work.sum` out of commits.
 
 The Windows tests use two loopback HTTPS servers with one in-memory exit.
 They disconnect each path, check TCP and UDP echoes and count origin dials.

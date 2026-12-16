@@ -1,5 +1,3 @@
-//go:build windows && mistv1
-
 package engine
 
 import (
@@ -11,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"git.mistgate.app/mistgate/mist/pipe"
-	"git.mistgate.app/mistgate/mist/session"
+	"github.com/mistgate/mist/pipe"
+	"github.com/mistgate/mist/session"
 )
 
 // No service, adapter or firewall operations. Only two loopback TLS listeners
