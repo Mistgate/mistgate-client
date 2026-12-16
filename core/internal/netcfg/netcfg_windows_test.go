@@ -266,3 +266,35 @@ func TestCachedPhysicalInterfaceIndexAgreesWithTheTable(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutIPv6KeepsOnlyIPv4(t *testing.T) {
+	cfg := withoutIPv6(Config{
+		MTU:       1280,
+		Addresses: []netip.Prefix{netip.MustParsePrefix("10.66.8.29/32"), netip.MustParsePrefix("fd66:66:0:2::1d/128")},
+		DNS:       []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("2606:4700:4700::1111")},
+		Bypass:    netip.MustParseAddr("203.0.113.7"),
+	})
+	if len(cfg.Addresses) != 1 || cfg.Addresses[0] != netip.MustParsePrefix("10.66.8.29/32") {
+		t.Fatalf("addresses = %v, want the IPv4 one only", cfg.Addresses)
+	}
+	if len(cfg.DNS) != 1 || cfg.DNS[0] != netip.MustParseAddr("1.1.1.1") {
+		t.Fatalf("DNS = %v, want the IPv4 one only", cfg.DNS)
+	}
+	if cfg.MTU != 1280 || cfg.Bypass != netip.MustParseAddr("203.0.113.7") {
+		t.Fatalf("MTU or bypass changed: %+v", cfg)
+	}
+}
+
+func TestTunnelRoutesLeaveOutIPv6WhenTheAdapterHasNone(t *testing.T) {
+	for _, route := range tunnelRoutes(false) {
+		if route.Addr().Is6() {
+			t.Fatalf("tunnelRoutes(false) has %v", route)
+		}
+	}
+	if got := len(tunnelRoutes(false)); got != 2 {
+		t.Fatalf("tunnelRoutes(false) = %d routes, want 2", got)
+	}
+	if got := len(tunnelRoutes(true)); got != 4 {
+		t.Fatalf("tunnelRoutes(true) = %d routes, want 4", got)
+	}
+}
