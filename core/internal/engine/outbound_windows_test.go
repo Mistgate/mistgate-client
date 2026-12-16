@@ -193,6 +193,59 @@ func TestIPv6IntoAVPNWithoutIPv6IsADeadEnd(t *testing.T) {
 	}
 }
 
+// UDP into a VPN without IPv6 (QUIC, Discord's voice) is refused on the pump too, so it fails at once instead of
+// waiting on a path that drops it; DNS, IPv4 and a VPN that carries IPv6 are left alone.
+func TestUDPIntoAVPNWithoutIPv6IsRefused(t *testing.T) {
+	real := directIPv6
+	defer func() { directIPv6 = real }()
+	direct6 := netip.MustParseAddr("2001:db8::1")
+	bridge := &gvisorBridge{vpn: &countOutbound{}, direct: &countOutbound{}, shouldDirect: func(address netip.Addr, _ string, _ []string) bool { return address == direct6 }}
+	quic6 := netip.MustParseAddrPort("[2606:4700::6810:84e5]:443")
+	directIPv6 = func() bool { return false }
+	if bridge.udpDeadEnd6(quic6, appNone, true) {
+		t.Fatal("refused while the VPN may carry IPv6")
+	}
+	bridge.noVPN6.Store(true)
+	for _, c := range []struct {
+		has    bool
+		target netip.AddrPort
+		app    appVerdict
+		ready  bool
+		want   bool
+	}{
+		{false, quic6, appNone, true, true},
+		{false, quic6, appNone, false, true},
+		{false, netip.MustParseAddrPort("[2606:4700::6810:84e5]:50001"), appNone, true, true},
+		{false, netip.MustParseAddrPort("[2606:4700:4700::1111]:53"), appNone, true, false},
+		{false, netip.MustParseAddrPort("162.159.135.232:443"), appNone, true, false},
+		{true, quic6, appNone, true, true},
+		{true, quic6, appNone, false, false},
+		{true, quic6, appDirect, true, false},
+		{true, netip.AddrPortFrom(direct6, 443), appNone, true, false},
+	} {
+		directIPv6 = func() bool { return c.has }
+		if got := bridge.udpDeadEnd6(c.target, c.app, c.ready); got != c.want {
+			t.Errorf("udpDeadEnd6(%v, app %v, ready %v) with direct IPv6 %v = %v, want %v", c.target, c.app, c.ready, c.has, got, c.want)
+		}
+	}
+}
+
+// The tunnel's line in the log names the adapter, the DNS source, the MTU and IPv6 in words, never an address.
+func TestAWGTunnelLine(t *testing.T) {
+	dns := []netip.Addr{netip.MustParseAddr("198.51.100.53")}
+	v6 := profile.Profile{AWG: &profile.AWG{Addresses: []netip.Prefix{netip.MustParsePrefix("fd66:66::2/128")}, DNS: dns}, NoIPv6: true}
+	if got, want := awgTunnelLine(true, nil, v6, 1280), "awg: tunnel adapter=stack dns=profile mtu=1280 ipv6=true no_ipv6=true"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	v4 := profile.Profile{AWG: &profile.AWG{Addresses: []netip.Prefix{netip.MustParsePrefix("10.8.0.2/32")}}, PanelDNS: dns}
+	if got, want := awgTunnelLine(false, dns, v4, 1420), "awg: tunnel adapter=plain dns=user mtu=1420 ipv6=false no_ipv6=false"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got, want := awgTunnelLine(false, nil, v4, 1420), "awg: tunnel adapter=plain dns=panel mtu=1420 ipv6=false no_ipv6=false"; got != want {
+		t.Fatalf("panel DNS: %q", got)
+	}
+}
+
 // An AmneziaWG path whose panel says no IPv6 leaves runs behind the forwarder, which turns IPv6 away; otherwise only
 // the other reasons put it there.
 func TestAWGStackForAPathWithoutIPv6(t *testing.T) {

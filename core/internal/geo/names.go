@@ -49,6 +49,26 @@ func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 	return NoRule
 }
 
+// smartVPN are services that smart sends through the VPN whatever the address says: their servers often sit inside the
+// region (YouTube's caches at the provider, Discord's nearest voice servers), so the address list lets them go direct, where
+// the provider slows or cuts them. The user's direct selection and the bypass still win over it.
+// ponytail: a fixed list; upgrade = a geosite collection the panel names, when one more service needs it.
+var smartVPN = []string{
+	"youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com", "youtube-nocookie.com", "youtubei.googleapis.com",
+	"discord.com", "discord.gg", "discord.media", "discordapp.com", "discordapp.net", "discord.co", "discordcdn.com", "discord.dev",
+}
+
+// SmartVPN reports whether a host name belongs to a service that smart keeps in the VPN (see smartVPN).
+func SmartVPN(name string) bool {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	for _, s := range smartVPN {
+		if name == s || strings.HasSuffix(name, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
 // The routes of DecideName and Check.Route, and the reasons of DecideName.
 const (
 	NameDirect = "direct"

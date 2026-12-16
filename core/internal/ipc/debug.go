@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/debugsend"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
+	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
 )
 
@@ -110,12 +112,34 @@ func (s *Server) debugSub(id, request string) (subs.Subscription, *RPCError) {
 
 func (s *Server) debugPreview(ctx context.Context, sub subs.Subscription, parts []string, note, request string) (any, *RPCError) {
 	in := debugsend.Input{Parts: parts, Note: note, Version: ServiceVersion, Vias: map[string]string{}}
+	for _, part := range parts {
+		if part == "system" {
+			checkCtx, cancel := context.WithTimeout(ctx, time.Second)
+			in.OtherVPN, _ = diag.DetectOtherVPN(checkCtx)
+			cancel()
+			break
+		}
+	}
 	if status, err := s.Manager.Status(ctx); err == nil {
 		in.State, in.Protocol = status.State, status.Protocol
 	}
 	if s.Settings != nil {
 		in.Mode = s.Settings.Get().RouteMode
 	}
+	var routes []engine.DebugRoute
+	if s.Manager != nil {
+		routes = s.Manager.DebugRoutes()
+	}
+	if len(routes) == 0 && (in.State == "off" || in.State == "error" || in.State == "blocked") && s.Settings != nil && s.Geo != nil {
+		configured := s.Settings.Get()
+		if configured.Mode != "bypass" {
+			routes = engine.OfflineDebugRoutes(configured.RouteMode, configured.RouteRegion, s.Geo.ActiveSiteRules())
+		}
+	}
+	for _, route := range routes {
+		in.Routes = append(in.Routes, debugsend.RouteLine{Label: route.Label, Route: route.Route, Why: route.Why, DNS: route.DNS})
+	}
+
 	if s.Diag != nil {
 		// only this subscription's check: another one's servers are not this admin's to see
 		if r := s.Diag.Get().Result; r != nil && r.Sub == sub.ID {
