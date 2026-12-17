@@ -288,9 +288,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // Only a capable service returns Mist paths. Keep a saved choice visible
       // when the subscription expires, so the user can switch back to Auto.
       const mist = this.state?.pr === 'mist';
-      v.mistAvailable = mist || this.subs.some((s) => s.managed && s.servers.some((p) => p.protocol === 'mist'));
-      v.pr.mist = mist ? 'on' : '';
-      v.prA.mist = String(mist);
+      v.mistHide = !(mist || this.subs.some((s) => s.managed && s.servers.some((p) => p.protocol === 'mist')));
+      v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
+      v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';
       // Privacy. Block reports: the person's switch for the subscription on screen, there only when its panel takes
       // them. The log is the service's.
