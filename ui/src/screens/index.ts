@@ -18,10 +18,12 @@ export async function loadScreens(lang: Lang) {
     const name = file.slice(lang.length + 3, -5);
     let markup = await html[file]();
     if (name === 'Settings') {
-      // The generated radio group is identical in all five translations.
-      const tt = '<button role="radio" class="{{pr.tt}}" aria-checked="{{prA.tt}}" onClick="{{prSet.tt}}">TrustTunnel</button>';
-      const mist = '<button role="radio" class="{{pr.mist}}" aria-checked="{{prA.mist}}" onClick="{{prSet.mist}}">Mist</button>';
-      markup = markup.replace(tt, tt + '<sc-if value="{{mistAvailable}}" hint-placeholder-val="{{false}}">' + mist + '</sc-if>');
+      // The protocol radio group becomes a list: six ways do not fit one row, and the design's sliding plate counts
+      // at most five buttons. The words are the translation's own; Mist stays hidden until a subscription has it.
+      markup = markup.replace(/<div class="pick" role="radiogroup" aria-label="([^"]*)">((?:(?!<\/div>).)*prSet\.auto(?:(?!<\/div>).)*)<\/div>/, (_, label: string, buttons: string) => {
+        const options = [...buttons.matchAll(/onClick="\{\{prSet\.(\w+)\}\}">([^<]*)<\/button>/g)].map(([, key, word]) => `<option value="${key}">${word}</option>`);
+        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{mistHide}}">Mist</option></select>`;
+      });
     }
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;
   })]);
