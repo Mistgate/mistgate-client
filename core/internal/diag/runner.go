@@ -515,7 +515,7 @@ func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo
 	// ponytail: a dead service on a live host can look blocked; upgrade = combine with panel node health.
 	if alive {
 		server.Verdict, server.Reason = "blocked", "udp_no_answer"
-		if p.Protocol == "vless" || p.Protocol == "trusttunnel" { // TCP all the way: UDP has nothing to do with it
+		if p.Protocol == "vless" || p.Protocol == "trusttunnel" || p.Protocol == "mist" { // TCP all the way: UDP has nothing to do with it
 			server.Reason = "no_answer"
 		}
 		return server, true
@@ -556,10 +556,10 @@ func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (t
 	return attemptProfile(ctx, p, endpoint, physical, Config{AWGTimeout: timeout})
 }
 
-// Latency is the round trip to p's server, for a number on the screen. For VLESS and TrustTunnel, one TCP connect to
+// Latency is the round trip to p's server, for a number on the screen. For VLESS, TrustTunnel and Mist, one TCP connect to
 // the server's port is the same circle, without a session through the server every time the number is asked for.
 func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (time.Duration, error) {
-	if p.Protocol != "vless" && p.Protocol != "trusttunnel" {
+	if p.Protocol != "vless" && p.Protocol != "trusttunnel" && p.Protocol != "mist" {
 		return Handshake(ctx, p, timeout)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

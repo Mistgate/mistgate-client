@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
 func TestStoreRoundTripAndChanges(t *testing.T) {
@@ -49,8 +51,31 @@ func TestStoreRoundTripAndChanges(t *testing.T) {
 	if got, err := reopened.Set(map[string]json.RawMessage{"protocol": json.RawMessage(`"trusttunnel"`)}); err != nil || got.Protocol != "trusttunnel" {
 		t.Fatalf("trusttunnel protocol = %#v, %v", got, err)
 	}
+	got, mistErr := reopened.Set(map[string]json.RawMessage{"protocol": json.RawMessage(`"mist"`)})
+	if profile.MistAvailable && (mistErr != nil || got.Protocol != "mist") || !profile.MistAvailable && mistErr != ErrBadParams {
+		t.Fatalf("mist protocol = %#v, %v", got, mistErr)
+	}
 	if _, err := reopened.Set(map[string]json.RawMessage{"protocol": json.RawMessage(`"vmess"`)}); err != ErrBadParams {
 		t.Fatalf("unknown protocol error = %v, want ErrBadParams", err)
+	}
+}
+
+func TestMistStoredPreference(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte(`{"kill_switch":"always","protocol":"mist"}`)
+	if err := os.WriteFile(filepath.Join(dir, fileName), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "auto"
+	if profile.MistAvailable {
+		want = "mist"
+	}
+	if got := s.Get(); got.Protocol != want || got.KillSwitch != "always" {
+		t.Fatalf("unexpected stored preferences: %+v", got)
 	}
 }
 

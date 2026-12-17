@@ -107,6 +107,7 @@ type realTunnel struct {
 	client  client.Client
 	vless   *xray.Instance
 	tt      *ttOutbound
+	mist    *mistOutbound
 	bridge  *gvisorBridge
 	awg     *device.Device
 }
@@ -208,6 +209,24 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 }
 
 func (r *Real) Changed() <-chan struct{} { return r.changed }
+
+// SessionDone identifies the verified Mist run that the manager can monitor.
+// The same channel stays open across path changes. Stop and Hold detach the
+// run under mu before closing it, so their old notifications are harmless.
+func (r *Real) SessionDone() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	run := r.current
+	if run == nil || run.dial == nil || run.ctx == nil || run.ctx.Err() != nil {
+		return nil
+	}
+	run.tunnel.mu.Lock()
+	defer run.tunnel.mu.Unlock()
+	if run.tunnel.closed || run.tunnel.mist == nil {
+		return nil
+	}
+	return run.tunnel.mist.done()
+}
 
 func (r *Real) isTunnelInterface(luid winipcfg.LUID) bool {
 	r.mu.Lock()
@@ -683,7 +702,13 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	var serverIP netip.Addr
 	var endpoint netip.AddrPort
 	var ttEndpoints []netip.AddrPort
-	if selected.Protocol == "trusttunnel" {
+	var paths mistPaths
+	if selected.Protocol == "mist" {
+		paths, err = resolveMist(runCtx, selected.Mist, func(host string) (netip.Addr, error) {
+			return r.resolveServer(runCtx, run, host, target.Hold)
+		})
+		serverIP = paths.first.Addr()
+	} else if selected.Protocol == "trusttunnel" {
 		ttEndpoints, err = resolveTTAddresses(runCtx, r, run, selected.TT, target.Hold)
 		if len(ttEndpoints) > 0 {
 			endpoint = ttEndpoints[0]
@@ -784,6 +809,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	var hy2Client client.Client
 	var vlessOut vlessOutbound
 	var ttOut *ttOutbound
+	var mistOut *mistOutbound
 	var awgDNS []netip.Addr
 	// The settings read here are the ones this attempt uses; a change makes the manager start a new attempt.
 	customDNS, customMTU := configured.DNSAddrs(), configured.MTU
@@ -833,6 +859,18 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			return Info{}, context.Canceled
 		}
 		vlessOut = vlessOutbound{x: x}
+	} else if selected.Protocol == "mist" {
+		tr := paths.transport(selected.Mist.ServerName, (directOutbound{}).DialTCP)
+		mistOut, err = startMist(runCtx, paths, selected.Mist.Credential, tr)
+		if err != nil {
+			return Info{}, err
+		}
+		if !run.tunnel.setMist(mistOut) {
+			return Info{}, context.Canceled
+		}
+		if active, ok := paths.byAuthority[strings.ToLower(mistOut.path())]; ok {
+			serverIP = active.Addr()
+		}
 	} else if selected.Protocol == "trusttunnel" {
 		ttOut, err = startTT(runCtx, selected.TT, ttEndpoints)
 		if err != nil {
@@ -899,13 +937,15 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		return Info{}, err
 	}
 	adapter := run.tunnel.adapterSnapshot()
-	if selected.Protocol == "hysteria2" || selected.Protocol == "vless" || selected.Protocol == "trusttunnel" {
-		// both carry the traffic in this process: the adapter is only a door to the forwarder
+	if selected.Protocol == "hysteria2" || selected.Protocol == "vless" || selected.Protocol == "trusttunnel" || selected.Protocol == "mist" {
+		// The adapter hands flows to the selected in-process engine.
 		name, via := "Hysteria2", outbound(hy2Outbound{client: hy2Client})
 		if selected.Protocol == "vless" {
 			name, via = "VLESS", vlessOut
 		} else if selected.Protocol == "trusttunnel" {
 			name, via = "TrustTunnel", ttOut
+		} else if selected.Protocol == "mist" {
+			name, via = "Mist", mistOut
 		}
 		mtu := 1500
 		if customMTU != 0 {
@@ -1028,6 +1068,16 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		proxyDial = vlessDialer(vlessOut)
 	case selected.Protocol == "trusttunnel":
 		proxyDial = ttDialer(ttOut)
+	case selected.Protocol == "mist":
+		select {
+		case <-mistOut.done():
+			if err := runCtx.Err(); err != nil {
+				return Info{}, err
+			}
+			return Info{}, failure("no_server_answers", "Mist session ended during tunnel verification")
+		default:
+		}
+		proxyDial = mistOut.dialProxy
 	case awgStack:
 		proxyDial = awgStackDialer(awgNet, r.AllowDest)
 	default:
@@ -1691,6 +1741,8 @@ func (t *realTunnel) Close() {
 		return
 	}
 	t.closed = true
+	mist := t.mist
+	t.mist = nil
 	bridge, awg, hclient, adapter, vless, tt := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt
 	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt = nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
@@ -1710,6 +1762,9 @@ func (t *realTunnel) Close() {
 	}
 	if tt != nil {
 		_ = tt.Close()
+	}
+	if mist != nil {
+		_ = mist.Close()
 	}
 	if adapter != nil {
 		_ = adapter.Close()

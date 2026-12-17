@@ -25,13 +25,20 @@ import (
 )
 
 const (
-	capsHeader         = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1"
+	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1"
 	apiUserAgent       = "Mistgate/" + version.Service + " (Windows)"
 	minSyncSeconds     = 600
 	maxSyncSeconds     = 7 * 24 * 3600
 	defaultSyncSeconds = 3600
 	maxRetryAfter      = 24 * 3600
 )
+
+var capsHeader = func() string {
+	if profile.MistAvailable {
+		return baseCapsHeader + "; mist=1"
+	}
+	return baseCapsHeader
+}()
 
 func plainUserAgent() string { return "mihomo/1.19.33 " + apiUserAgent }
 
@@ -667,7 +674,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 				path.Purpose = ""
 			}
 			raw, err := json.Marshal(path)
-			if _, _, _, _, perr := pathProfile(string(raw)); err != nil || perr != nil || path.ID == "" || len(path.ID) > 128 {
+			if err != nil || pathProfile(string(raw), &profile.Profile{}) != nil || path.ID == "" || len(path.ID) > 128 {
 				st.Unsupported++
 				continue
 			}
@@ -814,22 +821,26 @@ func (s *Store) pendingKey(link string) (string, error) {
 }
 
 // pathProfile turns stored panel JSON into a protocol profile using that protocol's settings parser.
-func pathProfile(raw string) (*profile.Hy2, *profile.AWG, *profile.VLESS, *profile.TrustTunnel, error) {
+func pathProfile(raw string, p *profile.Profile) error {
 	var path syncPath
-	if json.Unmarshal([]byte(raw), &path) != nil {
-		return nil, nil, nil, nil, errors.New("invalid stored path")
-	}
-	if path.Protocol == "vless" {
-		vless, err := profile.ParseVLESS(path.Settings)
-		return nil, nil, vless, nil, err
-	}
-	if path.Protocol == "trusttunnel" {
-		trustTunnel, err := profile.ParseTrustTunnelPath(path.Settings)
-		return nil, nil, nil, trustTunnel, err
+	if json.Unmarshal([]byte(raw), &path) != nil || p.Protocol != "" && path.Protocol != p.Protocol {
+		return errors.New("invalid stored path")
 	}
 	var proxy map[string]any
 	var err error
 	switch path.Protocol {
+	case "mist":
+		if !profile.MistAvailable {
+			return errors.New("unsupported path protocol")
+		}
+		p.Mist, err = profile.ParseMistPath(path.Settings)
+		return err
+	case "vless":
+		p.VLESS, err = profile.ParseVLESS(path.Settings)
+		return err
+	case "trusttunnel":
+		p.TT, err = profile.ParseTrustTunnelPath(path.Settings)
+		return err
 	case "hysteria2":
 		proxy, err = hy2Proxy(path.Settings)
 	case "awg":
@@ -838,10 +849,10 @@ func pathProfile(raw string) (*profile.Hy2, *profile.AWG, *profile.VLESS, *profi
 		err = errors.New("unsupported path protocol")
 	}
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return err
 	}
-	_, hy2, awg, err := parseProxyProfile(proxy)
-	return hy2, awg, nil, nil, err
+	_, p.Hy2, p.AWG, err = parseProxyProfile(proxy)
+	return err
 }
 
 func hy2Proxy(settings json.RawMessage) (map[string]any, error) {

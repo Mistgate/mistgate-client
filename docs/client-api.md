@@ -30,7 +30,7 @@ panel branches, not released yet). The client implements enrol, sync, the block 
 
 A list of `name=version`. The panel does not hand out what is not listed (Gecko obfuscation only to clients that
 announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`), so a new protocol or feature appears without a new format
-version. `v` is this API's version.
+version. `v` is this API's version. The experimental Windows engine also announces `mist=1`.
 
 ## Discovery
 
@@ -236,6 +236,9 @@ The body (stable key order; the client ignores fields it does not know):
   place (`profile.ParseTrustTunnelPath`); an unknown `transport` or `tls`, a missing `sni` or a bad pin makes the path
   unsupported. The endpoint may answer a refused request with any status: everything but 200 is a refusal, and the
   client does not retry against an endpoint that refuses.
+- `mist` (Windows, managed subscriptions only) requires `mist=1`. Its settings contain one per-device credential
+  and up to eight HTTPS entry URLs for the same exit. See [Mist v1](mist-v1.md) for the schema, trust model
+  and local checks.
 
 **AmneziaWG keys.** The panel generates the device's key pairs and delivers them in `sync` (the owner's ruling). A
 key the client makes itself would be a later capability.
