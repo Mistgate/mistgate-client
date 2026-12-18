@@ -33,7 +33,8 @@ type Config struct {
 	MTU       int
 	Addresses []netip.Prefix
 	DNS       []netip.Addr
-	// The server's address, which keeps its route through the physical interface. Invalid: there is no server (bypass).
+	// The server's address, which keeps its route through the physical interface. Invalid: there is no one server
+	// (bypass, or the DNS tunnel, whose sockets are all bound to the physical interface).
 	Bypass netip.Addr
 }
 
@@ -261,6 +262,27 @@ func (a *Adapter) addBypass(destination netip.Addr) error {
 // PhysicalInterfaceIndex4 is the interface the internet is reached through when the tunnel is left out.
 func PhysicalInterfaceIndex4() (uint32, error) {
 	return PhysicalInterfaceIndexFor(netip.MustParseAddr("1.1.1.1"))
+}
+
+// PhysicalDNS4 are the IPv4 DNS servers of the interface PhysicalInterfaceIndex4 names, as Windows has them now; none
+// when there is no network.
+func PhysicalDNS4() []netip.Addr {
+	index, err := PhysicalInterfaceIndex4()
+	if err != nil {
+		return nil
+	}
+	luid, err := winipcfg.LUIDFromIndex(index)
+	if err != nil {
+		return nil
+	}
+	servers, _ := luid.DNS()
+	var out []netip.Addr
+	for _, server := range servers {
+		if server = server.Unmap(); server.Is4() {
+			out = append(out, server)
+		}
+	}
+	return out
 }
 
 // PhysicalAddr4 is this machine's IPv4 address on the interface PhysicalInterfaceIndex4 names (the first that is not
@@ -642,30 +664,3 @@ func (d *sessionDevice) Close() error {
 }
 
 func (d *sessionDevice) BatchSize() int { return 1 }
-
-// PhysicalDNS4 is the IPv4 DNS servers of the interface PhysicalInterfaceIndex4 names (the provider's, from DHCP as a
-// rule); none when there is no such interface.
-func PhysicalDNS4() []netip.Addr {
-	index, err := PhysicalInterfaceIndex4()
-	if err != nil || index == 0 {
-		return nil
-	}
-	adapters, err := winipcfg.GetAdaptersAddresses(windows.AF_INET, winipcfg.GAAFlagDefault)
-	if err != nil {
-		return nil
-	}
-	for _, adapter := range adapters {
-		if adapter.IfIndex != index {
-			continue
-		}
-		dns, _ := adapter.LUID.DNS()
-		var out []netip.Addr
-		for _, server := range dns {
-			if server = server.Unmap(); server.Is4() {
-				out = append(out, server)
-			}
-		}
-		return out
-	}
-	return nil
-}

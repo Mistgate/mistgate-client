@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,10 +25,10 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/version"
 )
 
-// dnsTunnelEngine says that this build has an engine for dnstunnel paths. While false, a path of that kind is read and
-// counted as unsupported, not offered, and capsHeader leaves "dnstunnel=1" out so that the panel does not send it. The
-// branch with the engine sets it true and adds "dnstunnel=1" to capsHeader. A variable only for the tests.
-var dnsTunnelEngine = false
+// dnsTunnelEngine says that this build has an engine for dnstunnel paths: the Windows one does (engine/dnstunnel_windows.go).
+// Where it is false, a path of that kind is read and counted as unsupported, not offered, and capsHeader leaves
+// "dnstunnel=1" out so that the panel does not send it. A variable only for the tests.
+var dnsTunnelEngine = runtime.GOOS == "windows"
 
 const (
 	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1"
@@ -39,10 +40,14 @@ const (
 )
 
 var capsHeader = func() string {
+	caps := baseCapsHeader
 	if profile.MistAvailable {
-		return baseCapsHeader + "; mist=1"
+		caps += "; mist=1"
 	}
-	return baseCapsHeader
+	if dnsTunnelEngine {
+		caps += "; dnstunnel=1"
+	}
+	return caps
 }()
 
 func plainUserAgent() string { return "mihomo/1.19.33 " + apiUserAgent }

@@ -78,13 +78,13 @@ func newDNSRig(t *testing.T, names func(string) (bool, netip.AddrPort)) *dnsRig 
 }
 
 // newDNSRigDoH is newDNSRig with the preset's DoH resolver for the questions that go through the VPN.
-func newDNSRigDoH(t *testing.T, names func(string) (bool, netip.AddrPort), doh *dohResolver) *dnsRig {
+func newDNSRigDoH(t *testing.T, names func(string) (bool, netip.AddrPort), doh dnsAsker) *dnsRig {
 	t.Helper()
 	return newDNSRigWith(t, names, doh, nil)
 }
 
 // newDNSRigWith is newDNSRigDoH in a run with no server when bypass is set.
-func newDNSRigWith(t *testing.T, names func(string) (bool, netip.AddrPort), doh *dohResolver, bypass *bypassDNS) *dnsRig {
+func newDNSRigWith(t *testing.T, names func(string) (bool, netip.AddrPort), doh dnsAsker, bypass *bypassDNS) *dnsRig {
 	t.Helper()
 	rig := &dnsRig{vpn: newScriptFlow(), direct: newScriptFlow()}
 	rig.out = &countOutbound{flow: rig.direct}

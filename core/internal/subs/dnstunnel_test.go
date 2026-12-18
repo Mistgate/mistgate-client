@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/mistgate/mistgate-client/core/internal/profile"
@@ -73,6 +74,12 @@ func TestClientAPIDNSTunnel(t *testing.T) {
 	ordinary := apiPath("pth_ok", "hysteria2", "direct", false, map[string]any{"server": "oslo.example", "port": 443, "auth": "a", "tls": "ca"})
 	panel, store, sub := managedStore(t)
 	stored := func() *profile.DNSTunnelResolvers { return store.state.Subscriptions[0].DNSTunnel }
+	built := dnsTunnelEngine
+	t.Cleanup(func() { dnsTunnelEngine = built })
+	if built != strings.Contains(capsHeader, "dnstunnel=1") {
+		t.Fatalf("caps %q; the DNS tunnel is announced exactly where there is an engine for it", capsHeader)
+	}
+	dnsTunnelEngine = false
 
 	// The switch is off: the path is read, counted as unsupported and not offered; the block is kept.
 	panel.set(func() { panel.syncBody = dnstDoc(t, block, dnstPath("whitelist"), ordinary) })
@@ -89,7 +96,6 @@ func TestClientAPIDNSTunnel(t *testing.T) {
 
 	// The switch is on: the path is offered, as a whitelist path even when the panel says nothing of the purpose.
 	dnsTunnelEngine = true
-	t.Cleanup(func() { dnsTunnelEngine = false })
 	panel.set(func() { panel.syncBody = dnstDoc(t, block, dnstPath(""), ordinary) })
 	got, err = store.Refresh(context.Background(), sub.ID)
 	if err != nil || len(got.Servers) != 2 || got.Servers[0].Purpose != profile.PurposeWhitelist || got.Unsupported != 0 {
