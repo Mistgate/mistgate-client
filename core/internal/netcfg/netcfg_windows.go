@@ -47,6 +47,7 @@ type Adapter struct {
 	bypassNext   netip.Addr
 	bypassLUID   winipcfg.LUID
 	hasBypass    bool
+	noIPv6       bool // the adapter has no IPv6 interface: IPv6 is turned off in Windows
 }
 
 var persistentDevice struct {
@@ -114,7 +115,13 @@ func (a *Adapter) Configure(cfg Config) error {
 	if err := setInterface(a.luid, windows.AF_INET, cfg.MTU); err != nil {
 		return fmt.Errorf("configure Wintun IPv4 interface: %w", err)
 	}
-	if err := setInterface(a.luid, windows.AF_INET6, cfg.MTU); err != nil {
+	// With IPv6 turned off in Windows (DisabledComponents) the adapter has no IPv6 interface, and every IPv6 step
+	// below would fail and take the IPv4 tunnel down with it. Nothing on the machine can use IPv6 then, so it is left out.
+	if _, err := a.luid.IPInterface(windows.AF_INET6); err != nil {
+		slog.Info("netcfg: the adapter has no IPv6, IPv6 left out", "error", err)
+		a.noIPv6 = true
+		cfg = withoutIPv6(cfg)
+	} else if err := setInterface(a.luid, windows.AF_INET6, cfg.MTU); err != nil {
 		return fmt.Errorf("configure Wintun IPv6 interface: %w", err)
 	}
 	if err := a.luid.SetIPAddresses(cfg.Addresses); err != nil {
@@ -125,16 +132,12 @@ func (a *Adapter) Configure(cfg Config) error {
 			return err
 		}
 	}
-	for _, route := range []struct {
-		prefix  netip.Prefix
-		nextHop netip.Addr
-	}{
-		{netip.MustParsePrefix("0.0.0.0/1"), netip.IPv4Unspecified()},
-		{netip.MustParsePrefix("128.0.0.0/1"), netip.IPv4Unspecified()},
-		{netip.MustParsePrefix("::/1"), netip.IPv6Unspecified()},
-		{netip.MustParsePrefix("8000::/1"), netip.IPv6Unspecified()},
-	} {
-		if err := a.luid.AddRoute(route.prefix, route.nextHop, 0); err != nil && !alreadyExists(err) {
+	for _, prefix := range tunnelRoutes(!a.noIPv6) {
+		nextHop := netip.IPv4Unspecified()
+		if prefix.Addr().Is6() {
+			nextHop = netip.IPv6Unspecified()
+		}
+		if err := a.luid.AddRoute(prefix, nextHop, 0); err != nil && !alreadyExists(err) {
 			return fmt.Errorf("add Wintun route: %w", err)
 		}
 	}
@@ -154,6 +157,28 @@ func (a *Adapter) Configure(cfg Config) error {
 	}
 	a.configured = true
 	return nil
+}
+
+// tunnelRoutes cover every address in two halves per family, so they win over the default route without replacing it.
+func tunnelRoutes(ipv6 bool) []netip.Prefix {
+	routes := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/1"), netip.MustParsePrefix("128.0.0.0/1")}
+	if ipv6 {
+		routes = append(routes, netip.MustParsePrefix("::/1"), netip.MustParsePrefix("8000::/1"))
+	}
+	return routes
+}
+
+// withoutIPv6 is cfg with its IPv6 addresses and DNS servers dropped.
+func withoutIPv6(cfg Config) Config {
+	var addresses []netip.Prefix
+	for _, prefix := range cfg.Addresses {
+		if prefix.Addr().Is4() {
+			addresses = append(addresses, prefix)
+		}
+	}
+	dns, _ := splitDNS(cfg.DNS)
+	cfg.Addresses, cfg.DNS = addresses, dns
+	return cfg
 }
 
 func quietDNS(luid winipcfg.LUID) error {
@@ -445,7 +470,11 @@ func (a *Adapter) Close() error {
 			closeErr = errors.Join(closeErr, fmt.Errorf("remove server bypass route: %w", err))
 		}
 	}
-	for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
+	families := []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6}
+	if a.noIPv6 {
+		families = families[:1]
+	}
+	for _, family := range families {
 		for _, flush := range []struct {
 			name string
 			fn   func(winipcfg.AddressFamily) error
