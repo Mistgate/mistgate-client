@@ -31,7 +31,8 @@ func TestStatusCarriesOtherVPNOnlyWhenFound(t *testing.T) {
 		{"none", diag.OtherVPN{}, nil},
 		{"present", diag.OtherVPN{Adapters: []string{"amnezia"}}, &OtherVPN{Engine: "amnezia", State: "present"}},
 		{"default route, named engine first", diag.OtherVPN{Adapters: []string{"wintun", "amnezia"}, DefaultRoute: true}, &OtherVPN{Engine: "amnezia", State: "default_route"}},
-		{"only an unnamed adapter", diag.OtherVPN{Adapters: []string{"tap"}}, &OtherVPN{Engine: "tap", State: "present"}},
+		{"only an unnamed adapter (Tailscale, say)", diag.OtherVPN{Adapters: []string{"other"}}, nil},
+		{"an unnamed adapter that takes all traffic", diag.OtherVPN{Adapters: []string{"tap"}, DefaultRoute: true}, &OtherVPN{Engine: "tap", State: "default_route"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			found(c.find)

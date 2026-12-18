@@ -70,6 +70,10 @@ func lookForOtherVPN() *OtherVPN {
 	}
 	if found.DefaultRoute {
 		result.State = "default_route"
+	} else if result.Engine == "tap" || result.Engine == "wintun" || result.Engine == "other" {
+		// an unnamed adapter that takes no traffic (Tailscale, say, without an exit node) lives beside Mistgate: no banner
+		slog.Info("other vpn found", "engine", strings.Join(found.Adapters, ","), "state", "present_unnamed")
+		return nil
 	}
 	slog.Info("other vpn found", "engine", strings.Join(found.Adapters, ","), "state", result.State)
 	return result
