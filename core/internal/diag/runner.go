@@ -26,6 +26,9 @@ type Server struct {
 	Reason   string `json:"reason"`
 	RTTMS    int64  `json:"rtt_ms"`
 	Err      string `json:"-"`
+	// where the server is and by which interface it is reached, for the path MTU step; not sent to the window
+	Addr  netip.Addr `json:"-"`
+	Iface uint32     `json:"-"`
 }
 
 type Result struct {
@@ -66,6 +69,8 @@ type Result struct {
 		Verdict string         `json:"verdict"`
 		Targets []FreezeTarget `json:"targets"`
 	} `json:"freeze"`
+	// PathMTU: the largest packet that reaches the server from this machine, against what the tunnel needs.
+	PathMTU PathMTU `json:"path_mtu"`
 	// Speed: a download and an upload through the tunnel; "skipped" when the VPN is down.
 	Speed Speed `json:"speed"`
 	// Neighbours: other VPNs, DPI-bypass tools and packet-interception drivers on this machine.
@@ -287,6 +292,11 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 		return nil, err
 	}
 	r.log("servers", serverCounts(result.Servers))
+	result.PathMTU = checkPathMTU(ctx, result.Servers, selected)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.log("path_mtu", result.PathMTU.String())
 	r.advance(1, 20)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -484,6 +494,7 @@ func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo
 	}
 	// the server's own route decides the interface: it may sit on a local or a second network
 	physical = interfaceFor(ip, physical)
+	server.Addr, server.Iface = ip, physical.Index
 	endpoint := netip.AddrPortFrom(ip, port)
 	timeout := config.Hy2Timeout
 	if p.Protocol == "awg" {
