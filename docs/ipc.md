@@ -961,6 +961,7 @@ A completed `result` has this shape:
   "nat": {"verdict":"open"},
   "dns": {"verdict":"ok","checked":8,"replaced":0},
   "foreign": {"verdict":"ok","total":10,"open":10},
+  "path_mtu": {"verdict":"ok","mtu":1492,"need":1340,"reason":""},
   "freeze": {"verdict":"ok","targets":[{"name":"cloudflare","bytes":131072,"verdict":"ok"}]},
   "speed": {"verdict":"ok","down_mbps":42.5,"up_mbps":18.3,"first_mbps":44.1,"last_mbps":41.0,"server":"server name"},
   "neighbours": [{"kind":"process","name":"zapret"},{"kind":"driver","name":"WinDivert"},{"kind":"adapter","name":"WireGuard"}]
@@ -1119,6 +1120,23 @@ the rule `MistgateLocalProxy` (inbound TCP 1080 and 8080, this program only, pri
 only; `netsh advfirewall firewall`), and removes it when either is switched off, when the service stops and in
 `uninstall`. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
 false` and the kill switch active the devices of the home network cannot reach the proxy.
+
+## The path MTU step of the network check
+
+`result.path_mtu` is `{verdict, mtu, need, reason}`. `mtu` is the largest IPv4 packet that reaches a server from this
+machine without being split, in bytes; `need` is what the tunnel to that server wants. `verdict`: `ok` (`mtu >= need`),
+`warn` (the path carries less than the tunnel needs: "connects, but sites hang"), `unknown` (`reason` says why:
+`no_server` no server answered the check, `ipv6` the server has only an IPv6 address, `no_reply` the server does not
+answer ICMP even with a small packet, `timeout` the 10 s of the step ran out, `error`, `unsupported` not on Windows).
+`mtu` and `need` are 0 when they are not known.
+
+The probe is an ICMP echo with the Don't Fragment flag, sent through the system's ICMP interface from the address of
+the physical interface (so it measures the provider's path, not the tunnel, also while the VPN is up) to the first
+server whose path check passed. A binary search over payloads from 548 to 1472 bytes (`mtu` = payload + 28): at most
+2 tries per size, 1 s each, 10 s for the step. A router's "fragmentation needed" answer ends a size at once; silence
+above some size counts as the limit (a path that drops big packets without a word). `need` is a rough constant:
+AmneziaWG: the profile's MTU (1280 by default) + 60; every other protocol: 1280. The step runs after the server checks
+(step 0).
 
 ## The route step of the network check
 
