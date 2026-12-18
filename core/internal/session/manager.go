@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/auto"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
@@ -35,6 +37,46 @@ type Status struct {
 	// ended: "changed" (other settings, a new attempt is made at once), "same" or "failed". ResyncUnix is when it was set.
 	Resync     string `json:"resync,omitempty"`
 	ResyncUnix int64  `json:"resync_unix,omitempty"`
+	// OtherVPN: another VPN is on this PC while this session runs (looked for once, when connect begins). Only a warning:
+	// the connect goes on and the other VPN's routes are left alone.
+	OtherVPN *OtherVPN `json:"other_vpn,omitempty"`
+}
+
+// OtherVPN is what the window needs for its banner. State is "default_route" when that VPN owns the route that wins for
+// all traffic (a strong sign: Mistgate's traffic may not get out), "present" when it is only up.
+type OtherVPN struct {
+	Engine string `json:"engine"` // amnezia, happ, mihomo, wireguard, openvpn, outline, v2ray, singbox, hiddify; tap, wintun or other when unnamed
+	State  string `json:"state"`
+}
+
+// detectOtherVPN is a variable so that a test can put a finding in its place.
+var detectOtherVPN = diag.DetectOtherVPN
+
+// lookForOtherVPN looks once, cheaply, and never holds the connect up for long. The log carries the engines and the state,
+// not the adapters' names (a person's own names may be personal).
+func lookForOtherVPN() *OtherVPN {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	found, _ := detectOtherVPN(ctx)
+	if len(found.Adapters) == 0 {
+		return nil
+	}
+	result := &OtherVPN{Engine: found.Adapters[0], State: "present"}
+	for _, kind := range found.Adapters { // a named engine tells the person more than an unnamed adapter
+		if kind != "tap" && kind != "wintun" && kind != "other" {
+			result.Engine = kind
+			break
+		}
+	}
+	if found.DefaultRoute {
+		result.State = "default_route"
+	} else if result.Engine == "tap" || result.Engine == "wintun" || result.Engine == "other" {
+		// an unnamed adapter that takes no traffic (Tailscale, say, without an exit node) lives beside Mistgate: no banner
+		slog.Info("other vpn found", "engine", strings.Join(found.Adapters, ","), "state", "present_unnamed")
+		return nil
+	}
+	slog.Info("other vpn found", "engine", strings.Join(found.Adapters, ","), "state", result.State)
+	return result
 }
 
 type RouteState struct {
@@ -883,6 +925,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		m.hub.Publish("status", state.status)
 		return state.status, &CodeError{Code: "no_subscription"}
 	}
+	otherVPN := lookForOtherVPN()
 	m.setChoice(state, target)
 	m.endLive(state)
 	state.nextReason, state.prefer, state.proofFreezes, state.returned = "", "", 0, false
@@ -891,6 +934,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.connectAttempts, state.connectStarted = 0, time.Now()
 
 	if reconnecting {
+		state.status.OtherVPN = otherVPN
 		if state.runCancel != nil {
 			state.runCancel()
 			state.runCancel = nil
@@ -942,6 +986,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		Server:    target.Server,
 		Protocol:  target.Protocol,
 		Purpose:   state.selection.Home.Purpose,
+		OtherVPN:  otherVPN,
 	}
 	m.hub.Publish("status", state.status)
 	m.startAttempt(state, target)

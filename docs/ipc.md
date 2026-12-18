@@ -281,6 +281,17 @@ are absent otherwise. A first `connect` that ended in `error` with `no_server_an
 `changed`, as if the person pressed it again: the status goes to `connecting` and keeps `resync: "changed"` until that
 attempt ends. If it fails too, the session stays in `error`.
 
+`other_vpn` says that another VPN is on this PC while the session runs: `{"engine": "amnezia", "state": "default_route"}`.
+The service looks once, when `connect` begins (Windows; the network adapters and the routes of the PC), and the key
+stays in the status of that session; it is absent when nothing was found, on other systems, and once the session is
+stopped. `engine` is one of `amnezia`, `happ`, `mihomo` (Clash, Meta), `wireguard`, `openvpn`, `outline`, `v2ray`,
+`singbox`, `hiddify`, or `tap`, `wintun`, `other` for an adapter that is a VPN's but has no name of its own. `state` is
+`default_route` when that VPN owns the route that wins for all traffic (both halves `0.0.0.0/1` and `128.0.0.0/1` count):
+a strong sign, Mistgate's traffic may not get out and the attempt may end in `no_server_answers`; `present` when the
+adapter is only up (a weak sign). It is a warning only: the connect is not held up and the other VPN's routes are not
+touched. The log has the same two words (`other vpn found`), with the engines of all the adapters found and no adapter
+names.
+
 `on_server_down` is about a server the person chose by name. `auto` has its own way round the paths: it picks a path at
 every attempt (as above) and leaves out the paths that failed twice since the last success, until every path has had its
 two failures (then the round starts again); a tunnel that came up but carried no traffic (`verify_failed`) counts as two

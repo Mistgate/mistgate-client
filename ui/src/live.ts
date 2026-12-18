@@ -11,7 +11,7 @@ import { connectVPN, pref } from './live-settings';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
-  resync?: string; resync_unix?: number; route?: string }; // the subscription asked for again after no server answered: running, changed, same, failed
+  resync?: string; resync_unix?: number; route?: string; other_vpn?: { engine: string; state: string } }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The design's states for that. "failed" has none: the ordinary state stays.
 const RESYNC: Record<string, string> = { running: 'rf', changed: 'rfnew', same: 'rfsame' };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -378,13 +378,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     apply(s: Status) {
       // the bypass has its own screens: here the VPN is off, and its errors are not this card's
-      if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false };
+      if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false, other_vpn: undefined };
       const was = this.live?.state;
       this.live = s;
       if (s.state !== 'connected') this.traffic = null;
       const next: Record<string, unknown> = { sw: false, cs: '', wave: false };
       if (s.state !== 'connecting') next.wlTry = false; // "Try" on the hint shows busy until the connect ends either way
       if (!s.whitelist_hint) next.wlHintOff = false; // "Not now" lasts as long as this hint does
+      if (!s.other_vpn || (s.state === 'connecting' && was !== 'connecting')) next.ovOff = false; // the banner's close lasts until the next connect
       if (s.state === 'connected') {
         Object.assign(next, { phase: 'on', secs: Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix), wave: was === 'connecting' });
         if (next.wave) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }
@@ -598,6 +599,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // "Unblock": open the network, stay off. Held by the "always" kill switch, that means stepping it down:
       // the service opens the network and reports off.
       v.csUnblock = () => (s?.error === 'kill_switch' ? void rpc('settings.set', { kill_switch: 'while' }).catch(() => {}) : this.ask('disconnect'));
+      // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
+      if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {
+        const o = words().otherVpn(s.other_vpn);
+        v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
+      }
       v.det = { on: false }; // the detector's chip is the design's sample until the detectors exist
       if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
