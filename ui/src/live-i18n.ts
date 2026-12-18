@@ -46,7 +46,6 @@ type Words = {
   diagFail: Record<string, [title: string, text: string]>; // why a network check did not run, by the service's code
   // the banner on Home while another VPN is on this PC: a title, the line for a VPN that takes all traffic, the line for one
   // that is only on (both with the VPN's name), and the name for a VPN the service cannot name
-  // draft: needs the owner's approval
   otherVpn: { title: string; hard: (name: string) => string; soft: (name: string) => string; unknown: string };
   off: string; // a switch that is off, as a short state (the kill switch on the Routes screen)
   modes: [only: string, all: string, smart: string]; // the route modes on Home's chip, worded as on the Routes screen
@@ -80,7 +79,6 @@ const WORDS: Record<string, Words> = {
     neighbours: ["Other VPN programs","Found","They can break the connection: close them while Mistgate is on"],
     throttled: "Speed through the VPN falls after the first seconds",
     diagFail: { no_subscription: ["Nothing to check yet", "Add a subscription first: the check tests its servers"], offline: ["No internet", "Connect to a network and run the check again"] },
-    // draft: needs the owner's approval
     otherVpn: { title: 'Another VPN is running', hard: (n) => `${n} is taking all traffic — turn it off, or Mistgate may not work`, soft: (n) => `${n} is on — if sites don’t open, turn it off`, unknown: 'another VPN' },
     off: 'off',
     modes: ['Only selected', 'Everything', 'Smart'],
@@ -105,7 +103,6 @@ const WORDS: Record<string, Words> = {
     neighbours: ["Другие VPN-программы","Найдены","Они могут мешать соединению: закройте их, пока включён Mistgate"],
     throttled: "Скорость через VPN падает после первых секунд",
     diagFail: { no_subscription: ["Пока нечего проверять", "Сначала добавьте подписку: проверка тестирует её серверы"], offline: ["Нет интернета", "Подключитесь к сети и запустите проверку снова"] },
-    // draft: needs the owner's approval
     otherVpn: { title: 'Работает другой VPN', hard: (n) => `${n} забирает весь трафик — выключите его, иначе Mistgate может не работать`, soft: (n) => `${n} включён — если сайты не открываются, выключите его`, unknown: 'другой VPN' },
     off: 'выключен',
     modes: ['Только выбранное', 'Всё', 'Умный'],
@@ -130,7 +127,6 @@ const WORDS: Record<string, Words> = {
     neighbours: ["Diğer VPN programları","Bulundu","Bağlantıyı bozabilirler: Mistgate açıkken onları kapatın"],
     throttled: "VPN üzerinden hız ilk saniyelerden sonra düşüyor",
     diagFail: { no_subscription: ["Henüz kontrol edilecek bir şey yok", "Önce bir abonelik ekleyin: kontrol onun sunucularını test eder"], offline: ["İnternet yok", "Bir ağa bağlanın ve kontrolü yeniden başlatın"] },
-    // draft: needs the owner's approval
     otherVpn: { title: 'Başka bir VPN çalışıyor', hard: (n) => `${n} tüm trafiği alıyor — kapatın, yoksa Mistgate çalışmayabilir`, soft: (n) => `${n} açık — siteler açılmazsa kapatın`, unknown: 'başka bir VPN' },
     off: 'kapalı',
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
@@ -155,7 +151,6 @@ const WORDS: Record<string, Words> = {
     neighbours: ["其他 VPN 程序","已发现","它们可能干扰连接：使用 Mistgate 时请关闭它们"],
     throttled: "通过 VPN 的速度在最初几秒后下降",
     diagFail: { no_subscription: ["暂无可检查的内容", "请先添加订阅：检查会测试其中的服务器"], offline: ["无网络连接", "请连接网络后重新检查"] },
-    // draft: needs the owner's approval
     otherVpn: { title: '另一个 VPN 正在运行', hard: (n) => `${n} 正在接管全部流量——请将其关闭，否则 Mistgate 可能无法工作`, soft: (n) => `${n} 已开启——如果网站打不开，请将其关闭`, unknown: '另一个 VPN' },
     off: '已关闭',
     modes: ['仅所选', '全部', '智能'],
@@ -180,7 +175,6 @@ const WORDS: Record<string, Words> = {
     neighbours: ["برنامه‌های VPN دیگر","پیدا شد","ممکن است اتصال را مختل کنند: هنگام روشن بودن Mistgate آن‌ها را ببندید"],
     throttled: "سرعت از طریق VPN پس از چند ثانیهٔ اول افت می‌کند",
     diagFail: { no_subscription: ["هنوز چیزی برای بررسی نیست", "ابتدا یک اشتراک اضافه کنید: بررسی، سرورهای آن را می‌آزماید"], offline: ["اینترنت در دسترس نیست", "به یک شبکه وصل شوید و بررسی را دوباره اجرا کنید"] },
-    // draft: needs the owner's approval
     otherVpn: { title: 'یک VPN دیگر فعال است', hard: (n) => `${n} تمام ترافیک را می‌گیرد — آن را خاموش کنید، وگرنه ممکن است Mistgate کار نکند`, soft: (n) => `${n} روشن است — اگر سایت‌ها باز نمی‌شوند، آن را خاموش کنید`, unknown: 'VPN دیگر' },
     off: 'خاموش',
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],
