@@ -11,7 +11,15 @@ import { connectVPN, pref } from './live-settings';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
-  resync?: string; resync_unix?: number; route?: string; other_vpn?: { engine: string; state: string } }; // the subscription asked for again after no server answered: running, changed, same, failed
+  resync?: string; resync_unix?: number; route?: string; other_vpn?: { engine: string; state: string };
+  switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
+// The path Auto left on its own in this session, and why (the service's code)
+export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
+// "Instead of Hysteria2 · Germany: no answer" (draft words: live-i18n)
+export function switchNote(x: Switched): string {
+  const w = words().switched;
+  return w.note(`${PROTO[x.from_protocol]?.[2] ?? x.from_protocol} · ${x.from_server}`, w.why[x.reason] ?? w.other);
+}
 // The design's states for that. "failed" has none: the ordinary state stays.
 const RESYNC: Record<string, string> = { running: 'rf', changed: 'rfnew', same: 'rfsame' };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -604,7 +612,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const o = words().otherVpn(s.other_vpn);
         v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
       }
-      v.det = { on: false }; // the detector's chip is the design's sample until the detectors exist
+      // the detector's chip is the design's sample until the detectors exist; meanwhile it says why Auto moved (the
+      // chip links to Diagnostics, its action word is left out)
+      v.det = on && s?.switched && !wlSel ? { on: true, c: '', t: switchNote(s.switched), a: '' } : { on: false };
       if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (this.subsList) this.subsVals(v, on ? s : null);

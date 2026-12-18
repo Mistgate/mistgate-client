@@ -156,6 +156,16 @@ below), `degraded` (the last path was poor, and Auto moved on by choice, see bel
 to a much quicker path while the connection was well, or went back from the path for allowlists to an ordinary one; see
 below) or else `fastest` (the race). Both keys are absent when they do not apply and while the session is not connected.
 
+`switched` in the status says which path Auto left on its own in this session and why, once the path it went to is up:
+`{"from_protocol": "hysteria2", "from_server": "Germany", "reason": "no_server_answers", "unix": 1767225600}`. `from_server`
+is the name of the path as the status gives it in `server`. `reason` is the code the attempt on that path failed with
+(`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, ...; a failed attempt of a network that is not
+there, `offline`, names no path), or `session_lost` (the connection on it died), `verify_failed` (it carried no data, the
+`freeze` above) or `degraded` (it was poor). When several paths failed in a row, it is the first of them. An `upgrade` move
+and a return to the same path leave it out, and an `upgrade` clears an older one. It stays while the
+session goes on (it is not cleared by a reconnect) and is absent after the person's `connect` or `disconnect`, and for a
+named server.
+
 Auto also watches the connection it made (only with the memory above, and not on a server the person named or on the
 path marked `purpose: whitelist`, except for the return from it, below). Nothing here changes what Auto does when there
 is no memory.
