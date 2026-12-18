@@ -120,6 +120,13 @@ func (m *Manager) proofDone(state *actorState, r proofResult) {
 func (m *Manager) leave(state *actorState, reason, prefer string) {
 	state.roundFailures[state.status.ServerID] = 2
 	state.nextReason, state.prefer = reason, prefer
+	if reason != "upgrade" {
+		why := reason
+		if reason == "freeze" {
+			why = "verify_failed" // the path let the connection start and carried nothing
+		}
+		state.left = leftPath{state.status.ServerID, state.status.Protocol, state.status.Server, why}
+	}
 	m.reconnectRoute(state, m.currentSettings())
 }
 

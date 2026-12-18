@@ -41,6 +41,7 @@ func TestAutoPaths(t *testing.T) {
 		{name: "verify_failed on a reconnect rules the path out at once", run: testAutoVerifyFailedRulesPathOut},
 		{name: "a reconnect keeps off a path that failed twice until the round is done", run: testAutoRoundBeforeReturning},
 		{name: "on_server_down next and fastest leave the server on auto", run: testAutoStaysAuto},
+		{name: "the status says which path Auto left and why, until the person connects or disconnects", run: testAutoSwitched},
 	}
 	for _, test := range tests {
 		t.Run(test.name, test.run)
@@ -164,5 +165,35 @@ func testAutoStaysAuto(t *testing.T) {
 		}
 		subscription.Close()
 		manager.Close()
+	}
+}
+
+func testAutoSwitched(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	fake.SetProfiles(autoProfiles("p1", "p2", "p3")...)
+	fake.SetFailing("p1")
+	manager, subscription := retryManager(t, fake, "off", 5*time.Millisecond)
+	if _, err := manager.Connect(context.Background(), autoTarget); err != nil {
+		t.Fatal(err)
+	}
+	connected := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" })
+	want := Switched{FromProtocol: "hysteria2", FromServer: "p1", Reason: "no_server_answers"}
+	if got := connected.Switched; got == nil || got.FromProtocol != want.FromProtocol || got.FromServer != want.FromServer || got.Reason != want.Reason || got.Unix == 0 {
+		t.Fatalf("switched after the first path failed = %#v, want %#v", got, want)
+	}
+	// the connection dies on p2 and Auto goes to another path: the move is from p2, and the cause is the death
+	fake.SetFailing()
+	manager.NetworkChanged("wake", time.Hour)
+	moved := waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" && status.ServerID != "p2" })
+	if got := moved.Switched; got == nil || got.FromServer != "p2" || got.Reason != "session_lost" {
+		t.Fatalf("switched after the connection died = %#v, want from p2 for session_lost", got)
+	}
+	// a connect of the person's own starts the session again: nothing is carried over
+	next, err := manager.Connect(context.Background(), autoTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Switched != nil {
+		t.Fatalf("switched after a new connect = %#v, want none", next.Switched)
 	}
 }
