@@ -19,8 +19,11 @@ import (
 )
 
 type Status struct {
-	State           string `json:"state"`
-	Step            string `json:"step"`
+	State string `json:"state"`
+	Step  string `json:"step"`
+	// StepUnix is when Step was set: a step may take long (a DNS tunnel session comes up in up to 90 s), and the window
+	// can show that time is passing.
+	StepUnix        int64  `json:"step_unix,omitempty"`
 	SinceUnix       int64  `json:"since_unix"`
 	Server          string `json:"server"`
 	ServerID        string `json:"server_id"` // while connected: the id of the server in use
@@ -635,7 +638,7 @@ func (m *Manager) run() {
 				m.networkChanged(&state, request.reason, request.asleep, time.Now())
 			case attemptStep:
 				if request.generation == state.generation && (state.status.State == "connecting" || state.status.State == "reconnecting") && state.status.Step != string(request.step) {
-					state.status.Step = string(request.step)
+					state.status.Step, state.status.StepUnix = string(request.step), time.Now().Unix()
 					m.hub.Publish("status", state.status)
 				}
 			case attemptResult:
@@ -1002,6 +1005,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.status = Status{
 		State:     "connecting",
 		Step:      string(engine.StepResolve),
+		StepUnix:  time.Now().Unix(),
 		SinceUnix: time.Now().Unix(),
 		Server:    target.Server,
 		Protocol:  target.Protocol,
@@ -1112,7 +1116,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	state.routeSettings = m.currentSettings()
 	state.attemptPath = m.routePath(state.routeSettings, target, "")
 	if state.status.Step != string(engine.StepResolve) {
-		state.status.Step = string(engine.StepResolve)
+		state.status.Step, state.status.StepUnix = string(engine.StepResolve), time.Now().Unix()
 		m.hub.Publish("status", state.status)
 	}
 	done := make(chan struct{})

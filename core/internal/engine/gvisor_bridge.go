@@ -60,8 +60,9 @@ type gvisorBridge struct {
 	// directly. nil: DNS questions and TLS names are left alone.
 	names   func(name string) (block bool, resolver netip.AddrPort)
 	dnsDown atomic.Int64 // unix nanoseconds until which regional resolvers are not tried, after one was silent
-	// doh: the preset's DoH resolver for the questions that go through the VPN; nil leaves them plain.
-	doh *dohResolver
+	// doh: the resolver for the questions that go through the VPN (the preset's DoH, or the DNS tunnel itself); nil leaves
+	// them plain.
+	doh dnsAsker
 	// noVPN6: the VPN carries no IPv6 (an AmneziaWG server that hands out an address and routes nothing, a Hysteria2
 	// server without IPv6). Asked once when the tunnel comes up. Names that go through the VPN then get no IPv6
 	// addresses and IPv6 connections are refused at once, so every app uses IPv4 instead of waiting on a dead path.
@@ -78,7 +79,7 @@ type gvisorBridge struct {
 	wg     sync.WaitGroup
 }
 
-func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh *dohResolver) (*gvisorBridge, error) {
+func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh dnsAsker) (*gvisorBridge, error) {
 	if vpn == nil {
 		return nil, errors.New("VPN outbound is unavailable")
 	}
@@ -518,6 +519,10 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 func (b *gvisorBridge) runUDP(local net.Conn, target netip.AddrPort, app appVerdict) {
 	flowCtx, cancel := context.WithCancel(b.ctx)
 	remote, err := b.listenUDP(flowCtx, target, app)
+	if errors.Is(err, errDNSTNoUDP) && target.Port() == 53 && b.doh != nil {
+		// The path carries no UDP, but a DNS flow needs none: its questions are answered by b.doh (see dnsPacket).
+		remote, err = noUDPFlow{flowCtx}, nil
+	}
 	if err != nil {
 		cancel()
 		_ = local.Close()
@@ -563,6 +568,15 @@ func (b *gvisorBridge) removeFlow(flow *udpFlow) {
 	b.mu.Unlock()
 }
 
+// dnsAsker answers DNS questions in place of a plain UDP packet through the VPN. ready: a question may be sent now;
+// ask returns the answer or nil; rest is called after a nil (the asker may pause itself); close ends it with the bridge.
+type dnsAsker interface {
+	ready() bool
+	ask(ctx context.Context, query []byte) []byte
+	rest()
+	close()
+}
+
 type udpFlow struct {
 	local        net.Conn // the app's side; a *gonet.UDPConn
 	remote       packetFlow
@@ -578,7 +592,7 @@ type udpFlow struct {
 	direct outbound
 	down   *atomic.Int64
 	noVPN6 func() bool       // port 53 only: the VPN carries no IPv6
-	doh    *dohResolver      // port 53 only; nil: questions for the VPN stay plain
+	doh    dnsAsker          // port 53 only; nil: questions for the VPN stay plain
 	bypass func() *bypassDNS // port 53 only; read at each question: the bridge may get it after its first flows
 
 	sendMu  sync.Mutex // the VPN flow takes one writer at a time (Hysteria2 reuses one send buffer)
@@ -644,7 +658,7 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 // askDoH sends a question that goes through the VPN to the DoH resolver, when there is one and it is not resting. The
 // round runs on its own goroutine (the read loop must not wait); a failure sends the same question through the VPN.
 func (f *udpFlow) askDoH(payload []byte) bool {
-	if !f.doh.ready() {
+	if f.doh == nil || !f.doh.ready() {
 		return false
 	}
 	go func() {
@@ -921,7 +935,9 @@ func (b *gvisorBridge) Close() {
 	b.mu.Unlock()
 
 	b.cancel()
-	b.doh.close()
+	if b.doh != nil {
+		b.doh.close()
+	}
 	for _, flow := range flows {
 		flow.close()
 	}

@@ -108,6 +108,7 @@ type realTunnel struct {
 	vless   *xray.Instance
 	tt      *ttOutbound
 	mist    *mistOutbound
+	dnst    *dnstOutbound
 	bridge  *gvisorBridge
 	awg     *device.Device
 }
@@ -239,6 +240,15 @@ func (r *Real) isTunnelInterface(luid winipcfg.LUID) bool {
 }
 
 func (r *Real) signalChange() {
+	// The DNS tunnel's session belongs to the network it was made on (its resolvers, the interface of its sockets).
+	r.mu.Lock()
+	run := r.current
+	r.mu.Unlock()
+	if run != nil {
+		if dnst := run.tunnel.dnstSnapshot(); dnst != nil {
+			go dnst.networkChanged()
+		}
+	}
 	select {
 	case r.changed <- struct{}{}:
 	default:
@@ -689,9 +699,12 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	run.tunnel.mu.Lock()
 	run.tunnel.noIPv6 = selected.NoIPv6 || selected.TT != nil && !selected.TT.HasIPv6
 	run.tunnel.mu.Unlock()
-	host, port, err := selected.Endpoint()
-	if err != nil {
-		return Info{}, failure("no_subscription", "read profile endpoint")
+	var host string
+	var port uint16
+	if selected.DNST == nil { // the DNS tunnel has no server address: its way in is the network's resolvers
+		if host, port, err = selected.Endpoint(); err != nil {
+			return Info{}, failure("no_subscription", "read profile endpoint")
+		}
 	}
 
 	// AmneziaWG: the round trip is the tunnel's own handshake. A measuring handshake beside it would be one more
@@ -703,7 +716,23 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	var endpoint netip.AddrPort
 	var ttEndpoints []netip.AddrPort
 	var paths mistPaths
-	if selected.Protocol == "mist" {
+	var dnstOut *dnstOutbound
+	if selected.DNST != nil {
+		// Nothing to look up: the resolvers are the panel's list and this network's own. No query is sent yet.
+		dnstOut, err = startDNST(runCtx, selected, physicalDNSTNetwork, dnstControl)
+		switch {
+		case err == nil:
+			if !run.tunnel.setDNST(dnstOut) {
+				return Info{}, context.Canceled
+			}
+		case errors.Is(err, errDNSTConfig):
+			return Info{}, failure("tunnel_failed", "DNS tunnel configuration")
+		case runCtx.Err() == nil && hasDefaultRoute():
+			// No resolver to ask (the panel's list has none for this network): as good as silence, and the subscription
+			// is asked for again.
+			return Info{}, failure("no_server_answers", "DNS tunnel: no resolver")
+		}
+	} else if selected.Protocol == "mist" {
 		paths, err = resolveMist(runCtx, selected.Mist, func(host string) (netip.Addr, error) {
 			return r.resolveServer(runCtx, run, host, target.Hold)
 		})
@@ -720,7 +749,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			endpoint = netip.AddrPortFrom(serverIP, port)
 		}
 	}
-	if err != nil || !serverIP.IsValid() {
+	if err != nil || !serverIP.IsValid() && dnstOut == nil {
 		if runCtx.Err() != nil {
 			return Info{}, runCtx.Err()
 		}
@@ -823,7 +852,19 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	}
 
 	step(report, StepHandshake)
-	if selected.Protocol == "hysteria2" {
+	if dnstOut != nil {
+		// Up to dnstSessionWait: INIT, then the MTU probes. The server never says no, so every failure is the same one:
+		// it did not fit, or there is no way through. The reasons are not told apart.
+		if err := dnstOut.up(runCtx, dnstSessionWait); err != nil {
+			if runCtx.Err() != nil {
+				return Info{}, runCtx.Err()
+			}
+			if !hasDefaultRoute() {
+				return Info{}, failure("offline", "DNS tunnel: no default route")
+			}
+			return Info{}, failure("no_server_answers", "DNS tunnel: no session")
+		}
+	} else if selected.Protocol == "hysteria2" {
 		hy2Client, err = startHy2(runCtx, selected.Hy2, endpoint)
 		if err != nil {
 			if runCtx.Err() != nil {
@@ -937,7 +978,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		return Info{}, err
 	}
 	adapter := run.tunnel.adapterSnapshot()
-	if selected.Protocol == "hysteria2" || selected.Protocol == "vless" || selected.Protocol == "trusttunnel" || selected.Protocol == "mist" {
+	if selected.Protocol == "hysteria2" || selected.Protocol == "vless" || selected.Protocol == "trusttunnel" || selected.Protocol == "mist" || dnstOut != nil {
 		// The adapter hands flows to the selected in-process engine.
 		name, via := "Hysteria2", outbound(hy2Outbound{client: hy2Client})
 		if selected.Protocol == "vless" {
@@ -946,6 +987,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			name, via = "TrustTunnel", ttOut
 		} else if selected.Protocol == "mist" {
 			name, via = "Mist", mistOut
+		} else if dnstOut != nil {
+			name, via = "DNS tunnel", dnstOut
 		}
 		mtu := 1500
 		if customMTU != 0 {
@@ -972,7 +1015,10 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			MTU:       mtu,
 			Addresses: []netip.Prefix{netip.MustParsePrefix("198.18.0.1/30")},
 			DNS:       dns,
-			Bypass:    serverIP,
+			// The DNS tunnel has no server to route around the adapter (serverIP is zero and no route is added): its
+			// resolvers are many and change with the network, and every socket to them is bound to the physical interface
+			// (dnstControl), which no route moves. The firewall lets this service's own sockets out and nobody else's.
+			Bypass: serverIP,
 		}); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
@@ -987,9 +1033,15 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		}
 		// The preset's DoH carries the questions the VPN would get in the clear, unless the person set a DNS of their own.
 		// The adapter and the firewall keep the plain address: the bridge takes the questions before they leave.
-		var doh *dohResolver
-		if selected.PanelDoH != "" && len(customDNS) == 0 {
-			doh = newDoH(runCtx, selected.PanelDoH, selected.PanelDoHIPs, via, dns[0])
+		var doh dnsAsker
+		if dnstOut != nil {
+			// No UDP through this tunnel: every question for the VPN is resolved by the tunnel's server, whatever address
+			// the adapter names and whatever DNS the person or the preset set.
+			doh = dnstAsker{dnstOut}
+		} else if selected.PanelDoH != "" && len(customDNS) == 0 {
+			if resolver := newDoH(runCtx, selected.PanelDoH, selected.PanelDoHIPs, via, dns[0]); resolver != nil {
+				doh = resolver
+			}
 		}
 		if err := run.tunnel.createBridge(runCtx, adapter.Device(), mtu, via, directOutbound{}, shouldDirect, hasSiteRules, track, r.nameRoute, apps, doh); err != nil {
 			if runCtx.Err() != nil {
@@ -1044,7 +1096,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	if !ok {
 		return Info{}, failure("verify_failed", "verify tunnel: no IPv4 address")
 	}
-	rtt, err := run.tunnel.probe(runCtx, localIP, verify, 5*time.Second)
+	verifyWait := 5 * time.Second
+	if dnstOut != nil {
+		verifyWait = dnstVerifyWait
+	}
+	rtt, err := run.tunnel.probe(runCtx, localIP, verify, verifyWait)
 	if err != nil {
 		if runCtx.Err() != nil {
 			return Info{}, runCtx.Err()
@@ -1078,6 +1134,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		default:
 		}
 		proxyDial = mistOut.dialProxy
+	case dnstOut != nil:
+		proxyDial = dnstDialer(dnstOut)
 	case awgStack:
 		proxyDial = awgStackDialer(awgNet, r.AllowDest)
 	default:
@@ -1547,8 +1605,19 @@ func (r *Real) Probe(ctx context.Context) error {
 		return errors.New("no active tunnel")
 	}
 	probeIP, verify := run.probeIP, run.verify
+	wait := 3 * time.Second
+	if run.profile.DNST != nil {
+		wait = dnstProbeWait
+	}
 	r.mu.Unlock()
-	rtt, err := run.tunnel.probe(ctx, probeIP, verify, 3*time.Second)
+	if dnst := run.tunnel.dnstSnapshot(); dnst != nil {
+		// A session that is coming up (another network, a lost one) gets its time first: the check's own would fail a
+		// tunnel that is only starting. With a session up this returns at once.
+		if err := dnst.up(ctx, dnstSessionWait); err != nil {
+			return err
+		}
+	}
+	rtt, err := run.tunnel.probe(ctx, probeIP, verify, wait)
 	if err != nil {
 		return err
 	}
@@ -1687,7 +1756,25 @@ func (t *realTunnel) setTT(out *ttOutbound) bool {
 	return false
 }
 
-func (t *realTunnel) createBridge(ctx context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh *dohResolver) error {
+func (t *realTunnel) setDNST(out *dnstOutbound) bool {
+	t.mu.Lock()
+	if !t.closed {
+		t.dnst = out
+		t.mu.Unlock()
+		return true
+	}
+	t.mu.Unlock()
+	_ = out.Close()
+	return false
+}
+
+func (t *realTunnel) dnstSnapshot() *dnstOutbound {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.dnst
+}
+
+func (t *realTunnel) createBridge(ctx context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh dnsAsker) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -1743,8 +1830,8 @@ func (t *realTunnel) Close() {
 	t.closed = true
 	mist := t.mist
 	t.mist = nil
-	bridge, awg, hclient, adapter, vless, tt := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt
-	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt = nil, nil, nil, nil, nil, nil
+	bridge, awg, hclient, adapter, vless, tt, dnst := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst
+	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst = nil, nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
 	if bridge != nil {
 		bridge.Close()
@@ -1765,6 +1852,9 @@ func (t *realTunnel) Close() {
 	}
 	if mist != nil {
 		_ = mist.Close()
+	}
+	if dnst != nil {
+		_ = dnst.Close()
 	}
 	if adapter != nil {
 		_ = adapter.Close()

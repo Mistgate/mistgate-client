@@ -253,7 +253,9 @@ the application as a connection that closes right after it opens.
 ```
 
 `state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked`.
-`step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`. `error`: a code such as `no_server_answers`,
+`step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
+(absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
+its session needs to come up. `error`: a code such as `no_server_answers`,
 `no_subscription`, `offline`, `server_not_found`, `auth_rejected`, `tunnel_failed`, `verify_failed`, `unsupported_os`,
 `no_ipv6` (the path's address is IPv6 and the device has no IPv6; retried like `server_not_found`), or `kill_switch`.
 
@@ -754,10 +756,20 @@ on a panel that does not send them):
 
 Subscriptions expose `notice` (empty when the panel sent no message), the panel's `Announce` response header decoded
 from plain text or `base64:<value>`.
-Experimental, engine not shipped yet: a `dnstunnel` path (a DNS tunnel for allowlisted networks, see `docs/client-api.md`)
-and the sync's `dns_tunnel` resolver block are read and kept, but no such server is offered: `servers.list` and the
-profiles do not have it, and it is counted in `unsupported`. When the engine ships it will be a `purpose: whitelist`
-server of protocol `dnstunnel`; it is never in `auto`, and the connection checks and `rtt` skip it.
+Experimental, Windows only: a `dnstunnel` path (a DNS tunnel for allowlisted networks, see `docs/client-api.md`) is a
+`purpose: whitelist` server of protocol `dnstunnel`; it is never in `auto`, and the connection checks and `rtt` skip it.
+A build without the engine reads the path and the sync's `dns_tunnel` resolver block and keeps them, but offers no such
+server and counts it in `unsupported`. A connect to it: `resolve` takes the resolvers of the panel's list for this
+network (`system` is the DNS of the physical interface) and asks nothing yet; `handshake` brings the session up and
+may take 90 s (`step_unix` says since when); `tunnel` and `verify` are as for the other forwarder paths, with 20 s for
+the check. The server never refuses, so every failure to get a session is `no_server_answers` (`offline` without a
+default route), which also makes the service ask for the subscription again (`resync`); a credential or server key the
+library cannot use is `tunnel_failed`. While connected: UDP flows are refused (a program that tried QUIC goes on over
+TCP), the DNS questions that would go through the VPN are answered by the tunnel's server (the custom DNS and the
+preset's DoH are not used on this path), and the health check has 10 s. The adapter gets no route around itself for
+this path: there is no one server, and every socket to a resolver is bound to the physical interface, which the kill
+switch lets through for the service alone. When the network changes (another interface, address or DNS servers) the
+session is started again on the new network's resolvers and the connections through the old one end.
 `tt://` links of TrustTunnel are read too (the binary form of its DEEP_LINK.md, versions up to 2, with or without the
 `?`; protocol `trusttunnel`): the client connects over HTTP/2 only, whatever the link asks; `anti_dpi` and
 `dns_upstreams` are not used; a link that needs a TLS client random (`client_random_prefix`,
