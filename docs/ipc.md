@@ -156,6 +156,16 @@ below), `degraded` (the last path was poor, and Auto moved on by choice, see bel
 to a much quicker path while the connection was well, or went back from the path for allowlists to an ordinary one; see
 below) or else `fastest` (the race). Both keys are absent when they do not apply and while the session is not connected.
 
+`switched` in the status says which path Auto left on its own in this session and why, once the path it went to is up:
+`{"from_protocol": "hysteria2", "from_server": "Germany", "reason": "no_server_answers", "unix": 1767225600}`. `from_server`
+is the name of the path as the status gives it in `server`. `reason` is the code the attempt on that path failed with
+(`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, ...; a failed attempt of a network that is not
+there, `offline`, names no path), or `session_lost` (the connection on it died), `verify_failed` (it carried no data, the
+`freeze` above) or `degraded` (it was poor). When several paths failed in a row, it is the first of them. An `upgrade` move
+and a return to the same path leave it out, and an `upgrade` clears an older one. It stays while the
+session goes on (it is not cleared by a reconnect) and is absent after the person's `connect` or `disconnect`, and for a
+named server.
+
 Auto also watches the connection it made (only with the memory above, and not on a server the person named or on the
 path marked `purpose: whitelist`, except for the return from it, below). Nothing here changes what Auto does when there
 is no memory.
@@ -282,6 +292,17 @@ Both keys stay while the session keeps trying, and are gone once it connects, is
 are absent otherwise. A first `connect` that ended in `error` with `no_server_answers` gets one new attempt after
 `changed`, as if the person pressed it again: the status goes to `connecting` and keeps `resync: "changed"` until that
 attempt ends. If it fails too, the session stays in `error`.
+
+`other_vpn` says that another VPN is on this PC while the session runs: `{"engine": "amnezia", "state": "default_route"}`.
+The service looks once, when `connect` begins (Windows; the network adapters and the routes of the PC), and the key
+stays in the status of that session; it is absent when nothing was found, on other systems, and once the session is
+stopped. `engine` is one of `amnezia`, `happ`, `mihomo` (Clash, Meta), `wireguard`, `openvpn`, `outline`, `v2ray`,
+`singbox`, `hiddify`, or `tap`, `wintun`, `other` for an adapter that is a VPN's but has no name of its own. `state` is
+`default_route` when that VPN owns the route that wins for all traffic (both halves `0.0.0.0/1` and `128.0.0.0/1` count):
+a strong sign, Mistgate's traffic may not get out and the attempt may end in `no_server_answers`; `present` when the
+adapter is only up (a weak sign). It is a warning only: the connect is not held up and the other VPN's routes are not
+touched. The log has the same two words (`other vpn found`), with the engines of all the adapters found and no adapter
+names.
 
 `on_server_down` is about a server the person chose by name. `auto` has its own way round the paths: it picks a path at
 every attempt (as above) and leaves out the paths that failed twice since the last success, until every path has had its
@@ -962,6 +983,7 @@ A completed `result` has this shape:
   "nat": {"verdict":"open"},
   "dns": {"verdict":"ok","checked":8,"replaced":0},
   "foreign": {"verdict":"ok","total":10,"open":10},
+  "path_mtu": {"verdict":"ok","mtu":1492,"need":1340,"reason":""},
   "freeze": {"verdict":"ok","targets":[{"name":"cloudflare","bytes":131072,"verdict":"ok"}]},
   "speed": {"verdict":"ok","down_mbps":42.5,"up_mbps":18.3,"first_mbps":44.1,"last_mbps":41.0,"server":"server name"},
   "neighbours": [{"kind":"process","name":"zapret"},{"kind":"driver","name":"WinDivert"},{"kind":"adapter","name":"WireGuard"}]
@@ -1120,6 +1142,23 @@ the rule `MistgateLocalProxy` (inbound TCP 1080 and 8080, this program only, pri
 only; `netsh advfirewall firewall`), and removes it when either is switched off, when the service stops and in
 `uninstall`. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
 false` and the kill switch active the devices of the home network cannot reach the proxy.
+
+## The path MTU step of the network check
+
+`result.path_mtu` is `{verdict, mtu, need, reason}`. `mtu` is the largest IPv4 packet that reaches a server from this
+machine without being split, in bytes; `need` is what the tunnel to that server wants. `verdict`: `ok` (`mtu >= need`),
+`warn` (the path carries less than the tunnel needs: "connects, but sites hang"), `unknown` (`reason` says why:
+`no_server` no server answered the check, `ipv6` the server has only an IPv6 address, `no_reply` the server does not
+answer ICMP even with a small packet, `timeout` the 10 s of the step ran out, `error`, `unsupported` not on Windows).
+`mtu` and `need` are 0 when they are not known.
+
+The probe is an ICMP echo with the Don't Fragment flag, sent through the system's ICMP interface from the address of
+the physical interface (so it measures the provider's path, not the tunnel, also while the VPN is up) to the first
+server whose path check passed. A binary search over payloads from 548 to 1472 bytes (`mtu` = payload + 28): at most
+2 tries per size, 1 s each, 10 s for the step. A router's "fragmentation needed" answer ends a size at once; silence
+above some size counts as the limit (a path that drops big packets without a word). `need` is a rough constant:
+AmneziaWG: the profile's MTU (1280 by default) + 60; every other protocol: 1280. The step runs after the server checks
+(step 0).
 
 ## The route step of the network check
 

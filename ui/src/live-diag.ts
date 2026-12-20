@@ -19,6 +19,7 @@ type Result = {
   udp: { verdict: string }; nat: { verdict: string };
   dns: { verdict: string; checked: number; replaced: number };
   foreign: { verdict: string; total: number; open: number };
+  path_mtu?: { verdict: string; mtu: number; need: number; reason: string };
   freeze?: { verdict: string; targets: { name: string; bytes: number; verdict: string }[] };
   neighbours?: { kind: string; name: string }[];
   // measured through the tunnel, only when the VPN was up during the check
@@ -275,6 +276,12 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         const kb = String(Math.max(1, Math.round(Math.max(...fz.targets.filter((t) => t.verdict === 'freeze').map((t) => t.bytes)) / 1024)));
         row(I.netRows[5], { v: 'freeze', alt: '', meta: I.srvRows[2].meta.replace('64', kb), lines: [I.srvRows[2].paths[0].m.replace('64', kb)] });
       }
+      // the largest packet that reaches the server whole: a warning is a finding, "can't measure" is not
+      const pm = r.path_mtu;
+      const pmRow = (over: object) => row(I.netRows[4], { name: w.pathMtu.name, g: I.netRows[6].g, lines: [], ...over });
+      if (pm?.verdict === 'ok') pmRow({ meta: w.pathMtu.ok(pm.mtu) });
+      else if (pm?.verdict === 'warn') pmRow({ v: 'slow', alt: '', meta: w.pathMtu.warn(pm.mtu) });
+      else if (pm?.verdict === 'unknown' && pm.reason === 'no_reply') pmRow({ alt: '—', meta: w.pathMtu.unknown });
       if (r.neighbours?.length) row(I.netRows[3], { name: w.neighbours[0], v: 'slow', alt: w.neighbours[1], meta: w.neighbours[2], lines: [r.neighbours.map((n) => n.name).join(' · ')], g: I.netRows[6].g, tone: 'neu' });
       return [...servers, ...net];
     }

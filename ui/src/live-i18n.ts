@@ -43,12 +43,18 @@ type Words = {
   // other VPNs and DPI-bypass tools running on this machine (the design has no row for them yet)
   neighbours: [name: string, verdict: string, meta: string];
   throttled: string; // the speed through the VPN falls after the first seconds
+  pathMtu: { name: string; ok: (n: number) => string; warn: (n: number) => string; unknown: string }; // the path MTU row of the network check
   diagFail: Record<string, [title: string, text: string]>; // why a network check did not run, by the service's code
+  // the banner on Home while another VPN is on this PC: a title, the line for a VPN that takes all traffic, the line for one
+  // that is only on (both with the VPN's name), and the name for a VPN the service cannot name
+  otherVpn: { title: string; hard: (name: string) => string; soft: (name: string) => string; unknown: string };
   off: string; // a switch that is off, as a short state (the kill switch on the Routes screen)
   modes: [only: string, all: string, smart: string]; // the route modes on Home's chip, worded as on the Routes screen
   // the Routes test line, in the design's own words: the three verdicts, then why (%s: the rule's name)
   // Windows notifications, after the design's samples: a title and a text each
-  notify: { lost: [string, string]; backup: [string, (way: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string] };
+  notify: { lost: [string, string]; backup: [string, (way: string, note?: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string] };
+  // why Auto left a path (Status.switched.reason, by the service's code; other: any code not here) and the line that says it on Home and in the notification
+  switched: { why: Record<string, string>; other: string; note: (from: string, why: string) => string };
   // Diagnostics, the "ask for help" sheet: why the diagnostics were not sent
   dbg: { wait: (min: number) => string; offline: string; gone: string; full: string; fail: string; look: string };
   proxyBusy: string; // Settings, Local proxy: it could not listen
@@ -75,10 +81,13 @@ const WORDS: Record<string, Words> = {
     onlyKinds: (k) => `The subscription has only protocols the app doesn’t support: ${k}`,
     neighbours: ["Other VPN programs","Found","They can break the connection: close them while Mistgate is on"],
     throttled: "Speed through the VPN falls after the first seconds",
+    pathMtu: { name: "Path MTU", ok: (n) => `${n} bytes · packets pass whole`, warn: (n) => `${n} bytes · less than the tunnel needs; sites may hang`, unknown: "The server doesn’t answer ping · can’t measure" },
     diagFail: { no_subscription: ["Nothing to check yet", "Add a subscription first: the check tests its servers"], offline: ["No internet", "Connect to a network and run the check again"] },
+    otherVpn: { title: 'Another VPN is running', hard: (n) => `${n} is taking all traffic — turn it off, or Mistgate may not work`, soft: (n) => `${n} is on — if sites don’t open, turn it off`, unknown: 'another VPN' },
     off: 'off',
     modes: ['Only selected', 'Everything', 'Smart'],
-    notify: { lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way) => `The previous way stopped answering, so Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`] },
+    notify: { lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way, note) => note ? `Mistgate moved you to ${way}. ${note}.` : `The previous way stopped answering, so Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`] },
+    switched: { why: { no_server_answers: 'no answer', verify_failed: 'passed no traffic', server_not_found: 'address not found', tunnel_failed: 'tunnel did not come up', session_lost: 'connection dropped', degraded: 'worked poorly' }, other: 'did not work', note: (from, why) => `Instead of ${from}: ${why}` },
     dbg: { wait: (min) => `You can send again in ${min} min`, offline: 'No connection to your admin’s server. Try again later', gone: 'Your admin no longer waits for these diagnostics', full: 'Your admin’s storage for diagnostics is full. Tell them directly', fail: 'Couldn’t send. Try again later', look: 'This is what will be sent. Check it and press Send again' },
     proxyBusy: 'Couldn’t start · port 1080 or 8080 is used by another program',
     synced: (t) => `Updated ${t}`,
@@ -98,10 +107,13 @@ const WORDS: Record<string, Words> = {
     onlyKinds: (k) => `В подписке только протоколы, которые приложение не поддерживает: ${k}`,
     neighbours: ["Другие VPN-программы","Найдены","Они могут мешать соединению: закройте их, пока включён Mistgate"],
     throttled: "Скорость через VPN падает после первых секунд",
+    pathMtu: { name: "MTU пути", ok: (n) => `${n} байт — пакеты проходят целиком`, warn: (n) => `${n} байт — меньше, чем нужно туннелю; сайты могут зависать`, unknown: "Сервер не отвечает на ping — не измерить" },
     diagFail: { no_subscription: ["Пока нечего проверять", "Сначала добавьте подписку: проверка тестирует её серверы"], offline: ["Нет интернета", "Подключитесь к сети и запустите проверку снова"] },
+    otherVpn: { title: 'Работает другой VPN', hard: (n) => `${n} забирает весь трафик — выключите его, иначе Mistgate может не работать`, soft: (n) => `${n} включён — если сайты не открываются, выключите его`, unknown: 'другой VPN' },
     off: 'выключен',
     modes: ['Только выбранное', 'Всё', 'Умный'],
-    notify: { lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way) => `Прежний путь перестал отвечать, поэтому Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`] },
+    notify: { lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way, note) => note ? `Mistgate перевёл вас на ${way}. ${note}.` : `Прежний путь перестал отвечать, поэтому Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`] },
+    switched: { why: { no_server_answers: 'не ответил', verify_failed: 'не пропускал трафик', server_not_found: 'адрес не нашёлся', tunnel_failed: 'туннель не поднялся', session_lost: 'связь оборвалась', degraded: 'работал плохо' }, other: 'не работал', note: (from, why) => `Вместо ${from}: ${why}` },
     dbg: { wait: (min) => `Отправить снова можно через ${min} мин`, offline: 'Нет связи с сервером администратора. Попробуйте позже', gone: 'Администратор больше не ждёт эту диагностику', full: 'У администратора закончилось место для диагностики. Сообщите ему напрямую', fail: 'Не удалось отправить. Попробуйте позже', look: 'Вот что будет отправлено. Проверьте и нажмите «Отправить» ещё раз' },
     proxyBusy: 'Не удалось запустить · порт 1080 или 8080 занят другой программой',
     synced: (t) => `Обновлено ${t}`,
@@ -121,10 +133,13 @@ const WORDS: Record<string, Words> = {
     onlyKinds: (k) => `Abonelikte yalnızca uygulamanın desteklemediği protokoller var: ${k}`,
     neighbours: ["Diğer VPN programları","Bulundu","Bağlantıyı bozabilirler: Mistgate açıkken onları kapatın"],
     throttled: "VPN üzerinden hız ilk saniyelerden sonra düşüyor",
+    pathMtu: { name: "Yol MTU’su", ok: (n) => `${n} bayt — paketler bütün geçiyor`, warn: (n) => `${n} bayt — tünelin ihtiyacından az; siteler takılabilir`, unknown: "Sunucu ping’e yanıt vermiyor — ölçülemiyor" },
     diagFail: { no_subscription: ["Henüz kontrol edilecek bir şey yok", "Önce bir abonelik ekleyin: kontrol onun sunucularını test eder"], offline: ["İnternet yok", "Bir ağa bağlanın ve kontrolü yeniden başlatın"] },
+    otherVpn: { title: 'Başka bir VPN çalışıyor', hard: (n) => `${n} tüm trafiği alıyor — kapatın, yoksa Mistgate çalışmayabilir`, soft: (n) => `${n} açık — siteler açılmazsa kapatın`, unknown: 'başka bir VPN' },
     off: 'kapalı',
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
-    notify: { lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way) => `Önceki yol yanıt vermeyi bıraktı; Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`] },
+    notify: { lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way, note) => note ? `Mistgate sizi ${way} yoluna geçirdi. ${note}.` : `Önceki yol yanıt vermeyi bıraktı; Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`] },
+    switched: { why: { no_server_answers: 'yanıt vermedi', verify_failed: 'trafik geçirmedi', server_not_found: 'adres bulunamadı', tunnel_failed: 'tünel açılmadı', session_lost: 'bağlantı koptu', degraded: 'kötü çalıştı' }, other: 'çalışmadı', note: (from, why) => `${from} yerine: ${why}` },
     dbg: { wait: (min) => `${min} dk sonra yeniden gönderebilirsiniz`, offline: 'Yöneticinizin sunucusuna bağlanılamadı. Daha sonra deneyin', gone: 'Yöneticiniz artık bu tanılama verisini beklemiyor', full: 'Yöneticinizin tanılama deposu dolu. Ona doğrudan bildirin', fail: 'Gönderilemedi. Daha sonra deneyin', look: 'Gönderilecek olan bu. Kontrol edip yeniden Gönder’e basın' },
     proxyBusy: 'Başlatılamadı · 1080 veya 8080 portu başka bir program tarafından kullanılıyor',
     synced: (t) => `Güncellendi: ${t}`,
@@ -144,10 +159,13 @@ const WORDS: Record<string, Words> = {
     onlyKinds: (k) => `订阅中只有应用不支持的协议：${k}`,
     neighbours: ["其他 VPN 程序","已发现","它们可能干扰连接：使用 Mistgate 时请关闭它们"],
     throttled: "通过 VPN 的速度在最初几秒后下降",
+    pathMtu: { name: "路径 MTU", ok: (n) => `${n} 字节 — 数据包可完整通过`, warn: (n) => `${n} 字节 — 小于隧道所需；网站可能卡住`, unknown: "服务器不响应 ping — 无法测量" },
     diagFail: { no_subscription: ["暂无可检查的内容", "请先添加订阅：检查会测试其中的服务器"], offline: ["无网络连接", "请连接网络后重新检查"] },
+    otherVpn: { title: '另一个 VPN 正在运行', hard: (n) => `${n} 正在接管全部流量——请将其关闭，否则 Mistgate 可能无法工作`, soft: (n) => `${n} 已开启——如果网站打不开，请将其关闭`, unknown: '另一个 VPN' },
     off: '已关闭',
     modes: ['仅所选', '全部', '智能'],
-    notify: { lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way) => `原线路不再响应，Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`] },
+    notify: { lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way, note) => note ? `Mistgate 已将您切换到 ${way}。${note}。` : `原线路不再响应，Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`] },
+    switched: { why: { no_server_answers: '无响应', verify_failed: '不通流量', server_not_found: '找不到地址', tunnel_failed: '隧道未建立', session_lost: '连接中断', degraded: '质量差' }, other: '无法使用', note: (from, why) => `原线路 ${from}：${why}` },
     dbg: { wait: (min) => `${min} 分钟后可再次发送`, offline: '无法连接管理员的服务器，请稍后再试', gone: '管理员已不再等待这份诊断', full: '管理员的诊断存储已满，请直接告知对方', fail: '发送失败，请稍后再试', look: '以下是将要发送的内容，请检查后再次点击发送' },
     proxyBusy: '无法启动 · 端口 1080 或 8080 已被其他程序占用',
     synced: (t) => `更新于 ${t}`,
@@ -167,10 +185,13 @@ const WORDS: Record<string, Words> = {
     onlyKinds: (k) => `در اشتراک فقط پروتکل‌هایی است که برنامه پشتیبانی نمی‌کند: ${k}`,
     neighbours: ["برنامه‌های VPN دیگر","پیدا شد","ممکن است اتصال را مختل کنند: هنگام روشن بودن Mistgate آن‌ها را ببندید"],
     throttled: "سرعت از طریق VPN پس از چند ثانیهٔ اول افت می‌کند",
+    pathMtu: { name: "MTU مسیر", ok: (n) => `${n} بایت — بسته‌ها کامل عبور می‌کنند`, warn: (n) => `${n} بایت — کمتر از نیاز تونل؛ ممکن است سایت‌ها گیر کنند`, unknown: "سرور به ping پاسخ نمی‌دهد — قابل اندازه‌گیری نیست" },
     diagFail: { no_subscription: ["هنوز چیزی برای بررسی نیست", "ابتدا یک اشتراک اضافه کنید: بررسی، سرورهای آن را می‌آزماید"], offline: ["اینترنت در دسترس نیست", "به یک شبکه وصل شوید و بررسی را دوباره اجرا کنید"] },
+    otherVpn: { title: 'یک VPN دیگر فعال است', hard: (n) => `${n} تمام ترافیک را می‌گیرد — آن را خاموش کنید، وگرنه ممکن است Mistgate کار نکند`, soft: (n) => `${n} روشن است — اگر سایت‌ها باز نمی‌شوند، آن را خاموش کنید`, unknown: 'VPN دیگر' },
     off: 'خاموش',
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],
-    notify: { lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way) => `مسیر قبلی دیگر پاسخ نمی‌داد؛ Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`] },
+    notify: { lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way, note) => note ? `Mistgate شما را به ${way} منتقل کرد. ${note}.` : `مسیر قبلی دیگر پاسخ نمی‌داد؛ Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`] },
+    switched: { why: { no_server_answers: 'پاسخ نداد', verify_failed: 'ترافیک عبور نمی‌داد', server_not_found: 'نشانی پیدا نشد', tunnel_failed: 'تونل برقرار نشد', session_lost: 'ارتباط قطع شد', degraded: 'بد کار می‌کرد' }, other: 'کار نکرد', note: (from, why) => `به‌جای ${from}: ${why}` },
     dbg: { wait: (min) => `${min} دقیقهٔ دیگر می‌توانید دوباره بفرستید`, offline: 'اتصال به سرور مدیر برقرار نشد. بعداً دوباره تلاش کنید', gone: 'مدیر دیگر منتظر این عیب‌یابی نیست', full: 'فضای عیب‌یابی مدیر پر شده است. مستقیم به او بگویید', fail: 'ارسال نشد. بعداً دوباره تلاش کنید', look: 'این چیزی است که فرستاده می‌شود. بررسی کنید و دوباره ارسال را بزنید' },
     proxyBusy: 'راه‌اندازی نشد · درگاه 1080 یا 8080 را برنامهٔ دیگری گرفته است',
     synced: (t) => `به‌روزرسانی ${t}`,
@@ -178,6 +199,9 @@ const WORDS: Record<string, Words> = {
     lists: { region: (cc) => `نشانی‌های ${cc}`, entries: (n) => `${n} مورد`, updated: (t) => `به‌روزرسانی ${t}`, failed: 'به‌روزرسانی نشد', checking: 'در حال بررسی لینک…' },
   },
 };
+
+// what a person calls the VPNs the service can name (not translated); tap, wintun and other have no name of their own
+const VPN_NAMES: Record<string, string> = { amnezia: 'AmneziaVPN', wireguard: 'WireGuard', mihomo: 'Clash/mihomo', happ: 'Happ', openvpn: 'OpenVPN', outline: 'Outline', v2ray: 'v2ray', singbox: 'sing-box', hiddify: 'Hiddify' };
 
 // built once per language: the formatters are costly and a screen asks for the words many times a render (the
 // language only changes with a reload of the page)
@@ -197,6 +221,12 @@ function build() {
     // looked up by the service's code, which is any string
     keep: w.keep as Record<string, string>,
     addErr: w.addErr as Record<string, string>,
+    // the banner's two texts for what the service found ({engine, state}); a line begins with a capital where the language has them
+    otherVpn: (found: { engine: string; state: string }) => {
+      const o = w.otherVpn, name = VPN_NAMES[found.engine] ?? o.unknown;
+      const text = (found.state === 'default_route' ? o.hard : o.soft)(name);
+      return { title: o.title, text: text.charAt(0).toLocaleUpperCase(w.locale) + text.slice(1) };
+    },
     date: (unix: number) => day.format(unix * 1000),
     time: (unix: number) => clock.format(unix * 1000),
     size: (bytes: number) => `${number.format(bytes / 2 ** 30)} ${w.gb}`,

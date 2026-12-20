@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/auto"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
@@ -38,7 +40,61 @@ type Status struct {
 	// ended: "changed" (other settings, a new attempt is made at once), "same" or "failed". ResyncUnix is when it was set.
 	Resync     string `json:"resync,omitempty"`
 	ResyncUnix int64  `json:"resync_unix,omitempty"`
+	// Switched: the last move Auto made by itself in this session, and why; the person's own connect or disconnect clears it.
+	Switched *Switched `json:"switched,omitempty"`
+	// OtherVPN: another VPN is on this PC while this session runs (looked for once, when connect begins). Only a warning:
+	// the connect goes on and the other VPN's routes are left alone.
+	OtherVPN *OtherVPN `json:"other_vpn,omitempty"`
 }
+
+// OtherVPN is what the window needs for its banner. State is "default_route" when that VPN owns the route that wins for
+// all traffic (a strong sign: Mistgate's traffic may not get out), "present" when it is only up.
+type OtherVPN struct {
+	Engine string `json:"engine"` // amnezia, happ, mihomo, wireguard, openvpn, outline, v2ray, singbox, hiddify; tap, wintun or other when unnamed
+	State  string `json:"state"`
+}
+
+// detectOtherVPN is a variable so that a test can put a finding in its place.
+var detectOtherVPN = diag.DetectOtherVPN
+
+// lookForOtherVPN looks once, cheaply, and never holds the connect up for long. The log carries the engines and the state,
+// not the adapters' names (a person's own names may be personal).
+func lookForOtherVPN() *OtherVPN {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	found, _ := detectOtherVPN(ctx)
+	if len(found.Adapters) == 0 {
+		return nil
+	}
+	result := &OtherVPN{Engine: found.Adapters[0], State: "present"}
+	for _, kind := range found.Adapters { // a named engine tells the person more than an unnamed adapter
+		if kind != "tap" && kind != "wintun" && kind != "other" {
+			result.Engine = kind
+			break
+		}
+	}
+	if found.DefaultRoute {
+		result.State = "default_route"
+	} else if result.Engine == "tap" || result.Engine == "wintun" || result.Engine == "other" {
+		// an unnamed adapter that takes no traffic (Tailscale, say, without an exit node) lives beside Mistgate: no banner
+		slog.Info("other vpn found", "engine", strings.Join(found.Adapters, ","), "state", "present_unnamed")
+		return nil
+	}
+	slog.Info("other vpn found", "engine", strings.Join(found.Adapters, ","), "state", result.State)
+	return result
+}
+
+// Switched is the path Auto left and why: the cause is one of the codes of a failed attempt (no_server_answers,
+// verify_failed, server_not_found, tunnel_failed...), session_lost (the connection died) or degraded (the path was poor).
+type Switched struct {
+	FromProtocol string `json:"from_protocol"`
+	FromServer   string `json:"from_server"`
+	Reason       string `json:"reason"`
+	Unix         int64  `json:"unix"`
+}
+
+// leftPath is the path Auto is leaving, noted until the path it goes to is up (pathUp turns it into Status.Switched).
+type leftPath struct{ id, protocol, server, reason string }
 
 type RouteState struct {
 	Effective func(settings.Settings) string
@@ -166,6 +222,7 @@ type actorState struct {
 	// nextReason is what the status says (freeze, degraded) of the connect that follows a move the session made by itself;
 	// prefer is the path that connect goes to at once.
 	nextReason, prefer string
+	left               leftPath
 	proofFreezes       int // moves made for a freeze in a row: one at most
 	samples            []auto.Sample
 	counters           []counterSample // the last window or so, to tell a stall
@@ -618,6 +675,10 @@ func (m *Manager) run() {
 					case code == "verify_failed" || code == "no_server_answers" && bad != "" && bad == request.prefer:
 						m.auto.Paths.Failure(request.net, bad, m.auto.now())
 					}
+					if isAuto(state.userServer) && code != "offline" && state.left.id == "" && request.info.ServerID != "" {
+						// the first path to fail is the one the move is made from
+						state.left = leftPath{request.info.ServerID, request.info.Protocol, request.info.Server, code}
+					}
 					// the reason is the engine's own fixed wording; any other error may name an address
 					var failed *engine.Failure
 					reason := ""
@@ -886,14 +947,17 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		m.hub.Publish("status", state.status)
 		return state.status, &CodeError{Code: "no_subscription"}
 	}
+	otherVPN := lookForOtherVPN()
 	m.setChoice(state, target)
 	m.endLive(state)
 	state.nextReason, state.prefer, state.proofFreezes, state.returned = "", "", 0, false
+	state.left, state.status.Switched = leftPath{}, nil
 	state.shortDeath = ""
 	state.bootConnect = atStart
 	state.connectAttempts, state.connectStarted = 0, time.Now()
 
 	if reconnecting {
+		state.status.OtherVPN = otherVPN
 		if state.runCancel != nil {
 			state.runCancel()
 			state.runCancel = nil
@@ -946,6 +1010,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		Server:    target.Server,
 		Protocol:  target.Protocol,
 		Purpose:   state.selection.Home.Purpose,
+		OtherVPN:  otherVPN,
 	}
 	m.hub.Publish("status", state.status)
 	m.startAttempt(state, target)
@@ -1170,6 +1235,9 @@ func (m *Manager) beginReconnect(state *actorState, hold bool) {
 	m.endLive(state)
 	if state.status.State == "connected" {
 		state.deadPath = state.status.ServerID
+		if isAuto(state.userServer) {
+			state.left = leftPath{state.status.ServerID, state.status.Protocol, state.status.Server, "session_lost"}
+		}
 	}
 	state.status.State = "reconnecting"
 	state.status.Step = ""
@@ -1223,6 +1291,7 @@ func (m *Manager) stop(state *actorState) {
 	held := m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold()
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
+	state.left = leftPath{}
 	state.generation++
 	if held {
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}

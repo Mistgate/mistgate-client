@@ -2,7 +2,7 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { PROTO, type Sub } from './live';
+import { PROTO, switchNote, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { version } from '../package.json';
 
@@ -15,7 +15,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server_id?: string; protocol?: string };
+type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -46,7 +46,7 @@ export function startNotify() {
       // the same session came back on another server or protocol: the service moved it
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const [title, body] = words().notify.backup;
-        show('n1', title, body(PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? ''));
+        show('n1', title, body(PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '', s.switched && Date.now() / 1000 - s.switched.unix < 60 ? switchNote(s.switched) : undefined)); // an older note is of an earlier move
       }
       was = s;
     } else if (s.state === 'reconnecting') {

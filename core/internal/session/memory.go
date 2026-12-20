@@ -80,8 +80,14 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
+		if l := state.left; l.id != "" && l.id != path {
+			state.status.Switched = &Switched{FromProtocol: l.protocol, FromServer: l.server, Reason: l.reason, Unix: time.Now().Unix()}
+		}
+		if state.nextReason == "upgrade" {
+			state.status.Switched = nil // a move by choice: nothing failed, and the old note is of an older path
+		}
 	}
-	state.nextReason, state.deadPath = "", ""
+	state.nextReason, state.deadPath, state.left = "", "", leftPath{}
 }
 
 // noteRTT: the first good probe of a connection that came up, by when the engine has measured the path's round trip.

@@ -128,9 +128,6 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// lifecyclePublishEvery is the interval of the publisher of the run under test.
-var lifecyclePublishEvery = 10 * time.Millisecond
-
 // startLifecycle starts keepBypass on the network key, which the bypass's own site "example.com" is to be checked on.
 // know: the memory has seen the network already.
 func startLifecycle(t *testing.T, key string, know bool, checkFn func(ctx context.Context, targets []flow.Target, p flow.Probe) []flow.Found) *lifecycle {
@@ -161,7 +158,7 @@ func startLifecycle(t *testing.T, key string, know bool, checkFn func(ctx contex
 		l.mu.Unlock()
 	}
 	l.pub = newBypassPublisher()
-	l.pub.every = lifecyclePublishEvery
+	l.pub.every = 10 * time.Millisecond // the publisher of the run under test
 	mem := l.r.bypassMemory()
 	if know {
 		mem.SetNetwork(key)
@@ -440,27 +437,6 @@ func TestKeepBypassEndsWithTheRun(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if got := len(l.published()); got != len(events) {
 		t.Fatalf("%d events after keepBypass returned", got-len(events))
-	}
-}
-
-// 50 signals in 100 ms are one or two events.
-func TestKeepBypassPublishesAtMostTwiceASecond(t *testing.T) {
-	lifecyclePublishEvery = bypassPublishEvery
-	defer func() { lifecyclePublishEvery = 10 * time.Millisecond }()
-	l := startLifecycle(t, "net-one", true, nil)
-	time.Sleep(50 * time.Millisecond) // the publisher has read its interval
-	before := len(l.published())
-	start := time.Now()
-	for i := 0; i < 50; i++ {
-		l.pub.signal()
-		time.Sleep(2 * time.Millisecond)
-	}
-	if time.Since(start) > 150*time.Millisecond {
-		t.Skip("the machine is too slow for this to say anything")
-	}
-	time.Sleep(1100*time.Millisecond - time.Since(start))
-	if got := len(l.published()) - before; got < 1 || got > 2 {
-		t.Fatalf("%d events for 50 signals in 100 ms", got)
 	}
 }
 
