@@ -83,8 +83,20 @@ func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	if answer := chain.exchange(context.Background(), query); gradeAnswer(answer) != dnsGood {
 		t.Fatalf("answer = %v", answer)
 	}
-	if failing.calls.Load() != 1 || truncated.calls.Load() != 1 || stub.calls.Load() != 1 || doh.calls.Load() != 1 {
-		t.Fatal("not every step was asked in order")
+	// the race returns on the good answer; the others are counted as their goroutines run
+	settled := func(want func() bool) bool {
+		for range 100 {
+			if want() {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	if !settled(func() bool {
+		return failing.calls.Load() == 1 && truncated.calls.Load() == 1 && stub.calls.Load() == 1 && doh.calls.Load() == 1
+	}) {
+		t.Fatal("not every sticky step was asked")
 	}
 	// a sticky step that answered is asked first now
 	_ = chain.exchange(context.Background(), query)
@@ -94,7 +106,7 @@ func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	// and only for a while
 	chain.until = time.Now().Add(-time.Second)
 	_ = chain.exchange(context.Background(), query)
-	if failing.calls.Load() != 2 {
+	if !settled(func() bool { return failing.calls.Load() == 2 }) {
 		t.Fatalf("after the stick: %d", failing.calls.Load())
 	}
 	// a step past the sticky ones does not stick
@@ -102,6 +114,20 @@ func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	_ = chain.exchange(context.Background(), query)
 	if !chain.until.IsZero() {
 		t.Fatal("a plain UDP step stuck")
+	}
+
+	// a sticky step that hangs (DoH cut by the network) does not hold the others' answer
+	hang := &fakeStep{answer: func([]byte) []byte { time.Sleep(time.Hour); return nil }}
+	raced := &dnsChain{steps: []dnsStep{hang, doh}, sticky: 2}
+	done := make(chan []byte, 1)
+	go func() { done <- raced.exchange(context.Background(), query) }()
+	select {
+	case answer := <-done:
+		if gradeAnswer(answer) != dnsGood || raced.first != 1 {
+			t.Fatalf("raced = %v, stuck to %d", answer, raced.first)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a hanging sticky step held the answer")
 	}
 
 	// nothing good: the best seen comes back, a stub over NXDOMAIN (a local name the physical resolver knows)
