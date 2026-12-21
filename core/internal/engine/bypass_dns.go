@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 )
 
-// dnsChainStick is how long the DoH step that gave the last real answer is asked first.
+// dnsChainStick is how long the sticky step that gave the last real answer is asked alone first.
 var dnsChainStick = 10 * time.Minute
 
 // dnsChainSlots bounds the questions the chain works on at once; one past it gets SERVFAIL at once.
@@ -51,8 +52,9 @@ func gradeAnswer(answer []byte) int {
 	return dnsNone
 }
 
-// dnsChain is where the questions of a run with no tunnel go: the steps in order until a good answer (gradeAnswer).
-// The first sticky steps (DoH: a path cannot forge them) are asked first for dnsChainStick once one answered.
+// dnsChain is where the questions of a run with no tunnel go, until a good answer (gradeAnswer): the first sticky steps
+// (DoH and DNS over TCP, which paths have not been seen to forge) at once, then the rest in order. The sticky step that
+// answered is asked alone first for dnsChainStick.
 type dnsChain struct {
 	steps  []dnsStep
 	sticky int
@@ -88,21 +90,25 @@ func dnsCallKey(query []byte) string {
 	return string(key)
 }
 
-// newDNSChain is the built-in order: DoH by address (no name to cut by), plain UDP to public resolvers (a path may
-// forge it), the physical interface's own resolvers.
+// newDNSChain is the built-in order: DoH by address (no name to cut by), DNS over TCP to public resolvers (paths that
+// forge UDP answers have been seen to leave TCP alone), plain UDP to them (a path may forge it), the physical
+// interface's own resolvers.
 // ponytail: no DoH by name through a bypass strategy yet, and the order is not the set's; both come with the set (step 9).
 func newDNSChain(ctx context.Context) *dnsChain {
 	var steps []dnsStep
-	for _, raw := range []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"} {
+	for _, raw := range []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query", "https://9.9.9.9/dns-query"} {
 		if d := newDoH(ctx, raw, nil, directOutbound{}, netip.Addr{}); d != nil {
 			steps = append(steps, dohStep{d})
 		}
 	}
+	public := func() []netip.Addr {
+		return []netip.Addr{netip.MustParseAddr("9.9.9.9"), netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
+	}
+	steps = append(steps, directStep{servers: public, via: askTCP})
 	sticky := len(steps)
-	public := []netip.Addr{netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}
 	steps = append(steps,
-		udpStep{servers: func() []netip.Addr { return public }},
-		udpStep{servers: netcfg.PhysicalDNS4},
+		directStep{servers: public, via: askUDP},
+		directStep{servers: netcfg.PhysicalDNS4, via: askUDP},
 	)
 	return &dnsChain{steps: steps, sticky: sticky, slots: make(chan struct{}, dnsChainSlots)}
 }
@@ -143,7 +149,9 @@ func (c *dnsChain) exchange(ctx context.Context, query []byte) []byte {
 	return bytes.Clone(call.answer)
 }
 
-// lookup runs the chain for one question.
+// lookup runs the chain for one question: the step that answered last (while it sticks), then the sticky steps all at
+// once (a network that cuts DoH by address must not cost each question every DoH wait before TCP), then the rest in
+// order.
 func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 	if c.slots != nil {
 		select {
@@ -154,31 +162,70 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 		}
 	}
 	c.mu.Lock()
-	start := 0
+	first := -1
 	if time.Now().Before(c.until) {
-		start = c.first
+		first = c.first
 	}
 	c.mu.Unlock()
 	var best []byte
 	grade := dnsNone
-	for i := range c.steps {
-		step := (start + i) % len(c.steps)
-		answer := c.steps[step].ask(ctx, query)
-		if g := gradeAnswer(answer); g == dnsGood {
-			if step < c.sticky {
-				c.mu.Lock()
-				c.first, c.until = step, time.Now().Add(dnsChainStick)
-				c.mu.Unlock()
-			}
-			return answer
-		} else if g > grade {
+	keep := func(answer []byte) bool {
+		g := gradeAnswer(answer)
+		if g > grade {
 			best, grade = answer, g
 		}
-		if ctx.Err() != nil {
-			break
+		return g == dnsGood
+	}
+	if first >= 0 && keep(c.steps[first].ask(ctx, query)) {
+		c.stick(first)
+		return best
+	}
+	if answer, step := c.race(ctx, query, first); keep(answer) {
+		c.stick(step)
+		return best
+	}
+	for step := c.sticky; step < len(c.steps) && ctx.Err() == nil; step++ {
+		if keep(c.steps[step].ask(ctx, query)) {
+			return best
 		}
 	}
 	return best
+}
+
+func (c *dnsChain) stick(step int) {
+	c.mu.Lock()
+	c.first, c.until = step, time.Now().Add(dnsChainStick)
+	c.mu.Unlock()
+}
+
+// race asks the sticky steps but skip at once: the first good answer and its step, else the best after all of them.
+func (c *dnsChain) race(ctx context.Context, query []byte, skip int) ([]byte, int) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type reply struct {
+		step   int
+		answer []byte
+	}
+	replies := make(chan reply, c.sticky)
+	asked := 0
+	for step := range c.sticky {
+		if step == skip {
+			continue
+		}
+		asked++
+		go func() { replies <- reply{step, c.steps[step].ask(ctx, query)} }()
+	}
+	var best []byte
+	grade, from := dnsNone, -1
+	for range asked {
+		r := <-replies
+		if g := gradeAnswer(r.answer); g == dnsGood {
+			return r.answer, r.step
+		} else if g > grade {
+			best, grade, from = r.answer, g, r.step
+		}
+	}
+	return best, from
 }
 
 func (c *dnsChain) close() {
@@ -207,35 +254,97 @@ func (d dohStep) ask(ctx context.Context, query []byte) []byte {
 	return answer
 }
 
-// udpStep sends the question to every server at once. A good answer or NXDOMAIN is taken at once (one dead server must
-// not cost every name its wait); else the best one after all have answered or the wait is over.
-type udpStep struct{ servers func() []netip.Addr }
+// directStep sends the question to every server at once, over UDP or TCP (via). A good answer is taken at once, and so
+// is NXDOMAIN (one dead server must not cost every name its wait), except from an address a path is known to redirect;
+// else the best one after all have answered or the wait is over.
+type directStep struct {
+	servers func() []netip.Addr
+	via     func(ctx context.Context, server netip.AddrPort, query []byte) []byte
+}
 
-func (s udpStep) ask(ctx context.Context, query []byte) []byte {
+// redirected are public resolvers whose plain UDP some networks (Russia's, to the national resolver) send elsewhere on
+// the way: the answer comes from their address, fast, and is NXDOMAIN for names that are blocked.
+var redirected = []netip.Addr{
+	netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("8.8.4.4"),
+	netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("1.0.0.1"),
+}
+
+// gradeFrom is gradeAnswer that knows who answered. NXDOMAIN from a redirected address says nothing when it carries AA
+// (a recursive public resolver is not the authority for youtube.com: such an answer is forged), and is held back
+// otherwise (wait reports it), so that another server's addresses can still win.
+func gradeFrom(server netip.Addr, answer []byte) (grade int, wait bool) {
+	grade = gradeAnswer(answer)
+	if grade != dnsNoName || !slices.Contains(redirected, server) {
+		return grade, false
+	}
+	if answer[2]&0x04 != 0 { // AA
+		return dnsNone, false
+	}
+	return grade, true
+}
+
+func (s directStep) ask(ctx context.Context, query []byte) []byte {
 	servers := s.servers()
 	if len(servers) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, dnsDirectWait)
 	defer cancel()
-	answers := make(chan []byte, len(servers))
+	type reply struct {
+		server netip.Addr
+		answer []byte
+	}
+	answers := make(chan reply, len(servers))
 	for _, server := range servers {
 		go func() {
-			answers <- askUDP(ctx, netip.AddrPortFrom(server, 53), query)
+			answers <- reply{server, s.via(ctx, netip.AddrPortFrom(server, 53), query)}
 		}()
 	}
 	var best []byte
 	grade := dnsNone
 	for range servers {
-		answer := <-answers
-		switch g := gradeAnswer(answer); {
-		case g == dnsGood || g == dnsNoName:
-			return answer
+		r := <-answers
+		switch g, wait := gradeFrom(r.server, r.answer); {
+		case g == dnsGood || g == dnsNoName && !wait:
+			return r.answer
 		case g > grade:
-			best, grade = answer, g
+			best, grade = r.answer, g
 		}
 	}
 	return best
+}
+
+// answers says whether answer is the reply to query: its id, the response flag, and the question itself.
+func answers(query, answer []byte) bool {
+	if len(answer) < 12 || answer[0] != query[0] || answer[1] != query[1] || answer[2]&0x80 == 0 {
+		return false
+	}
+	_, end, ok := dnsQuestion(query)
+	return !ok || len(answer) >= end && bytes.Equal(answer[12:end], query[12:end])
+}
+
+// askTCP asks one resolver over TCP (RFC 1035 4.2.2) through the physical interface.
+func askTCP(ctx context.Context, server netip.AddrPort, query []byte) []byte {
+	conn, err := directOutbound{}.DialTCP(ctx, server)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	message := binary.BigEndian.AppendUint16(make([]byte, 0, 2+len(query)), uint16(len(query)))
+	if _, err := conn.Write(append(message, query...)); err != nil {
+		return nil
+	}
+	var size [2]byte
+	if _, err := io.ReadFull(conn, size[:]); err != nil {
+		return nil
+	}
+	answer := make([]byte, binary.BigEndian.Uint16(size[:]))
+	if _, err := io.ReadFull(conn, answer); err != nil || !answers(query, answer) {
+		return nil
+	}
+	return answer
 }
 
 // askUDP asks one resolver over the physical interface; an answer counts only with the question's id and question.
@@ -250,7 +359,6 @@ func askUDP(ctx context.Context, server netip.AddrPort, query []byte) []byte {
 	if _, err := conn.WriteTo(query, net.UDPAddrFromAddrPort(server)); err != nil {
 		return nil
 	}
-	_, end, questionOK := dnsQuestion(query)
 	buf := make([]byte, 65535)
 	for {
 		n, from, err := conn.ReadFrom(buf)
@@ -259,10 +367,7 @@ func askUDP(ctx context.Context, server netip.AddrPort, query []byte) []byte {
 		}
 		answer := buf[:n]
 		source, ok := from.(*net.UDPAddr)
-		if !ok || source.AddrPort().Addr().Unmap() != server.Addr() || n < 12 || answer[0] != query[0] || answer[1] != query[1] || answer[2]&0x80 == 0 {
-			continue
-		}
-		if questionOK && (n < end || !bytes.Equal(answer[12:end], query[12:end])) {
+		if !ok || source.AddrPort().Addr().Unmap() != server.Addr() || !answers(query, answer) {
 			continue
 		}
 		return append([]byte(nil), answer...)
@@ -311,7 +416,7 @@ func (o noTunnelOutbound) serveTCP(ctx context.Context, conn net.Conn) {
 		if _, err := io.ReadFull(conn, query); err != nil {
 			return
 		}
-		askCtx, cancel := context.WithTimeout(ctx, 4*dnsDirectWait+2*dohWait)
+		askCtx, cancel := context.WithTimeout(ctx, 5*dnsDirectWait+3*dohWait)
 		answer := o.chain.answer(askCtx, query)
 		cancel()
 		if answer == nil || len(answer) > 65535 {
