@@ -40,8 +40,10 @@ type Result struct {
 	Servers []Server `json:"servers"`
 	// For the block report only, never sent to the window: the VPN was up when the check began, and the one server (a
 	// path id) that was answered from the live tunnel instead of being tried outside it.
-	VPN  bool   `json:"-"`
-	Live string `json:"-"`
+	VPN bool `json:"-"`
+	// FirewallDown: the VPN is up, but its firewall rules could not be set: DNS may leak past the tunnel.
+	FirewallDown bool   `json:"firewall_down,omitempty"`
+	Live         string `json:"-"`
 	// Route: blocking by address on the way out. Hop is the first silent hop when blocked, the path length when ok.
 	Route struct {
 		Verdict string `json:"verdict"`
@@ -287,6 +289,9 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	result.Network.Kind = physical.Kind
 	if result.VPN = r.config.Tunnel != nil && r.config.Tunnel(); result.VPN && LiveAWG != nil {
 		result.Live, _, _ = LiveAWG()
+	}
+	if result.FirewallDown = result.VPN && FirewallDown != nil && FirewallDown(); result.FirewallDown {
+		r.log("firewall", "down")
 	}
 	result.Neighbours = neighbours(scanLocal())
 	r.log("neighbours", fmt.Sprintf("found=%d", len(result.Neighbours)))
@@ -547,6 +552,9 @@ func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo
 // ever handshakes that profile, nor another one with the same key (a subscription may hold two entries of one key): it is
 // answered with the live number. Hysteria2 has no such rule: every connection is its own.
 var LiveAWG func() (id, key string, rtt time.Duration)
+
+// FirewallDown says the live run's firewall rules (the kill switch and the DNS rules) failed to be set; the engine sets it.
+var FirewallDown func() bool
 
 // LiveGuard says whether p must not be handshaken now (it is the AmneziaWG profile in use, or has its key), with the live
 // round trip to answer in its place.

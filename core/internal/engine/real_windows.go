@@ -28,6 +28,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/netcfg"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/stun"
 	ttclient "github.com/mistgate/mistgate-client/core/internal/trusttunnel"
@@ -92,7 +93,10 @@ type realRun struct {
 	profile profile.Profile // what the tunnel was built from, as the subscriptions gave it (Stale compares it)
 	luid    uint64
 	dns     []netip.Addr
-	bypass  bool // the run of the bypass: no server, nothing to probe
+	// firewallDown: the last time the rules were set, it failed; the run may go on without them (a reapply that failed,
+	// a console run), and then nothing keeps Windows from asking other adapters' DNS servers.
+	firewallDown bool
+	bypass       bool // the run of the bypass: no server, nothing to probe
 
 	lastRX      uint64
 	lastTX      uint64
@@ -137,6 +141,11 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 			return run.awgID, run.awgKey, run.rtt
 		}
 		return "", "", 0
+	}
+	diag.FirewallDown = func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.current != nil && r.current.firewallDown
 	}
 	if gateways, err := ipv4GatewayInterfaces(); err == nil {
 		r.gatewayInterfaces = gateways
@@ -1516,7 +1525,11 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 		run.luid = luid
 		run.dns = append([]netip.Addr(nil), dns...)
 	}
-	return firewall.EnableFirewall(luid, doNotRestrict, allowLAN, dns)
+	err := firewall.EnableFirewall(luid, doNotRestrict, allowLAN, dns)
+	if run != nil {
+		run.firewallDown = err != nil
+	}
+	return err
 }
 
 func (r *Real) settings() settings.Settings {
@@ -1659,9 +1672,18 @@ func (r *Real) resolveServer(ctx context.Context, run *realRun, host string, hol
 	if err != nil {
 		address, err = resolveServer(ctx, host)
 	}
+	if err != nil && hasDefaultRoute() {
+		// The resolvers failed, said no such name, or answered with a stub: ask the public ones by DoH and TCP/53,
+		// then use the address that worked last. Not tried with no route: nothing could connect anyway.
+		var found []netip.Addr
+		if found, err = safe.Fallback(ctx, host, notStub); err == nil {
+			address = firstAddr(found)
+		}
+	}
 	if err != nil {
 		return netip.Addr{}, err
 	}
+	safe.Remember(host, address)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != run {
@@ -1878,16 +1900,23 @@ func resolveServerVia(ctx context.Context, resolver *net.Resolver, host string) 
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	addresses, err := resolver.LookupNetIP(lookupCtx, "ip", host)
-	if err != nil || len(addresses) == 0 {
+	// a stub answer (0.0.0.0, loopback, private space) is a block, not a server: it counts as no answer
+	if addresses = safe.Keep(addresses, notStub); err != nil || len(addresses) == 0 {
 		return netip.Addr{}, errors.New("server lookup failed")
 	}
+	return firstAddr(addresses), nil
+}
+
+func notStub(address netip.Addr) bool { return !stubAddr(address) }
+
+// firstAddr is the first IPv4 of the list, else the first address.
+func firstAddr(addresses []netip.Addr) netip.Addr {
 	for _, address := range addresses {
-		address = address.Unmap()
 		if address.Is4() {
-			return address, nil
+			return address
 		}
 	}
-	return addresses[0].Unmap(), nil
+	return addresses[0]
 }
 
 func hasDefaultRoute() bool {
