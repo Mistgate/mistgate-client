@@ -369,6 +369,15 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		},
 	}
 	manager := session.NewManager(eng, settingsStore.Get, routeState)
+	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
+		lastSub := target.Sub
+		if lastSub == "" {
+			lastSub = settingsStore.Get().LastSub
+		}
+		if sub := subscriptionOf(store.List(), target.Server, lastSub); sub != "" {
+			store.RefreshBeforeConnect(ctx, sub)
+		}
+	}
 	defer manager.Close()
 	// a sync says it leaves outside the tunnel only with the VPN off: connecting, a held network and a tunnel that is up
 	// or coming back all send it through the tunnel or not at all

@@ -33,6 +33,8 @@ const (
 	maxBodyBytes               = 4 << 20
 	maxPublicSubscriptionBytes = ipcsize.MaxLineBytes / 4
 	defaultIntervalHours       = 12
+	preConnectWait             = 3 * time.Second
+	preConnectFresh            = 5 * time.Minute
 )
 
 type Subscription struct {
@@ -155,6 +157,8 @@ type Store struct {
 	ASNSeen func(sub string)
 	// IPv6 says that this device reaches IPv6 outside the tunnel. nil: it is taken to (no row is marked needs_ipv6).
 	IPv6 func() bool
+
+	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under opMu
 
 	reportMu sync.Mutex // after mu, never before it
 	reports  map[string]*reportState
@@ -552,6 +556,37 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 		}
 	}
 	return profiles, nil
+}
+
+// RefreshBeforeConnect is the quick refresh as a person connects, so the connect uses what the panel gives now. It
+// waits at most preConnectWait (a blocked panel must not hold the connect) and asks nothing when the subscription was
+// refreshed or asked within preConnectFresh (the panel limits how often a link is fetched), when the panel stopped it,
+// or when another refresh of the store runs now.
+func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
+	if !s.opMu.TryLock() {
+		return
+	}
+	defer s.opMu.Unlock()
+	now := s.now().Unix()
+	fresh := int64(preConnectFresh / time.Second)
+	s.mu.RLock()
+	ask := false
+	for _, sub := range s.state.Subscriptions {
+		if sub.ID == id {
+			ask = sub.Kind == "url" && !sub.Halt && now-sub.UpdatedUnix >= fresh
+		}
+	}
+	s.mu.RUnlock()
+	if !ask || now-s.triedBeforeConnect[id] < fresh {
+		return
+	}
+	if s.triedBeforeConnect == nil {
+		s.triedBeforeConnect = make(map[string]int64)
+	}
+	s.triedBeforeConnect[id] = now
+	ctx, cancel := context.WithTimeout(ctx, preConnectWait)
+	defer cancel()
+	_, _ = s.refresh(ctx, id)
 }
 
 func (s *Store) Run(ctx context.Context) {
