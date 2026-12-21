@@ -1005,6 +1005,10 @@ port, `limited` when their ports differ, and `unknown` when fewer than two answe
 or `unknown`; `checked` counts names compared with a trusted DoH answer and a local DNS response, and `replaced`
 counts names where DoH returns addresses but local DNS gives NXDOMAIN, no A answer, a listed bogon, or the same
 single address as another name. Ordinary address differences such as CDN answers do not count as replacement.
+`firewall_down` is `true` only when the VPN is up and its firewall rules (the kill switch and the DNS rules) could not be
+set the last time they were applied: Windows may then ask other adapters' DNS servers past the tunnel. It is absent
+otherwise.
+
 `foreign.verdict` is `ok` when at most one TLS check fails, `cut` when at least two
 fail and one opens, and `unknown` when none opens. If none of the foreign TLS checks opens, `udp` and `dns` are also
 reported as `unknown`.
