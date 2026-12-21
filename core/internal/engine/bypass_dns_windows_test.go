@@ -361,3 +361,62 @@ func TestBypassProbeResolvesThroughTheChain(t *testing.T) {
 		t.Fatalf("Resolve with no answer = %v, %v", addrs, err)
 	}
 }
+
+// Some networks send plain UDP to 8.8.8.8 or 1.1.1.1 to the national resolver, which answers NXDOMAIN for blocked names
+// first and fast: a slower server's addresses still win, and a NXDOMAIN every server gives stays NXDOMAIN.
+func TestDirectStepForgedNXDOMAIN(t *testing.T) {
+	query := dnsQuery(t, 1, "youtube.com", dnsmessage.TypeA, dnsmessage.ClassINET)
+	real := dnsAnswerA(t, query, "142.250.74.46")
+	noName := withRcode(real, 3, false)
+	noName[7] = 0 // no answer records
+	forged := append([]byte(nil), noName...)
+	forged[2] |= 0x04 // AA, as the redirector sets it
+	at := func(answers map[string][]byte, slow string) directStep {
+		var servers []netip.Addr
+		for s := range answers {
+			servers = append(servers, netip.MustParseAddr(s))
+		}
+		return directStep{
+			servers: func() []netip.Addr { return servers },
+			via: func(ctx context.Context, server netip.AddrPort, _ []byte) []byte {
+				if server.Addr().String() == slow {
+					time.Sleep(50 * time.Millisecond)
+				}
+				return answers[server.Addr().String()]
+			},
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		answers map[string][]byte
+		slow    string
+		want    int
+	}{
+		{"forged with AA, real later", map[string][]byte{"1.1.1.1": forged, "8.8.8.8": forged, "9.9.9.9": real}, "9.9.9.9", dnsGood},
+		{"redirected without AA, real later", map[string][]byte{"8.8.8.8": noName, "9.9.9.9": real}, "9.9.9.9", dnsGood},
+		{"no such name anywhere", map[string][]byte{"1.1.1.1": noName, "9.9.9.9": noName}, "9.9.9.9", dnsNoName},
+		{"only the redirected ones, without AA", map[string][]byte{"1.1.1.1": noName, "8.8.8.8": nil}, "8.8.8.8", dnsNoName},
+		{"only forged answers", map[string][]byte{"1.1.1.1": forged, "8.8.8.8": forged}, "", dnsNone},
+	} {
+		if got := gradeAnswer(at(c.answers, c.slow).ask(context.Background(), query)); got != c.want {
+			t.Errorf("%s: grade %d, want %d", c.name, got, c.want)
+		}
+	}
+	// NXDOMAIN from a server no path redirects is taken at once, without the wait for the rest
+	start := time.Now()
+	step := directStep{
+		servers: func() []netip.Addr {
+			return []netip.Addr{netip.MustParseAddr("9.9.9.9"), netip.MustParseAddr("192.0.2.1")}
+		},
+		via: func(ctx context.Context, server netip.AddrPort, _ []byte) []byte {
+			if server.Addr().String() == "9.9.9.9" {
+				return noName
+			}
+			<-ctx.Done()
+			return nil
+		},
+	}
+	if got := gradeAnswer(step.ask(context.Background(), query)); got != dnsNoName || time.Since(start) > time.Second {
+		t.Errorf("grade %d after %s", got, time.Since(start))
+	}
+}
