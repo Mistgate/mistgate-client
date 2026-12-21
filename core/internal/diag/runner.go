@@ -38,12 +38,13 @@ type Result struct {
 		Kind string `json:"kind"`
 	} `json:"network"`
 	Servers []Server `json:"servers"`
-	// For the block report only, never sent to the window: the VPN was up when the check began, and the one server (a
-	// path id) that was answered from the live tunnel instead of being tried outside it.
-	VPN bool `json:"-"`
+	// VPN: the VPN was up when the check began (the window says DNS spoofing does not touch it then).
+	VPN bool `json:"vpn,omitempty"`
 	// FirewallDown: the VPN is up, but its firewall rules could not be set: DNS may leak past the tunnel.
-	FirewallDown bool   `json:"firewall_down,omitempty"`
-	Live         string `json:"-"`
+	FirewallDown bool `json:"firewall_down,omitempty"`
+	// Live: for the block report only, never sent to the window: the one server (a path id) that was answered from the
+	// live tunnel instead of being tried outside it.
+	Live string `json:"-"`
 	// Route: blocking by address on the way out. Hop is the first silent hop when blocked, the path length when ok.
 	Route struct {
 		Verdict string `json:"verdict"`
@@ -60,6 +61,9 @@ type Result struct {
 		Verdict  string `json:"verdict"`
 		Checked  int    `json:"checked"`
 		Replaced int    `json:"replaced"`
+		// Spoofed: plain UDP to 8.8.8.8 / 1.1.1.1 gives a forged NXDOMAIN where DoH gives an address (absent when not).
+		Spoofed        bool       `json:"spoofed,omitempty"`
+		SpoofedDomains []DNSSpoof `json:"spoofed_domains,omitempty"`
 	} `json:"dns"`
 	Foreign struct {
 		Verdict string `json:"verdict"`
@@ -130,7 +134,7 @@ func NewRunner(config Config, publish func(State)) *Runner {
 		config.STUNServers = []string{"stun.l.google.com:19302", "stun.cloudflare.com:3478"}
 	}
 	if config.DNSNames == nil {
-		config.DNSNames = []string{"www.facebook.com", "www.instagram.com", "x.com", "www.linkedin.com", "discord.com", "www.youtube.com", "rutracker.org", "www.bbc.com"}
+		config.DNSNames = []string{"www.facebook.com", "www.instagram.com", "x.com", "www.linkedin.com", "discord.com", "www.youtube.com", "rutracker.org", "www.bbc.com", "youtube.com", "whatsapp.com", "web.whatsapp.com"}
 	}
 	if config.DoHResolvers == nil {
 		config.DoHResolvers = []string{"https://dns.google/dns-query", "https://cloudflare-dns.com/dns-query", "https://dns.quad9.net/dns-query"}
@@ -333,11 +337,14 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 		local, doh := checkDNS(ctx, physical, r.config)
 		result.DNS.Checked, result.DNS.Replaced = dnsReplacementCounts(local, doh)
 		result.DNS.Verdict = dnsVerdict(local, doh, result.DNS.Checked, result.DNS.Replaced)
+		if result.DNS.SpoofedDomains = checkDNSSpoof(ctx, physical, r.config, doh); len(result.DNS.SpoofedDomains) > 0 {
+			result.DNS.Spoofed = true
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r.log("dns", fmt.Sprintf("verdict=%s checked=%d replaced=%d", result.DNS.Verdict, result.DNS.Checked, result.DNS.Replaced))
+	r.log("dns", fmt.Sprintf("verdict=%s checked=%d replaced=%d spoofed=%d", result.DNS.Verdict, result.DNS.Checked, result.DNS.Replaced, len(result.DNS.SpoofedDomains)))
 	r.advance(4, 80)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -373,7 +380,7 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	result.UDP.Verdict = udpVerdict(len(stunPorts) > 0, anyServerOK, result.Foreign.Open > 0, anyHostAlive)
 	if result.Foreign.Open == 0 {
 		result.UDP.Verdict = "unknown"
-		result.DNS.Verdict = "unknown"
+		result.DNS.Verdict, result.DNS.Spoofed, result.DNS.SpoofedDomains = "unknown", false, nil
 	}
 	r.log("foreign", fmt.Sprintf("verdict=%s total=%d open=%d", result.Foreign.Verdict, result.Foreign.Total, result.Foreign.Open))
 	result.AtUnix = time.Now().Unix()
