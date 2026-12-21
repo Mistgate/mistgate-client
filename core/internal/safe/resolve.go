@@ -28,7 +28,7 @@ import (
 // ponytail: serial, each try bounded by fallbackWait; upgrade = race them if a dead network costs too much.
 var (
 	fallbackServers = []netip.Addr{netip.MustParseAddr("9.9.9.9"), netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
-	fallbackWait    = 2 * time.Second
+	fallbackWait    = 3 * time.Second
 
 	// dohLookup and tcpLookup ask one server; variables for the test.
 	dohLookup = dohAsk
@@ -40,21 +40,30 @@ var (
 	}
 )
 
-// Fallback asks the public resolvers by DoH and then by TCP/53. When none gives an address that usable accepts, it
-// returns the address remembered for the name, if usable accepts that.
+// Fallback asks the public resolvers by DoH and by TCP/53, all at once (a network may cut either), and takes the first
+// answer with an address that usable accepts. When none gives one, it returns the address remembered for the name, if
+// usable accepts that.
 func Fallback(ctx context.Context, host string, usable func(netip.Addr) bool) ([]netip.Addr, error) {
-	for _, lookup := range []func(context.Context, netip.Addr, string) ([]netip.Addr, error){dohLookup, tcpLookup} {
+	ctx, cancel := context.WithTimeout(ctx, fallbackWait)
+	defer cancel()
+	lookups := []func(context.Context, netip.Addr, string) ([]netip.Addr, error){dohLookup, tcpLookup}
+	answers := make(chan []netip.Addr, len(lookups)*len(fallbackServers))
+	for _, lookup := range lookups {
 		for _, server := range fallbackServers {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			attempt, cancel := context.WithTimeout(ctx, fallbackWait)
-			found, err := lookup(attempt, server, host)
-			cancel()
-			if found = Keep(found, usable); err == nil && len(found) != 0 {
-				slog.Info("dns fallback answered")
-				return found, nil
-			}
+			go func() {
+				defer Recover("dns fallback")
+				found, err := lookup(ctx, server, host)
+				if err != nil {
+					found = nil
+				}
+				answers <- Keep(found, usable)
+			}()
+		}
+	}
+	for range cap(answers) {
+		if found := <-answers; len(found) != 0 {
+			slog.Info("dns fallback answered")
+			return found, nil
 		}
 	}
 	if ip, ok := remembered(host); ok && usable(ip) {

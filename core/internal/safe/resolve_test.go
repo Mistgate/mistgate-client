@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -101,19 +100,23 @@ func TestFallbackSkipsWhatUsableRefuses(t *testing.T) {
 	}
 }
 
-func TestFallbackAsksDoHBeforeTCPInOrder(t *testing.T) {
-	var asked []string
-	record := func(way string) askFunc {
-		return func(_ context.Context, server netip.Addr, _ string) ([]netip.Addr, error) {
-			asked = append(asked, way+" "+server.String())
-			return nil, errors.New("no answer")
-		}
+// A network that cuts DoH by address (seen live: port 443 of the public resolvers times out) must not hold up TCP/53.
+func TestFallbackTCPAnswersWhileDoHHangs(t *testing.T) {
+	hang := func(ctx context.Context, _ netip.Addr, _ string) ([]netip.Addr, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
-	fallbacks(t, record("doh"), record("tcp"))
-	_, _ = Fallback(context.Background(), "node.invalid", func(netip.Addr) bool { return true })
-	want := "doh 9.9.9.9,doh 1.1.1.1,doh 8.8.8.8,tcp 9.9.9.9,tcp 1.1.1.1,tcp 8.8.8.8"
-	if got := strings.Join(asked, ","); got != want {
-		t.Fatalf("asked %s, want %s", got, want)
+	tcp := func(_ context.Context, server netip.Addr, _ string) ([]netip.Addr, error) {
+		if server.String() == "1.1.1.1" {
+			return []netip.Addr{netip.MustParseAddr("203.0.113.9")}, nil
+		}
+		return nil, errors.New("no answer")
+	}
+	fallbacks(t, hang, tcp)
+	start := time.Now()
+	got, err := Fallback(context.Background(), "node.invalid", func(netip.Addr) bool { return true })
+	if err != nil || len(got) != 1 || got[0] != netip.MustParseAddr("203.0.113.9") || time.Since(start) > time.Second {
+		t.Fatalf("%v %v after %s", got, err, time.Since(start))
 	}
 }
 
