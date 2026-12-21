@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/tls"
 	"fmt"
 	"net"
@@ -293,5 +294,24 @@ func TestDNSMemoryRemembersAAAAForSelectedRouting(t *testing.T) {
 	memory.remember(dnsAnswer(t, "vpn.example", []dnsRecord{{owner: "vpn.example.", address: mapped, ttl: 300}}))
 	if got := memory.lookup(netip.MustParseAddr("192.0.2.9")); got != "vpn.example" {
 		t.Fatalf("mapped AAAA name = %q", got)
+	}
+}
+
+func TestBypassTLSPorts(t *testing.T) {
+	for _, port := range []uint16{443, 2053, 2083, 2087, 2096, 8443} {
+		if !bypassTLSPort(port) {
+			t.Errorf("port %d missing", port)
+		}
+		hello := captureClientHello(t, "voice.discord.media")
+		client, server := net.Pipe()
+		go func() { defer client.Close(); _, _ = client.Write(hello) }()
+		name, got := sniffTCPName(server, port)
+		server.Close()
+		if name != "voice.discord.media" || !bytes.Equal(got, hello) {
+			t.Errorf("port %d: name %q, %d bytes", port, name, len(got))
+		}
+	}
+	if bypassTLSPort(8444) {
+		t.Fatal("unexpected port")
 	}
 }

@@ -691,7 +691,7 @@ uses an HTTP `Host` header or TLS ClientHello SNI, then replays the bytes to the
 and QUIC use names learned from A answers to UDP DNS responses passing through the forwarder; names are retained
 for the answer TTL clamped to 60 seconds through 1 hour, in a cache capped at 50,000 addresses. Encrypted DNS is
 not visible here; QUIC without a known DNS name cannot be matched; and ECH can hide the actual TLS server name.
-Site names, DNS questions, and destination addresses are never logged.
+With the bypass active, TCP ports 2053, 2083, 2087, 2096 and 8443 are also read for TLS names when a DNS name for the address is handled by the bypass, with the same 300 ms limit. Such a server-first connection waits for that limit before the server is dialed; non-TLS bytes are replayed. Site names, DNS questions, and destination addresses are never logged.
 
 `status.route` is `all`, `smart:<cc>` when a smart region list is available, `smart` when it is not, `selected`, or
 `bypass` (`mode` is `bypass`: no server, `server` and `protocol` are empty). Changing `mode` starts a new attempt.
@@ -891,7 +891,7 @@ a check starts nothing and answers with the state. A request is not held to the 
 - `sites` are `rules.bypass.sites`, in order. The names are the person's own, so they are in the state.
 - `outcome` is one of `self` (it opens as it is), `bypass` (a strategy opens it, `strategy` says which), `address_closed`,
   `allowlist`, `exhausted` (it connects and no strategy opened it), `no_address` (the name did not resolve),
-  `unchecked`, `quic_off` (QUIC to the part is refused so that the app falls to TCP; only a part that the set
+  `unchecked`, `quic_off` (QUIC to the part is refused while TCP is open or unknown, so that the app falls to TCP; only a part that the set
   refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first six come
   from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` when it is `false`.
 - A part or a site has one answer out of two: the last check of this run, and what the memory of the ladder holds for

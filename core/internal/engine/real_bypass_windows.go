@@ -131,6 +131,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		}},
 		&bypassFlows{
 			flows:   flows,
+			state:   state,
 			never:   exception,
 			quicOff: func(name string) bool { return set.BlocksQUIC(country(), name) },
 		},
