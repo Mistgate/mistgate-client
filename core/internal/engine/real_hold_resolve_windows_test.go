@@ -61,7 +61,7 @@ func answeringResolver(t *testing.T, answer netip.Addr) (*net.Resolver, *atomic.
 // (ownResolver), which the kill switch's rules let through; a server it knows is answered from memory.
 // This pins the decision; that the real firewall lets those sockets out is not tested here (see firewall/rules.go).
 func TestHeldRunResolvesAServerItHasNotSeen(t *testing.T) {
-	want := netip.MustParseAddr("192.0.2.77")
+	want := netip.MustParseAddr("93.184.216.77")
 	resolver, questions := answeringResolver(t, want)
 	previous := ownResolver
 	ownResolver = resolver
@@ -96,5 +96,19 @@ func TestHeldRunResolvesAServerItHasNotSeen(t *testing.T) {
 	literal, err := r.resolveServer(ctx, run, "203.0.113.5", true)
 	if err != nil || literal != netip.MustParseAddr("203.0.113.5") {
 		t.Fatalf("held resolve of an address = %v, %v", literal, err)
+	}
+}
+
+// A node name that resolves to a stub (a block page's 0.0.0.0, loopback, private or reserved space) has no answer:
+// resolveServer then goes on to the public resolvers and the remembered address.
+func TestResolveServerViaRefusesStubAnswers(t *testing.T) {
+	for _, stub := range []string{"127.0.0.1", "0.0.0.0", "10.0.0.5", "198.18.0.1"} {
+		resolver, questions := answeringResolver(t, netip.MustParseAddr(stub))
+		if got, err := resolveServerVia(context.Background(), resolver, "node.invalid"); err == nil {
+			t.Errorf("%s accepted as %v", stub, got)
+		}
+		if questions.Load() == 0 {
+			t.Errorf("%s: the resolver was not asked", stub)
+		}
 	}
 }

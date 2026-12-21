@@ -28,6 +28,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/probereport"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/proxy"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/session"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
@@ -247,6 +248,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		})
 	}
 	keepCrashOutput(dataDir)
+	safe.CachePath = filepath.Join(dataDir, "resolved-hosts.json") // the last working address of each host
 	var eventMu sync.RWMutex
 	var eventHub *session.Hub
 	logs := ipc.NewLogStore()
