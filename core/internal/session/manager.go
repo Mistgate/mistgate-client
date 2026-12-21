@@ -130,6 +130,9 @@ type Manager struct {
 	refusalPatience    time.Duration
 	timing             managerTiming // the timings of the watch of Auto's connection (quality.go)
 	backoff            []time.Duration
+	// BeforeConnect runs before the first attempt of a person's connect from off (not a reconnect, a switch or the
+	// connect at boot), so that attempt uses fresh profiles. It must return within a few seconds. Set before Connect.
+	BeforeConnect func(ctx context.Context, target engine.Target)
 }
 
 type statusRequest struct{ reply chan Status }
@@ -208,6 +211,8 @@ type actorState struct {
 	// connectAttempts and connectStarted bound how long a first connect of Auto goes from path to path (see nextPath).
 	connectAttempts int
 	connectStarted  time.Time
+	// refreshFirst: the next attempt begins a person's connect from off and refreshes the subscription first.
+	refreshFirst bool
 	// deadPath is the path of the connection that died and was not replaced yet: another one is a failover.
 	deadPath string
 	// shortDeath is the path whose last connection died young (see noteDeath); "" when the last one lived long or none died.
@@ -980,6 +985,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		return state.status, nil
 	}
 
+	state.refreshFirst = !atStart && state.runCancel == nil && state.status.State != "connected" && state.status.State != "connecting"
 	if state.runCancel != nil || state.status.State == "connected" || state.status.State == "connecting" {
 		if state.runCancel != nil {
 			state.runCancel()
@@ -1122,11 +1128,16 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	done := make(chan struct{})
 	state.workerDone = done
 	pick, home := state.fastest, target
+	refreshFirst := state.refreshFirst
+	state.refreshFirst = false
 	home.Server, home.Avoid = state.userServer, nil // Fastest leaves out Target.Avoid now: the pick of a named server never did
 	go func() {
 		defer close(done)
 		if previousDone != nil {
 			<-previousDone
+		}
+		if refreshFirst && m.BeforeConnect != nil {
+			m.BeforeConnect(ctx, target)
 		}
 		netKey, netKind := m.auto.consult(&target, known)
 		// the pick takes up to a few seconds of handshakes, which the actor must not wait for

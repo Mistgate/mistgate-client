@@ -1428,3 +1428,27 @@ func testWhitelistByRuleKeepsMarkOnError(t *testing.T) {
 		t.Fatalf("ended session = %#v; want the purpose and the rule kept", ended)
 	}
 }
+
+func TestBeforeConnectOnlyFromOff(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	manager := NewManager(fake, testSettings(t, "off").Get)
+	defer manager.Close()
+	var calls atomic.Int32
+	manager.BeforeConnect = func(context.Context, engine.Target) { calls.Add(1) }
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "server-a"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" })
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "server-b"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" && status.Server == "server-b" })
+	if calls.Load() != 1 {
+		t.Fatalf("want one refresh, on the connect from off: %d", calls.Load())
+	}
+}

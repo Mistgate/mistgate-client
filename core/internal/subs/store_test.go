@@ -502,3 +502,29 @@ func TestListMarksIPv6PathsOnADeviceWithoutIPv6(t *testing.T) {
 		t.Fatalf("Profiles = %d, want both paths", len(profiles))
 	}
 }
+
+func TestRefreshBeforeConnectAsksOncePerWindow(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte("hy2://auth@one.example:443#first"))
+	}))
+	defer server.Close()
+	store := openTestStore(t, t.TempDir(), server)
+	now := time.Now()
+	store.SetClock(func() time.Time { return now })
+	added, err := store.Add(context.Background(), server.URL+"/sub?token=t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.RefreshBeforeConnect(context.Background(), added.ID)
+	if hits.Load() != 1 {
+		t.Fatalf("refreshed right after adding: hits=%d", hits.Load())
+	}
+	now = now.Add(preConnectFresh)
+	store.RefreshBeforeConnect(context.Background(), added.ID)
+	store.RefreshBeforeConnect(context.Background(), added.ID)
+	if hits.Load() != 2 {
+		t.Fatalf("want one refresh per window: hits=%d", hits.Load())
+	}
+}
