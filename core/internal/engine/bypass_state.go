@@ -237,6 +237,9 @@ func (r *bypassRun) tcpGeneration() uint64 {
 	return r.netGen
 }
 
+const tcpOpenHolds = 10 * time.Minute
+
+// tcpClosed says whether TCP to a service part is known not to open on this network.
 func (r *bypassRun) tcpClosed(key flow.Target) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -245,7 +248,9 @@ func (r *bypassRun) tcpClosed(key flow.Target) bool {
 	if r.opened[key].After(success) {
 		success = r.opened[key]
 	}
-	return !e.failure.IsZero() && e.failure.After(success)
+	// One host of a part can fail while the others open (googlevideo's caches do): after a success the part counts as
+	// closed only when nothing has opened for a while. A network where nothing opened yet has no such wait.
+	return !e.failure.IsZero() && e.failure.After(success.Add(tcpOpenHolds))
 }
 
 // bypassSnap is what buildBypassState reads of a run: a copy, so that nothing is called under the run's lock.

@@ -266,8 +266,12 @@ func TestQUICFollowsTCPResults(t *testing.T) {
 		t.Fatal("opened TCP must refuse")
 	}
 	state.tcpResult(old, key, flow.OutExhausted, time.Now().Add(2*time.Second), time.Now().Add(3*time.Second))
+	if !b.refusesQUIC(bypassTarget) {
+		t.Fatal("one silent host right after another opened must not allow")
+	}
+	state.tcpResult(old, key, flow.OutExhausted, time.Now().Add(tcpOpenHolds+2*time.Second), time.Now().Add(tcpOpenHolds+3*time.Second))
 	if b.refusesQUIC(bypassTarget) {
-		t.Fatal("exhausted TCP must allow")
+		t.Fatal("TCP exhausted long after the last success must allow")
 	}
 	l.fallback = true
 	if !b.refusesQUIC(bypassTarget) {
@@ -334,11 +338,11 @@ func TestTCPPartEvidenceOrdering(t *testing.T) {
 	if r.tcpClosed(key) {
 		t.Fatal("failure started before success ended")
 	}
-	r.tcpResult(gen, key, flow.OutExhausted, start.Add(3*time.Second), start.Add(4*time.Second))
+	r.tcpResult(gen, key, flow.OutExhausted, start.Add(tcpOpenHolds+3*time.Second), start.Add(tcpOpenHolds+4*time.Second))
 	if !r.tcpClosed(key) {
-		t.Fatal("later failure must close part")
+		t.Fatal("a failure long after the success must close the part")
 	}
-	r.confirm(flow.Event{Kind: flow.EventOpened, Service: key.Service, Part: key.Part, At: start.Add(5 * time.Second)})
+	r.confirm(flow.Event{Kind: flow.EventOpened, Service: key.Service, Part: key.Part, At: start.Add(tcpOpenHolds + 5*time.Second)})
 	if r.tcpClosed(key) {
 		t.Fatal("ladder opened part")
 	}

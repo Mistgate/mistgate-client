@@ -432,7 +432,7 @@ func TestExtraPortWithBypassDNSName(t *testing.T) {
 			}
 			written := time.Now()
 			waitDials(t, r.direct, 1)
-			if took := time.Since(written); took > 150*time.Millisecond {
+			if took := time.Since(written); took > 250*time.Millisecond { // the wait it must not have is 300 ms
 				t.Fatalf("dialled %s after the bytes were there", took)
 			}
 			portsSend(t, app, []byte("tail"))
@@ -506,17 +506,18 @@ func TestExtraPortWithoutBypassDNSNameIsUntouched(t *testing.T) {
 	}
 }
 
-// openTCP asks for the DNS name itself, whatever its caller read.
-func TestOpenTCPNeedsABypassDNSNameOnExtraPorts(t *testing.T) {
+// An address can carry our name and somebody else's: only a flow to ours goes to the ladder.
+func TestOpenTCPLeavesOtherNamesOfASharedAddress(t *testing.T) {
 	direct := &loopOutbound{addr: "127.0.0.1:1"}
 	b := bypassBridge(t, direct, &loopOutbound{}, true)
 	b.setBypass(&bypassFlows{flows: quickFlows()})
 	b.bypassDNS.Store(&bypassDNS{always: func(name string) bool { return name == discordName }})
+	b.dns.rememberAddressAt(portsAddr, discordName, time.Minute, time.Now())
 	local, other := net.Pipe()
 	defer local.Close()
 	defer other.Close()
-	if b.openTCP(local, netip.AddrPortFrom(portsAddr, 8443), discordName, captureClientHello(t, discordName), appNone, false) || direct.dials.Load() != 0 {
-		t.Fatal("the ladder took a port of an address with no DNS name")
+	if b.openTCP(local, netip.AddrPortFrom(portsAddr, 8443), "shop.example", captureClientHello(t, "shop.example"), appNone, false) || direct.dials.Load() != 0 {
+		t.Fatal("the ladder took another site of the address")
 	}
 }
 

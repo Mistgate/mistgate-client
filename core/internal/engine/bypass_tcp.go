@@ -37,7 +37,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 	if l == nil || app != appNone || !bypassTLSPort(target.Port()) || name == "" || l.never != nil && l.never(name) {
 		return false
 	}
-	if target.Port() != 443 && !b.bypassDNSName(target.Addr()) {
+	if target.Port() != 443 && !b.bypassHandles(name) { // an address can be shared with sites that are not ours
 		return false
 	}
 	end := tlsHelloEnd(sniffed)

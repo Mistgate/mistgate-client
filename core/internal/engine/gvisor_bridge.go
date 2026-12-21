@@ -400,15 +400,13 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 }
 
 func (b *gvisorBridge) bypassDNSName(addr netip.Addr) bool {
+	return slices.ContainsFunc(b.dns.lookupNames(addr), b.bypassHandles)
+}
+
+// bypassHandles says whether the bypass always takes the name: a chosen service's or the person's own site.
+func (b *gvisorBridge) bypassHandles(name string) bool {
 	d := b.bypassDNS.Load()
-	if d != nil && d.always != nil {
-		for _, name := range b.dns.lookupNames(addr) {
-			if d.always(name) {
-				return true
-			}
-		}
-	}
-	return false
+	return d != nil && d.always != nil && d.always(name)
 }
 
 // readsName says whether a TCP flow is accepted first and read for its name before it is dialed, and whether the
