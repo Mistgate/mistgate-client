@@ -92,7 +92,10 @@ type realRun struct {
 	profile profile.Profile // what the tunnel was built from, as the subscriptions gave it (Stale compares it)
 	luid    uint64
 	dns     []netip.Addr
-	bypass  bool // the run of the bypass: no server, nothing to probe
+	// firewallDown: the last time the rules were set, it failed; the run may go on without them (a reapply that failed,
+	// a console run), and then nothing keeps Windows from asking other adapters' DNS servers.
+	firewallDown bool
+	bypass       bool // the run of the bypass: no server, nothing to probe
 
 	lastRX      uint64
 	lastTX      uint64
@@ -137,6 +140,11 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 			return run.awgID, run.awgKey, run.rtt
 		}
 		return "", "", 0
+	}
+	diag.FirewallDown = func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.current != nil && r.current.firewallDown
 	}
 	if gateways, err := ipv4GatewayInterfaces(); err == nil {
 		r.gatewayInterfaces = gateways
@@ -1516,7 +1524,11 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 		run.luid = luid
 		run.dns = append([]netip.Addr(nil), dns...)
 	}
-	return firewall.EnableFirewall(luid, doNotRestrict, allowLAN, dns)
+	err := firewall.EnableFirewall(luid, doNotRestrict, allowLAN, dns)
+	if run != nil {
+		run.firewallDown = err != nil
+	}
+	return err
 }
 
 func (r *Real) settings() settings.Settings {
