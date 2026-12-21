@@ -17,7 +17,8 @@ type Result = {
   servers: { id: string; name: string; protocol: string; verdict: Verdict; reason: string; rtt_ms: number }[];
   route: { verdict: string; hop: number; total: number };
   udp: { verdict: string }; nat: { verdict: string };
-  dns: { verdict: string; checked: number; replaced: number };
+  dns: { verdict: string; checked: number; replaced: number; spoofed?: boolean; spoofed_domains?: { name: string; signs: string[] }[] };
+  vpn?: boolean;
   foreign: { verdict: string; total: number; open: number };
   path_mtu?: { verdict: string; mtu: number; need: number; reason: string };
   freeze?: { verdict: string; targets: { name: string; bytes: number; verdict: string }[] };
@@ -49,15 +50,19 @@ function flagOf(name: string) {
 
 // The design's own sample results, rendered by its logic without mounting it: the source of every phrase below.
 function samples(Base: typeof DCLogic) {
-  const of = (check: string) => { const l: any = new (Base as any)({ check, mode: 'mg' }); l.state = {}; return l.renderVals(); };
+  const of = (check: string, more = {}) => { const l: any = new (Base as any)({ check, mode: 'mg', ...more }); l.state = {}; return l.renderVals(); };
   const I = of('issues'), G = of('good');
+  // DNS spoofing as the design draws it: with the VPN up, without it, and together with stub answers
+  const spoof = (dns: string, vpn: string) => of('good', { dns, vpn }).netRows.find((x: any) => x.dxc === '');
+  const dns: Record<string, any> = { on: spoof('spoof', 'on'), off: spoof('spoof', 'off'), bothon: spoof('both', 'on'), bothoff: spoof('both', 'off') };
   // how a verdict looks (label, glyph, colour), as the design's rows show it
   const look: Record<string, { vt: string; vi: string; vc: string }> = {};
   for (const v of [I, G]) for (const row of [...v.srvRows, ...v.netRows]) {
     if (!row.alt) look[row.v] ??= { vt: row.vt, vi: row.vi, vc: row.vc };
     row.paths.forEach((p: any, k: number) => { look[p.v] ??= { vt: row['p' + k].vt, vi: row['p' + k].vi, vc: row['p' + k].vc }; });
   }
-  return { I, G, look };
+  for (const row of Object.values(dns)) if (row) look[row.v] ??= { vt: row.vt, vi: row.vi, vc: row.vc };
+  return { I, G, look, dns };
 }
 
 const toPrivacy = (e: MouseEvent) => { if ((e.target as Element | null)?.closest?.('.anon-l')) try { sessionStorage.setItem('mg.sec', 'priv'); } catch { /* opens on its first section */ } };
@@ -254,7 +259,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         return { kind: 'srv', flag, name: text, v: n.verdict, alt: '', meta, paths: [{ n: way(n.protocol), v: n.verdict, m }], lines: [] as string[], hops: [] as any[], g: '', tone: '', term: '', act: [] as string[], hasFlag: true };
       });
       const net: any[] = [];
-      const row = (sample: any, over: object) => net.push({ kind: 'net', flag: '', paths: [], hasFlag: false, conf: '', hops: [], act: [], ...sample, ...over });
+      const row = (sample: any, over: object) => net.push({ kind: 'net', flag: '', paths: [], hasFlag: false, conf: '', hops: [], act: [], ...sample, dx: undefined, ...over }); // a sample's dx is the design's empty one
       // the design draws eleven hops: a longer path keeps its last cells for the end
       const cells = (bad: number) => Array.from({ length: 11 }, (_, i) => ({ n: String(i + 1), c: bad && i + 1 === Math.min(bad, 11) ? 'bad' : bad && i + 1 > Math.min(bad, 11) ? 'off' : 'ok' }));
       if (r.route?.verdict === 'ok') row(G.netRows[0], { lines: [nums(G.netRows[0].lines[0], r.route.total)], hops: cells(0) });
@@ -263,8 +268,21 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       else if (r.udp.verdict === 'blocked') row(I.netRows[1], { meta: firstSentence(I.netRows[1].meta), lines: [I.netRows[1].lines[0]], conf: '' });
       if (r.nat.verdict === 'open') row(G.netRows[2], {});
       else if (r.nat.verdict === 'limited' || r.udp.verdict === 'blocked') row(I.netRows[2], { conf: '' });
-      if (r.dns.verdict === 'ok') row(I.netRows[4], { lines: [nums(I.netRows[4].lines[0], r.dns.checked)] });
-      else if (r.dns.verdict === 'replaced') row(I.netRows[4], { v: 'blocked', alt: '', tone: 'sand', meta: w.dnsReplaced, lines: [w.dnsReplacedLine(r.dns.replaced, r.dns.checked)] });
+      // the DNS row as the design's "all good" sample has it: its "issues" sample is another case (DoH taken over)
+      const sd = r.dns.spoofed ? r.dns.spoofed_domains ?? [] : [];
+      const D = sd.length ? S!.dns[(r.dns.verdict === 'replaced' ? 'both' : '') + (r.vpn ? 'on' : 'off')] : null;
+      if (D) {
+        // the names as the design shows them: www. and a name under one already shown folded in, three, then "+N"
+        const names = [...new Set(sd.map((d) => d.name.replace(/^www\./, '')))].filter((n, _, a) => !a.some((m) => m !== n && n.endsWith('.' + m))).sort();
+        const chips: Record<string, string> = { cm: names.length > 3 ? '+' + (names.length - 3) : '', cmc: names.length > 3 ? '' : 'hide' };
+        [0, 1, 2].forEach((k) => { chips['c' + k] = names[k] ?? ''; chips['c' + k + 'c'] = names[k] ? '' : 'hide'; });
+        const has = (k: string) => sd.some((d) => d.signs.includes(k));
+        // the service counts stub answers but does not name them: no chips for them, their count in the row's line
+        row(G.netRows[3], { v: D.v, alt: D.alt, meta: r.dns.verdict === 'replaced' ? w.dnsReplaced : D.meta, lines: [], dx: {
+          ...D.dx, ...chips, rpC: 'hide', whyP: nums(D.dx.whyP, r.dns.checked, sd.length), s1c: has('aa') ? '' : 'hide', s2c: has('nsid_ix_ru') ? '' : 'hide',
+        } });
+      } else if (r.dns.verdict === 'ok') row(G.netRows[3], { lines: [nums(G.netRows[3].lines[0], r.dns.checked)] });
+      else if (r.dns.verdict === 'replaced') row(G.netRows[3], { v: 'blocked', alt: '', tone: 'sand', meta: w.dnsReplaced, lines: [w.dnsReplacedLine(r.dns.replaced, r.dns.checked)] });
       if (r.foreign.verdict === 'ok') row(I.netRows[6], { lines: [nums(I.netRows[6].lines[0], r.foreign.open, r.foreign.total)] });
       else if (r.foreign.verdict === 'cut') row(I.netRows[6], { v: 'blocked', alt: '', meta: w.foreignCut, lines: [nums(I.netRows[6].lines[0], r.foreign.open, r.foreign.total)] });
       // a download that stalls: the design words it for a server ("stops after 64 KB"); here it is the network's row
@@ -278,7 +296,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       }
       // the largest packet that reaches the server whole: a warning is a finding, "can't measure" is not
       const pm = r.path_mtu;
-      const pmRow = (over: object) => row(I.netRows[4], { name: w.pathMtu.name, g: I.netRows[6].g, lines: [], ...over });
+      const pmRow = (over: object) => row(G.netRows[3], { name: w.pathMtu.name, g: I.netRows[6].g, lines: [], ...over });
       if (pm?.verdict === 'ok') pmRow({ meta: w.pathMtu.ok(pm.mtu) });
       else if (pm?.verdict === 'warn') pmRow({ v: 'slow', alt: '', meta: w.pathMtu.warn(pm.mtu) });
       else if (pm?.verdict === 'unknown' && pm.reason === 'no_reply') pmRow({ alt: '—', meta: w.pathMtu.unknown });
@@ -326,14 +344,17 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         const all = this.findings(r);
         const dress = (x: any, id: string) => {
           const L = look[x.v] ?? look.ok;
-          const o = !!open[id];
-          const hasD = !!(x.lines.length || x.paths.length || x.hops.length);
+          const o = open[id] ?? (!!x.dx && !this.state?.open); // the design opens the DNS row that has spoofing
+          const hasD = !!(x.dx || x.lines.length || x.paths.length || x.hops.length);
+          const wo = !!this.state?.why;
+          const dx = x.dx && { ...x.dx, whyC: wo ? 'open' : '', whyOpen: wo, whyX: wo ? 'true' : 'false', whyTog: () => this.setState({ why: !wo }) };
           const ps = [0, 1, 2, 3].map((k) => { const q = x.paths[k]; const lq = q && (look[q.v] ?? look.ok); return q ? { c: '', n: q.n, m: q.m, vc: lq.vc, vi: lq.vi, vt: lq.vt } : { c: 'hide', n: '', m: '', vc: '', vi: '', vt: '' }; });
           const game = x.act.length > 0; // the one action this build has: "Turn on Game mode"
           return {
             ...x, vt: x.alt || L.vt, vi: L.vi, vc: L.vc, hc: x.hops.map((h: any) => h.c), hpc: x.hops.length ? '' : 'hide', ppc: x.paths.length ? '' : 'hide',
             p0: ps[0], p1: ps[1], p2: ps[2], p3: ps[3], l0: x.lines[0] ?? '', l1: x.lines[1] ?? '', l0c: x.lines[0] ? '' : 'hide', l1c: x.lines[1] ? '' : 'hide',
-            cc: 'hide', ddc: hasD ? '' : 'hide', isOpen: o && hasD, oc: (o && hasD ? 'open' : '') + (hasD ? '' : ' nod'), ox: o ? 'true' : 'false',
+            cc: 'hide', ddc: hasD ? '' : 'hide', isOpen: o && hasD, oc: (o && hasD ? 'open' : '') + (hasD ? '' : ' nod') + (dx ? ' dx-row' : ''), ox: o ? 'true' : 'false',
+            dx: dx || { whyOpen: false }, dxc: dx ? '' : 'hide',
             fc: x.hasFlag ? 'flag' : '', ic: x.hasFlag ? '' : 'hide', gc: x.hasFlag ? 'hide' : '', termC: x.term ? '' : 'hide',
             actC: game ? '' : 'hide', actT: x.act[0] ?? '', actDone: x.act[1] ?? '', actBtnC: acted[id] ? 'hide' : '', actOkC: acted[id] ? '' : 'hide',
             actGo: () => { void rpc('settings.set', { game: true }).catch(() => {}); this.setState({ acted: { ...acted, [id]: true } }); },
@@ -344,8 +365,10 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         v.srvRows = srv.map((x, i) => dress(x, 'srv' + i));
         v.netRows = net.map((x, i) => dress(x, 'net' + i));
         const okSrv = srv.filter((x) => x.v === 'ok').length;
-        const badNet = net.filter((x) => x.v !== 'ok');
-        const worst = all.find((x) => x.v !== 'ok');
+        // spoofing with the VPN up is a note, not a problem: the design keeps "All good" for it
+        const bad = (x: any) => x.v !== 'ok' && x.v !== 'spoofc';
+        const badNet = net.filter(bad);
+        const worst = all.find(bad);
         const blocking = net.some((x) => x.v === 'blocked'); // the network's, not one server's
         const games = net.find((x) => x.term === 'NAT');
         const kind = r.network.kind === 'wifi' ? G.R.facts[0][2].split(' · ')[0] : r.network.kind === 'mobile' ? I.R.facts[0][2].split(' · ')[0] : r.network.kind === 'ethernet' ? 'Ethernet' : '—';

@@ -38,12 +38,13 @@ type Result struct {
 		Kind string `json:"kind"`
 	} `json:"network"`
 	Servers []Server `json:"servers"`
-	// For the block report only, never sent to the window: the VPN was up when the check began, and the one server (a
-	// path id) that was answered from the live tunnel instead of being tried outside it.
-	VPN bool `json:"-"`
+	// VPN: the VPN was up when the check began (the window says DNS spoofing does not touch it then).
+	VPN bool `json:"vpn,omitempty"`
 	// FirewallDown: the VPN is up, but its firewall rules could not be set: DNS may leak past the tunnel.
-	FirewallDown bool   `json:"firewall_down,omitempty"`
-	Live         string `json:"-"`
+	FirewallDown bool `json:"firewall_down,omitempty"`
+	// Live: for the block report only, never sent to the window: the one server (a path id) that was answered from the
+	// live tunnel instead of being tried outside it.
+	Live string `json:"-"`
 	// Route: blocking by address on the way out. Hop is the first silent hop when blocked, the path length when ok.
 	Route struct {
 		Verdict string `json:"verdict"`

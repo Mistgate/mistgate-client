@@ -1015,6 +1015,7 @@ include `youtube.com`, `www.youtube.com`, `whatsapp.com` and `web.whatsapp.com`.
 fields. Like `dns.verdict`, they are cleared when none of the foreign TLS checks opens. The network-check part of the
 debug bundle carries the same on its `network dns` line: `reason` the distinct sign codes joined by `,`, `count` the number
 of names (the names themselves are not sent).
+`vpn` (absent when false) is `true` when the VPN was up as the check began.
 `firewall_down` is `true` only when the VPN is up and its firewall rules (the kill switch and the DNS rules) could not be
 set the last time they were applied: Windows may then ask other adapters' DNS servers past the tunnel. It is absent
 otherwise.
