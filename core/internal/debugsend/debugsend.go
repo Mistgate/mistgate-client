@@ -143,6 +143,19 @@ func clean(src string) string {
 	return "core"
 }
 
+// spoofSigns joins the distinct sign codes of the forged domains.
+func spoofSigns(domains []diag.DNSSpoof) string {
+	var signs []string
+	for _, d := range domains {
+		for _, sign := range d.Signs {
+			if !slices.Contains(signs, sign) {
+				signs = append(signs, sign)
+			}
+		}
+	}
+	return strings.Join(signs, ",")
+}
+
 // line makes a wire line from raw parts: msg and every value pass through scrub, the keys are the allowed ones.
 func line(ts int64, lvl, src, msg string, kv map[string]string) Line {
 	l := Line{TS: ts, Lvl: level(lvl), Src: clean(src), Msg: cut(scrub(msg), maxMsg)}
@@ -211,7 +224,11 @@ func Build(in Input) (Bundle, error) {
 				}
 				for _, verdict := range [][2]string{{"route", r.Route.Verdict}, {"udp", r.UDP.Verdict}, {"nat", r.NAT.Verdict}, {"dns", r.DNS.Verdict}, {"foreign", r.Foreign.Verdict}, {"freeze", r.Freeze.Verdict}} {
 					if verdict[1] != "" {
-						add(line(ts, "info", "check", "network "+verdict[0], map[string]string{"status": verdict[1]}), false)
+						kv := map[string]string{"status": verdict[1]}
+						if verdict[0] == "dns" && r.DNS.Spoofed { // the signs as codes (no names), and how many domains showed them
+							kv["reason"], kv["count"] = spoofSigns(r.DNS.SpoofedDomains), fmt.Sprint(len(r.DNS.SpoofedDomains))
+						}
+						add(line(ts, "info", "check", "network "+verdict[0], kv), false)
 					}
 				}
 				for _, server := range r.Servers {

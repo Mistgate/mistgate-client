@@ -981,7 +981,7 @@ A completed `result` has this shape:
   "servers": [{"id":"server id","name":"server name","protocol":"hysteria2","verdict":"ok","reason":"","rtt_ms":0}],
   "udp": {"verdict":"ok"},
   "nat": {"verdict":"open"},
-  "dns": {"verdict":"ok","checked":8,"replaced":0},
+  "dns": {"verdict":"ok","checked":11,"replaced":0},
   "foreign": {"verdict":"ok","total":10,"open":10},
   "path_mtu": {"verdict":"ok","mtu":1492,"need":1340,"reason":""},
   "freeze": {"verdict":"ok","targets":[{"name":"cloudflare","bytes":131072,"verdict":"ok"}]},
@@ -1005,6 +1005,16 @@ port, `limited` when their ports differ, and `unknown` when fewer than two answe
 or `unknown`; `checked` counts names compared with a trusted DoH answer and a local DNS response, and `replaced`
 counts names where DoH returns addresses but local DNS gives NXDOMAIN, no A answer, a listed bogon, or the same
 single address as another name. Ordinary address differences such as CDN answers do not count as replacement.
+`dns.spoofed` (absent when false) is true when plain UDP/53 from the physical adapter to a public resolver, `8.8.8.8`
+or `1.1.1.1`, answers a name NXDOMAIN while DoH gave an address, and the NXDOMAIN carries a sign of the national resolver
+that national networks redirect this traffic to. `dns.spoofed_domains` (absent when empty) lists these names, sorted:
+`{"name":"www.youtube.com","signs":["nxdomain_vs_doh","aa","nsid_ix_ru"]}`. The signs are codes: `nxdomain_vs_doh` (always
+present), `aa` (the NXDOMAIN has the authoritative-answer flag) and `nsid_ix_ru` (the EDNS NSID, asked for in the query,
+ends in `.ix.ru`; the real Google answers `gpdns-*`). A name is listed only with `aa` or `nsid_ix_ru`. The names checked
+include `youtube.com`, `www.youtube.com`, `whatsapp.com` and `web.whatsapp.com`. `dns.verdict` is not changed by these
+fields. Like `dns.verdict`, they are cleared when none of the foreign TLS checks opens. The network-check part of the
+debug bundle carries the same on its `network dns` line: `reason` the distinct sign codes joined by `,`, `count` the number
+of names (the names themselves are not sent).
 `foreign.verdict` is `ok` when at most one TLS check fails, `cut` when at least two
 fail and one opens, and `unknown` when none opens. If none of the foreign TLS checks opens, `udp` and `dns` are also
 reported as `unknown`.

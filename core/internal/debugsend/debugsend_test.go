@@ -56,6 +56,8 @@ func TestBuildParts(t *testing.T) {
 	var result diag.Result
 	result.AtUnix = now.Unix() - 60
 	result.Route.Verdict, result.DNS.Verdict = "ok", "replaced"
+	result.DNS.Spoofed = true
+	result.DNS.SpoofedDomains = []diag.DNSSpoof{{Name: "www.youtube.com", Signs: []string{"nxdomain_vs_doh", "aa"}}, {Name: "whatsapp.com", Signs: []string{"nxdomain_vs_doh", "nsid_ix_ru"}}}
 	result.Servers = []diag.Server{{ID: "pth_1", Protocol: "hysteria2", Verdict: "ok", RTTMS: 41, Reason: "dial 198.51.100.9:443 refused"}}
 	long := strings.Repeat("é", 700) // 1400 bytes
 	b, err := Build(Input{
@@ -92,6 +94,8 @@ func TestBuildParts(t *testing.T) {
 			}
 		case l.Src == "note" && l.Msg != "it drops at [removed]":
 			t.Errorf("note %q", l.Msg)
+		case l.Msg == "network dns" && (l.KV["status"] != "replaced" || l.KV["reason"] != "nxdomain_vs_doh,aa,nsid_ix_ru" || l.KV["count"] != "2"):
+			t.Errorf("dns line %#v", l)
 		case l.Msg == "server path" && (l.KV["server"] != "pth_1" || l.KV["via"] != "relay" || l.KV["ms"] != "41" || l.KV["reason"] != "dial [removed]:443 refused"):
 			t.Errorf("server line %#v", l)
 		case l.Src == "core" && (l.Lvl != "info" || len(l.Msg) != 1024):
