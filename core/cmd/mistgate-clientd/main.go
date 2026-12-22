@@ -132,20 +132,19 @@ func endedBySubscription(configured settings.Settings, profiles func() ([]profil
 // newSession is the session with its two looks at the subscription a target belongs to.
 func newSession(eng engine.Engine, store *subs.Store, configured func() settings.Settings, routes session.RouteState) *session.Manager {
 	manager := session.NewManager(eng, configured, routes)
-	subOf := func(target engine.Target) string {
-		last := target.Sub
-		if last == "" {
-			last = configured().LastSub
+	lastSub := func(target engine.Target) string {
+		if target.Sub != "" {
+			return target.Sub
 		}
-		return subscriptionOf(store.List(), target.Server, last)
+		return configured().LastSub
 	}
 	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
-		if sub := subOf(target); sub != "" {
+		if sub := subscriptionOf(store.List(), target.Server, lastSub(target)); sub != "" {
 			store.RefreshBeforeConnect(ctx, sub)
 		}
 	}
 	manager.SubState = func(target engine.Target) (state session.SubState) {
-		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(subOf(target))
+		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(target.Server, lastSub(target))
 		return state
 	}
 	return manager
@@ -176,8 +175,8 @@ const refreshAfterRejection = 10 * time.Minute
 // subscription's own may be hours away. So a session that a refusal ended gets one more refresh, a little after the pause
 // the session keeps between its attempts (session's refusalRetry); a key that stays refused, no more than one an hour.
 const (
-	refreshLater      = refreshAfterRejection + 30*time.Second
-	refreshLaterEvery = time.Hour
+	onceMoreAfter = refreshAfterRejection + 30*time.Second
+	onceMoreEvery = time.Hour
 )
 
 // subscriptionOf is the subscription of the server a status names; the one the person connected through when the status
@@ -192,10 +191,10 @@ func subscriptionOf(list []subs.Subscription, serverID, lastSub string) string {
 }
 
 // refreshOnRejection asks for a refresh of the subscription when a connect or reconnect is refused for its key, or when
-// no server answered (noAnswer), at most once per window for each subscription, and for one more, later, when the refusal
-// ended the session (see refreshLater). refresh and later must not wait: this loop drains the session's events.
-func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID string) string, refresh func(sub string, noAnswer bool), later func(sub string), now func() time.Time) {
-	last, put := make(map[string]time.Time), make(map[string]time.Time)
+// no server answered (noAnswer), at most once per window for each subscription. refresh must not wait for the network:
+// this loop drains the session's events.
+func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID string) string, refresh func(sub string, noAnswer bool), now func() time.Time) {
+	last := make(map[string]time.Time)
 	for event := range statuses {
 		status, ok := event.Data.(session.Status)
 		if !ok || status.Error != "auth_rejected" && status.Error != "no_server_answers" ||
@@ -203,18 +202,62 @@ func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID strin
 			continue
 		}
 		sub := subOf(status.ServerID)
-		if sub == "" {
-			continue
-		}
-		if at, before := put[sub]; status.Error == "auth_rejected" && status.State != "reconnecting" && (!before || now().Sub(at) >= refreshLaterEvery) {
-			put[sub] = now()
-			later(sub)
-		}
-		if at, asked := last[sub]; asked && now().Sub(at) < refreshAfterRejection {
+		if at, asked := last[sub]; sub == "" || asked && now().Sub(at) < refreshAfterRejection {
 			continue
 		}
 		last[sub] = now()
 		refresh(sub, status.Error == "no_server_answers")
+	}
+}
+
+// refreshOnceMore asks for one refresh of the subscription some time after a refusal that ended the session, and not
+// oftener than `every` while the key stays refused. It is called off by a connection, a disconnect and any new attempt;
+// `wanted` is asked last: under the kill switch a disconnect looks like an ended session (blocked, kill_switch). refresh
+// must not wait for the network: this loop drains the session's events.
+func refreshOnceMore(statuses <-chan session.Event, subOf func(serverID string) string, wanted func() bool, refresh func(sub string), after, every time.Duration) {
+	var timer *time.Timer // nil: none is set
+	var due <-chan time.Time
+	var sub string
+	var asked time.Time
+	callOff := func() {
+		if timer != nil {
+			timer.Stop()
+			timer, due = nil, nil
+		}
+	}
+	defer callOff()
+	for {
+		select {
+		case event, open := <-statuses:
+			if !open {
+				return
+			}
+			status, ok := event.Data.(session.Status)
+			if !ok {
+				continue
+			}
+			switch status.State {
+			case "connected":
+				callOff()
+				asked = time.Time{}
+			case "off", "connecting", "reconnecting":
+				callOff()
+			case "error", "blocked":
+				if status.Error != "auth_rejected" || timer != nil || !asked.IsZero() && time.Since(asked) < every {
+					continue
+				}
+				if sub = subOf(status.ServerID); sub != "" {
+					timer = time.NewTimer(after)
+					due = timer.C
+				}
+			}
+		case <-due:
+			timer, due = nil, nil
+			if wanted() {
+				asked = time.Now()
+				refresh(sub)
+			}
+		}
 	}
 }
 
@@ -452,10 +495,16 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
 		go keepLastUp(statuses.C, settingsStore) // ends when the manager closes its hub
 	}
+	subInUse := func(serverID string) string {
+		return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
+	}
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
-		go refreshOnRejection(statuses.C, func(serverID string) string {
-			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
-		}, func(sub string, noAnswer bool) {
+		go refreshOnceMore(statuses.C, subInUse, func() bool { return settingsStore.Get().LastOn }, func(sub string) {
+			go func() { _ = store.RefreshQuietly(ctx, sub) }()
+		}, onceMoreAfter, onceMoreEvery)
+	}
+	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
+		go refreshOnRejection(statuses.C, subInUse, func(sub string, noAnswer bool) {
 			go func() {
 				if !noAnswer {
 					store.Refresh(ctx, sub) // the store tells the session when the profiles changed
@@ -464,12 +513,6 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 				manager.Resync("running")
 				manager.Resync(store.Resync(ctx, sub))
 			}()
-		}, func(sub string) {
-			time.AfterFunc(refreshLater, func() {
-				if ctx.Err() == nil {
-					_, _ = store.Refresh(ctx, sub)
-				}
-			})
 		}, time.Now)
 	}
 	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) || endedBySubscription(configured, store.Profiles) {

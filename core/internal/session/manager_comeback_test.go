@@ -306,41 +306,43 @@ func refusedWhileUp(t *testing.T, killSwitch string, sub *atomic.Pointer[SubStat
 // The network is held when the renewal comes (the session was up): it stays held through every attempt to come back,
 // whatever they fail with, and a key that is refused again leaves it as it was, with the button that opens it.
 func TestComesBackWithTheNetworkHeld(t *testing.T) {
-	for _, code := range []string{"no_server_answers", "offline", "server_not_found", "verify_failed", "tunnel_failed", "auth_rejected"} {
-		t.Run(code, func(t *testing.T) {
-			var sub atomic.Pointer[SubState]
-			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
-			manager, subscription, fake, _ := refusedWhileUp(t, "while", &sub)
-			before, stops := len(fake.Targets()), fake.StopCount()
-			fake.SetFailStartCode(code)
-			sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
-			manager.SubscriptionsChanged()
-			if code == "auth_rejected" {
-				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" })
-				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == code })
-			} else {
-				for deadline := time.Now().Add(2 * time.Second); len(fake.Targets()) < before+4; time.Sleep(5 * time.Millisecond) {
-					if time.Now().After(deadline) {
-						status, _ := manager.Status(context.Background())
-						t.Fatalf("%d attempts, then %#v", len(fake.Targets())-before, status)
+	for _, killSwitch := range []string{"while", "always"} {
+		for _, code := range []string{"no_server_answers", "offline", "server_not_found", "verify_failed", "tunnel_failed", "auth_rejected"} {
+			t.Run(killSwitch+"/"+code, func(t *testing.T) {
+				var sub atomic.Pointer[SubState]
+				sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+				manager, subscription, fake, _ := refusedWhileUp(t, killSwitch, &sub)
+				before, stops := len(fake.Targets()), fake.StopCount()
+				fake.SetFailStartCode(code)
+				sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+				manager.SubscriptionsChanged()
+				if code == "auth_rejected" {
+					waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" })
+					waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == code })
+				} else {
+					for deadline := time.Now().Add(2 * time.Second); len(fake.Targets()) < before+4; time.Sleep(5 * time.Millisecond) {
+						if time.Now().After(deadline) {
+							status, _ := manager.Status(context.Background())
+							t.Fatalf("%d attempts, then %#v", len(fake.Targets())-before, status)
+						}
 					}
 				}
-			}
-			for i, target := range fake.Targets()[before:] {
-				if !target.Hold {
-					t.Fatalf("attempt %d opened the network", i+1)
+				for i, target := range fake.Targets()[before:] {
+					if !target.Hold {
+						t.Fatalf("attempt %d opened the network", i+1)
+					}
 				}
-			}
-			if fake.StopCount() != stops {
-				t.Fatal("the engine was stopped, which opens the network")
-			}
-			if code != "auth_rejected" {
-				fake.SetFailStartCode("")
-				if back := waitForStatus(t, subscription.C, connected); back.RenewedUnix == 0 {
-					t.Fatalf("came back and does not say so: %#v", back)
+				if fake.StopCount() != stops {
+					t.Fatal("the engine was stopped, which opens the network")
 				}
-			}
-		})
+				if code != "auth_rejected" {
+					fake.SetFailStartCode("")
+					if back := waitForStatus(t, subscription.C, connected); back.RenewedUnix == 0 {
+						t.Fatalf("came back and does not say so: %#v", back)
+					}
+				}
+			})
+		}
 	}
 }
 

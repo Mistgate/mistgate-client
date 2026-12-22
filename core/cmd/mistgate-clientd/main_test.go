@@ -140,7 +140,7 @@ func TestRefreshOnRejectionAsksOncePerWindow(t *testing.T) {
 	go func() {
 		defer close(done)
 		refreshOnRejection(statuses, func(serverID string) string { return subscriptionOf(list, serverID, "") },
-			func(sub string, _ bool) { asked = append(asked, sub) }, func(string) {}, func() time.Time { return at })
+			func(sub string, _ bool) { asked = append(asked, sub) }, func() time.Time { return at })
 	}()
 	// an event that is no status: once the loop has taken it, it is done with the one before
 	send := func(event session.Event) {
@@ -159,7 +159,7 @@ func TestRefreshOnRejectionAsksOncePerWindow(t *testing.T) {
 		t.Fatalf("a refusal inside the window refreshed again: %v", asked)
 	}
 	at = at.Add(time.Second)
-	send(rejected("reconnecting"))
+	send(rejected("blocked")) // held by the kill switch: the new key is wanted there too
 	close(statuses)
 	<-done
 	if !slices.Equal(asked, []string{"s1", "s1"}) {
@@ -180,46 +180,68 @@ func TestRefreshOnRejectionIgnoresOtherStatuses(t *testing.T) {
 		statuses <- event
 	}
 	close(statuses)
-	refreshOnRejection(statuses, func(string) string { return "s1" }, func(sub string, _ bool) { t.Errorf("refreshed %q", sub) },
-		func(sub string) { t.Errorf("a later refresh of %q", sub) }, time.Now)
+	refreshOnRejection(statuses, func(string) string { return "s1" }, func(sub string, _ bool) { t.Errorf("refreshed %q", sub) }, time.Now)
 	// no server, no last subscription: nothing to refresh
 	statuses = make(chan session.Event, 1)
 	statuses <- session.Event{Name: "status", Data: session.Status{State: "error", Error: "auth_rejected"}}
 	close(statuses)
-	refreshOnRejection(statuses, func(string) string { return "" }, func(sub string, _ bool) { t.Errorf("refreshed %q", sub) },
-		func(sub string) { t.Errorf("a later refresh of %q", sub) }, time.Now)
+	refreshOnRejection(statuses, func(string) string { return "" }, func(sub string, _ bool) { t.Errorf("refreshed %q", sub) }, time.Now)
 }
 
-// A refusal that ended the session, held by the kill switch or not, is worth a refresh at once and one more later; not
-// one that the session still goes on from, and a key that stays refused gets the later one once an hour.
-func TestRefreshOnceMoreAfterTheSessionEnded(t *testing.T) {
-	at := time.Unix(1_700_000_000, 0)
-	var asked, later int
-	statuses, done := make(chan session.Event), make(chan struct{})
-	go func() {
-		defer close(done)
-		refreshOnRejection(statuses, func(string) string { return "s1" }, func(string, bool) { asked++ }, func(string) { later++ }, func() time.Time { return at })
-	}()
-	for _, step := range []struct {
-		state              string
-		after              time.Duration
-		wantAsked, wantOne int
+// A refusal that ended the session gets one refresh more, some time later: one timer however often the status comes, none
+// once the session is up, off or trying again, none for a person who has disconnected, and not again within the hour.
+func TestRefreshOnceMore(t *testing.T) {
+	const after = 40 * time.Millisecond
+	refused := session.Status{State: "blocked", Error: "auth_rejected", ServerID: "path-a"}
+	for _, c := range []struct {
+		name     string
+		statuses []session.Status
+		off      bool
+		want     int
 	}{
-		{"reconnecting", 0, 1, 0},
-		{"blocked", 0, 1, 1},
-		{"error", refreshLater, 2, 1},
-		{"blocked", refreshLaterEvery - refreshLater - time.Second, 3, 1},
-		{"blocked", time.Second, 3, 2},
+		{"held", []session.Status{refused, refused, refused}, false, 1},
+		{"open", []session.Status{{State: "error", Error: "auth_rejected", ServerID: "path-a"}}, false, 1},
+		{"still trying", []session.Status{{State: "reconnecting", Error: "auth_rejected", ServerID: "path-a"}}, false, 0},
+		{"another failure", []session.Status{{State: "error", Error: "tunnel_failed", ServerID: "path-a"}}, false, 0},
+		{"connected", []session.Status{refused, {State: "connected"}}, false, 0},
+		{"disconnected", []session.Status{refused, {State: "off"}}, false, 0},
+		{"disconnected under always", []session.Status{refused, {State: "blocked", Error: "kill_switch"}}, true, 0},
+		{"hidden by always", []session.Status{refused, {State: "blocked", Error: "kill_switch"}}, false, 1},
+		{"a new attempt", []session.Status{refused, {State: "connecting"}}, false, 0},
+		{"a new attempt refused", []session.Status{refused, {State: "reconnecting"}, refused}, false, 1},
 	} {
-		at = at.Add(step.after)
-		statuses <- session.Event{Name: "status", Data: session.Status{State: step.state, Error: "auth_rejected", ServerID: "path-a"}}
-		statuses <- session.Event{Name: "log"} // taken: the loop is done with the one before
-		if asked != step.wantAsked || later != step.wantOne {
-			t.Fatalf("after %s: asked %d, later %d; want %d and %d", step.state, asked, later, step.wantAsked, step.wantOne)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			var asked atomic.Int32
+			statuses, done := make(chan session.Event), make(chan struct{})
+			go func() {
+				defer close(done)
+				refreshOnceMore(statuses, func(string) string { return "s1" }, func() bool { return !c.off }, func(string) { asked.Add(1) }, after, time.Hour)
+			}()
+			for _, status := range c.statuses {
+				statuses <- session.Event{Name: "status", Data: status}
+			}
+			time.Sleep(4 * after)
+			if got := int(asked.Load()); got != c.want {
+				t.Fatalf("asked %d times, want %d", got, c.want)
+			}
+			// refused again right after it: nothing more within the hour, until a connection begins a new session
+			if c.want == 1 {
+				statuses <- session.Event{Name: "status", Data: refused}
+				time.Sleep(3 * after)
+				if got := asked.Load(); got != 1 {
+					t.Fatalf("asked %d times within the hour", got)
+				}
+				statuses <- session.Event{Name: "status", Data: session.Status{State: "connected"}}
+				statuses <- session.Event{Name: "status", Data: refused}
+				time.Sleep(4 * after)
+				if got := asked.Load(); got != 2 {
+					t.Fatalf("asked %d times, want one for the new session", got)
+				}
+			}
+			close(statuses)
+			<-done
+		})
 	}
-	close(statuses)
-	<-done
 }
 
 // No server answered is a cause of its own, with the same window per subscription as a refused key: whichever came
@@ -237,7 +259,7 @@ func TestRefreshOnNoAnswerSharesTheWindowWithRejection(t *testing.T) {
 	}
 	close(statuses)
 	refreshOnRejection(statuses, func(serverID string) string { return subscriptionOf(list, serverID, "") },
-		func(sub string, noAnswer bool) { asked = append(asked, noAnswer) }, func(string) {}, func() time.Time { return at })
+		func(sub string, noAnswer bool) { asked = append(asked, noAnswer) }, func() time.Time { return at })
 	if !slices.Equal(asked, []bool{true}) {
 		t.Fatalf("asked %v, want one request, for no answer, and none for the refusal inside its window", asked)
 	}
@@ -278,7 +300,7 @@ func TestNewSessionSeesTheSubscription(t *testing.T) {
 	if manager.BeforeConnect == nil || manager.SubState == nil {
 		t.Fatal("the session does not see the subscription")
 	}
-	paths := func(sub string) string { p, _, _, _ := store.Renewal(sub); return p }
+	paths := func(sub string) string { p, _, _, _ := store.Renewal("", sub); return p }
 	for _, c := range []struct {
 		target engine.Target
 		last   string
@@ -293,5 +315,22 @@ func TestNewSessionSeesTheSubscription(t *testing.T) {
 		if got := manager.SubState(c.target); got.Paths == "" || got.Paths != paths(c.want) || !got.Valid || got.Synced == 0 {
 			t.Errorf("%#v, last %q: %#v", c.target, c.last, got)
 		}
+	}
+}
+
+// The status of an ended session may come again and again (a setting, a sync): it does not put the request off.
+func TestRefreshOnceMoreIsNotPutOff(t *testing.T) {
+	const after = 400 * time.Millisecond
+	asked := make(chan time.Time, 1)
+	statuses := make(chan session.Event)
+	defer close(statuses)
+	go refreshOnceMore(statuses, func(string) string { return "s1" }, func() bool { return true }, func(string) { asked <- time.Now() }, after, time.Hour)
+	refused := session.Event{Name: "status", Data: session.Status{State: "blocked", Error: "auth_rejected", ServerID: "path-a"}}
+	start := time.Now()
+	statuses <- refused
+	time.Sleep(after * 3 / 4)
+	statuses <- refused
+	if at := (<-asked).Sub(start); at > after*3/2 {
+		t.Fatalf("asked after %v, want about %v", at, after)
 	}
 }
