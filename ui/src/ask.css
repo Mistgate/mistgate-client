@@ -90,6 +90,11 @@
 
 .sheet.aw .ta textarea{display:block;height:auto;min-height:44px;max-height:84px;padding:12px 14px;field-sizing:content}
 .aw-a{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
+/* support's words make the window taller: it is set closer, and what still does not fit scrolls under the buttons
+   ("bottom" counts from the window's padding, the shadow covers that) */
+.sheet.aw:has(.aw-q){gap:12px;padding-block:16px}
+.sheet.aw{scroll-padding-bottom:76px}
+.aw-a{position:sticky;bottom:0;z-index:1;background:var(--aw-bg);box-shadow:0 20px 0 var(--aw-bg),0 -8px 0 var(--aw-bg)}
 .aw-a.one{grid-template-columns:1fr}
 .aw-a .lsb,.aw-a .addb{height:48px;justify-content:center;padding:0 16px;border-radius:14px;font-size:14px}
 .aw-a .addb .gl{width:16px;height:16px}
