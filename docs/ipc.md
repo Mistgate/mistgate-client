@@ -171,9 +171,11 @@ the chosen path again and the person has not disconnected since (`last_on`), the
 After `auth_rejected` the path and its key may be the same as before, so the change must be one of these: other paths or keys
 (or a path that was gone and is back); another end or traffic limit, or a plan that is valid again; or, with nothing new, a
 refresh that went through after the last attempt, at least 10 minutes after it. The service asks for such a refresh once,
-10.5 minutes after the refusal that ended the session (at most once an hour; a connection, a disconnect or a new attempt
+10.5 minutes after the refusal that ended the session (at most once an hour while the subscription stays as it was; a connection, a disconnect or a new attempt
 calls it off, and a request without an answer changes nothing). A return that fails for another reason is
 tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect.
+A return that ends while the network is closed (a setting changed meanwhile, or `always`) ends in `blocked` with its code,
+not in `error`: "Unblock" opens it. `always` turned down opens the network that it held after `no_subscription`.
 `renewed_unix` in the status says when such a connection came up; it is absent after any other connect. Under the kill
 switch `always` the status may be `blocked`, `kill_switch` by then: the VPN comes back from it too, and when that hold is
 lifted first the status is the old `error` again, not `off`. At start, when `autoconnect`, `restore` or the kill switch

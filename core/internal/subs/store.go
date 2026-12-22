@@ -631,7 +631,8 @@ func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, sy
 			_, _ = io.WriteString(digest, path+"\n")
 			found = true
 		}
-		plan += strconv.FormatInt(sub.ExpireUnix, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "
+		// to the hour: some providers count the end from the moment of the request, and it is another one at every refresh
+		plan += strconv.FormatInt(sub.ExpireUnix/3600, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "
 		ended := sub.ExpireUnix > 0 && sub.ExpireUnix <= s.now().Unix() || sub.TotalBytes > 0 && sub.UsedBytes >= sub.TotalBytes
 		valid = valid || !ended && !sub.Halt
 		synced = max(synced, sub.UpdatedUnix)

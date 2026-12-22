@@ -173,9 +173,9 @@ const refreshAfterRejection = 10 * time.Minute
 
 // The server may take the renewed key back only after the panel says that it was renewed, and the next refresh of the
 // subscription's own may be hours away. So a session that a refusal ended gets one more refresh, a little after the pause
-// the session keeps between its attempts (session's refusalRetry); a key that stays refused, no more than one an hour.
+// the session keeps between its attempts; a key that stays refused, no more than one an hour.
 const (
-	onceMoreAfter = refreshAfterRejection + 30*time.Second
+	onceMoreAfter = session.RefusalRetry + 30*time.Second
 	onceMoreEvery = time.Hour
 )
 
@@ -211,13 +211,14 @@ func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID strin
 }
 
 // refreshOnceMore asks for one refresh of the subscription some time after a refusal that ended the session, and not
-// oftener than `every` while the key stays refused. It is called off by a connection, a disconnect and any new attempt;
+// oftener than `every` while the key stays refused and the subscription stays as it was (look gives its id and a mark of
+// what it is): after a renewal the server may be late again, and that is worth a request of its own. It is called off by a connection, a disconnect and any new attempt;
 // `wanted` is asked last: under the kill switch a disconnect looks like an ended session (blocked, kill_switch). refresh
 // must not wait for the network: this loop drains the session's events.
-func refreshOnceMore(statuses <-chan session.Event, subOf func(serverID string) string, wanted func() bool, refresh func(sub string), after, every time.Duration) {
+func refreshOnceMore(statuses <-chan session.Event, look func(serverID string) (sub, mark string), wanted func() bool, refresh func(sub string), after, every time.Duration) {
 	var timer *time.Timer // nil: none is set
 	var due <-chan time.Time
-	var sub string
+	var sub, mark, askedMark string
 	var asked time.Time
 	callOff := func() {
 		if timer != nil {
@@ -243,10 +244,10 @@ func refreshOnceMore(statuses <-chan session.Event, subOf func(serverID string) 
 			case "off", "connecting", "reconnecting":
 				callOff()
 			case "error", "blocked":
-				if status.Error != "auth_rejected" || timer != nil || !asked.IsZero() && time.Since(asked) < every {
+				if status.Error != "auth_rejected" || timer != nil {
 					continue
 				}
-				if sub = subOf(status.ServerID); sub != "" {
+				if sub, mark = look(status.ServerID); sub != "" && (asked.IsZero() || mark != askedMark || time.Since(asked) >= every) {
 					timer = time.NewTimer(after)
 					due = timer.C
 				}
@@ -254,7 +255,7 @@ func refreshOnceMore(statuses <-chan session.Event, subOf func(serverID string) 
 		case <-due:
 			timer, due = nil, nil
 			if wanted() {
-				asked = time.Now()
+				asked, askedMark = time.Now(), mark
 				refresh(sub)
 			}
 		}
@@ -499,7 +500,11 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
 	}
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
-		go refreshOnceMore(statuses.C, subInUse, func() bool { return settingsStore.Get().LastOn }, func(sub string) {
+		go refreshOnceMore(statuses.C, func(serverID string) (sub, mark string) {
+			sub = subInUse(serverID)
+			paths, plan, valid, _ := store.Renewal(serverID, sub)
+			return sub, paths + " " + plan + strconv.FormatBool(valid)
+		}, func() bool { return settingsStore.Get().LastOn }, func(sub string) {
 			go func() { _ = store.RefreshQuietly(ctx, sub) }()
 		}, onceMoreAfter, onceMoreEvery)
 	}

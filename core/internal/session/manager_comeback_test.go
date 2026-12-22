@@ -553,3 +553,178 @@ func TestComesBackAsSoonAsThePathIsThere(t *testing.T) {
 	manager.SubscriptionsChanged()
 	waitForStatus(t, subscription.C, connected)
 }
+
+// A setting that needs a new attempt is changed while the return runs: the network is closed for that attempt, whatever the
+// kill switch says. When it fails for good the status is "blocked", with the button that opens the network, not "error".
+func TestASettingChangedDuringTheReturn(t *testing.T) {
+	for _, killSwitch := range []string{"off", "while"} {
+		for _, code := range []string{"auth_rejected", "tunnel_failed"} {
+			t.Run(killSwitch+"/"+code, func(t *testing.T) {
+				fake := engine.NewFake(engine.FakeConfig{StepDelay: 40 * time.Millisecond, FailAt: engine.StepVerify, FailCode: "auth_rejected"})
+				fake.SetProfiles(autoProfiles("p1", "p2")...)
+				store := testSettings(t, killSwitch)
+				manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+				defer manager.Close()
+				subscription, err := manager.Events().Subscribe([]string{"status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer subscription.Close()
+				var sub atomic.Pointer[SubState]
+				sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+				manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+				leftOn(t, store, true)
+				if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+					t.Fatal(err)
+				}
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+				sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+				manager.SubscriptionsChanged()
+				waitForStarts(t, fake, 2)
+				if code != "auth_rejected" {
+					fake.SetFailStartCode(code)
+				}
+				if _, err := store.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+					t.Fatal(err)
+				}
+				manager.SettingsChanged()
+				ended := waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" || s.State == "blocked" })
+				if targets := fake.Targets(); !targets[len(targets)-1].Hold {
+					t.Fatal("the attempt after the setting did not hold the network: the test is not about it")
+				}
+				if ended.State != "blocked" || ended.Error != code {
+					t.Fatalf("the network is closed and the status says %#v", ended)
+				}
+				stops := fake.StopCount()
+				if _, err := manager.Disconnect(context.Background()); err != nil { // "Unblock"
+					t.Fatal(err)
+				}
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "off" })
+				if fake.StopCount() == stops {
+					t.Fatal("the network was not opened")
+				}
+			})
+		}
+	}
+}
+
+// "always" keeps the network closed after a session with no subscription; turned down, it opens it, and the VPN is still to
+// come back.
+func TestTurningAlwaysDownOpensTheNetwork(t *testing.T) {
+	manager, subscription, fake, store := comebackManager(t, "always")
+	leftOn(t, store, true)
+	fake.SetProfiles()
+	fake.SetFailStartCode("no_subscription")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	stops := fake.StopCount()
+	turnKillSwitch(t, manager, store, "while")
+	staysPut(t, manager, fake, "error", 1)
+	if fake.StopCount() == stops {
+		t.Fatal("the network stayed closed")
+	}
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	fake.SetFailStartCode("")
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, connected)
+}
+
+// missedChange must not make a circle: a session that ends again with nothing new about the subscription stays ended, also
+// where the path is there and the engine says it is not; and either half of what it compares begins one attempt.
+func TestAMissedChangeEndsWithItsAttempt(t *testing.T) {
+	for _, c := range []struct {
+		name, code string
+		then       SubState
+		want       uint64
+	}{
+		{"nothing new, no_subscription", "no_subscription", SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1}, 1},
+		{"nothing new, refused", "auth_rejected", SubState{Paths: "key", Plan: "march", Valid: true, Synced: 9}, 1},
+		{"another key", "auth_rejected", SubState{Paths: "other key", Plan: "march", Valid: true, Synced: 2}, 2},
+		{"another plan", "auth_rejected", SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2}, 2},
+		{"another key, no_subscription", "no_subscription", SubState{Paths: "other key", Plan: "march", Valid: true, Synced: 2}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fake := engine.NewFake(engine.FakeConfig{StepDelay: 30 * time.Millisecond, FailAt: engine.StepVerify, FailCode: c.code})
+			fake.SetProfiles(autoProfiles("p1", "p2")...)
+			store := testSettings(t, "while")
+			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+			defer manager.Close()
+			var sub atomic.Pointer[SubState]
+			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+			manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+			leftOn(t, store, true)
+			if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+				t.Fatal(err)
+			}
+			waitForStarts(t, fake, 1)
+			sub.Store(&c.then)
+			time.Sleep(600 * time.Millisecond) // time for several attempts
+			staysPut(t, manager, fake, "error", c.want)
+		})
+	}
+}
+
+// A return failed; then the person connects, and that connection is their own.
+func TestAPersonsConnectAfterAFailedReturn(t *testing.T) {
+	var sub atomic.Pointer[SubState]
+	sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+	manager, subscription, fake, store := comebackManager(t, "while")
+	manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+	leftOn(t, store, true)
+	fake.SetFailStartCode("auth_rejected")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+	fake.SetFailStartCode("tunnel_failed")
+	sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "tunnel_failed" })
+	fake.SetFailStartCode("")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix != 0 {
+		t.Fatalf("a person's connect is called a return: %#v", status)
+	}
+}
+
+// A return held by "always" that ends with nothing to connect to: blocked, with the button; "always" turned down opens the
+// network, as after any such session.
+func TestAReturnWithoutASubscriptionUnderAlways(t *testing.T) {
+	manager, subscription, fake, store := comebackManager(t, "always")
+	leftOn(t, store, true)
+	fake.SetProfiles()
+	fake.SetFailStartCode("no_subscription")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	fake.SetProfiles(autoProfiles("p1", "p2")...) // there, and the engine still finds none
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
+	stops := fake.StopCount()
+	turnKillSwitch(t, manager, store, "while")
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	if fake.StopCount() == stops {
+		t.Fatal("the network stayed closed")
+	}
+}
+
+// A held session comes back and finds nothing to connect to: "while" has nothing to hold the network for. It opens, and the
+// status is the "error" of an open network.
+func TestAHeldReturnWithoutASubscriptionOpensTheNetwork(t *testing.T) {
+	var sub atomic.Pointer[SubState]
+	sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+	manager, subscription, fake, _ := refusedWhileUp(t, "while", &sub)
+	stops := fake.StopCount()
+	fake.SetFailStartCode("no_subscription")
+	sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	if fake.StopCount() == stops {
+		t.Fatal("the network stayed closed")
+	}
+}

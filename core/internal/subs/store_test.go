@@ -561,6 +561,11 @@ func TestRenewal(t *testing.T) {
 	if p, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400)); p != paths || q == plan || !v {
 		t.Fatalf("renewed: same paths=%v same plan=%v valid=%v", p == paths, q == plan, v)
 	}
+	hour := (end/3600 + 48) * 3600
+	_, moving, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", hour+60))
+	if _, q, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", hour+960)); q != moving {
+		t.Fatal("an end counted from the request is another plan at every refresh")
+	}
 	_, small, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400))
 	if _, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=200; expire=%d", end+86400)); q == small || !v {
 		t.Fatalf("a raised limit: same plan=%v valid=%v", q == small, v)

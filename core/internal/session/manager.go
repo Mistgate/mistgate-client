@@ -142,6 +142,10 @@ type Manager struct {
 	SubState func(target engine.Target) SubState
 }
 
+// RefusalRetry is the least time between two attempts of comeBack with a refused key and nothing new. The service counts
+// from it when to refresh the subscription once more.
+const RefusalRetry = 10 * time.Minute
+
 // SubState is what comeBack compares to tell a renewal from any other change of a subscription.
 type SubState struct {
 	Paths  string // a digest of its paths with their keys; "" when it has none
@@ -292,7 +296,7 @@ type managerTiming struct {
 	networkEventGrace  time.Duration
 	longSleepThreshold time.Duration
 	refusalPatience    time.Duration
-	refusalRetry       time.Duration // the least time between two attempts of comeBack with a refused key and nothing new
+	refusalRetry       time.Duration // see RefusalRetry
 	// proofDelayMin and proofDelayMax: how long after a connection came up Auto checks that data goes through it.
 	proofDelayMin, proofDelayMax time.Duration
 	// trafficEvery is how often the connection's counters are read; stallFor is how long data may go out with none coming
@@ -332,7 +336,7 @@ func defaultManagerTiming() managerTiming {
 		// is fine (too many connections it has not yet noticed are dead, a panel in the middle of an update). A server
 		// forgets a dead connection within about 15 minutes at the latest; a key that is really gone stays refused.
 		refusalPatience: 10 * time.Minute,
-		refusalRetry:    10 * time.Minute,
+		refusalRetry:    RefusalRetry,
 	}
 }
 
@@ -732,10 +736,12 @@ func (m *Manager) run() {
 					}
 					always := m.currentSettings().KillSwitchNow() == "always"
 					retry := false
+					held := state.target.Hold // the network is closed when this attempt has ended the session
 					byRule := state.status.WhitelistByRule
 					switch {
 					case code == "kill_switch_unsupported":
 						m.engine.Stop()
+						held = false
 						state.holdReconnect = false
 						state.status.State = "error"
 						state.status.Error = code
@@ -744,7 +750,7 @@ func (m *Manager) run() {
 					case code == "no_subscription":
 						// nothing to connect to, so nothing to hold the network for: let go of it as a disconnect does
 						// ("always" keeps it closed while the VPN is off, there as here)
-						if !always || !m.engine.Hold() {
+						if held = always && m.engine.Hold(); !held {
 							m.engine.Stop()
 						}
 						state.status.State = "error"
@@ -754,7 +760,7 @@ func (m *Manager) run() {
 					case always:
 						// a failed attempt is no dead end while the network is held: it may only be late
 						if !m.engine.Hold() {
-							state.status.State = "error"
+							state.status.State, held = "error", false
 						} else if fatalReconnectCode(code) {
 							state.status.State = "blocked"
 						} else {
@@ -822,6 +828,10 @@ func (m *Manager) run() {
 						resetTimer(&retryTimer, &retryC, delay)
 					} else if state.status.State == "error" {
 						state.bootConnect = false
+						if state.renewed && held {
+							// nobody was there to see it begin: a closed network needs the button that opens it
+							state.status.State = "blocked"
+						}
 					}
 					m.hub.Publish("status", state.status)
 					m.missedChange(&state)
@@ -1496,9 +1506,18 @@ func (m *Manager) settingsChanged(state *actorState) {
 			}
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 			m.hub.Publish("status", state.status)
+		} else if state.status.State == "error" && configured.KillSwitchNow() != "always" && state.routeSettings.KillSwitchNow() == "always" && m.engine != nil {
+			m.engine.Stop() // "always" had kept the network closed after the session (no_subscription)
 		}
 	case "blocked":
-		if state.status.Error == "kill_switch" && configured.KillSwitchNow() != "always" {
+		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" {
+			// only "always" holds the network for a session with nothing to connect to
+			if m.engine != nil {
+				m.engine.Stop()
+			}
+			state.status.State = "error"
+			m.hub.Publish("status", state.status)
+		} else if state.status.Error == "kill_switch" && configured.KillSwitchNow() != "always" {
 			if m.engine != nil {
 				m.engine.Stop()
 			}

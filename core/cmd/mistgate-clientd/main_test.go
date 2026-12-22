@@ -215,7 +215,7 @@ func TestRefreshOnceMore(t *testing.T) {
 			statuses, done := make(chan session.Event), make(chan struct{})
 			go func() {
 				defer close(done)
-				refreshOnceMore(statuses, func(string) string { return "s1" }, func() bool { return !c.off }, func(string) { asked.Add(1) }, after, time.Hour)
+				refreshOnceMore(statuses, func(string) (string, string) { return "s1", "march" }, func() bool { return !c.off }, func(string) { asked.Add(1) }, after, time.Hour)
 			}()
 			for _, status := range c.statuses {
 				statuses <- session.Event{Name: "status", Data: status}
@@ -324,7 +324,7 @@ func TestRefreshOnceMoreIsNotPutOff(t *testing.T) {
 	asked := make(chan time.Time, 1)
 	statuses := make(chan session.Event)
 	defer close(statuses)
-	go refreshOnceMore(statuses, func(string) string { return "s1" }, func() bool { return true }, func(string) { asked <- time.Now() }, after, time.Hour)
+	go refreshOnceMore(statuses, func(string) (string, string) { return "s1", "march" }, func() bool { return true }, func(string) { asked <- time.Now() }, after, time.Hour)
 	refused := session.Event{Name: "status", Data: session.Status{State: "blocked", Error: "auth_rejected", ServerID: "path-a"}}
 	start := time.Now()
 	statuses <- refused
@@ -332,5 +332,29 @@ func TestRefreshOnceMoreIsNotPutOff(t *testing.T) {
 	statuses <- refused
 	if at := (<-asked).Sub(start); at > after*3/2 {
 		t.Fatalf("asked after %v, want about %v", at, after)
+	}
+}
+
+// The hour is for a key that stays refused with nothing new. A renewal that the server does not know of yet begins it anew:
+// the refusal of the return gets a request of its own.
+func TestRefreshOnceMoreAfterARenewal(t *testing.T) {
+	const after = 40 * time.Millisecond
+	var mark atomic.Value
+	mark.Store("march")
+	var asked atomic.Int32
+	statuses := make(chan session.Event)
+	defer close(statuses)
+	go refreshOnceMore(statuses, func(string) (string, string) { return "s1", mark.Load().(string) }, func() bool { return true }, func(string) { asked.Add(1) }, after, time.Hour)
+	for _, step := range []struct {
+		mark string
+		want int32
+	}{{"march", 1}, {"march", 1}, {"april", 2}, {"april", 2}} {
+		mark.Store(step.mark)
+		statuses <- session.Event{Name: "status", Data: session.Status{State: "connecting"}}
+		statuses <- session.Event{Name: "status", Data: session.Status{State: "error", Error: "auth_rejected", ServerID: "path-a"}}
+		time.Sleep(4 * after)
+		if got := asked.Load(); got != step.want {
+			t.Fatalf("refused in %s: asked %d times, want %d", step.mark, got, step.want)
+		}
 	}
 }
