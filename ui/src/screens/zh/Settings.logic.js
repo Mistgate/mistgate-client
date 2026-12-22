@@ -45,12 +45,12 @@ class Component extends DCLogic {
       return [c, a, f];
     };
     const ksV = s0.ks || 'while', prV = s0.pr || '自动', chV = s0.ch || 'stable';
-    // «Always» включается только после подтверждения: без VPN интернета не будет даже после перезагрузки
+    // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
     const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['自动', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: '关闭 — 如果 VPN 断开，应用会不经 VPN 联网', while: '如果 VPN 断开，恢复之前这台电脑不会有任何流量外发', always: '除非 VPN 已开启，否则完全无法上网，重启后也一样' };
+    const KSN = { off: '关闭 — 如果 VPN 断开，应用会不经 VPN 联网。在开启 VPN 之前打开的应用可能会绕过 VPN。请重启这些应用', while: '如果 VPN 断开，恢复之前这台电脑不会有任何流量外发', always: '除非 VPN 已开启，否则完全无法上网，重启后也一样' };
     const PRN = { auto: 'Mistgate 会尝试每种方式，并保留在您网络中可用的那一种', h2: '仅使用 Hysteria2。如果被封锁，Mistgate 不会自动切换', awg: '仅使用 AmneziaWG。如果被封锁，Mistgate 不会自动切换', vless: '仅使用 VLESS。如果被封锁，Mistgate 不会自动切换', tt: '仅使用 TrustTunnel。如果被封锁，Mistgate 不会自动切换' };
     const EX0 = [['192.168.1.50', '家用 NAS'], ['10.0.0.0/8', '工作网络'], ['office.example.com', '办公门户']];
     const gone = s0.exGone || [];

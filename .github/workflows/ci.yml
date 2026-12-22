@@ -83,6 +83,7 @@ jobs:
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
       - run: node tools/prepare-bundle.mjs
+      - run: node tools/check-killswitch-note.mjs
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ui/src-tauri
