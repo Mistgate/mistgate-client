@@ -50,7 +50,7 @@ class Component extends DCLogic {
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['otomatik', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: 'Kapalı — VPN koparsa uygulamalar VPN’siz çevrimiçi olur. VPN açılmadan önce açılan uygulamalar VPN’i atlayabilir. Onları yeniden başlatın', while: 'VPN koparsa, geri gelene kadar bu bilgisayardan hiçbir şey çıkmaz', always: 'VPN açık değilse hiç internet olmaz, yeniden başlatmadan sonra bile' };
+    const KSN = { off: 'Kapalı — VPN koparsa uygulamalar VPN’siz çevrimiçi olur. VPN açılmadan önce açılan uygulamalar VPN’i atlayabilir. Onları yeniden başlatın', while: 'VPN koparsa, geri gelene kadar bu bilgisayardan hiçbir şey çıkmaz', always: 'VPN kapalıyken hiç internet olmaz, Mistgate kapalıyken bile' };
     const PRN = { auto: 'Mistgate her yolu dener ve ağınızda çalışanı kullanır', h2: 'Yalnızca Hysteria2. Engellenirse Mistgate kendiliğinden geçiş yapmaz', awg: 'Yalnızca AmneziaWG. Engellenirse Mistgate kendiliğinden geçiş yapmaz', vless: 'Yalnızca VLESS. Engellenirse Mistgate kendiliğinden geçiş yapmaz', tt: 'Yalnızca TrustTunnel. Engellenirse Mistgate kendiliğinden geçiş yapmaz' };
     const EX0 = [['192.168.1.50', 'Ev NAS’ı'], ['10.0.0.0/8', 'İş ağı'], ['office.example.com', 'Ofis portalı']];
     const gone = s0.exGone || [];

@@ -50,7 +50,7 @@ class Component extends DCLogic {
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['авто', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: 'Выкл — если VPN оборвётся, приложения выйдут в сеть без него. Программы, открытые до включения VPN, могут идти мимо него. Перезапустите их', while: 'Если VPN оборвётся, с этого ПК ничего не уйдёт, пока он не вернётся', always: 'Интернета нет совсем, пока VPN выключен, — даже после перезагрузки' };
+    const KSN = { off: 'Выкл — если VPN оборвётся, приложения выйдут в сеть без него. Программы, открытые до включения VPN, могут идти мимо него. Перезапустите их', while: 'Если VPN оборвётся, с этого ПК ничего не уйдёт, пока он не вернётся', always: 'Пока VPN выключен, интернета нет совсем, даже когда Mistgate закрыт' };
     const PRN = { auto: 'Mistgate пробует все пути и оставляет тот, что работает в вашей сети', h2: 'Только Hysteria2. Если его заблокируют, Mistgate сам не переключится', awg: 'Только AmneziaWG. Если его заблокируют, Mistgate сам не переключится', vless: 'Только VLESS. Если его заблокируют, Mistgate сам не переключится', tt: 'Только TrustTunnel. Если его заблокируют, Mistgate сам не переключится' };
     const EX0 = [['192.168.1.50', 'Домашний NAS'], ['10.0.0.0/8', 'Рабочая сеть'], ['office.example.com', 'Рабочий портал']];
     const gone = s0.exGone || [];
