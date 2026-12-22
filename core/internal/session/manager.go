@@ -1523,7 +1523,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 			m.hub.Publish("status", state.status)
 		} else if state.status.State == "error" && configured.KillSwitchNow() != "always" && state.routeSettings.KillSwitchNow() == "always" && m.engine != nil {
-			m.engine.Stop() // "always" had kept the network closed after the session (no_subscription)
+			m.engine.Stop() // a network that "always" held is "blocked", not "error": this only makes sure
 		}
 	case "blocked":
 		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" ||

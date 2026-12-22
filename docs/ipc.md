@@ -173,7 +173,8 @@ After `auth_rejected` the path and its key may be the same as before, so the cha
 refresh that went through after the last attempt, at least 10 minutes after it. The service asks for such a refresh once,
 10.5 minutes after the refusal that ended the session (at most once an hour while the subscription stays as it was; a connection, a disconnect or a new attempt
 calls it off, and a request without an answer changes nothing). A return that fails for another reason is
-tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect.
+tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect
+(from `no_subscription` as a new connect: `connecting` first).
 A return that ends while the network is closed (a setting changed meanwhile, or `always`) ends in `blocked` with its code,
 not in `error`, so that the window has its "Unblock internet". One press opens the network: the window calls `disconnect`
 and, where `always` still holds the network after it (`blocked`, `kill_switch`), sets `kill_switch` to `while`. Where `always`
@@ -298,7 +299,7 @@ written next (the status goes to `error` with the same code). `no_subscription` 
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped. In `always` the network stays closed, as after a `disconnect`, and the status is `blocked` with
 the code; `always` turned down opens it (`error`, the same code). Calling
-`connect` in `reconnecting` or a failure-blocked state retries immediately, with the network as closed as it was, and again until it
+`connect` in `reconnecting`, or in `blocked` with another code than `kill_switch` and `no_subscription`, retries immediately, with the network as closed as it was, and again until it
 connects, `disconnect` is called or an attempt ends the session: `auth_rejected` (in `always` at once, otherwise when the
 refusals have lasted ten minutes; after that every `connect` gets one attempt, until one succeeds), `unsupported_os`, and `no_subscription`, which
 ends as above. From `blocked` with `kill_switch` or `no_subscription` it
@@ -407,7 +408,7 @@ to write them.
 |---|---|---|---|---|
 | `off` | DNS rules only | network open; retries are unheld (`reconnecting`; `error` for `auth_rejected`, `unsupported_os`) | open | open |
 | `while` | full rules | held | open | open |
-| `always` | full rules | held; failed attempt is retried (`reconnecting`; `blocked` for `auth_rejected`, `unsupported_os`) | held; `reconnecting` with the failure code while retrying, `blocked` with `kill_switch` after `disconnect` | held at once |
+| `always` | full rules | held; failed attempt is retried (`reconnecting`; `blocked` for `auth_rejected`, `unsupported_os`, `no_subscription`) | held; `reconnecting` with the failure code while retrying, `blocked` with `kill_switch` after `disconnect` | held at once |
 
 `off` still denies DNS outside the tunnel's resolvers while connected. `lan: false` removes the local network permits
 from full rules, including while held. `always` uses the dynamic WFP session, so its rules start when the service
@@ -1242,8 +1243,8 @@ the network is open); the "service start" column of the kill switch table is for
 reconnect is the one of a tunnel that died: the status is `reconnecting` (never `connecting`), the retries and
 `on_server_down` are the usual ones, and `disconnect`
 ends it and opens the network (`always` keeps it held and reports `blocked` with `kill_switch`). A failed attempt ends
-as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected` and
-`unsupported_os` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not
+as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected`,
+`unsupported_os` and `no_subscription` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not
 resume (and clears `last_up`): there is nothing to connect to, and holding the network would be for nothing. With the kill switch `off` nothing is held and
 `autoconnect` and `restore` decide as above. `last_up` is the service's own: set when a session becomes `connected`, cleared by `disconnect` and
 when a session ends in `error` (the network is open then), kept through `blocked`, a service stop and a crash. So a

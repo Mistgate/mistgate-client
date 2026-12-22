@@ -453,38 +453,70 @@ func TestNoServersSaysWhetherTheNetworkIsClosed(t *testing.T) {
 	}
 }
 
-// Held by "always" with no servers, a person's connect is a new one: the subscription is refreshed first, for it may have
-// been renewed, and Auto is Auto, not the server named before.
+// Held by "always" with no servers, also after a return that found none, a person's connect is a new one: the subscription is
+// refreshed first, for it may have been renewed, and Auto is Auto, not the server named before. Without a renewal it ends as
+// it was, and the network is closed all along.
 func TestConnectFromAHoldWithoutServers(t *testing.T) {
-	fake := newDoorFake(0, false)
-	manager := newManagerWithTimings(fake, testSettings(t, "always").Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
-	defer manager.Close()
-	var gone atomic.Bool
-	manager.BeforeConnect = func(context.Context, engine.Target) {
-		if gone.Load() { // renewed, and nobody knew
-			fake.SetStale(false)
-			fake.SetProfiles(autoProfiles("p1", "p2")...)
-			fake.SetFailStartCode("")
+	for _, returned := range []bool{false, true} {
+		for _, renewed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("after a return %v, renewed %v", returned, renewed), func(t *testing.T) {
+				fake := newDoorFake(0, false)
+				store := testSettings(t, "always")
+				leftOn(t, store, true)
+				manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+				defer manager.Close()
+				var gone atomic.Bool
+				var refreshes atomic.Int32
+				manager.BeforeConnect = func(context.Context, engine.Target) {
+					if !gone.Load() {
+						return
+					}
+					refreshes.Add(1)
+					if renewed { // and nobody knew
+						fake.SetStale(false)
+						fake.SetProfiles(autoProfiles("p1", "p2")...)
+						fake.SetFailStartCode("")
+					}
+				}
+				subscription, err := manager.Events().Subscribe([]string{"status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer subscription.Close()
+				noServers := func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" }
+				connectTo(t, manager, "p1")
+				waitForStatus(t, subscription.C, connected)
+				stops := fake.StopCount()
+				fake.SetProfiles()
+				fake.SetFailStartCode("no_subscription")
+				fake.SetStale(true)
+				manager.SubscriptionsChanged()
+				waitForStatus(t, subscription.C, noServers)
+				if returned {
+					fake.SetProfiles(autoProfiles("p1")...) // there, and the engine finds none
+					manager.SubscriptionsChanged()
+					waitForStarts(t, fake.Fake, 3)
+					waitForStatus(t, subscription.C, noServers)
+				}
+				gone.Store(true)
+				starts := fake.StartCount()
+				connectTo(t, manager, "auto")
+				if renewed {
+					if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix != 0 {
+						t.Fatalf("a person's connect is called a return: %#v", status)
+					}
+				} else {
+					waitForStatus(t, subscription.C, noServers)
+					staysPut(t, manager, fake.Fake, "blocked", starts+1)
+				}
+				targets := fake.Targets()
+				if last := targets[len(targets)-1]; last.Server != "auto" || !last.Hold || refreshes.Load() != 1 {
+					t.Fatalf("%d refreshes, then an attempt on %#v", refreshes.Load(), last)
+				}
+				if fake.StopCount() != stops || !fake.closed.Load() {
+					t.Fatal("the network was opened")
+				}
+			})
 		}
-	}
-	subscription, err := manager.Events().Subscribe([]string{"status"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer subscription.Close()
-	connectTo(t, manager, "p1")
-	waitForStatus(t, subscription.C, connected)
-	fake.SetProfiles()
-	fake.SetFailStartCode("no_subscription")
-	fake.SetStale(true)
-	manager.SubscriptionsChanged()
-	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
-	gone.Store(true)
-	stops := fake.StopCount()
-	connectTo(t, manager, "auto")
-	waitForStatus(t, subscription.C, connected)
-	targets := fake.Targets()
-	if last := targets[len(targets)-1]; last.Server != "auto" || !last.Hold || fake.StopCount() != stops {
-		t.Fatalf("connected by %#v; the network was opened = %v", last, fake.StopCount() != stops)
 	}
 }

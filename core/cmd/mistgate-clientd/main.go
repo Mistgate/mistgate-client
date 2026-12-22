@@ -122,7 +122,7 @@ func savedServerGone(configured settings.Settings, profiles func() ([]profile.Pr
 
 // endedBySubscription: the person left the VPN on, a restart would bring it back (by one of the two settings, or by the
 // kill switch, as shouldResumeAtStart does for a tunnel that was up), and the subscription has no path for it now (it ran
-// out). The service begins the connect: it ends at once with no_subscription, holds nothing, and the session then comes
+// out). The service begins the connect: it ends at once with no_subscription, with the network open but for "always", and then comes
 // back by itself when the subscription is renewed, as it would without the restart.
 func endedBySubscription(configured settings.Settings, profiles func() ([]profile.Profile, error)) bool {
 	kept := configured.Restore || configured.Autoconnect || configured.KillSwitchNow() != "off"
