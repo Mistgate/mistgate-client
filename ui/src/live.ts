@@ -225,7 +225,8 @@ export function routeWords(r: { mode: string; effective: string }, sample: strin
 let pingedAtStart = false; // the first list of the session is measured without being asked
 
 // the banner leads to Diagnostics: say that the request's sheet is meant (the design's link names the screen only)
-const toAsk = (e: MouseEvent) => { if ((e.target as Element | null)?.closest?.('.bn a')) try { sessionStorage.setItem('mg.ask', '1'); } catch { /* opens on the screen itself */ } };
+let asking = false; // the banner on the screen is that one, not the one of another VPN
+const toAsk = (e: MouseEvent) => { if (asking && (e.target as Element | null)?.closest?.('.bn a')) try { sessionStorage.setItem('mg.ask', '1'); } catch { /* opens on the screen itself */ } };
 
 export function liveHome(Base: typeof DCLogic): typeof DCLogic {
   askWords = () => { const l: any = new (Base as any)({ banner: 'debug' }); l.state = {}; const b = l.renderVals().bn; return [b.t ?? '', b.s ?? '']; };
@@ -623,6 +624,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const q = askOf(this.sub()), bn = q && q.id !== askHid ? 'debug' : 'none';
       this.state = { ...real, bn, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
+      asking = bn === 'debug';
       if (q && v.bn?.on) v.bn.close = () => { askHid = q.id; this.forceUpdate(); };
       PROTO.trusttunnel[0] = 'isTt' in (v.cur ?? {}) ? 'tt' : 'vless';
       const s: Status | null = this.live;

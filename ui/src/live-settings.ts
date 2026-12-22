@@ -56,10 +56,10 @@ export function startShell() {
   // The window is shown or focused again: the subscription on screen is asked for now, not at its next sync. A panel's, so
   // that what support asks (diagnostics) is seen soon: at most once in 10 minutes, the panel limits the syncs of a device.
   // And any that gives no VPN, since it may have been renewed just now: at most once in 5; the service connects by itself.
-  let asked = 0, looking = false;
+  let asked = 0, failed = 0, looking = false;
   const fresh = async () => {
     const since = Date.now() - asked;
-    if (document.hidden || looking || since < 5 * 60_000) return;
+    if (document.hidden || looking || since < 5 * 60_000 || Date.now() - failed < 60_000) return;
     looking = true;
     try {
       const [{ subs }, s] = await Promise.all([rpc<{ subs: Sub[] }>('subs.list'), rpc<{ state: string; error: string }>('status')]);
@@ -69,9 +69,9 @@ export function startShell() {
       const ended = ['off', 'error', 'blocked'].includes(s.state)
         && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
       if (!ended && (!u.managed || since < 10 * 60_000)) return;
-      asked = Date.now();
       await rpc('subs.refresh', { id: u.id });
-    } catch { /* the next look asks again */ } finally { looking = false; }
+      asked = Date.now();
+    } catch { failed = Date.now(); /* a look a minute later asks again */ } finally { looking = false; }
   };
   window.addEventListener('focus', fresh);
   document.addEventListener('visibilitychange', fresh);

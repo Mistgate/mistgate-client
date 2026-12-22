@@ -160,10 +160,10 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           this.setState({ showC: true, dbgErr: w.look });
           return;
         }
+        const q: string | undefined = JSON.parse(snap.key).request; // the one these lines answer: another may come meanwhile
         const r = await rpc<{ ok: boolean; id?: string; code?: string; retry_s?: number }>('debug.send', { id: snap.id });
         if (r.ok) {
-          const q = this.ask();
-          if (q) askMark('ask.done', q.id);
+          if (q) askMark('ask.done', q);
           this.sentId = r.id ?? '';
           this.snap = null;
           this.setState({ rep: 'sent', copied: false, showC: false });
@@ -171,7 +171,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           if (r.code === 'expired') this.snap = null;
           const why = r.retry_s ? w.wait(Math.max(1, Math.ceil(r.retry_s / 60))) : r.code === 'offline' ? w.offline : r.code === 'no_request' ? w.gone : r.code === 'debug_full' ? w.full
             : (r.code !== 'expired' && words().subErr[r.code ?? '']) || w.fail; // a lasting reason (device removed, app off) in its own words
-          if (r.code === 'no_request') { const q = this.ask(); if (q) askMark('ask.done', q.id); }
+          if (r.code === 'no_request' && q) askMark('ask.done', q);
           this.setState({ dbgErr: why });
         }
       } catch {
