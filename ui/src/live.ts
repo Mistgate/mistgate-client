@@ -17,6 +17,8 @@ type Status = { state: string; step: string; since_unix: number; server: string;
 // The path Auto left on its own in this session, and why (the service's code)
 export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
 // "Instead of Hysteria2 · Germany: no answer" (draft words: live-i18n)
+// The VPN came back by itself: worth saying for an hour, while the session may go on for days
+export const renewedNow = (unix?: number) => !!unix && Date.now() / 1000 - unix < 3600;
 export function switchNote(x: Switched): string {
   const w = words().switched;
   return w.note(`${PROTO[x.from_protocol]?.[2] ?? x.from_protocol} · ${x.from_server}`, w.why[x.reason] ?? w.other);
@@ -319,6 +321,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const text = routeWords(r, a.dataset.smart);
         if (t.nodeValue !== text) t.nodeValue = text;
       });
+      const det = document.querySelector<HTMLElement>('a.det');
+      if (det) det.tabIndex = det.classList.contains('said') ? -1 : 0; // a line, not a link (shell.css takes the mouse away)
       this.paintTg(); this.paintTgHelp(); this.paintAddBack(); this.paintWhere(); this.paintUnread();
       const field = document.querySelector<HTMLInputElement>('.onb-in input');
       if (field?.placeholder.includes('vless://')) field.placeholder = field.placeholder.replace('vless://', 'hysteria2://');
@@ -630,8 +634,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       }
       // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or why Auto moved (the
       // chip links to Diagnostics, its action word is left out)
-      const note = s?.renewed_unix ? words().renewed[0] : s?.switched ? switchNote(s.switched) : '';
-      v.det = on && note && !wlSel ? { on: true, c: '', t: note, a: '' } : { on: false };
+      const back = renewedNow(s?.renewed_unix) && s!.renewed_unix! >= (s?.switched?.unix ?? 0); // the newer of the two; good news leads nowhere: no arrow
+      const note = back ? words().renewed[0] : s?.switched ? switchNote(s.switched) : '';
+      v.det = on && note && !wlSel ? { on: true, c: back ? 'said' : '', t: note, a: '' } : { on: false };
       if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (this.subsList) this.subsVals(v, on ? s : null);

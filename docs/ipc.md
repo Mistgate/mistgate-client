@@ -175,7 +175,8 @@ refresh that went through after the last attempt, at least 10 minutes after it.
 switch `always` the status may be `blocked`, `kill_switch` by then: the VPN comes back from it too, and when that hold is
 lifted first the status is the old `error` again, not `off`. At start the service begins the connect of a person who left
 the VPN on and whose subscription has no path now, whatever `autoconnect` and `restore` say: it ends in `no_subscription`
-at once and waits for the renewal the same way.
+at once and waits for the renewal the same way. A session that ended in `auth_rejected` is not remembered over
+a restart while the subscription still has its paths: the person connects by hand.
 
 Auto also watches the connection it made (only with the memory above, and not on a server the person named or on the
 path marked `purpose: whitelist`, except for the return from it, below). Nothing here changes what Auto does when there

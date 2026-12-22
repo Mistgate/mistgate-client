@@ -2,7 +2,7 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { PROTO, switchNote, type Sub, type Switched } from './live';
+import { PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { version } from '../package.json';
 
@@ -49,7 +49,7 @@ export function startNotify() {
         show('n1', title, body(PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '', s.switched && Date.now() / 1000 - s.switched.unix < 60 ? switchNote(s.switched) : undefined)); // an older note is of an earlier move
       }
       // it came back by itself after a renewal: said once, the status comes again with every change
-      if (s.renewed_unix && get('ntf.renewed') !== String(s.renewed_unix)) {
+      if (renewedNow(s.renewed_unix) && get('ntf.renewed') !== String(s.renewed_unix)) {
         set('ntf.renewed', String(s.renewed_unix));
         const [, title, text] = words().renewed;
         show('n2', title, text);
