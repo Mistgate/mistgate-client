@@ -191,6 +191,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       set(document.querySelector('.ask .tx span'), this.ask()?.note ?? '');
       const sheet = document.querySelector('.sheet');
       if (!sheet) return;
+      const area = sheet.querySelector<HTMLTextAreaElement>('.ta textarea');
+      if (area) area.maxLength = 1000; // as many as want() takes: more would be lost without a word
       const code = sheet.querySelector('.sent .code > span');
       code?.classList.add('mo'); // "mo" keeps the Persian digit pass off: the code is read out as it is written
       set(code, this.sentId);
