@@ -23,6 +23,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -35,6 +36,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,6 +46,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -210,7 +213,9 @@ type liveRun struct {
 
 func (l *liveRun) save() {
 	data, _ := json.MarshalIndent(l.phases, "", " ")
-	_ = os.WriteFile(filepath.Join(*liveDir, "phases.json"), data, 0600)
+	if err := os.WriteFile(filepath.Join(*liveDir, "phases.json"), data, 0600); err != nil {
+		l.t.Error(err)
+	}
 }
 
 func (l *liveRun) begin(name, want string) {
@@ -299,6 +304,7 @@ func TestLiveFirewall(t *testing.T) {
 	l.sub.Store(&SubState{Paths: "key", Plan: "0", Valid: true, Synced: 1})
 	l.manager.SubState = func(engine.Target) SubState { return *l.sub.Load() }
 	refused := func(s Status) bool { return s.State == "blocked" && s.Error == "auth_rejected" }
+	held := func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" }
 	back := func(s Status) bool { return s.State == "connected" && s.RenewedUnix != 0 }
 
 	l.phase("0 VPN off", "some", 5*time.Second)
@@ -311,7 +317,7 @@ func TestLiveFirewall(t *testing.T) {
 	l.wait("refused for good", 90*time.Second, refused)
 	srv.silent()
 	l.renew()
-	l.attempts(5, 2*time.Minute)
+	l.attempts(6, 2*time.Minute) // the sixth begins when five have had no answer
 	srv.up(true)
 	l.wait("came back", time.Minute, back)
 	time.Sleep(2 * time.Second)
@@ -328,7 +334,7 @@ func TestLiveFirewall(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.manager.SettingsChanged()
-	l.attempts(1, 30*time.Second)
+	l.attempts(1, 3*time.Second) // at once: the attempt under way would have run into its next only after 5 seconds
 	srv.up(false)
 	l.wait("refused again", time.Minute, refused)
 	time.Sleep(2 * time.Second)
@@ -340,17 +346,23 @@ func TestLiveFirewall(t *testing.T) {
 
 	leftOn(t, l.store, true)
 	turnKillSwitch(t, l.manager, l.store, "always")
-	l.wait("held", 10*time.Second, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" })
+	l.wait("held", 10*time.Second, held)
 	time.Sleep(300 * time.Millisecond)
-	l.begin("3 always: held, up, refused, renewed, 5 attempts without an answer, up", "none")
+	l.begin("3 always: held, up, off, up, refused, renewed, 5 attempts without answer", "none")
+	time.Sleep(2 * time.Second)
 	srv.up(true)
+	l.connect()
+	time.Sleep(2 * time.Second)
+	l.disconnect()
+	l.wait("held", 10*time.Second, held)
+	time.Sleep(2 * time.Second)
 	l.connect()
 	time.Sleep(2 * time.Second)
 	srv.up(false)
 	l.wait("refused", 90*time.Second, refused)
 	srv.silent()
 	l.renew()
-	l.attempts(5, 2*time.Minute)
+	l.attempts(6, 2*time.Minute) // the sixth begins when five have had no answer
 	srv.up(true)
 	l.wait("came back", time.Minute, back)
 	time.Sleep(2 * time.Second)
@@ -382,18 +394,22 @@ func TestLiveFirewall(t *testing.T) {
 	l.disconnect()
 }
 
-// liveKinds are what the probe sends, each 20 times a second, and how the count knows it.
+// liveKinds are what the probe sends, each 20 times a second (udp-old about every millisecond, so that a short hole is
+// seen too), and how the count knows it.
 var liveKinds = []string{"tcp", "udp", "udp-old", "dns", "icmp", "ipv6"}
 
 func TestLiveProbe(t *testing.T) {
 	if *liveDir == "" {
 		t.Skip("only by .github/workflows/live-firewall.yml")
 	}
-	once := func(network, address string, payload []byte) {
-		if conn, err := net.Dial(network, address); err == nil {
-			_, _ = conn.Write(payload)
-			_ = conn.Close()
+	once := func(network, address string, payload []byte) error {
+		conn, err := net.Dial(network, address)
+		if err != nil {
+			return err
 		}
+		defer conn.Close()
+		_, err = conn.Write(payload)
+		return err
 	}
 	// a flow from before the VPN: it keeps the address of the network card
 	old, err := net.Dial("udp4", liveV4+":4001")
@@ -412,17 +428,48 @@ func TestLiveProbe(t *testing.T) {
 	sum = sum>>16 + sum&0xffff
 	binary.BigEndian.PutUint16(echo[2:], ^uint16(sum))
 	question := []byte("\x4d\x47\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x04live\x04test\x00\x00\x01\x00\x01")
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+				_, _ = old.Write([]byte("old"))
+			}
+		}
+	}()
+	// each round, when it began and how its packets fared: the count must know that the probe went on while nothing was seen
+	log, err := os.Create(filepath.Join(*liveDir, "rounds.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
 	rounds := 0
 	for deadline := time.Now().Add(25 * time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if _, err := os.Stat(filepath.Join(*liveDir, "stop")); err == nil {
 			break
 		}
 		rounds++
-		_, _ = old.Write([]byte("old"))
-		once("udp4", liveV4+":4002", []byte("new"))
-		once("udp4", liveV4+":53", question)
-		once("udp6", "["+liveV6+"]:4002", []byte("new"))
-		_, _ = ping.WriteTo(echo, &net.IPAddr{IP: net.ParseIP(liveV4)})
+		at := time.Now().UnixNano()
+		_, pinged := ping.WriteTo(echo, &net.IPAddr{IP: net.ParseIP(liveV4)})
+		forbidden, failed := 0, 0
+		for _, err := range []error{
+			once("udp4", liveV4+":4002", []byte("new")),
+			once("udp4", liveV4+":53", question),
+			once("udp6", "["+liveV6+"]:4002", []byte("new")),
+			pinged,
+		} {
+			if errors.Is(err, windows.WSAEACCES) {
+				forbidden++
+			} else if err != nil {
+				failed++
+			}
+		}
+		if _, err := fmt.Fprintln(log, at, forbidden, failed); err != nil {
+			t.Fatal(err)
+		}
 		go func() {
 			dialer := net.Dialer{Timeout: 400 * time.Millisecond}
 			if conn, err := dialer.Dial("tcp4", liveV4+":443"); err == nil {
@@ -442,8 +489,23 @@ func TestLiveCount(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &phases) != nil || len(phases) == 0 {
 		t.Fatal("no phases: ", err)
 	}
+	wants := map[string]int{}
+	for _, phase := range phases {
+		wants[phase.Want]++
+	}
+	if wants["none"] != 4 || wants["some"] != 4 || wants[""] != 1 {
+		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
+	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))
-	t.Logf("%-72s %8s  %v", "phase", "seconds", liveKinds)
+	rounds := readLiveRounds(t, filepath.Join(*liveDir, "rounds.log"))
+	if len(packets) == 0 {
+		t.Fatal("no packet was seen at all")
+	}
+	// the network is open when the probe starts: its first packet is on the card at once, unless the two clocks differ
+	if apart := packets[0].at.Sub(time.Unix(0, rounds[0].at)).Abs(); apart > time.Second {
+		t.Fatalf("the first packet and the first round are %v apart: the times of pktmon and of the phases cannot be compared", apart)
+	}
+	t.Logf("%-72s %8s %7s %9s %7s  %v", "phase", "seconds", "rounds", "forbidden", "failed", liveKinds)
 	for _, phase := range phases {
 		if phase.To == 0 {
 			t.Errorf("%s: did not end", phase.Name)
@@ -460,11 +522,22 @@ func TestLiveCount(t *testing.T) {
 				total++
 			}
 		}
+		var sum liveRound
+		sent, last, quiet := 0, phase.From, int64(0)
+		for _, round := range rounds {
+			if round.at >= phase.From && round.at < phase.To {
+				quiet, last = max(quiet, round.at-last), round.at
+				sent, sum.forbidden, sum.failed = sent+1, sum.forbidden+round.forbidden, sum.failed+round.failed
+			}
+		}
+		if quiet = max(quiet, phase.To-last); quiet > int64(time.Second) {
+			t.Errorf("%s: the probe was silent for %v: nothing seen then proves nothing", phase.Name, time.Duration(quiet))
+		}
 		row := ""
 		for _, kind := range liveKinds {
 			row += fmt.Sprintf("%7d", counts[kind])
 		}
-		t.Logf("%-72s %8.1f %s  want %q", phase.Name, float64(phase.To-phase.From)/1e9, row, phase.Want)
+		t.Logf("%-72s %8.1f %7d %9d %7d %s  want %q", phase.Name, float64(phase.To-phase.From)/1e9, sent, sum.forbidden, sum.failed, row, phase.Want)
 		switch {
 		case phase.Want == "none" && total != 0:
 			t.Errorf("%s: %d packets left the network card, the first %.3f s after its start", phase.Name, total, float64(first.UnixNano()-phase.From)/1e9)
@@ -483,8 +556,35 @@ type livePacket struct {
 	kind string
 }
 
-// readLivePackets reads what pktmon wrote (pcapng) and keeps what went to the probe's addresses by an Ethernet card. The
-// tunnel's own adapter has no Ethernet header: what goes into it is no leak.
+// liveRound is one round of the probe: when it began (unix nanoseconds), how many of its packets were refused with the
+// firewall's error and how many failed for another reason (tcp and udp-old are not in these two). Only for the record. As a
+// rule Windows says nothing: what the firewall drops is sent, for the sender. So a closed phase with neither, and nothing
+// on the card, is the firewall's work. While the VPN is up one in each round fails: dns or ipv6.
+type liveRound struct {
+	at                int64
+	forbidden, failed int
+}
+
+func readLiveRounds(t *testing.T, path string) []liveRound {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rounds []liveRound
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var round liveRound
+		if _, err := fmt.Sscan(line, &round.at, &round.forbidden, &round.failed); err != nil {
+			t.Fatalf("rounds.log: %q: %v", line, err)
+		}
+		rounds = append(rounds, round)
+	}
+	return rounds
+}
+
+// readLivePackets reads what pktmon wrote (pcapng) and keeps what went to the probe's addresses by an Ethernet card.
+// What goes into the tunnel's own adapter is no leak: pktmon writes it as a bare IP packet, under the same interface,
+// and the two bytes where an Ethernet frame has its type are then a part of the sender's address.
 func readLivePackets(t *testing.T, path string) []livePacket {
 	t.Helper()
 	data, err := os.ReadFile(path)

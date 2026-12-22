@@ -30,7 +30,6 @@ jobs:
         working-directory: core
         run: |
           New-Item -ItemType Directory -Force C:\live | Out-Null
-          gofmt -d internal/session/live_firewall_windows_test.go
           go vet -tags livefw ./internal/session
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -c -tags livefw -o C:\live\live.exe ./internal/session
@@ -63,15 +62,23 @@ jobs:
           }
           New-Item C:\live\stop | Out-Null
           Start-Sleep 2
-          pktmon stop
+          $stopped = pktmon stop | Out-String
+          Write-Host $stopped
           pktmon etl2pcap C:\live\leak.etl --out C:\live\leak.pcapng
           Get-Content C:\live\service.log -ErrorAction SilentlyContinue
           Get-Content C:\live\probe.log, C:\live\probe.err -ErrorAction SilentlyContinue
+          if ($stopped -notmatch 'No events lost') { Write-Host 'pktmon lost events, or does not say'; exit 1 }
           if (-not (Test-Path C:\live\done)) { Write-Host 'the service did not finish'; exit 1 }
           if ((Get-Content C:\live\done) -ne '0') { Write-Host 'the session did not do what it should'; exit 1 }
       - name: Count
         if: ${{ !cancelled() }}
-        run: C:\live\live.exe '-test.run=^TestLiveCount$' '-test.v' '-live.dir=C:\live'
+        run: |
+          $said = C:\live\live.exe '-test.run=^TestLiveCount$' '-test.v' '-live.dir=C:\live' | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $said
+          if ($code) { exit $code }
+          # no test of that name, or a skipped one, ends with 0 too
+          if ($said -notmatch '--- PASS: TestLiveCount') { Write-Host 'nothing was counted'; exit 1 }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
