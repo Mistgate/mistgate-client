@@ -47,10 +47,10 @@ engine and firewall as a service on a machine of GitHub and counts with `pktmon`
 card while the client is refused, blocked and comes back. Run it before a release and after a change of the session's holds or
 of the firewall rules. Never on a PC in use: it closes the network of the whole machine. What it does not cover: the installed
 app, a restart of Windows, any protocol but Hysteria2 and AmneziaWG (that one both on the plain adapter and behind the
-forwarder), the real 10 minutes of patience with a refused key (10 seconds here; the checks of the tunnel and the pauses
-between attempts are shorter too), the way to a server through the card and the lookup of its name (the server is on the same
-machine, by address), the local network, DHCP and the neighbours' addresses (IPv6), Windows' own DNS client, a TCP connection
-from before the VPN, and what comes in from outside.
+forwarder, which has no rules for programs or sites to carry here), the real 10 minutes of patience with a refused key (10
+seconds here; the checks of the tunnel and the pauses between attempts are shorter too), the way to a server through the card
+and the lookup of its name (the server is on the same machine, by address), the local network, DHCP and the neighbours'
+addresses (IPv6), Windows' own DNS client, a TCP connection from before the VPN, and what comes in from outside.
 A hole shorter than a few milliseconds can be missed; for anything but an open UDP flow, one shorter than 50 ms.
 
 ## What the installer does

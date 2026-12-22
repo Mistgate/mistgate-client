@@ -109,7 +109,7 @@ func (l *liveRun) awg(srv *liveAWG, profiles *atomic.Pointer[[]profile.Profile],
 	time.Sleep(2 * time.Second)
 	srv.take(false)
 	l.wait("lost", time.Minute, func(s Status) bool { return s.State != "connected" })
-	l.attempts(3, 2*time.Minute)
+	l.attempts(4, 2*time.Minute) // when it begins, three at least have had no answer
 	srv.take(true)
 	l.wait("came back", time.Minute, connected)
 	time.Sleep(2 * time.Second)
