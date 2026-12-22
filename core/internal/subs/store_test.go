@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -526,5 +527,181 @@ func TestRefreshBeforeConnectAsksOncePerWindow(t *testing.T) {
 	store.RefreshBeforeConnect(context.Background(), added.ID)
 	if hits.Load() != 2 {
 		t.Fatalf("want one refresh per window: hits=%d", hits.Load())
+	}
+}
+
+// What tells a renewal: the same link with a later end is another plan, the used up traffic makes it invalid.
+func TestRenewal(t *testing.T) {
+	var info atomic.Value
+	end := time.Now().Add(-time.Hour).Unix()
+	info.Store(fmt.Sprintf("upload=0; download=10; total=100; expire=%d", end))
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Subscription-Userinfo", info.Load().(string))
+		_, _ = w.Write([]byte("hy2://auth@one.example:443#" + url.QueryEscape(info.Load().(string)))) // the name says what is left
+	}))
+	defer server.Close()
+	store := openTestStore(t, t.TempDir(), server)
+	added, err := store.Add(context.Background(), server.URL+"/sub?token=t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, plan, valid, synced := store.Renewal("", added.ID)
+	if paths == "" || valid || synced == 0 {
+		t.Fatalf("ended: paths=%q valid=%v synced=%d", paths, valid, synced)
+	}
+	refreshed := func(text string) (string, string, bool) {
+		t.Helper()
+		info.Store(text)
+		if _, err := store.Refresh(context.Background(), added.ID); err != nil {
+			t.Fatal(err)
+		}
+		paths, plan, valid, _ := store.Renewal("", added.ID)
+		return paths, plan, valid
+	}
+	if p, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400)); p != paths || q == plan || !v {
+		t.Fatalf("renewed: same paths=%v same plan=%v valid=%v", p == paths, q == plan, v)
+	}
+	hour := (end/3600 + 48) * 3600
+	_, moving, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", hour+60))
+	if _, q, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", hour+960)); q != moving {
+		t.Fatal("an end counted from the request is another plan at every refresh")
+	}
+	_, small, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400))
+	if _, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=200; expire=%d", end+86400)); q == small || !v {
+		t.Fatalf("a raised limit: same plan=%v valid=%v", q == small, v)
+	}
+	store.state.Subscriptions[0].Halt = true
+	if _, _, v, _ := store.Renewal("", added.ID); v {
+		t.Fatal("valid while the panel has stopped it")
+	}
+	store.state.Subscriptions[0].Halt = false
+	if _, _, v := refreshed(fmt.Sprintf("upload=0; download=100; total=100; expire=%d", end+86400)); v {
+		t.Fatal("valid with its traffic used up")
+	}
+	// "auto" with no subscription named goes by all of them: a second one changes it, and is enough for "valid"
+	_, one, v, _ := store.Renewal("", "")
+	if v {
+		t.Fatal("the only subscription is used up")
+	}
+	if _, err := store.Add(context.Background(), "hy2://auth@two.example:443#second"); err != nil {
+		t.Fatal(err)
+	}
+	if p, all, v, s := store.Renewal("", ""); p == "" || p == paths || all == one || !v || s == 0 {
+		t.Fatalf("all together: paths=%q plan=%q valid=%v synced=%d", p, all, v, s)
+	}
+	if p, _, v, _ := store.Renewal(added.Servers[0].ID, "gone"); p == "" || v { // the server says which, over the name
+		t.Fatalf("by its server: paths=%q valid=%v", p, v)
+	}
+	if p, _, v, s := store.Renewal("", "gone"); p != "" || v || s != 0 {
+		t.Fatal("an unknown subscription")
+	}
+}
+
+// Clash keeps the name in a field: it is no part of the path either, the password is.
+func TestRenewalGoesByThePathNotItsName(t *testing.T) {
+	proxy := func(name, password string) string {
+		return "proxies:\n  - {name: " + name + ", type: hysteria2, server: one.example, port: 443, password: " + password + "}\n"
+	}
+	var body atomic.Value
+	body.Store(proxy("ten-left", "one"))
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body.Load().(string)))
+	}))
+	defer server.Close()
+	store := openTestStore(t, t.TempDir(), server)
+	added, err := store.Add(context.Background(), server.URL+"/sub?token=t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _, _ := store.Renewal("", added.ID)
+	refreshed := func(text string) string {
+		t.Helper()
+		body.Store(text)
+		if _, err := store.Refresh(context.Background(), added.ID); err != nil {
+			t.Fatal(err)
+		}
+		paths, _, _, _ := store.Renewal("", added.ID)
+		return paths
+	}
+	if refreshed(proxy("nine-left", "one")) != first {
+		t.Error("another name made another path")
+	}
+	if refreshed(proxy("nine-left", "two")) == first {
+		t.Error("another key made no other path")
+	}
+}
+
+// A quiet refresh that got no answer leaves the store as it was, on the disk too; one that got an answer is a refresh.
+func TestRefreshQuietly(t *testing.T) {
+	var down atomic.Bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte("hy2://auth@one.example:443#first"))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	store := openTestStore(t, dir, server)
+	added, err := store.Add(context.Background(), server.URL+"/sub?token=t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.state.Subscriptions[0].UpdatedUnix = 1
+	for len(store.changes) != 0 {
+		<-store.changes
+	}
+	file := func() (all string) {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil {
+				t.Fatal(err)
+			}
+			all += fmt.Sprintln(entry.Name(), info.Size(), info.ModTime().UnixNano())
+		}
+		return all
+	}
+	before := file()
+	time.Sleep(20 * time.Millisecond) // a write from here on has another time
+	down.Store(true)
+	if err := store.RefreshQuietly(context.Background(), added.ID); err == nil {
+		t.Fatal("no error for a refresh without an answer")
+	}
+	if got := store.List()[0]; got.Error != "" || got.UpdatedUnix != 1 || file() != before || len(store.changes) != 0 {
+		t.Fatalf("a failure left its mark: %#v, written %v, %d signals", got, file() != before, len(store.changes))
+	}
+	down.Store(false)
+	if err := store.RefreshQuietly(context.Background(), added.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.List()[0]; got.UpdatedUnix == 1 || len(store.changes) != 1 {
+		t.Fatalf("refreshed: %#v, %d signals", got, len(store.changes))
+	}
+}
+
+// The same of a panel's subscription, whose failed sync is kept otherwise; the panel's word about the device is no failure.
+func TestRefreshQuietlyOfAPanel(t *testing.T) {
+	panel := newPanel(t, true)
+	store := panel.openStore(t)
+	added, err := store.Add(context.Background(), panel.link("tok"))
+	if err != nil || !added.Managed {
+		t.Fatalf("add = %#v, %v", added, err)
+	}
+	for len(store.changes) != 0 {
+		<-store.changes
+	}
+	panel.set(func() { panel.syncStatus, panel.errBody = 502, "" })
+	if err := store.RefreshQuietly(context.Background(), added.ID); err == nil || store.List()[0].Error != "" || len(store.changes) != 0 {
+		t.Fatalf("a failure left its mark: %v, %q, %d signals", err, store.List()[0].Error, len(store.changes))
+	}
+	panel.set(func() { panel.syncStatus, panel.errBody = 401, `{"error":"device_removed"}` })
+	if err := store.RefreshQuietly(context.Background(), added.ID); err == nil || store.List()[0].Error != "device_removed" || len(store.List()[0].Servers) != 0 {
+		t.Fatalf("the device was removed: %v, %#v", err, store.List()[0])
 	}
 }

@@ -306,7 +306,7 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 				id, rotated = sub.ID, nil
 				if sub.Key != "" {
 					s.mu.RUnlock()
-					return s.refresh(ctx, id) // a managed subscription is never fetched plain again
+					return s.refresh(ctx, id, true) // a managed subscription is never fetched plain again
 				}
 				break
 			}
@@ -399,7 +399,16 @@ func (s *Store) Remove(id string) error {
 func (s *Store) Refresh(ctx context.Context, id string) (Subscription, error) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
-	return s.refresh(ctx, id)
+	return s.refresh(ctx, id, true)
+}
+
+// RefreshQuietly is Refresh for a request nobody waits for: one that got no answer changes nothing and writes nothing (a
+// router keeps the store in flash memory). An answer that says what became of the device is kept as ever.
+func (s *Store) RefreshQuietly(ctx context.Context, id string) error {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	_, err := s.refresh(ctx, id, false)
+	return err
 }
 
 // Resync is Refresh for a session that could reach no server, and says how it ended: "changed" when the panel gave other
@@ -409,7 +418,7 @@ func (s *Store) Resync(ctx context.Context, id string) string {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	raws := s.pathRaws(id)
-	if _, err := s.refresh(ctx, id); err != nil {
+	if _, err := s.refresh(ctx, id, true); err != nil {
 		return "failed"
 	}
 	if !slices.Equal(s.pathRaws(id), raws) {
@@ -432,7 +441,8 @@ func (s *Store) pathRaws(id string) (raws []string) {
 	return nil
 }
 
-func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
+// refresh takes the subscription anew. noteFailure: an attempt that got no answer leaves its error in the subscription.
+func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subscription, error) {
 	s.mu.RLock()
 	var current storedSubscription
 	found := false
@@ -454,7 +464,13 @@ func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
 	var err error
 	if current.Key != "" {
 		next, err = s.syncNow(ctx, current)
+		if err != nil && !noteFailure && next.Halt == current.Halt && next.Key == current.Key {
+			return publicCopy(current.Subscription), err
+		}
 	} else if next, err = s.loadURL(ctx, current.URL, id); err != nil {
+		if !noteFailure && next.Halt == current.Halt {
+			return publicCopy(current.Subscription), err
+		}
 		code := errorCode(err)
 		changed := false
 		s.mu.Lock()
@@ -586,7 +602,45 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 	s.triedBeforeConnect[id] = now
 	ctx, cancel := context.WithTimeout(ctx, preConnectWait)
 	defer cancel()
-	_, _ = s.refresh(ctx, id)
+	_, _ = s.refresh(ctx, id, true)
+}
+
+// Renewal is what tells a renewed subscription from an unchanged one: a digest of its paths with their keys ("" when it
+// has none), its plan (the end and the traffic limit), whether that plan holds now, and the unix of the last successful
+// refresh. A failed refresh changes none of it. The subscription is the one that has the server, else id; with neither it
+// is every subscription together, as it is for the choice of a server: valid when one of them is.
+func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, synced int64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, sub := range s.state.Subscriptions {
+		if serverID != "" && slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.ID == serverID }) {
+			id = sub.ID
+			break
+		}
+	}
+	digest, found := sha256.New(), false
+	for _, sub := range s.state.Subscriptions {
+		if id != "" && sub.ID != id {
+			continue
+		}
+		for _, entry := range sub.Entries {
+			path := entry.Raw
+			if sub.Key == "" {
+				path = entry.Server.ID // of all but the name: providers write the traffic that is left into it
+			}
+			_, _ = io.WriteString(digest, path+"\n")
+			found = true
+		}
+		// to the hour: some providers count the end from the moment of the request, and it is another one at every refresh
+		plan += strconv.FormatInt(sub.ExpireUnix/3600, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "
+		ended := sub.ExpireUnix > 0 && sub.ExpireUnix <= s.now().Unix() || sub.TotalBytes > 0 && sub.UsedBytes >= sub.TotalBytes
+		valid = valid || !ended && !sub.Halt
+		synced = max(synced, sub.UpdatedUnix)
+	}
+	if found {
+		paths = hex.EncodeToString(digest.Sum(nil))
+	}
+	return paths, plan, valid, synced
 }
 
 func (s *Store) Run(ctx context.Context) {

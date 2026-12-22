@@ -28,10 +28,11 @@ function goLicence(dir) {
 
 // ---- Go: the modules of the packages the service binary is built from
 const core = join(ui, '..', 'core');
-const goMods = [...new Set(run('go', ['list', '-deps', '-f', '{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}', './cmd/mistgate-clientd'],
+const goMods = [...new Set(run('go', ['list', '-deps', '-f', '{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}\t{{with .Replace}}{{.Path}}\t{{.Version}}{{end}}{{end}}', './cmd/mistgate-clientd'],
   core).split('\n').filter(Boolean))]
   .map((l) => l.split('\t')).filter(([path]) => !path.startsWith('github.com/mistgate/mistgate-client'))
-  .map(([path, version, dir]) => [path, version, goLicence(dir)]).sort((a, b) => a[0].localeCompare(b[0]));
+  // a module replaced by a fork of ours: the version and the place of the source it is really built from (the MPL asks for it)
+  .map(([path, version, dir, fork, at]) => [fork ? `${path}, built from our fork [${fork}](https://${fork}/tree/${at.split('-').pop()})` : path, fork ? at : version, goLicence(dir)]).sort((a, b) => a[0].localeCompare(b[0]));
 
 // ---- Rust: the crates the window is built from on Windows (not the ones only tests or other systems use)
 const meta = JSON.parse(run('cargo', ['metadata', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-msvc'], join(ui, 'src-tauri')));
@@ -70,6 +71,8 @@ This list is made by \`ui/tools/licences.mjs\` (\`pnpm licences\`) from the depe
 ## The service (Go modules linked into \`mistgate-clientd.exe\`)
 
 ${table(goMods)}
+
+The source of a fork is at its link: the exact commit the service is built from.
 
 The Go standard library and runtime: BSD-3-Clause.
 

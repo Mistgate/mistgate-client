@@ -53,6 +53,8 @@ type Words = {
   // the Routes test line, in the design's own words: the three verdicts, then why (%s: the rule's name)
   // Windows notifications, after the design's samples: a title and a text each
   notify: { lost: [string, string]; backup: [string, (way: string, note?: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string] };
+  // the VPN came back by itself, the subscription is good again (Status.renewed_unix): the line on Home, then the notification's title and text
+  renewed: [line: string, title: string, text: string];
   // why Auto left a path (Status.switched.reason, by the service's code; other: any code not here) and the line that says it on Home and in the notification
   switched: { why: Record<string, string>; other: string; note: (from: string, why: string) => string };
   // Diagnostics, the "ask for help" sheet: why the diagnostics were not sent
@@ -87,6 +89,7 @@ const WORDS: Record<string, Words> = {
     off: 'off',
     modes: ['Only selected', 'Everything', 'Smart'],
     notify: { lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way, note) => note ? `Mistgate moved you to ${way}. ${note}.` : `The previous way stopped answering, so Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`] },
+    renewed: ["Subscription is active again, VPN is on", "VPN is back on", "The subscription is active again, so Mistgate connected by itself."],
     switched: { why: { no_server_answers: 'no answer', verify_failed: 'passed no traffic', server_not_found: 'address not found', tunnel_failed: 'tunnel did not come up', session_lost: 'connection dropped', degraded: 'worked poorly' }, other: 'did not work', note: (from, why) => `Instead of ${from}: ${why}` },
     dbg: { wait: (min) => `You can send again in ${min} min`, offline: 'No connection to your admin’s server. Try again later', gone: 'Your admin no longer waits for these diagnostics', full: 'Your admin’s storage for diagnostics is full. Tell them directly', fail: 'Couldn’t send. Try again later', look: 'This is what will be sent. Check it and press Send again' },
     proxyBusy: 'Couldn’t start · port 1080 or 8080 is used by another program',
@@ -113,6 +116,7 @@ const WORDS: Record<string, Words> = {
     off: 'выключен',
     modes: ['Только выбранное', 'Всё', 'Умный'],
     notify: { lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way, note) => note ? `Mistgate перевёл вас на ${way}. ${note}.` : `Прежний путь перестал отвечать, поэтому Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`] },
+    renewed: ["Подписка снова действует, VPN включён", "VPN снова включён", "Подписка снова действует, Mistgate подключился сам."],
     switched: { why: { no_server_answers: 'не ответил', verify_failed: 'не пропускал трафик', server_not_found: 'адрес не нашёлся', tunnel_failed: 'туннель не поднялся', session_lost: 'связь оборвалась', degraded: 'работал плохо' }, other: 'не работал', note: (from, why) => `Вместо ${from}: ${why}` },
     dbg: { wait: (min) => `Отправить снова можно через ${min} мин`, offline: 'Нет связи с сервером администратора. Попробуйте позже', gone: 'Администратор больше не ждёт эту диагностику', full: 'У администратора закончилось место для диагностики. Сообщите ему напрямую', fail: 'Не удалось отправить. Попробуйте позже', look: 'Вот что будет отправлено. Проверьте и нажмите «Отправить» ещё раз' },
     proxyBusy: 'Не удалось запустить · порт 1080 или 8080 занят другой программой',
@@ -139,6 +143,7 @@ const WORDS: Record<string, Words> = {
     off: 'kapalı',
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
     notify: { lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way, note) => note ? `Mistgate sizi ${way} yoluna geçirdi. ${note}.` : `Önceki yol yanıt vermeyi bıraktı; Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`] },
+    renewed: ["Abonelik yeniden etkin, VPN açık", "VPN yeniden açık", "Abonelik yeniden etkin, Mistgate kendiliğinden bağlandı."],
     switched: { why: { no_server_answers: 'yanıt vermedi', verify_failed: 'trafik geçirmedi', server_not_found: 'adres bulunamadı', tunnel_failed: 'tünel açılmadı', session_lost: 'bağlantı koptu', degraded: 'kötü çalıştı' }, other: 'çalışmadı', note: (from, why) => `${from} yerine: ${why}` },
     dbg: { wait: (min) => `${min} dk sonra yeniden gönderebilirsiniz`, offline: 'Yöneticinizin sunucusuna bağlanılamadı. Daha sonra deneyin', gone: 'Yöneticiniz artık bu tanılama verisini beklemiyor', full: 'Yöneticinizin tanılama deposu dolu. Ona doğrudan bildirin', fail: 'Gönderilemedi. Daha sonra deneyin', look: 'Gönderilecek olan bu. Kontrol edip yeniden Gönder’e basın' },
     proxyBusy: 'Başlatılamadı · 1080 veya 8080 portu başka bir program tarafından kullanılıyor',
@@ -165,6 +170,7 @@ const WORDS: Record<string, Words> = {
     off: '已关闭',
     modes: ['仅所选', '全部', '智能'],
     notify: { lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way, note) => note ? `Mistgate 已将您切换到 ${way}。${note}。` : `原线路不再响应，Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`] },
+    renewed: ["订阅已恢复有效，VPN 已开启", "VPN 已重新开启", "订阅已恢复有效，Mistgate 已自动连接。"],
     switched: { why: { no_server_answers: '无响应', verify_failed: '不通流量', server_not_found: '找不到地址', tunnel_failed: '隧道未建立', session_lost: '连接中断', degraded: '质量差' }, other: '无法使用', note: (from, why) => `原线路 ${from}：${why}` },
     dbg: { wait: (min) => `${min} 分钟后可再次发送`, offline: '无法连接管理员的服务器，请稍后再试', gone: '管理员已不再等待这份诊断', full: '管理员的诊断存储已满，请直接告知对方', fail: '发送失败，请稍后再试', look: '以下是将要发送的内容，请检查后再次点击发送' },
     proxyBusy: '无法启动 · 端口 1080 或 8080 已被其他程序占用',
@@ -191,6 +197,7 @@ const WORDS: Record<string, Words> = {
     off: 'خاموش',
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],
     notify: { lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way, note) => note ? `Mistgate شما را به ${way} منتقل کرد. ${note}.` : `مسیر قبلی دیگر پاسخ نمی‌داد؛ Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`] },
+    renewed: ["اشتراک دوباره فعال است، VPN روشن است", "VPN دوباره روشن است", "اشتراک دوباره فعال است و Mistgate خودش وصل شد."],
     switched: { why: { no_server_answers: 'پاسخ نداد', verify_failed: 'ترافیک عبور نمی‌داد', server_not_found: 'نشانی پیدا نشد', tunnel_failed: 'تونل برقرار نشد', session_lost: 'ارتباط قطع شد', degraded: 'بد کار می‌کرد' }, other: 'کار نکرد', note: (from, why) => `به‌جای ${from}: ${why}` },
     dbg: { wait: (min) => `${min} دقیقهٔ دیگر می‌توانید دوباره بفرستید`, offline: 'اتصال به سرور مدیر برقرار نشد. بعداً دوباره تلاش کنید', gone: 'مدیر دیگر منتظر این عیب‌یابی نیست', full: 'فضای عیب‌یابی مدیر پر شده است. مستقیم به او بگویید', fail: 'ارسال نشد. بعداً دوباره تلاش کنید', look: 'این چیزی است که فرستاده می‌شود. بررسی کنید و دوباره ارسال را بزنید' },
     proxyBusy: 'راه‌اندازی نشد · درگاه 1080 یا 8080 را برنامهٔ دیگری گرفته است',

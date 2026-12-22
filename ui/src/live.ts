@@ -12,10 +12,13 @@ import { connectVPN, pref } from './live-settings';
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
   resync?: string; resync_unix?: number; route?: string; other_vpn?: { engine: string; state: string };
+  renewed_unix?: number; // the VPN came back by itself: the subscription was renewed
   switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The path Auto left on its own in this session, and why (the service's code)
 export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
 // "Instead of Hysteria2 · Germany: no answer" (draft words: live-i18n)
+// The VPN came back by itself: worth saying for an hour, while the session may go on for days
+export const renewedNow = (unix?: number) => !!unix && Date.now() / 1000 - unix < 3600;
 export function switchNote(x: Switched): string {
   const w = words().switched;
   return w.note(`${PROTO[x.from_protocol]?.[2] ?? x.from_protocol} · ${x.from_server}`, w.why[x.reason] ?? w.other);
@@ -194,6 +197,7 @@ const probe = (n: { entries: { s: Server }[] }): string[] => {
 };
 // where each server is (its name and addresses), for the hint on a row: two nodes of one country look the same
 const HOSTS: Record<string, { host: string; ips: string[] }> = {};
+let renewalAsked = 0; // when onFocus last asked for a subscription that ran out
 let hostsFor = '';
 // "via RU" for each relay path whose entry is a server of the list, as Home words it: Diagnostics names its rows
 // the same way. ponytail: filled when Home draws (it is the first screen); empty before that, the row says "relay".
@@ -267,6 +271,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('click', this.onClickAway);
       document.addEventListener('click', this.onTg);
       window.addEventListener('storage', this.onStore);
+      window.addEventListener('focus', this.onFocus);
       // the choice made before the window went to another screen, or was closed
       this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => this.sync());
     }
@@ -279,12 +284,25 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.removeEventListener('click', this.onClickAway);
       document.removeEventListener('click', this.onTg);
       window.removeEventListener('storage', this.onStore);
+      window.removeEventListener('focus', this.onFocus);
       this.off.forEach((p) => void p.then((un) => un()));
     }
 
     // the tray panel chose a server: this window is hidden, not gone, and must not put its old choice back
     onStore = (e: StorageEvent) => {
       if (e.key === 'server' && (e.newValue || 'auto') !== this.st().sel) this.setState({ sel: e.newValue || 'auto' });
+    };
+
+    // The person looks at the window while the subscription gives no VPN: it may have been renewed just now, so ask at once
+    // (at most every 5 minutes) and not at the next refresh of its own. The service connects again by itself.
+    onFocus = () => {
+      const u = this.sub(), s = this.live;
+      if (!u || u.kind !== 'url' || !s || !['off', 'error', 'blocked'].includes(s.state) || Date.now() - renewalAsked < 5 * 60_000) return;
+      if (['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return; // this device's own trouble: a refresh by hand
+      const expired = u.expire_unix > 0 && u.expire_unix * 1000 < Date.now();
+      if (!expired && u.servers.length && s.error !== 'auth_rejected') return;
+      renewalAsked = Date.now();
+      void rpc('subs.refresh', { id: u.id }).catch(() => {});
     };
 
     componentDidUpdate() {
@@ -303,6 +321,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const text = routeWords(r, a.dataset.smart);
         if (t.nodeValue !== text) t.nodeValue = text;
       });
+      const det = document.querySelector<HTMLElement>('a.det');
+      if (det) det.tabIndex = det.classList.contains('said') ? -1 : 0; // a line, not a link (shell.css takes the mouse away)
       this.paintTg(); this.paintTgHelp(); this.paintAddBack(); this.paintWhere(); this.paintUnread();
       const field = document.querySelector<HTMLInputElement>('.onb-in input');
       if (field?.placeholder.includes('vless://')) field.placeholder = field.placeholder.replace('vless://', 'hysteria2://');
@@ -612,9 +632,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const o = words().otherVpn(s.other_vpn);
         v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
       }
-      // the detector's chip is the design's sample until the detectors exist; meanwhile it says why Auto moved (the
+      // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or why Auto moved (the
       // chip links to Diagnostics, its action word is left out)
-      v.det = on && s?.switched && !wlSel ? { on: true, c: '', t: switchNote(s.switched), a: '' } : { on: false };
+      const back = renewedNow(s?.renewed_unix) && s!.renewed_unix! >= (s?.switched?.unix ?? 0); // the newer of the two; good news leads nowhere: no arrow
+      const note = back ? words().renewed[0] : s?.switched ? switchNote(s.switched) : '';
+      v.det = on && note && !wlSel ? { on: true, c: back ? 'said' : '', t: note, a: '' } : { on: false };
       if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (this.subsList) this.subsVals(v, on ? s : null);
