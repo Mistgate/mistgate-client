@@ -133,6 +133,14 @@ func TestDebugSendAndDecline(t *testing.T) {
 	if c = calls()[len(calls())-1]; !strings.HasSuffix(c.path, "/client/debug/decline") || c.hadBody || c.header.Get("X-Mistgate-Debug-Request") != "dbr_abc" {
 		t.Fatalf("decline call = %#v", c)
 	}
+	// each of the three answered calls began a sync of its own, which writes into the store's folder: they end before the
+	// test does (the third asks the panel under opMu, so the lock waits for its save too)
+	for i := 0; syncs() < before+3 && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	store.opMu.Lock()
+	store.opMu.Unlock() //nolint:staticcheck // waited for, nothing to guard
+
 	panel.set(func() { panel.debugStatus, panel.debugBody = 409, `{"error":"no_request"}` })
 	if out = store.DeclineDebug(ctx, sub.ID, "dbr_abc"); out.Code != "no_request" {
 		t.Fatalf("decline = %#v", out)
