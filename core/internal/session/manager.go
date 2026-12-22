@@ -1097,9 +1097,32 @@ func (m *Manager) subscriptionsChanged(state *actorState) {
 		// the ids come from the subscriptions' parsed profiles: not work for the actor
 		go func() { m.auto.Paths.Keep(m.auto.PathIDs()) }()
 	}
+	if m.comeBack(state) {
+		return
+	}
 	if state.status.State == "connected" && m.engine != nil && m.engine.Stale() {
 		m.reconnectRoute(state, m.currentSettings()) // the path this tunnel runs on is another one now, or gone
 	}
+}
+
+// comeBack connects again where the subscription's own word had ended the session (it ran out, the device was taken off,
+// the key was refused), once a change of it names the chosen path again, for whoever left the VPN on (last_on). A session
+// the person ended is "off", or held by the kill switch, and stays so.
+func (m *Manager) comeBack(state *actorState) bool {
+	ended := state.status.State == "error" || state.status.State == "blocked"
+	said := state.status.Error == "no_subscription" || state.status.Error == "auth_rejected"
+	if m.engine == nil || !ended || !said || !m.currentSettings().LastOn {
+		return false
+	}
+	target := state.target
+	target.Server = state.userServer // not where "next" had moved the session
+	if _, ok := m.engine.Select(target); !ok {
+		return false
+	}
+	slog.Info("subscription: the path is there again, connecting")
+	state.holdReconnect = false // left by the reconnect that ended the session: the network has been open since, unless "always" holds it
+	_, _ = m.connect(state, target, true)
+	return true
 }
 
 func (m *Manager) startAttempt(state *actorState, target engine.Target) {
