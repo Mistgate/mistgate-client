@@ -40,6 +40,14 @@ and move the `replace` to the fork's commit. Xray needs a newer gVisor than the 
 against (`go.mod` is at the version Xray asks for) and newer `x/net`, `x/sys`, `x/crypto` and uTLS. Xray-core and
 `xtls/reality` are MPL-2.0 (a notice of components, if one is shipped, lists them).
 
+## The kill switch, counted in packets
+
+`.github/workflows/live-firewall.yml` (by hand: Actions, live-firewall, Run workflow; about 5 minutes) runs the real session,
+engine and firewall as a service on a machine of GitHub and counts with `pktmon` what another program gets out of the network
+card while the client is refused, blocked and comes back. Run it before a release and after a change of the session's holds or
+of the firewall rules. Never on a PC in use: it closes the network of the whole machine. What it does not cover: the installed
+app, a restart of Windows, AmneziaWG on the plain adapter, the real 10 minutes of patience with a refused key (10 seconds here).
+
 ## What the installer does
 
 - Installs for the machine (asks for elevation once) into `Program Files\Mistgate`: `mistgate.exe` (the window),
