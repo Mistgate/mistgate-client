@@ -52,7 +52,8 @@ class Component extends DCLogic {
     this.tk = setTimeout(() => go(0), 30);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s0 = this.st();
     const theme = (s0.theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
@@ -144,7 +145,7 @@ class Component extends DCLogic {
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';
     return {
-      dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent],
+      dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
       R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : 'okc',
       hasRes: done, noRes: !done, emBtn: 'hide',

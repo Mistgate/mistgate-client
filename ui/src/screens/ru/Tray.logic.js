@@ -19,7 +19,8 @@ class Component extends DCLogic {
     this.tk = setTimeout(() => next(1), 620);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s0 = this.st(), pr = this.props;
     const theme = (s0.theme || pr.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[pr.accent] ? pr.accent : 'lavender';
@@ -66,7 +67,7 @@ class Component extends DCLogic {
     dvOpt('wl', 'none', !wlHas, () => this.setState({ wl: 'none', sel: sel === 'wl' ? 'авто' : sel, vw: 'fly' })); dvOpt('wl', 'yes', wlHas && !wlSel, () => this.setState({ wl: 'yes', sel: sel === 'wl' ? 'авто' : sel, vw: 'fly' })); dvOpt('wl', 'on', wlSel, () => this.setState({ wl: 'yes', sel: 'wl', ts: 'on', vw: 'fly' }));
     const tsC = {}; ['n0', 'n1', 'n2', 'n3', 'n4'].forEach((k) => { tsC[k] = k === tk ? '' : 'hide'; });
     return {
-      theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], state: state,
+      theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], logoS: BR ? BR.logo : small[accent], state: state,
       brStyle: BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '', brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'Моя подписка', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
       unblock: () => this.setState({ ts: 'off' }),
       isFly: view === 'fly', isMenu: view === 'menu', isTip: view === 'tip', isToast: view === 'toast', tsC: tsC,

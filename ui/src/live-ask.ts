@@ -151,7 +151,7 @@ register('AskWin', AskWin as unknown as typeof DCLogic, `
 <div class="scrim" onClick="{{close}}"></div>
 <div class="sheet aw s-{{st}}" role="dialog" aria-modal="true" aria-label="{{t}}" tabindex="-1">
   <div class="aw-way">
-    <span class="aw-e"><span class="aw-me" aria-hidden="true"><img src="/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg" alt=""></span><span>{{w.you}}</span></span>
+    <span class="aw-e"><span class="aw-me" aria-hidden="true"><img src="/blob/54a817c60f33e9ba794d9eb0d9450640.svg" alt=""></span><span>{{w.you}}</span></span>
     <span class="aw-dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<i style="--n:${n}"></i>`).join('')}</span>
     <span class="aw-e"><span class="aw-to" aria-hidden="true"><span class="sav big lav">{{ini}}</span><i>${CHECK}</i></span><span class="mo" dir="ltr" title="{{host}}">{{host}}</span></span>
   </div>

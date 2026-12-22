@@ -21,7 +21,8 @@ class Component extends DCLogic {
     this.ut = setTimeout(tick, 380);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s0 = this.st(), pr = this.props;
     const thSel = s0.thSel || ((pr.theme === 'light') ? 'light' : 'dark');
     const theme = thSel === 'light' ? 'light' : 'dark';
@@ -45,12 +46,12 @@ class Component extends DCLogic {
       return [c, a, f];
     };
     const ksV = s0.ks || 'while', prV = s0.pr || 'auto', chV = s0.ch || 'stable';
-    // «Always» включается только после подтверждения: без VPN интернета не будет даже после перезагрузки
+    // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
     const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['auto', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: 'Off — if VPN drops, apps go online without it', while: 'If VPN drops, nothing leaves this PC until it’s back', always: 'No internet at all unless VPN is on, even after a restart' };
+    const KSN = { off: 'Off — if VPN drops, apps go online without it. Apps opened before VPN was turned on may bypass it. Restart them', while: 'If VPN drops, nothing leaves this PC until it’s back', always: 'While VPN is off, there is no internet at all, even when Mistgate is closed' };
     const PRN = { auto: 'Mistgate tries every way and keeps the one that works on your network', h2: 'Only Hysteria2. If it’s blocked, Mistgate won’t switch on its own', awg: 'Only AmneziaWG. If it’s blocked, Mistgate won’t switch on its own', vless: 'Only VLESS. If it’s blocked, Mistgate won’t switch on its own', tt: 'Only TrustTunnel. If it’s blocked, Mistgate won’t switch on its own' };
     const EX0 = [['192.168.1.50', 'Home NAS'], ['10.0.0.0/8', 'Work network'], ['office.example.com', 'Office portal']];
     const gone = s0.exGone || [];
@@ -150,7 +151,7 @@ class Component extends DCLogic {
 
     const repOn = ON.rep && !basic && sb !== 'old';
     return {
-      theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
+      theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
       T: T, A: A, tg: tg, dv: dv, dvSet: dvSet,
       ks: ks, ksA: ksA, ksSet: ksSet, pr: prk, prA: prA, prSet: prSet, ch: ch, chA: chA, chSet: chSet,
       ksNote: KSN[ksV], prNote: PRN[prV], chNote: chV === 'beta' ? 'New features about a week earlier. Rarely, something may break' : 'Tested releases. Recommended',

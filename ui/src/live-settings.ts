@@ -9,6 +9,7 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import type { Sub } from './live';
 import { words } from './live-i18n';
+import { ABOUT, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
 type Status = { state: string; server: string; server_id?: string; protocol?: string; route?: string };
@@ -46,13 +47,16 @@ export function startShell() {
   applyShell();
   startNotify();
   void listen<string>('mg://nav', (e) => window.dispatchEvent(new CustomEvent('mg-nav', { detail: e.payload })));
-  // "Subscription page" in the side bar of every screen: the design links its sample address. The page of the
-  // subscription shown is opened in the browser; a subscription without a page (pasted servers, a config) has none.
-  document.addEventListener('click', (e) => {
-    if (!(e.target as Element | null)?.closest?.('a.rb.sub')) return;
+  // "Subscription page" in the side bar, "Renew subscription", the plan's cards on Home, Settings > Subscription: the
+  // design links its sample address. The page of the subscription shown is opened in the browser; a subscription
+  // without a page (pasted servers, a config) has none. "Where do I get a link?" has its own answer (live.ts).
+  const page = (e: MouseEvent) => {
+    if (e.button > 1 || !(e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`)) return;
     e.preventDefault();
     void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
-  }, true);
+  };
+  document.addEventListener('click', page, true);
+  document.addEventListener('auxclick', page, true); // the middle button opens a link too
   // The window is shown or focused again: the subscription on screen is asked for now, not at its next sync. A panel's, so
   // that what support asks (diagnostics) is seen soon: at most once in 10 minutes, the panel limits the syncs of a device.
   // And any that gives no VPN, since it may have been renewed just now: at most once in 5; the service connects by itself.
@@ -167,7 +171,6 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs)));
       rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
-      // "Subscription page" inside the Subscription section is a link to the design's sample address
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
       rpc<Settings>('settings.get').then((s) => this.apply(s), () => {});
@@ -222,18 +225,13 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         return;
       }
       // About: the design links its sample address; the rows lead to the project's own pages
-      const REPO = 'https://github.com/Mistgate/mistgate-client';
-      for (const [glyph, url] of [['g-code-brackets', REPO], ['g-page-star', REPO + '/blob/main/THIRD_PARTY.md'], ['g-privacy-policy', REPO + '#privacy']]) {
+      for (const [glyph, url] of Object.entries(ABOUT)) {
         if (t?.closest?.(`.sx-row:has(.${glyph}) a`)) {
           e.preventDefault();
           void invoke('open_url', { url }).catch(() => {});
           return;
         }
       }
-      if (!t?.closest?.('.sb-act a')) return;
-      e.preventDefault();
-      const id = this.sub()?.id;
-      if (id) void rpc<{ url: string }>('subs.link', { id }).then((r) => invoke('open_url', { url: r.url }), () => {});
     };
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     // The Subscription section: the subscription shown on Home, with the service's numbers.

@@ -26,6 +26,7 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - run: go vet ./...
+      - run: go vet -tags livefw ./internal/session # built and run by live-firewall.yml only
       - run: go test ./...
       # the CLA check (.github/workflows/cla.yml) is its own module
       - run: go vet ./...
@@ -78,9 +79,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: node --experimental-strip-types tools/check-updater-gating.mjs
+      - run: node --experimental-strip-types tools/check-links.mjs
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
       - run: node tools/prepare-bundle.mjs
+      - run: node tools/check-killswitch-note.mjs
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ui/src-tauri
