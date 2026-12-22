@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+const idle = ['kill_switch', 'no_subscription']; // what "always" alone holds: stepping it down opens the network
 let service, calls;
 globalThis.window = { __TAURI_INTERNALS__: { invoke: async (cmd, { method, params }) => {
   assert.equal(cmd, 'rpc');
   calls.push(method + (params.kill_switch ? ' ' + params.kill_switch : ''));
   if (service.fails === method) throw { code: 'service_down' };
   if (method === 'disconnect') service.status = service.ks === 'always' ? { state: 'blocked', error: 'kill_switch' } : { state: 'off', error: '' };
-  if (method === 'settings.set') { service.ks = params.kill_switch; if (service.status.error === 'kill_switch') service.status = { state: 'off', error: '' }; }
+  if (method === 'settings.set') { service.ks = params.kill_switch; if (idle.includes(service.status.error)) service.status = { state: 'off', error: '' }; }
   return method === 'disconnect' ? service.status : {};
 } } };
 const { unblock } = await import('../src/unblock.ts');
@@ -21,11 +22,13 @@ const press = async (ks, error, fails) => {
   return service;
 };
 
-for (const error of ['auth_rejected', 'kill_switch']) assert.equal((await press('always', error)).status.state, 'off', `always, ${error}: one press does not open the network`);
+for (const error of ['auth_rejected', ...idle]) assert.equal((await press('always', error)).status.state, 'off', `always, ${error}: one press does not open the network`);
 await press('always', 'auth_rejected');
 assert.deepEqual(calls, ['disconnect', 'settings.set while'], 'the refused session was not ended first');
-await press('always', 'kill_switch');
-assert.deepEqual(calls, ['settings.set while'], 'lifting the hold also ended the session that waits for a renewal');
+for (const error of idle) {
+  await press('always', error);
+  assert.deepEqual(calls, ['settings.set while'], `${error}: lifting the hold also ended the session that waits for a renewal`);
+}
 for (const error of ['auth_rejected', 'no_server_answers']) {
   const { ks, status } = await press('while', error);
   assert.equal(status.state, 'off', `while, ${error}: the network stays closed`);
@@ -33,6 +36,10 @@ for (const error of ['auth_rejected', 'no_server_answers']) {
 }
 await press('always', 'auth_rejected', 'disconnect');
 assert.deepEqual(calls, ['disconnect'], 'the kill switch was changed after a disconnect that failed');
+// the drawing's own button only changes the picture: both windows put the real press in its place
+for (const [file, name] of [['live.ts', 'csUnblock'], ['live-tray.ts', 'unblock']]) {
+  assert.match(readFileSync(new URL('../src/' + file, import.meta.url), 'utf8'), new RegExp(`v\\.${name} = \\(\\) => void unblock\\(s\\)`), `${file}: the button is not connected`);
+}
 
 const SCREENS = { isExpired: { si: 4 }, isNoSrv: { svN: 0 }, isRemoved: { subst: 'removed' }, isNone: { si: 5 } };
 for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
