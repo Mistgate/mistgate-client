@@ -53,3 +53,5 @@ require (
 )
 
 replace masterdnsvpn-go => github.com/Mistgate/MasterDnsVPN v0.0.0-20261201015347-cb8d620bacc6
+
+replace github.com/xtls/xray-core => github.com/Mistgate/Xray-core v0.0.0-20261123133952-66e16d25229f
