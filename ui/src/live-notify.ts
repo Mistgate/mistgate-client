@@ -2,7 +2,7 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
+import { askMark, askOf, askSeen, PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { version } from '../package.json';
 
@@ -72,6 +72,7 @@ export function startNotify() {
   let first = true;
   const subs = (list: Sub[]) => {
     const w = words(), now = Date.now() / 1000, today = new Date().toDateString();
+    const shown = (list.find((u) => u.id === get('sub')) ?? list[0])?.id;
     for (const u of list) {
       const days = Math.ceil((u.expire_unix - now) / 86400);
       if (u.expire_unix > 0 && days >= 1 && days <= 3 && get('ntf.end.' + u.id) !== today) {
@@ -82,6 +83,11 @@ export function startNotify() {
       // not at start: the window already says so, and it happened while nobody watched
       if (gone && !removed.has(u.id) && !first) show('n3', w.notify.removed[0], w.notify.removed[1](u.name));
       if (gone) removed.add(u.id); else removed.delete(u.id);
+      // support asked for diagnostics: once for each request, and only for the subscription on the screen, where the
+      // message is. Never support's own words: anyone near the screen reads a notification. It has no switch of its own
+      // in Settings: the main one only.
+      const q = u.id === shown ? askOf(u) : undefined;
+      if (q && !askSeen('ask.ntf', q.id)) { askMark('ask.ntf', q.id); show('nt', w.ask.title, w.ask.why); }
     }
     first = false;
   };

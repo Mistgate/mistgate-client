@@ -36,7 +36,27 @@ export type Sub = {
   // a Mistgate panel only: MTProto proxies as links Telegram opens, and this person's devices
   telegram?: { node?: string; country?: string; city?: string; via?: string; via_country?: string; ipv6?: boolean; link: string }[];
   devices_used?: number; devices_limit?: number;
+  debug?: { intake: boolean; unasked?: boolean; request?: Ask }; // diagnostics: the panel takes them, support asked for them
 };
+export type Ask = { id: string; level: string; note?: string; expires_unix: number };
+// Support's open request for diagnostics, if this PC has not answered it yet. The panel says "answered" only at its
+// next sync, so the answered ones are remembered here (and the ones a notification was shown for, once each, and the
+// ones put off on Home).
+const ids = (key: string) => pref.get(key).split(',').filter(Boolean);
+type AskMark = 'ask.done' | 'ask.ntf' | 'ask.hid';
+export const askSeen = (key: AskMark, id: string) => ids(key).includes(id);
+// what the person wrote for a request and has not sent: kept while the app runs, never on the disk
+export const askDraft = new Map<string, string>();
+export const askMark = (key: AskMark, id: string) => {
+  pref.set(key, [...ids(key).filter((x) => x !== id), id].slice(-20).join(','));
+  if (key !== 'ask.ntf') askDraft.delete(id); // sent or put off
+};
+export function askOf(u?: Pick<Sub, 'debug'> | null) {
+  const q = u?.debug?.intake ? u.debug.request : undefined;
+  return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
+}
+// the message about it (its markup is in screens/index.ts): support's own words when there are some
+export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
 
 const rpc = <T = Status>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 // The design words four steps; its second ("UDP looks blocked") is a detector's line, not a step of ours.
@@ -197,7 +217,6 @@ const probe = (n: { entries: { s: Server }[] }): string[] => {
 };
 // where each server is (its name and addresses), for the hint on a row: two nodes of one country look the same
 const HOSTS: Record<string, { host: string; ips: string[] }> = {};
-let renewalAsked = 0; // when onFocus last asked for a subscription that ran out
 let hostsFor = '';
 // "via RU" for each relay path whose entry is a server of the list, as Home words it: Diagnostics names its rows
 // the same way. ponytail: filled when Home draws (it is the first screen); empty before that, the row says "relay".
@@ -271,7 +290,6 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('click', this.onClickAway);
       document.addEventListener('click', this.onTg);
       window.addEventListener('storage', this.onStore);
-      window.addEventListener('focus', this.onFocus);
       // the choice made before the window went to another screen, or was closed
       this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => this.sync());
     }
@@ -284,25 +302,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.removeEventListener('click', this.onClickAway);
       document.removeEventListener('click', this.onTg);
       window.removeEventListener('storage', this.onStore);
-      window.removeEventListener('focus', this.onFocus);
       this.off.forEach((p) => void p.then((un) => un()));
     }
 
     // the tray panel chose a server: this window is hidden, not gone, and must not put its old choice back
     onStore = (e: StorageEvent) => {
       if (e.key === 'server' && (e.newValue || 'auto') !== this.st().sel) this.setState({ sel: e.newValue || 'auto' });
-    };
-
-    // The person looks at the window while the subscription gives no VPN: it may have been renewed just now, so ask at once
-    // (at most every 5 minutes) and not at the next refresh of its own. The service connects again by itself.
-    onFocus = () => {
-      const u = this.sub(), s = this.live;
-      if (!u || u.kind !== 'url' || !s || !['off', 'error', 'blocked'].includes(s.state) || Date.now() - renewalAsked < 5 * 60_000) return;
-      if (['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return; // this device's own trouble: a refresh by hand
-      const expired = u.expire_unix > 0 && u.expire_unix * 1000 < Date.now();
-      if (!expired && u.servers.length && s.error !== 'auth_rejected') return;
-      renewalAsked = Date.now();
-      void rpc('subs.refresh', { id: u.id }).catch(() => {});
     };
 
     componentDidUpdate() {
@@ -616,6 +621,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
       this.state = { ...real, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
+      // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
+      const q = askOf(this.sub());
+      if (q && !askSeen('ask.hid', q.id)) v.ask = {
+        ...askSay(q), hide: () => { askMark('ask.hid', q.id); this.forceUpdate(); setTimeout(() => document.querySelector<HTMLElement>('.subsel')?.focus()); }, // the pressed button is gone
+        // the window is on Diagnostics: it opens there at once
+        open: () => { try { sessionStorage.setItem('mg.ask', '1'); } catch { /* the same button is there */ } this.context('Diag'); },
+      };
       PROTO.trusttunnel[0] = 'isTt' in (v.cur ?? {}) ? 'tt' : 'vless';
       const s: Status | null = this.live;
       const on = !!s && s.state === 'connected';

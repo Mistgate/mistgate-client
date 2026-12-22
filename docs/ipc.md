@@ -475,7 +475,8 @@ their own (always present, false without `intake`); `request` is support's open 
 `note` at most 300 characters) and is left out when there is none or it has expired. The whole `debug` key is left out
 for a subscription that is not managed.
 
-`debug.preview` builds the bundle and shows it, line for line, before anything leaves the machine. `parts`: `system`
+`debug.preview` builds the bundle and returns it, line for line, before anything leaves the machine. The window for a
+request names the parts and opens the lines on demand; once they are open, only lines that were on the screen are sent. `parts`: `system`
 (one line: version, Windows build, architecture, route mode, session state, protocol), `checks` (the last finished
 network check: one line per verdict and per server path, with the panel's path id, never a host), `log` (the log ring,
 last 24 hours). A `note` adds one line, or several in order when it is long. Every text goes through a second scrub

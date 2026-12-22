@@ -7,7 +7,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { FLAG } from './flags';
-import { nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Server } from './live';
+import { askMark, askOf, askSay, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
+import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
 import { words } from './live-i18n';
 import { liveChip, pref } from './live-settings';
 
@@ -29,11 +30,7 @@ type Result = {
 type State = { state: 'idle' | 'running' | 'done' | 'failed'; step: number; pct: number; error: string; result: Result | null };
 type LogEntry = { t_unix_ms: number; level: string; src?: string; msg: string };
 // what a Mistgate panel says about diagnostics: it takes them, the person may send unasked, support asked for them
-type Ask = { id: string; level: string; note?: string; expires_unix: number };
 type DSub = ReportSub & { host: string; servers: Server[]; debug?: { intake: boolean; unasked?: boolean; request?: Ask } };
-type Line = { ts: number; lvl: string; src: string; msg: string; kv?: Record<string, string> };
-// the lines the service made and keeps: exactly these are sent
-type Snap = { key: string; at: number; id: string; bytes: number; count: number; lines: Line[] };
 // the design's six parts by position; this build has data for three of them
 // ponytail: Timeline, Paths and Network come with the data for them
 const PART: Record<number, string> = { 0: 'system', 3: 'checks', 5: 'log' };
@@ -77,7 +74,6 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     servers: Server[] = []; // the subscriptions' servers, to name a result row as Home names the server
     subs: DSub[] = [];
     snap: Snap | null = null;
-    answered = new Set<string>(); // requests answered in this visit: the panel says so only at its next sync
     busy = false;
     sentId = '';
 
@@ -93,12 +89,16 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         }),
       );
       rpc<State>('diag.get').then((s) => this.applyDiag(s), () => {});
+      // Home's message led here: the request's window opens at once, or not at all once the person has left this screen
+      let led = false;
+      try { led = !!sessionStorage.getItem('mg.ask'); sessionStorage.removeItem('mg.ask'); } catch { /* the message with its button is on the screen */ }
       const subs = (list: DSub[]) => {
         this.subs = list; this.bySub = new Map(list.map((u) => [u.id, u.servers])); this.servers = list.flatMap((u) => u.servers);
         // only a panel that takes diagnostics gets the design's full variant; a link subscription has nobody to send to
         // block reports: the design's states of the switch, from the subscription's own
         const rs = reportState(this.cur());
         this.setState({ md: this.cur()?.debug?.intake ? 'mg' : 'basic', anonK: !rs.can ? 'old' : !rs.on ? 'off' : rs.at ? 'on' : 'fresh' });
+        if (led) { led = false; this.openAsk(); }
       };
       this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => subs(e.payload.subs)));
       rpc<{ subs: DSub[] }>('subs.list').then((r) => subs(r.subs), () => {});
@@ -126,7 +126,12 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     // ---- "Ask your admin for help": the service makes the lines, the person can read them, then they are sent
     cur() { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0]; }
     // support's open request for this PC, if any
-    ask() { const q = this.cur()?.debug?.request; return q && !this.answered.has(q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined; }
+    ask() { return askOf(this.cur()); }
+    openAsk = () => {
+      const u = this.cur(), q = this.ask();
+      if (u && q) this.setState({ askFor: { q, sub: u.id, host: u.host || u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase() } satisfies AskFor });
+      else this.forceUpdate(); // its time ran out while it was on the screen
+    };
     want() {
       const poff = this.state?.poff ?? {};
       const note = (document.querySelector<HTMLTextAreaElement>('.sheet .ta textarea')?.value ?? '').trim().slice(0, 1000);
@@ -136,14 +141,14 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     // the lines for what is ticked now; made again only when the choice or the note changed (the service keeps them 10 min)
     async take() {
       const want = this.want(), key = JSON.stringify(want);
-      if (this.snap?.key === key && Date.now() - this.snap.at < 9 * 60_000) return this.snap;
+      if (this.snap?.key === key && Date.now() - this.snap.at < SNAP_MS) return this.snap;
       this.snap = null; // a preview that fails must not leave the old lines on the screen
       const r = await rpc<Omit<Snap, 'key' | 'at'>>('debug.preview', want);
       return (this.snap = { ...r, key, at: Date.now() });
     }
     resize = () => void this.take().then(() => this.forceUpdate(), () => this.forceUpdate());
     // the lines the person has on the screen right now, if they are still what is ticked
-    seen() { return this.state?.showC && this.snap?.key === JSON.stringify(this.want()) && Date.now() - this.snap.at < 9 * 60_000 ? this.snap : null; }
+    seen() { return this.state?.showC && this.snap?.key === JSON.stringify(this.want()) && Date.now() - this.snap.at < SNAP_MS ? this.snap : null; }
     async send() {
       if (this.busy) return;
       this.busy = true;
@@ -158,19 +163,17 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           this.setState({ showC: true, dbgErr: w.look });
           return;
         }
+        const q: string | undefined = JSON.parse(snap.key).request; // the one these lines answer: another may come meanwhile
         const r = await rpc<{ ok: boolean; id?: string; code?: string; retry_s?: number }>('debug.send', { id: snap.id });
         if (r.ok) {
-          const q = this.ask();
-          if (q) this.answered.add(q.id);
+          if (q) askMark('ask.done', q);
           this.sentId = r.id ?? '';
           this.snap = null;
           this.setState({ rep: 'sent', copied: false, showC: false });
         } else {
           if (r.code === 'expired') this.snap = null;
-          const why = r.retry_s ? w.wait(Math.max(1, Math.ceil(r.retry_s / 60))) : r.code === 'offline' ? w.offline : r.code === 'no_request' ? w.gone : r.code === 'debug_full' ? w.full
-            : (r.code !== 'expired' && words().subErr[r.code ?? '']) || w.fail; // a lasting reason (device removed, app off) in its own words
-          if (r.code === 'no_request') { const q = this.ask(); if (q) this.answered.add(q.id); }
-          this.setState({ dbgErr: why });
+          if (r.code === 'no_request' && q) askMark('ask.done', q);
+          this.setState({ dbgErr: whyNot(r, w.fail) });
         }
       } catch {
         this.setState({ dbgErr: w.fail });
@@ -184,11 +187,10 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.setState({ showC: !this.state?.showC });
       this.resize();
     };
-    // What the design draws as samples or not at all: the request's note, the lines to be sent, why a send failed, the
+    // What the design draws as samples or not at all: the lines to be sent, why a send failed, the
     // code of what was sent.
     paintHelp() {
       const set = (node: Element | null | undefined, text: string) => { if (node && text && node.textContent !== text) node.textContent = text; };
-      set(document.querySelector('.ask .tx span'), this.ask()?.note ?? '');
       const sheet = document.querySelector('.sheet');
       if (!sheet) return;
       const area = sheet.querySelector<HTMLTextAreaElement>('.ta textarea');
@@ -209,8 +211,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         box.tabIndex = 0;
         sheet.querySelector('.sh-f')?.after(box);
       }
-      const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
-      const lines = snap.lines.map((l) => `${clock(l.ts)} ${l.lvl} ${l.src} ${l.msg}${l.kv ? ' ' + Object.entries(l.kv).map(([k, x]) => `${k}=${x}`).join(' ') : ''}`).join('\n');
+      const lines = asText(snap.lines);
       if (box.textContent !== lines) box.textContent = lines;
     }
     applyDiag(s: State) {
@@ -324,7 +325,9 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const u = this.cur(), q = this.ask(), rep = this.state?.rep ?? 'closed';
       const can = !!u?.debug?.intake && (!!q || !!u.debug.unasked);
       Object.assign(v, {
-        showHelp: v.showHelp && can && !q, asked: can && !!q && rep === 'closed', bestCls: 'hide',
+        showHelp: v.showHelp && can && !q, asked: false, bestCls: 'hide', // support's request has its own message and window
+        ask: can && q ? { ...askSay(q), c: 'flat', open: this.openAsk } : undefined,
+        askFor: this.state?.askFor, askClose: () => { this.snap = null; this.setState({ askFor: undefined }); }, // the service keeps the window's lines now, not the sheet's
         shSub: String(v.shSub).replace('vpn.example.com', u?.host || u?.name || ''),
         parts: v.parts.filter((_: any, i: number) => PART[i]).map((p: any) => ({ ...p, flip: () => { p.flip(); setTimeout(this.resize); } })),
         repSize: this.snap ? nums(v.repSize, Math.max(1, Math.round(this.snap.bytes / 1024))) : '',
