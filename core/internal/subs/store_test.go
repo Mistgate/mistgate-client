@@ -563,6 +563,17 @@ func TestRenewal(t *testing.T) {
 	if _, _, v := refreshed(fmt.Sprintf("upload=0; download=100; total=100; expire=%d", end+86400)); v {
 		t.Fatal("valid with its traffic used up")
 	}
+	// "auto" with no subscription named goes by all of them: a second one changes it, and is enough for "valid"
+	_, one, v, _ := store.Renewal("")
+	if v {
+		t.Fatal("the only subscription is used up")
+	}
+	if _, err := store.Add(context.Background(), "hy2://auth@two.example:443#second"); err != nil {
+		t.Fatal(err)
+	}
+	if p, all, v, s := store.Renewal(""); p == "" || p == paths || all == one || !v || s == 0 {
+		t.Fatalf("all together: paths=%q plan=%q valid=%v synced=%d", p, all, v, s)
+	}
 	if p, _, v, s := store.Renewal("gone"); p != "" || v || s != 0 {
 		t.Fatal("an unknown subscription")
 	}

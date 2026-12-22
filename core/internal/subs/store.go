@@ -591,25 +591,29 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 
 // Renewal is what tells a renewed subscription from an unchanged one: a digest of its paths with their keys ("" when it
 // has none), its plan (the end and the traffic limit), whether that plan holds now, and the unix of the last successful
-// refresh. A failed refresh changes none of it.
+// refresh. A failed refresh changes none of it. An empty id is every subscription together, as it is for the choice of a
+// server: valid when one of them is.
 func (s *Store) Renewal(id string) (paths, plan string, valid bool, synced int64) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	digest, found := sha256.New(), false
 	for _, sub := range s.state.Subscriptions {
-		if sub.ID != id {
+		if id != "" && sub.ID != id {
 			continue
 		}
-		if len(sub.Entries) != 0 {
-			digest := sha256.New()
-			for _, entry := range sub.Entries {
-				_, _ = io.WriteString(digest, entry.Raw+"\n")
-			}
-			paths = hex.EncodeToString(digest.Sum(nil))
+		for _, entry := range sub.Entries {
+			_, _ = io.WriteString(digest, entry.Raw+"\n")
+			found = true
 		}
+		plan += strconv.FormatInt(sub.ExpireUnix, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "
 		ended := sub.ExpireUnix > 0 && sub.ExpireUnix <= s.now().Unix() || sub.TotalBytes > 0 && sub.UsedBytes >= sub.TotalBytes
-		return paths, strconv.FormatInt(sub.ExpireUnix, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10), !ended && !sub.Halt, sub.UpdatedUnix
+		valid = valid || !ended && !sub.Halt
+		synced = max(synced, sub.UpdatedUnix)
 	}
-	return "", "", false, 0
+	if found {
+		paths = hex.EncodeToString(digest.Sum(nil))
+	}
+	return paths, plan, valid, synced
 }
 
 func (s *Store) Run(ctx context.Context) {
