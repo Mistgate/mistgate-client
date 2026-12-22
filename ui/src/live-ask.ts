@@ -90,8 +90,10 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
         this.bad = '';
         return (this.snap = { ...r, key, at: Date.now() });
       } catch (e) { // the old lines must not stay on the screen
+        const code = (e as { code?: string } | null)?.code;
         this.snap = null;
-        this.bad = whyNot({ code: (e as { code?: string } | null)?.code }, words().ask.soon);
+        // "bad_params" is also the service's word for no line at all, and only the checks alone can come out empty
+        this.bad = code === 'bad_params' && want.parts.join() === 'checks' && !want.note ? words().ask.unrun : whyNot({ code }, words().ask.soon);
         throw e;
       }
     });
@@ -117,7 +119,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     } catch (e) { r = { ok: false, code: (e as { code?: string } | null)?.code }; }
     if (r.ok || r.code === 'no_request') askMark('ask.done', q.id);
     this.code = r.id ?? '';
-    this.setState(r.ok ? { st: 'sent' } : r.code === 'no_request' ? { st: 'gone' } : { st: 'fail', why: whyNot(r, words().ask.soon) });
+    this.setState(r.ok ? { st: 'sent' } : r.code === 'no_request' ? { st: 'gone' } : { st: 'fail', why: this.bad || whyNot(r, words().ask.soon) });
   };
 
   renderVals() {
