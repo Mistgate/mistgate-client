@@ -19,11 +19,27 @@ static int publishDNS(SCDynamicStoreRef store, CFStringRef key, CFArrayRef serve
     CFArrayRef domains = CFArrayCreate(NULL, domain, 1, &kCFTypeArrayCallBacks);
     int priority = 1;
     CFNumberRef order = CFNumberCreate(NULL, kCFNumberIntType, &priority);
+    if (!domains || !order) {
+        if (domains) CFRelease(domains);
+        if (order) CFRelease(order);
+        return -1;
+    }
     const void *orders[] = {order};
     CFArrayRef orderList = CFArrayCreate(NULL, orders, 1, &kCFTypeArrayCallBacks);
+    if (!orderList) {
+        CFRelease(order);
+        CFRelease(domains);
+        return -1;
+    }
     const void *values[] = {servers, domains, orderList, order};
     CFDictionaryRef dns = CFDictionaryCreate(NULL, keys, values, 4,
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (!dns) {
+        CFRelease(orderList);
+        CFRelease(order);
+        CFRelease(domains);
+        return -1;
+    }
     int status = SCDynamicStoreAddTemporaryValue(store, key, dns) ? 0 : SCError();
     CFRelease(dns);
     CFRelease(orderList);
@@ -90,6 +106,7 @@ import "C"
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"unsafe"
@@ -112,9 +129,24 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 		return nil, fmt.Errorf("open SystemConfiguration: %d", C.SCError())
 	}
 	key := cfString("State:/Network/Service/com.mistgate.tunnel." + name + "/DNS")
+	if key == 0 {
+		C.CFRelease(C.CFTypeRef(store))
+		return nil, errors.New("allocate dynamic store key")
+	}
 	servers := C.CFArrayCreateMutable(0, 0, &C.kCFTypeArrayCallBacks)
+	if servers == 0 {
+		C.CFRelease(C.CFTypeRef(key))
+		C.CFRelease(C.CFTypeRef(store))
+		return nil, errors.New("allocate DNS server array")
+	}
 	for _, addr := range addrs {
 		s := cfString(addr.String())
+		if s == 0 {
+			C.CFRelease(C.CFTypeRef(servers))
+			C.CFRelease(C.CFTypeRef(key))
+			C.CFRelease(C.CFTypeRef(store))
+			return nil, errors.New("allocate DNS server string")
+		}
 		C.appendCFString(servers, s)
 		C.CFRelease(C.CFTypeRef(s))
 	}

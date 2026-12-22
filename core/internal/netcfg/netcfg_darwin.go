@@ -12,17 +12,25 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
 
+const darwinCommandTimeout = 10 * time.Second
+
 // ConfigureTunnel takes ownership of an exclusive utun. On setup failure it
 // closes the device before returning. On success call cleanup to clear DNS
 // before closing the device; do not close the device independently.
+//
+// Supplemental DNS with match domain "" does not cover callers that read
+// /etc/resolv.conf directly or interface-scoped queries, and physical DNS
+// servers on-link have routes more specific than the /1 capture prefixes;
+// the PF firewall layer is expected to block port 53 outside utun.
 func ConfigureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDevice func() error) (func() error, error) {
 	if !dnsSupported {
-		return nil, errors.Join(errors.New("Darwin supplemental DNS requires cgo"), closeDevice())
+		return nil, errors.Join(errors.New("darwin supplemental DNS requires cgo"), closeDevice())
 	}
 	return configureTunnel(ctx, name, dns, closeDevice, runDarwinCommand, splitRouteOwner, net.InterfaceByName, setTunnelDNS)
 }
@@ -64,7 +72,7 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := run(context.WithoutCancel(ctx), "/sbin/ifconfig", append(slices.Clone(args), "alias")...); err != nil {
+		if err := runDarwinStep(ctx, run, "/sbin/ifconfig", append(slices.Clone(args), "alias")...); err != nil {
 			return nil, err
 		}
 	}
@@ -105,7 +113,7 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 		if index != 0 {
 			return nil, fmt.Errorf("route %s already exists on %s", prefix, conflictTarget(index))
 		}
-		if err := run(context.WithoutCancel(ctx), "/sbin/route", "-n", "add", family, dst, "-interface", name); err != nil {
+		if err := runDarwinStep(ctx, run, "/sbin/route", "-n", "add", family, dst, "-interface", name); err != nil {
 			return nil, err
 		}
 		index, err = routeOwner(prefix)
@@ -136,6 +144,12 @@ func conflictTarget(index int) string {
 		}
 	}
 	return fmt.Sprintf("interface %d", index)
+}
+
+func runDarwinStep(ctx context.Context, run func(context.Context, string, ...string) error, path string, args ...string) error {
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), darwinCommandTimeout)
+	defer cancel()
+	return run(cmdCtx, path, args...)
 }
 
 func runDarwinCommand(ctx context.Context, path string, args ...string) error {
@@ -236,6 +250,8 @@ func exactRouteOwner(prefix netip.Prefix, messages []route.Message) int {
 			dst = netip.AddrFrom4(d.IP)
 		case *route.Inet6Addr:
 			dst = netip.AddrFrom16(d.IP)
+		default:
+			continue
 		}
 		if dst != addr {
 			continue
@@ -253,6 +269,8 @@ func exactRouteOwner(prefix netip.Prefix, messages []route.Message) int {
 				netmask = netip.AddrFrom4(rmask.IP)
 			case *route.Inet6Addr:
 				netmask = netip.AddrFrom16(rmask.IP)
+			default:
+				continue
 			}
 			if !slices.Equal(netmask.AsSlice(), []byte(mask)) {
 				continue
@@ -283,7 +301,8 @@ type uplinkFamily struct {
 }
 
 // Uplink is comparable so a caller can tear down and reconnect when the
-// physical default's interface, gateway or assigned addresses change.
+// physical default's interface, gateway or assigned IPv4 addresses change.
+// IPv6 addresses are excluded because macOS rotates temporary addresses.
 // A family without a usable physical default never uses an unbound socket.
 type Uplink struct{ v4, v6 uplinkFamily }
 
@@ -328,20 +347,30 @@ func physicalDefault(family int) (uplinkFamily, error) {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || strings.HasPrefix(iface.Name, "utun") {
 			return uplinkFamily{}, fmt.Errorf("default is not on a physical interface: %s", iface.Name)
 		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			return uplinkFamily{}, err
-		}
-		var ips []string
-		for _, addr := range addrs {
-			if p, e := netip.ParsePrefix(addr.String()); e == nil && p.Addr().Is4() == (family == unix.AF_INET) {
-				ips = append(ips, addr.String())
+		var addrs []net.Addr
+		if family == unix.AF_INET {
+			addrs, err = iface.Addrs()
+			if err != nil {
+				return uplinkFamily{}, err
 			}
 		}
-		slices.Sort(ips)
-		return uplinkFamily{iface.Index, iface.Name, fmt.Sprint(m.Addrs[unix.RTAX_GATEWAY]), strings.Join(ips, ",")}, nil
+		return uplinkFamily{iface.Index, iface.Name, fmt.Sprint(m.Addrs[unix.RTAX_GATEWAY]), uplinkAddresses(family, addrs)}, nil
 	}
 	return uplinkFamily{}, fmt.Errorf("no physical default for address family %d", family)
+}
+
+func uplinkAddresses(family int, addrs []net.Addr) string {
+	if family != unix.AF_INET {
+		return ""
+	}
+	var ips []string
+	for _, addr := range addrs {
+		if p, err := netip.ParsePrefix(addr.String()); err == nil && p.Addr().Is4() {
+			ips = append(ips, addr.String())
+		}
+	}
+	slices.Sort(ips)
+	return strings.Join(ips, ",")
 }
 
 func zeroRouteAddr(addr route.Addr, family int) bool {

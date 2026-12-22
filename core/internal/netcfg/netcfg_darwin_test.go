@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+	"time"
 
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
@@ -165,6 +166,69 @@ func TestExactRouteOwner(t *testing.T) {
 	m.Addrs[unix.RTAX_NETMASK] = &route.Inet4Addr{IP: [4]byte{254, 0, 0, 0}}
 	if got := exactRouteOwner(p, []route.Message{m}); got != 0 {
 		t.Errorf("different mask: got %d, want absent", got)
+	}
+	for _, tc := range []struct {
+		name   string
+		prefix netip.Prefix
+		addrs  []route.Addr
+	}{
+		{
+			name:   "link dst for v4 zero half",
+			prefix: netip.MustParsePrefix("0.0.0.0/1"),
+			addrs:  []route.Addr{unix.RTAX_DST: &route.LinkAddr{Index: 42}, unix.RTAX_NETMASK: &route.Inet4Addr{IP: [4]byte{128, 0, 0, 0}}},
+		},
+		{
+			name:   "nil dst for v6 zero half",
+			prefix: netip.MustParsePrefix("::/1"),
+			addrs:  []route.Addr{unix.RTAX_DST: nil, unix.RTAX_NETMASK: &route.Inet6Addr{IP: [16]byte{128}}},
+		},
+		{
+			name:   "link netmask",
+			prefix: p,
+			addrs:  []route.Addr{unix.RTAX_DST: &route.Inet4Addr{IP: p.Addr().As4()}, unix.RTAX_NETMASK: &route.LinkAddr{Index: 42}},
+		},
+	} {
+		nonIP := &route.RouteMessage{Index: 42, Flags: unix.RTF_UP, Addrs: tc.addrs}
+		if got := exactRouteOwner(tc.prefix, []route.Message{nonIP}); got != 0 {
+			t.Errorf("%s: got %d, want 0", tc.name, got)
+		}
+	}
+}
+
+func TestRunDarwinStepTimeoutAndWithoutCancel(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	cancel()
+	var gotErr error
+	var hasDeadline bool
+	var remaining time.Duration
+	err := runDarwinStep(parent, func(ctx context.Context, _ string, _ ...string) error {
+		gotErr = ctx.Err()
+		var deadline time.Time
+		deadline, hasDeadline = ctx.Deadline()
+		remaining = time.Until(deadline)
+		return nil
+	}, "/sbin/route", "-n")
+	if err != nil {
+		t.Fatalf("runDarwinStep error = %v", err)
+	}
+	if gotErr != nil {
+		t.Fatalf("command context canceled: %v", gotErr)
+	}
+	if !hasDeadline || remaining <= 0 || remaining > darwinCommandTimeout {
+		t.Fatalf("unexpected command deadline: has=%v remaining=%v", hasDeadline, remaining)
+	}
+}
+
+func TestUplinkAddresses(t *testing.T) {
+	v4a := &net.IPNet{IP: net.ParseIP("192.168.1.10").To4(), Mask: net.CIDRMask(24, 32)}
+	v4b := &net.IPNet{IP: net.ParseIP("10.0.0.5").To4(), Mask: net.CIDRMask(8, 32)}
+	v6Temp := &net.IPNet{IP: net.ParseIP("2001:db8::1234"), Mask: net.CIDRMask(64, 128)}
+	v6LL := &net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)}
+	if got := uplinkAddresses(unix.AF_INET, []net.Addr{v4a, v6Temp, v4b}); got != "10.0.0.5/8,192.168.1.10/24" {
+		t.Fatalf("AF_INET uplinkAddresses = %q", got)
+	}
+	if got := uplinkAddresses(unix.AF_INET6, []net.Addr{v4a, v6Temp, v6LL}); got != "" {
+		t.Fatalf("AF_INET6 uplinkAddresses = %q, want empty", got)
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 const dnsSupported = false
 
 func setTunnelDNS(context.Context, string, []netip.Addr) (func() error, error) {
-	return nil, errors.New("Darwin supplemental DNS requires cgo")
+	return nil, errors.New("darwin supplemental DNS requires cgo")
 }
 
 // PhysicalDNS4 returns nil when cgo is disabled.
