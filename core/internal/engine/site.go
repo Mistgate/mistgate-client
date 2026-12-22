@@ -264,8 +264,16 @@ func normalizeFlowName(name string) string {
 	return name
 }
 
+func bypassTLSPort(port uint16) bool {
+	switch port {
+	case 443, 2053, 2083, 2087, 2096, 8443:
+		return true
+	}
+	return false
+}
+
 func sniffTCPName(conn net.Conn, port uint16) (string, []byte) {
-	if port != 80 && port != 443 {
+	if port != 80 && !bypassTLSPort(port) {
 		return "", nil
 	}
 	deadline := time.Now().Add(300 * time.Millisecond)
@@ -273,7 +281,7 @@ func sniffTCPName(conn net.Conn, port uint16) (string, []byte) {
 	for len(data) < maxSniffBytes {
 		var name string
 		var complete bool
-		if port == 443 {
+		if bypassTLSPort(port) {
 			name, complete = parseTLSClientHello(data)
 		} else {
 			name, complete = parseHTTPHost(data)
@@ -292,7 +300,7 @@ func sniffTCPName(conn net.Conn, port uint16) (string, []byte) {
 		}
 		if err != nil {
 			var name string
-			if port == 443 {
+			if bypassTLSPort(port) {
 				name, _ = parseTLSClientHello(data)
 			} else {
 				name, _ = parseHTTPHost(data)

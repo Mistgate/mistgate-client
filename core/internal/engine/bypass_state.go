@@ -99,14 +99,17 @@ type BypassResult struct {
 // and is dropped if the run has moved on: a check that is being cancelled cannot write into the state of the next.
 // mu guards the fields and is held for nothing but them: no call goes out under it (the state is built from a copy).
 type bypassRun struct {
-	mu        sync.Mutex
-	gen       uint64
-	network   BypassNetwork
-	allowlist bool
-	check     BypassCheck
-	checking  map[flow.Target]struct{} // the targets of the check under way that are not ready
-	found     map[flow.Target]flow.Found
-	opened    map[flow.Target]time.Time // when the ladder last said a connection opened, for what the check found closed
+	mu         sync.Mutex
+	netGen     uint64
+	tcp        map[flow.Target]tcpEvidence
+	checkStart time.Time
+	gen        uint64
+	network    BypassNetwork
+	allowlist  bool
+	check      BypassCheck
+	checking   map[flow.Target]struct{} // the targets of the check under way that are not ready
+	found      map[flow.Target]flow.Found
+	opened     map[flow.Target]time.Time // when the ladder last said a connection opened, for what the check found closed
 }
 
 // setNetwork is a new network: what was found on the last one is not about this one, and a check still reporting is
@@ -115,6 +118,8 @@ func (r *bypassRun) setNetwork(kind string, known bool, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.gen++
+	r.netGen++
+	r.tcp = nil
 	r.network = BypassNetwork{Kind: kind, Known: known, ChangedUnix: unixOf(at)}
 	r.allowlist, r.found, r.checking, r.opened = false, nil, nil, nil
 	r.check = BypassCheck{}
@@ -129,6 +134,7 @@ func (r *bypassRun) begin(first bool, targets []flow.Target) (gen uint64, ok boo
 		return 0, false
 	}
 	r.gen++
+	r.checkStart = time.Now()
 	r.checking = make(map[flow.Target]struct{}, len(targets))
 	for _, key := range targets {
 		r.checking[key] = struct{}{}
@@ -148,6 +154,9 @@ func (r *bypassRun) record(gen uint64, found flow.Found) {
 		r.found = map[flow.Target]flow.Found{}
 	}
 	r.found[found.Target] = found
+	if found.Target.Service != "" {
+		r.tcpResultLocked(found.Target, found.Outcome, r.checkStart, found.At)
+	}
 	if _, waiting := r.checking[found.Target]; waiting {
 		delete(r.checking, found.Target)
 		r.check.Done++
@@ -191,6 +200,57 @@ func (r *bypassRun) confirm(e flow.Event) {
 func openedKey(t flow.Target) flow.Target {
 	t.Site = strings.ToLower(strings.TrimSuffix(t.Site, "."))
 	return t
+}
+
+// tcpEvidence keeps only timestamps for a service part, never a name.
+type tcpEvidence struct{ failure, success time.Time }
+
+func (r *bypassRun) tcpResultLocked(key flow.Target, outcome string, start, end time.Time) {
+	if r.tcp == nil {
+		r.tcp = make(map[flow.Target]tcpEvidence)
+	}
+	e := r.tcp[key]
+	switch outcome {
+	case flow.OutSelf, flow.OutBypass:
+		if end.After(e.success) {
+			e.success = end
+		}
+	case flow.OutAddressClosed, flow.OutExhausted:
+		if start.After(e.failure) {
+			e.failure = start
+		}
+	}
+	r.tcp[key] = e
+}
+
+func (r *bypassRun) tcpResult(gen uint64, key flow.Target, outcome string, start, end time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.netGen == gen {
+		r.tcpResultLocked(key, outcome, start, end)
+	}
+}
+
+func (r *bypassRun) tcpGeneration() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.netGen
+}
+
+const tcpOpenHolds = 10 * time.Minute
+
+// tcpClosed says whether TCP to a service part is known not to open on this network.
+func (r *bypassRun) tcpClosed(key flow.Target) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.tcp[key]
+	success := e.success
+	if r.opened[key].After(success) {
+		success = r.opened[key]
+	}
+	// One host of a part can fail while the others open (googlevideo's caches do): after a success the part counts as
+	// closed only when nothing has opened for a while. A network where nothing opened yet has no such wait.
+	return !e.failure.IsZero() && e.failure.After(success.Add(tcpOpenHolds))
 }
 
 // bypassSnap is what buildBypassState reads of a run: a copy, so that nothing is called under the run's lock.

@@ -313,6 +313,8 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		return
 	}
 	needsName, watching := b.readsName(app, target.Port())
+	extraBypass := app == appNone && target.Port() != 443 && bypassTLSPort(target.Port()) && b.bypass.Load() != nil && b.bypassDNSName(target.Addr())
+	needsName = needsName || extraBypass
 	var remote net.Conn
 	var local *gonet.TCPConn
 	var sniffed []byte
@@ -327,10 +329,10 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		req.Complete(false)
 		local = gonet.NewTCPConn(&queue, endpoint)
 		name := ""
-		if target.Port() == 443 || target.Port() == 80 {
+		if target.Port() == 80 || target.Port() == 443 || extraBypass {
 			name, sniffed = sniffTCPName(local, target.Port())
 		}
-		if name != "" && b.names != nil {
+		if name != "" && (target.Port() == 80 || target.Port() == 443) && b.names != nil {
 			if block, _ := b.names(name); block {
 				_ = local.Close()
 				return
@@ -339,6 +341,9 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		watching = watching && name != ""
 		if b.openTCP(local, target, name, sniffed, app, watching) {
 			return
+		}
+		if target.Port() != 80 && target.Port() != 443 {
+			name = "" // preserve routing rules for other ports
 		}
 		var err error
 		var route geo.Route
@@ -392,6 +397,16 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		_ = local.Close()
 		_ = remote.Close()
 	}
+}
+
+func (b *gvisorBridge) bypassDNSName(addr netip.Addr) bool {
+	return slices.ContainsFunc(b.dns.lookupNames(addr), b.bypassHandles)
+}
+
+// bypassHandles says whether the bypass always takes the name: a chosen service's or the person's own site.
+func (b *gvisorBridge) bypassHandles(name string) bool {
+	d := b.bypassDNS.Load()
+	return d != nil && d.always != nil && d.always(name)
 }
 
 // readsName says whether a TCP flow is accepted first and read for its name before it is dialed, and whether the

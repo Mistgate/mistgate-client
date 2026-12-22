@@ -21,6 +21,8 @@ type bypassFlows struct {
 	never func(name string) bool
 	// quicOff: QUIC to the name is refused, so that the browser takes TCP, where the ladder works.
 	quicOff func(name string) bool
+	// state: what the run knows of TCP to a name whose QUIC is off; nil refuses that QUIC always.
+	state *bypassRun
 	// fallback: there is a VPN to send a flow to when the ladder finds no way; false in a run with no server.
 	fallback bool
 }
@@ -32,16 +34,30 @@ func (b *gvisorBridge) setBypass(l *bypassFlows) { b.bypass.Store(l) }
 // that was read from the application; it holds the ClientHello first.
 func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name string, sniffed []byte, app appVerdict, watching bool) bool {
 	l := b.bypass.Load()
-	if l == nil || app != appNone || target.Port() != 443 || name == "" || l.never != nil && l.never(name) {
+	if l == nil || app != appNone || !bypassTLSPort(target.Port()) || name == "" || l.never != nil && l.never(name) {
+		return false
+	}
+	if target.Port() != 443 && !b.bypassHandles(name) { // an address can be shared with sites that are not ours
 		return false
 	}
 	end := tlsHelloEnd(sniffed)
 	if end == 0 {
 		return false
 	}
-	if _, route := selectOutbound(target, name, nil, b.shouldDirect, app, b.vpn, b.direct); route != geo.ViaDirect {
+	routeName := name
+	if target.Port() != 443 {
+		routeName = ""
+	}
+	if _, route := selectOutbound(target, routeName, b.rememberedNames(target, app, routeName), b.shouldDirect, app, b.vpn, b.direct); route != geo.ViaDirect {
 		return false
 	}
+	var gen uint64
+	m, matched := bypassSet().Match(name)
+	remember := matched && l.state != nil && l.quicOff != nil && target.Port() == 443 && l.quicOff(name) // only what refusesQUIC reads
+	if remember {
+		gen = l.state.tcpGeneration()
+	}
+	start := time.Now()
 	result, err := l.flows.Open(b.ctx, name, sniffed[:end], func(ctx context.Context) (*net.TCPConn, error) {
 		conn, err := b.direct.DialTCP(ctx, target)
 		if err != nil {
@@ -55,6 +71,19 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 		return tcp, nil
 	})
 	now := time.Now()
+	if remember && b.ctx.Err() == nil {
+		key := flow.Target{Service: m.Service.ID, Part: m.Part.ID}
+		switch {
+		case err == nil && result.Silent:
+			l.state.tcpResult(gen, key, flow.OutExhausted, start, now)
+		case err == nil:
+			l.state.tcpResult(gen, key, flow.OutSelf, start, now)
+		case !l.fallback && errors.Is(err, flow.ErrUnreachable):
+			l.state.tcpResult(gen, key, flow.OutAddressClosed, start, now)
+		case !l.fallback && errors.Is(err, flow.ErrNoWay):
+			l.state.tcpResult(gen, key, flow.OutExhausted, start, now)
+		}
+	}
 	var remote net.Conn
 	var watch *flowWatch
 	switch {
@@ -121,6 +150,11 @@ func (b *gvisorBridge) refusesQUIC(target netip.AddrPort) bool {
 	}
 	for _, name := range b.dns.lookupNames(target.Addr()) {
 		if l.quicOff(name) && (l.never == nil || !l.never(name)) {
+			if l.state != nil && !l.fallback {
+				if m, ok := bypassSet().Match(name); ok && l.state.tcpClosed(flow.Target{Service: m.Service.ID, Part: m.Part.ID}) {
+					continue
+				}
+			}
 			return true
 		}
 	}
