@@ -382,8 +382,8 @@ optional, string values only, at most 16 keys; an unknown top-level field is a `
 8192 bytes, `msg` up to 1024 bytes, and of `kv` only `path`, `server`, `protocol`, `via`, `engine`, `phase`, `state`,
 `reason`, `code`, `err`, `mode`, `version`, `count`, `ms`, `bytes`, `attempt`, `net`, `event`, `status`, `http` (values
 up to 160 characters). Limits: 1 MiB on the wire, 4 MiB and 20000 lines unpacked, `ts` within now-30 days..now+1 day.
-The client builds the bundle (`system`, `checks` and `log` parts and the person's note), scrubs it again, and shows it
-to the person before sending.
+The client builds the bundle (`system`, `checks` and `log` parts and the person's note), scrubs it again, and lets
+the person read it, line for line, before sending.
 
 Answers: `200 {"id": "dbr_…", "lines": N, "dropped_kv": M}` (`200` again for a request already answered); a decoy for
 an unknown key; `429 too_many_requests`; `401 device_removed|device_blocked|link_changed`; `403 cross_origin`;

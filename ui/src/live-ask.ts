@@ -27,13 +27,14 @@ export type AskFor = { q: Ask; sub: string; host: string; ini: string };
 type Sent = { ok: boolean; id?: string; code?: string; retry_s?: number };
 
 class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
-  state: { st: 'ask' | 'sending' | 'sent' | 'fail' | 'gone'; full: boolean; off: Record<number, boolean>; why: string; copied: boolean } = { st: 'ask', full: false, off: {}, why: '', copied: false };
+  state: { st: 'ask' | 'sending' | 'sent' | 'fail' | 'gone'; full: boolean; off: Record<number, boolean>; why: string; look: boolean; copied: boolean } = { st: 'ask', full: false, off: {}, why: '', look: false, copied: false };
   snap: Snap | null = null;
   line: Promise<unknown> = Promise.resolve();
   code = '';
   note = askDraft.get(this.props.a.q.id) ?? '';
   bad = ''; // why there are no lines to show
   behind: HTMLElement[] = [];
+  soon = 0;
 
   sheet() { return document.querySelector<HTMLElement>('.sheet.aw'); }
   componentDidMount() {
@@ -45,12 +46,14 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     if (box) box.value = this.note;
     sheet?.focus();
     sheet?.addEventListener('input', this.typed);
-    sheet?.addEventListener('change', this.fresh); // the person's own words are one of the lines
+    // the person's own words are one of the lines. Not with the lines open: they would change under the press of "Send"
+    sheet?.addEventListener('change', () => { if (!this.state.full) this.fresh(); });
     document.addEventListener('keydown', this.onKey);
     this.fresh();
   }
   componentWillUnmount() {
     document.removeEventListener('keydown', this.onKey);
+    clearTimeout(this.soon);
     for (const x of this.behind) x.inert = false;
     // back to what opened it; answered, that is gone: to the screen's own link
     setTimeout(() => (document.querySelector<HTMLElement>('.ak-m .addb') ?? document.querySelector<HTMLElement>('.rb.on'))?.focus());
@@ -59,7 +62,12 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     const sheet = this.sheet();
     if (was.st !== this.state.st && !sheet?.contains(document.activeElement)) sheet?.focus(); // the pressed button is gone
   }
-  typed = (e: Event) => { if (e.target instanceof HTMLTextAreaElement) askDraft.set(this.props.a.q.id, this.note = e.target.value); };
+  typed = (e: Event) => {
+    if (!(e.target instanceof HTMLTextAreaElement)) return;
+    askDraft.set(this.props.a.q.id, this.note = e.target.value);
+    clearTimeout(this.soon);
+    if (this.state.full) this.soon = window.setTimeout(this.fresh, 400); // the open lines keep up with the words
+  };
   onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) this.close(); };
   close = () => { if (this.state.st !== 'sending') this.props.close(); };
 
@@ -72,6 +80,11 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     const next = this.line.then(async () => {
       const want = this.want(), key = JSON.stringify(want);
       if (this.snap?.key === key && Date.now() - this.snap.at < SNAP_MS) return this.snap;
+      if (!want.parts.length && !want.note) { // nothing to make lines of
+        this.snap = null;
+        this.bad = '';
+        throw new Error('nothing');
+      }
       try {
         const r = await rpc<Omit<Snap, 'key' | 'at'>>('debug.preview', want);
         this.bad = '';
@@ -89,12 +102,15 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
 
   send = async () => {
     if (this.state.st === 'sending') return;
-    const { q } = this.props.a;
-    this.setState({ st: 'sending', why: '' });
+    const { q } = this.props.a, { full } = this.state, seen = this.snap?.id;
+    this.setState({ st: 'sending', why: '', look: false });
     let r: Sent = { ok: false };
     try {
       for (let again = false; ; again = true) {
-        r = await rpc<Sent>('debug.send', { id: (await this.take()).id });
+        const { id } = await this.take();
+        // with the lines open only what was on the screen goes out: others are shown first, and the next press sends them
+        if (full && id !== seen) return this.setState({ st: 'ask', look: true });
+        r = await rpc<Sent>('debug.send', { id });
         if (r.code !== 'expired' || again) break;
         this.snap = null; // another window's lines took their place: made once more
       }
@@ -105,9 +121,9 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
   };
 
   renderVals() {
-    const w = words().ask, { st, full, off, copied, why } = this.state, { q, host, ini } = this.props.a;
+    const w = words().ask, { st, full, off, copied, why, look } = this.state, { q, host, ini } = this.props.a;
     const form = st === 'ask' || st === 'sending' || st === 'fail', busy = st === 'sending', note = st === 'fail' ? '' : q.note?.trim() ?? '';
-    const s = st === 'fail' ? why : st === 'ask' || busy ? (note ? '' : w.why) : w.nil;
+    const s = st === 'fail' ? why : look && full ? words().dbg.look : st === 'ask' || busy ? (note ? '' : w.why) : w.nil;
     const parts = w.parts.map(([n, sub], i) => ({
       g: PARTS[i][1], n, s: sub, c: off[i] ? '' : 'on', on: String(!off[i]),
       flip: () => { if (!busy) this.setState({ off: { ...off, [i]: !off[i] } }, this.fresh); },
@@ -137,7 +153,7 @@ register('AskWin', AskWin as unknown as typeof DCLogic, `
   <div class="aw-way">
     <span class="aw-e"><span class="aw-me" aria-hidden="true"><img src="/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg" alt=""></span><span>{{w.you}}</span></span>
     <span class="aw-dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<i style="--n:${n}"></i>`).join('')}</span>
-    <span class="aw-e"><span class="aw-to" aria-hidden="true"><span class="sav big lav">{{ini}}</span><i>${CHECK}</i></span><span class="mo" dir="ltr">{{host}}</span></span>
+    <span class="aw-e"><span class="aw-to" aria-hidden="true"><span class="sav big lav">{{ini}}</span><i>${CHECK}</i></span><span class="mo" dir="ltr" title="{{host}}">{{host}}</span></span>
   </div>
   <div class="aw-h" aria-live="polite"><h2>{{t}}</h2><sc-if value="{{s}}"><p>{{s}}</p></sc-if></div>
   <sc-if value="{{note}}"><p class="aw-q" dir="auto" tabindex="0">{{note}}</p></sc-if>

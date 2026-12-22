@@ -89,16 +89,16 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         }),
       );
       rpc<State>('diag.get').then((s) => this.applyDiag(s), () => {});
+      // Home's message led here: the request's window opens at once, or not at all once the person has left this screen
+      let led = false;
+      try { led = !!sessionStorage.getItem('mg.ask'); sessionStorage.removeItem('mg.ask'); } catch { /* the message with its button is on the screen */ }
       const subs = (list: DSub[]) => {
         this.subs = list; this.bySub = new Map(list.map((u) => [u.id, u.servers])); this.servers = list.flatMap((u) => u.servers);
         // only a panel that takes diagnostics gets the design's full variant; a link subscription has nobody to send to
         // block reports: the design's states of the switch, from the subscription's own
         const rs = reportState(this.cur());
         this.setState({ md: this.cur()?.debug?.intake ? 'mg' : 'basic', anonK: !rs.can ? 'old' : !rs.on ? 'off' : rs.at ? 'on' : 'fresh' });
-        // Home's message led here: the request's window opens at once
-        let led = false;
-        try { led = !!sessionStorage.getItem('mg.ask'); sessionStorage.removeItem('mg.ask'); } catch { /* the message with its button is on the screen */ }
-        if (led) this.openAsk();
+        if (led) { led = false; this.openAsk(); }
       };
       this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => subs(e.payload.subs)));
       rpc<{ subs: DSub[] }>('subs.list').then((r) => subs(r.subs), () => {});
