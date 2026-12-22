@@ -5,7 +5,8 @@
 //
 // Three parts of one program, each a test of its own:
 //   - TestLiveFirewall runs as a Windows service (only a service is let through by the firewall rules, as the real one):
-//     the real session and engine, with a Hysteria2 server of its own that takes the key, refuses it or is silent;
+//     the real session and engine, with a Hysteria2 server of its own that takes the key, refuses it or is silent, and an
+//     AmneziaWG server that takes the key or is silent;
 //   - TestLiveProbe runs beside it as an ordinary program and sends all the time to an address nobody has
 //     (documentation, RFC 5737 and 3849): what leaves the network card is seen, and reaches no one;
 //   - TestLiveCount reads what pktmon saw on the network cards and holds it against the phases of the first part.
@@ -392,6 +393,11 @@ func TestLiveFirewall(t *testing.T) {
 	l.renew()
 	l.wait("came back", time.Minute, back)
 	l.disconnect()
+
+	awg := newLiveAWG(t)
+	for _, mode := range []string{"plain", "stack"} {
+		l.awg(awg, &profiles, mode)
+	}
 }
 
 // liveKinds are what the probe sends, each 20 times a second (udp-old about every millisecond, so that a short hole is
@@ -493,7 +499,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 4 || wants["some"] != 4 || wants[""] != 1 {
+	if wants["none"] != 8 || wants["some"] != 8 || wants[""] != 1 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))
