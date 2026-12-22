@@ -394,8 +394,8 @@ func TestAGivenUpSessionSaysWhetherTheNetworkIsClosed(t *testing.T) {
 				store := testSettings(t, c.killSwitch)
 				timing := defaultManagerTiming()
 				timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 10*time.Millisecond, 5*time.Millisecond, 10*time.Millisecond
-				timing.refusalPatience = 0 // the first refusal ends it
 				manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{5 * time.Millisecond})
+				manager.refusalPatience = 0 // the first refusal ends it (in the timings 0 is the default)
 				defer manager.Close()
 				subscription, err := manager.Events().Subscribe([]string{"status"})
 				if err != nil {
