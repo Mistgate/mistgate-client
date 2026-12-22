@@ -120,7 +120,8 @@ class Component extends DCLogic {
     }
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const phase = this.phase();
@@ -293,7 +294,7 @@ class Component extends DCLogic {
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),
-      theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
+      theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
       hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
