@@ -174,3 +174,23 @@ func TestScrubPathsAndHosts(t *testing.T) {
 		}
 	}
 }
+
+// A letter may take three bytes, and the panel keeps 1024 bytes of a line: nothing of a long note may be lost.
+func TestLongNoteGoesWhole(t *testing.T) {
+	for _, note := range []string{strings.Repeat("ab ", 333) + "c", strings.Repeat("не работает ", 83) + "всё!", strings.Repeat("断线了。", 250)} {
+		bundle, err := Build(Input{Note: note})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, l := range bundle.Lines {
+			if l.Src != "note" || len(l.Msg) > 1024 || !utf8.ValidString(l.Msg) {
+				t.Errorf("a line of %d bytes from %q", len(l.Msg), l.Src)
+			}
+			got += l.Msg
+		}
+		if got != note {
+			t.Errorf("%d characters came as %d", utf8.RuneCountInString(note), utf8.RuneCountInString(got))
+		}
+	}
+}

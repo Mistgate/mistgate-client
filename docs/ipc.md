@@ -479,8 +479,8 @@ for a subscription that is not managed.
 request names the parts and opens the lines on demand; once they are open, only lines that were on the screen are sent. `parts`: `system`
 (one line: version, Windows build, architecture, route mode, session state, protocol), `checks` (the last finished
 network check: one line per verdict and per server path, with the panel's path id, never a host), `log` (the log ring,
-last 24 hours). A `note` adds one line. Every text goes through a second scrub (addresses, links, e-mail addresses,
-`\Users\<name>` paths, MAC addresses and long tokens become `[removed]`) and the panel's limits are kept (a line 8 KiB,
+last 24 hours). A `note` adds one line, or several in order when it is long. Every text goes through a second scrub
+(addresses, links, e-mail addresses, `\Users\<name>` paths, MAC addresses and long tokens become `[removed]`) and the panel's limits are kept (a line 8 KiB,
 a message 1 KiB, 16 allowed `kv` keys of 160 characters, 20000 lines, 1 MiB gzipped; the oldest log lines go first).
 `request`, when given, must be the open request of that subscription (`no_request`), and the bundle then answers it.
 The service keeps only the latest preview (the gzip bytes, the subscription and the request) for 10 minutes.
