@@ -38,6 +38,42 @@ func leftOn(t *testing.T, store *settings.Store, on bool) {
 	}
 }
 
+// slowFake is an engine whose attempt number slow has begun and waits, until finish or its end by the manager: what a test
+// changes during that attempt is in time however busy the machine is.
+type slowFake struct {
+	*engine.Fake
+	slow uint64
+	let  chan struct{}
+}
+
+// newSlowFake refuses every attempt at its last step with code.
+func newSlowFake(slow uint64, code string) *slowFake {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, FailAt: engine.StepVerify, FailCode: code})
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	return &slowFake{fake, slow, make(chan struct{})}
+}
+
+func (f *slowFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	return f.Fake.Start(ctx, target, func(step engine.Step) {
+		report(step)
+		if step == engine.StepResolve && f.StartCount() == f.slow {
+			select {
+			case <-f.let:
+			case <-ctx.Done():
+			}
+		}
+	})
+}
+
+// finish lets the slow attempt go on, once the manager has taken what it was told before.
+func (f *slowFake) finish(t *testing.T, manager *Manager) {
+	t.Helper()
+	if _, err := manager.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(f.let)
+}
+
 // staysPut says that the manager has taken a change and begun no attempt by it.
 func staysPut(t *testing.T, manager *Manager, fake *engine.Fake, state string, starts uint64) {
 	t.Helper()
@@ -492,8 +528,7 @@ func TestComesBackToTheChosenServer(t *testing.T) {
 // The subscription changes while the attempt runs: its signal finds a session that has not ended. The refusal that comes
 // after it is looked at again, once.
 func TestAChangeDuringTheAttemptIsNotLost(t *testing.T) {
-	fake := engine.NewFake(engine.FakeConfig{StepDelay: 50 * time.Millisecond, FailAt: engine.StepVerify, FailCode: "auth_rejected"})
-	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	fake := newSlowFake(1, "auth_rejected")
 	store := testSettings(t, "while")
 	manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 	defer manager.Close()
@@ -509,12 +544,13 @@ func TestAChangeDuringTheAttemptIsNotLost(t *testing.T) {
 	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
 		t.Fatal(err)
 	}
-	waitForStarts(t, fake, 1)
+	waitForStarts(t, fake.Fake, 1)
 	sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
 	manager.SubscriptionsChanged()
-	waitForStarts(t, fake, 2)
+	fake.finish(t, manager)
+	waitForStarts(t, fake.Fake, 2)
 	time.Sleep(600 * time.Millisecond) // refused again, with nothing new: the end of it
-	staysPut(t, manager, fake, "error", 2)
+	staysPut(t, manager, fake.Fake, "error", 2)
 }
 
 // In the bypass there is no VPN to come back to.
@@ -560,8 +596,7 @@ func TestASettingChangedDuringTheReturn(t *testing.T) {
 	for _, killSwitch := range []string{"off", "while"} {
 		for _, code := range []string{"auth_rejected", "tunnel_failed"} {
 			t.Run(killSwitch+"/"+code, func(t *testing.T) {
-				fake := engine.NewFake(engine.FakeConfig{StepDelay: 40 * time.Millisecond, FailAt: engine.StepVerify, FailCode: "auth_rejected"})
-				fake.SetProfiles(autoProfiles("p1", "p2")...)
+				fake := newSlowFake(2, "auth_rejected") // the return: only the setting ends it
 				store := testSettings(t, killSwitch)
 				manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 				defer manager.Close()
@@ -580,7 +615,7 @@ func TestASettingChangedDuringTheReturn(t *testing.T) {
 				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
 				sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
 				manager.SubscriptionsChanged()
-				waitForStarts(t, fake, 2)
+				waitForStarts(t, fake.Fake, 2)
 				if code != "auth_rejected" {
 					fake.SetFailStartCode(code)
 				}
@@ -646,8 +681,7 @@ func TestAMissedChangeEndsWithItsAttempt(t *testing.T) {
 		{"another key, no_subscription", "no_subscription", SubState{Paths: "other key", Plan: "march", Valid: true, Synced: 2}, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			fake := engine.NewFake(engine.FakeConfig{StepDelay: 30 * time.Millisecond, FailAt: engine.StepVerify, FailCode: c.code})
-			fake.SetProfiles(autoProfiles("p1", "p2")...)
+			fake := newSlowFake(1, c.code)
 			store := testSettings(t, "while")
 			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 			defer manager.Close()
@@ -658,10 +692,11 @@ func TestAMissedChangeEndsWithItsAttempt(t *testing.T) {
 			if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
 				t.Fatal(err)
 			}
-			waitForStarts(t, fake, 1)
+			waitForStarts(t, fake.Fake, 1)
 			sub.Store(&c.then)
+			fake.finish(t, manager)
 			time.Sleep(600 * time.Millisecond) // time for several attempts
-			staysPut(t, manager, fake, "error", c.want)
+			staysPut(t, manager, fake.Fake, "error", c.want)
 		})
 	}
 }
@@ -733,8 +768,7 @@ func TestAHeldReturnWithoutASubscriptionOpensTheNetwork(t *testing.T) {
 func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 	for _, to := range []string{"while", "off"} {
 		t.Run(to, func(t *testing.T) {
-			fake := engine.NewFake(engine.FakeConfig{StepDelay: 40 * time.Millisecond, FailAt: engine.StepVerify, FailCode: "auth_rejected"})
-			fake.SetProfiles(autoProfiles("p1", "p2")...)
+			fake := newSlowFake(2, "auth_rejected")
 			store := testSettings(t, "always")
 			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 			defer manager.Close()
@@ -756,8 +790,9 @@ func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 			fake.SetProfiles(autoProfiles("p1", "p2")...)
 			fake.SetFailStartCode("")
 			manager.SubscriptionsChanged()
-			waitForStarts(t, fake, 2)
+			waitForStarts(t, fake.Fake, 2)
 			turnKillSwitch(t, manager, store, to)
+			fake.finish(t, manager)
 			ended := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "auth_rejected" })
 			if targets := fake.Targets(); len(targets) != 2 || !targets[1].Hold {
 				t.Fatalf("the return did not hold the network: %#v", targets)

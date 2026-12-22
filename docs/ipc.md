@@ -1221,9 +1221,10 @@ code, the attempts follow the usual backoff and start at once on a network chang
 on until a `disconnect` or a `connect` call; a `connect` call is an ordinary first connect and is not retried.
 With the kill switch `while` or `always` that is not the whole rule: when `last_up` is set (and there is a
 `last_server`) the service holds the network at once and reconnects, whatever `autoconnect` and `restore` say, so a
-crash, an update or a reboot with the VPN on does not leave an open network with no VPN; the "service start" column of
-the kill switch table is for the case where `last_up` is not set. The reconnect is the one of a tunnel that died: the
-status is `reconnecting` (never `connecting`), the retries and `on_server_down` are the usual ones, and `disconnect`
+crash, an update or a reboot with the VPN on does not leave an open network with no VPN once the service is up (until then
+the network is open); the "service start" column of the kill switch table is for the case where `last_up` is not set. The
+reconnect is the one of a tunnel that died: the status is `reconnecting` (never `connecting`), the retries and
+`on_server_down` are the usual ones, and `disconnect`
 ends it and opens the network (`always` keeps it held and reports `blocked` with `kill_switch`). A failed attempt ends
 as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected` and
 `unsupported_os` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not

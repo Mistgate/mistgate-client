@@ -9,7 +9,7 @@ require (
 	github.com/apernet/hysteria/extras/v2 v2.12.3
 	github.com/apernet/quic-go v0.62.1-0.20260912175848-73339f7edbb9
 	github.com/mistgate/mist v1.0.0-rc.2
-	github.com/mistgate/mistgate-bypass v0.0.0-20261210115150-81cd8a94e944
+	github.com/mistgate/mistgate-bypass v0.0.0-20261222221543-17b08e7a20b5
 	github.com/refraction-networking/utls v1.8.3-0.20261108164504-a13c59ffe98b
 	github.com/xtls/reality v0.0.0-20261108101329-4bb46b2afd8b
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0
