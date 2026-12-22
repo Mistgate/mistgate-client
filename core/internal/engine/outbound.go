@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"sync"
@@ -36,41 +37,32 @@ func (o hy2Outbound) dial(ctx context.Context, address string) (net.Conn, error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	return openHy2(ctx, func() (net.Conn, error) { return o.client.TCP(address) })
+}
+
+// openHy2 stops waiting when ctx ends. The library's calls take no context, and one whose server went silent waits for a
+// whole handshake, after those of the flows before it.
+func openHy2[T io.Closer](ctx context.Context, open func() (T, error)) (T, error) {
 	type result struct {
-		conn net.Conn
+		conn T
 		err  error
 	}
 	done := make(chan result, 1)
-	var mu sync.Mutex
-	canceled := false
 	go func() {
-		conn, err := o.client.TCP(address)
-		mu.Lock()
-		if canceled {
-			mu.Unlock()
-			if conn != nil {
-				_ = conn.Close()
-			}
-			return
-		}
-		done <- result{conn: conn, err: err}
-		mu.Unlock()
+		conn, err := open()
+		done <- result{conn, err}
 	}()
 	select {
-	case result := <-done:
-		return result.conn, result.err
+	case r := <-done:
+		return r.conn, r.err
 	case <-ctx.Done():
-		mu.Lock()
-		canceled = true
-		mu.Unlock()
-		select {
-		case result := <-done:
-			if result.conn != nil {
-				_ = result.conn.Close()
+		go func() {
+			if r := <-done; r.err == nil {
+				_ = r.conn.Close()
 			}
-		default:
-		}
-		return nil, ctx.Err()
+		}()
+		var none T
+		return none, ctx.Err()
 	}
 }
 
@@ -78,7 +70,7 @@ func (o hy2Outbound) ListenUDP(ctx context.Context) (packetFlow, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	conn, err := o.client.UDP()
+	conn, err := openHy2(ctx, o.client.UDP)
 	if err != nil {
 		return nil, err
 	}
