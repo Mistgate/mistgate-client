@@ -830,9 +830,10 @@ func (m *Manager) run() {
 						resetTimer(&retryTimer, &retryC, delay)
 					} else if state.status.State == "error" {
 						state.bootConnect = false
-						// Where the attempt held the network it is closed still: "blocked" says so and has the button that opens
-						// it. Hold tells whether it really is: a console run has no firewall. After no_subscription the hold is
-						// that of "always", as after a disconnect; only a return, which nobody saw begin, is "blocked" there.
+						// Where the attempt held the network it stays closed: "blocked" says so and has the button that opens it.
+						// Hold makes it sure and tells whether it can be: a console run has no firewall. After no_subscription
+						// the hold is that of "always", as after a disconnect; only a return, which nobody saw begin, is
+						// "blocked" there.
 						if held && (code != "no_subscription" || state.renewed) && m.engine.Hold() {
 							state.status.State = "blocked"
 						}
@@ -1021,6 +1022,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 
 	if reconnecting {
 		state.status.OtherVPN = otherVPN
+		state.status.Resync, state.status.ResyncUnix = "", 0
 		if state.runCancel != nil {
 			state.runCancel()
 			state.runCancel = nil
@@ -1034,6 +1036,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 				state.status.Server, state.status.ServerID, state.status.Protocol = target.Server, "", target.Protocol
 			}
 			state.status.State = "reconnecting"
+			state.status.Error = ""
 			state.status.Step = ""
 			state.status.SinceUnix = time.Now().Unix()
 			m.hub.Publish("status", state.status)
@@ -1494,7 +1497,9 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.routeSettings = configured
 			state.attemptPath = path
 		}
-		state.target.Hold = m.retryHold(state, configured)
+		// Auto's next path in a first connect goes on with this target: as open as the attempt before it, unless "always" came
+		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
+		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
 		if configured.KillSwitchNow() == "off" && !state.holdReconnect && state.status.State == "reconnecting" {
 			wasRunning := state.runCancel != nil
 			if wasRunning {

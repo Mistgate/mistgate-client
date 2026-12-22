@@ -291,7 +291,7 @@ Whether it was held is the attempt's own: a kill switch changed to `while` durin
 firewall is not available (a console run) it is always `error`. `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped; in `always` the network stays closed, as after a `disconnect`. Calling
-`connect` in `reconnecting` or a failure-blocked state retries immediately, held as the kill switch says and again until it
+`connect` in `reconnecting` or a failure-blocked state retries immediately, with the network as closed as it was, and again until it
 connects or `disconnect` is called; from `blocked` with `kill_switch`, it
 starts a normal connect with the network held. Calling `disconnect` stops retries; in `always` it leaves the network
 held and reports `blocked` with `kill_switch`, otherwise it opens the network. A first

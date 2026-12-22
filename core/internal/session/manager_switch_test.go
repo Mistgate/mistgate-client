@@ -196,10 +196,16 @@ func TestConnectAfterAFailedSwitch(t *testing.T) {
 		t.Run(server, func(t *testing.T) {
 			manager, subscription, fake := switched(t, "while", "p2", false)
 			waitForStatus(t, subscription.C, ended)
+			manager.Resync("same")
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Resync == "same" })
 			before := fake.StartCount()
 			connectTo(t, manager, server)
-			if status := waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" }); server != "p2" && (status.Server != server || status.ServerID != "") {
+			status := waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" })
+			if server != "p2" && (status.Server != server || status.ServerID != "") {
 				t.Fatalf("on the way to %s the status names %q, %q", server, status.Server, status.ServerID)
+			}
+			if status.Error != "" || status.Resync != "" {
+				t.Fatalf("the status still tells of the attempt before: %q, %q", status.Error, status.Resync)
 			}
 			waitForStarts(t, fake.Fake, before+3)
 			for _, target := range fake.Targets()[before:] {
@@ -258,4 +264,46 @@ func TestASettingChangedDuringAFirstConnect(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A connect writes last_on, so the settings change while its first attempt runs. That says nothing of the kill switch: a
+// first connect stays as open as it began, for Auto's next paths and for another server picked before there is a tunnel.
+func TestAFirstConnectStaysOpenWhenSettingsChange(t *testing.T) {
+	begin := func(t *testing.T, server string) (*Manager, *Subscription, *doorFake) {
+		fake := newDoorFake(1, false)
+		fake.SetFailing("p1", "p2", "p3")
+		manager := newManagerWithTimings(fake, testSettings(t, "while").Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+		t.Cleanup(manager.Close)
+		subscription, err := manager.Events().Subscribe([]string{"status"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(subscription.Close)
+		connectTo(t, manager, server)
+		waitForStarts(t, fake.Fake, 1)
+		manager.SettingsChanged()
+		return manager, subscription, fake
+	}
+	check := func(t *testing.T, subscription *Subscription, fake *doorFake, attempts int) {
+		t.Helper()
+		status := waitForStatus(t, subscription.C, ended)
+		if status.State != "error" || fake.closed.Load() || len(fake.Targets()) != attempts {
+			t.Fatalf("%s %s with the network closed = %v after %d attempts", status.State, status.Error, fake.closed.Load(), len(fake.Targets()))
+		}
+		for i, target := range fake.Targets() {
+			if target.Hold {
+				t.Fatalf("attempt %d closed the network", i+1)
+			}
+		}
+	}
+	t.Run("Auto", func(t *testing.T) {
+		manager, subscription, fake := begin(t, "auto")
+		fake.finish(t, manager)
+		check(t, subscription, fake, 3)
+	})
+	t.Run("another server", func(t *testing.T) {
+		manager, subscription, fake := begin(t, "p1")
+		connectTo(t, manager, "p2")
+		check(t, subscription, fake, 2)
+	})
 }
