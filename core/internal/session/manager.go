@@ -137,7 +137,8 @@ type Manager struct {
 	// connect at boot), so that attempt uses fresh profiles. It must return within a few seconds. Set before Connect.
 	BeforeConnect func(ctx context.Context, target engine.Target)
 	// SubState reads the subscription a target belongs to, for comeBack after a refused key. It only looks at what is in
-	// memory: the actor waits for it. Set before Connect; without it every change of a subscription is worth an attempt.
+	// memory: the actor waits for it. The attempts call it too, from their own goroutines. Set before Connect; without it
+	// every change of a subscription is worth an attempt.
 	SubState func(target engine.Target) SubState
 }
 
@@ -188,6 +189,7 @@ type attemptResult struct {
 	server     string // the server the attempt picked for itself ("fastest"), "" if it did not
 	// what the memory of Auto was asked: the network's key and kind, and the path the attempt was told to go to
 	net, kind, prefer string
+	refused           refusal // the subscription as the attempt found it
 }
 type probeResult struct {
 	generation uint64
@@ -234,8 +236,9 @@ type actorState struct {
 	// endedBy is the subscription's word that had ended the session when the kill switch "always" took its place in the
 	// status (blocked, kill_switch): comeBack still goes by it, and so does the end of that hold.
 	endedBy string
-	refused refusal // what the last attempt went by, should its key be refused (worthAnother)
-	// renewed: the connect is comeBack's own; once it is up the status says so (RenewedUnix).
+	refused refusal // what the last attempt went by (worthAnother)
+	// renewed: the connect is comeBack's own; once it is up the status says so (RenewedUnix). A return that failed, for any
+	// reason, is still owed: comeBack goes on by it.
 	renewed bool
 	// refreshFirst: the next attempt begins a person's connect from off and refreshes the subscription first.
 	refreshFirst bool
@@ -683,6 +686,7 @@ func (m *Manager) run() {
 				}
 				state.status.Step = ""
 				state.fastest = false
+				state.refused = request.refused
 				if request.server != "" {
 					// the attempt moved itself to another server; the retries and a later reconnect stay there
 					state.target.Server, state.status.Server = request.server, request.server
@@ -820,6 +824,7 @@ func (m *Manager) run() {
 						state.bootConnect = false
 					}
 					m.hub.Publish("status", state.status)
+					m.missedChange(&state)
 				} else {
 					state.status.State = "connected"
 					state.status.Error = ""
@@ -993,7 +998,9 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.left, state.status.Switched = leftPath{}, nil
 	state.endedBy, state.renewed, state.status.RenewedUnix = "", false, 0
 	state.shortDeath = ""
-	state.bootConnect = atStart
+	// a session that is brought back holds the network as the kill switch says, whoever began it: it is no boot connect,
+	// whose retries leave the network open
+	state.bootConnect = atStart && !reconnecting
 	state.connectAttempts, state.connectStarted = 0, time.Now()
 
 	if reconnecting {
@@ -1145,8 +1152,12 @@ func (m *Manager) subscriptionsChanged(state *actorState) {
 // the person ended is "off", or held by the kill switch with no endedBy, and stays so.
 func (m *Manager) comeBack(state *actorState) bool {
 	ended := state.status.State == "error" || state.status.State == "blocked"
-	said := subscriptionEnded(state.status.Error) || state.status.Error == "kill_switch" && state.endedBy != ""
-	if m.engine == nil || !ended || !said || !m.currentSettings().LastOn {
+	code := state.status.Error
+	if code == "kill_switch" {
+		code = state.endedBy
+	}
+	configured := m.currentSettings()
+	if m.engine == nil || !ended || !subscriptionEnded(code) && (code == "" || !state.renewed) || !configured.LastOn || configured.Mode == "bypass" {
 		return false
 	}
 	target := state.target
@@ -1155,14 +1166,29 @@ func (m *Manager) comeBack(state *actorState) bool {
 		state.refused.Paths = "" // gone: whatever comes back is new, the same key too
 		return false
 	}
-	if (state.status.Error == "auth_rejected" || state.endedBy == "auth_rejected") && !m.worthAnother(state, target) {
+	if code != "no_subscription" && !m.worthAnother(state, target) {
 		return false
 	}
 	slog.Info("subscription: the path is there again, connecting")
-	state.holdReconnect = false // left by the reconnect that ended the session: the network has been open since, unless "always" holds it
+	// Left by the reconnect that ended the session. Whether this one holds the network is for connect to say: a session that
+	// is blocked goes on held by the kill switch, one that ended in an error has left the network open.
+	state.holdReconnect = false
 	_, _ = m.connect(state, target, true)
 	state.renewed = true
 	return true
+}
+
+// missedChange is for a subscription that changed while the attempt that has just ended the session ran: its signal found
+// nothing to do. The next attempt goes by the subscription as it is now, so this ends with it.
+func (m *Manager) missedChange(state *actorState) {
+	if m.SubState == nil || state.status.State != "error" && state.status.State != "blocked" {
+		return
+	}
+	target := state.target
+	target.Server = state.userServer
+	if now := m.SubState(target); now.Paths != state.refused.Paths || now.Plan != state.refused.Plan {
+		m.comeBack(state)
+	}
 }
 
 // worthAnother says whether a key that was refused may be taken now. A renewal keeps the path and the key, and the server
@@ -1205,12 +1231,6 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	}
 	state.connectAttempts++
 	state.target = target
-	state.refused = refusal{at: time.Now()}
-	if m.SubState != nil {
-		asked := target
-		asked.Server = state.userServer
-		state.refused.SubState = m.SubState(asked)
-	}
 	state.routeSettings = m.currentSettings()
 	state.attemptPath = m.routePath(state.routeSettings, target, "")
 	if state.status.Step != string(engine.StepResolve) {
@@ -1242,6 +1262,10 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 		if err := ctx.Err(); err != nil {
 			return
 		}
+		found := refusal{at: time.Now()}
+		if m.SubState != nil {
+			found.SubState = m.SubState(home)
+		}
 		info, err := m.engine.Start(ctx, target, func(step engine.Step) {
 			select {
 			case m.commands <- attemptStep{generation: generation, step: step}:
@@ -1250,7 +1274,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 			}
 		})
 		select {
-		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer}:
+		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found}:
 		case <-m.done:
 		}
 	}()
@@ -1467,7 +1491,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 		}
 	case "off", "error":
 		if configured.KillSwitchNow() == "always" && m.engine != nil && m.engine.Hold() {
-			if subscriptionEnded(state.status.Error) {
+			if subscriptionEnded(state.status.Error) || state.renewed {
 				state.endedBy = state.status.Error
 			}
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}

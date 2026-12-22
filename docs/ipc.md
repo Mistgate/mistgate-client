@@ -170,13 +170,19 @@ A session that ended in `no_subscription` or `auth_rejected` comes back by itsel
 the chosen path again and the person has not disconnected since (`last_on`), the service connects to what they had chosen.
 After `auth_rejected` the path and its key may be the same as before, so the change must be one of these: other paths or keys
 (or a path that was gone and is back); another end or traffic limit, or a plan that is valid again; or, with nothing new, a
-refresh that went through after the last attempt, at least 10 minutes after it.
+refresh that went through after the last attempt, at least 10 minutes after it. The service asks for such a refresh once,
+10.5 minutes after the refusal that ended the session (at most once an hour). A return that fails for another reason is
+tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect.
 `renewed_unix` in the status says when such a connection came up; it is absent after any other connect. Under the kill
 switch `always` the status may be `blocked`, `kill_switch` by then: the VPN comes back from it too, and when that hold is
-lifted first the status is the old `error` again, not `off`. At start the service begins the connect of a person who left
-the VPN on and whose subscription has no path now, whatever `autoconnect` and `restore` say: it ends in `no_subscription`
-at once and waits for the renewal the same way. A session that ended in `auth_rejected` is not remembered over
-a restart while the subscription still has its paths: the person connects by hand.
+lifted first the status is the old `error` again, not `off`. At start, when `autoconnect`, `restore` or the kill switch
+would have brought the VPN back and the subscription has no path now, the service begins the connect all the same: it ends in
+`no_subscription` at once and waits for the renewal.
+
+Known limits: a session that ended in `auth_rejected` is not remembered over a restart while the subscription still has its
+paths; a server chosen by hand from a plain link counts as gone when its key changes; a subscription removed and added again
+is another one; with a clock that runs ahead a plan looks ended early; "Unblock" ends a `blocked`, `auth_rejected` session
+(`disconnect`), but under `kill_switch` it only lifts the hold.
 
 Auto also watches the connection it made (only with the memory above, and not on a server the person named or on the
 path marked `purpose: whitelist`, except for the return from it, below). Nothing here changes what Auto does when there

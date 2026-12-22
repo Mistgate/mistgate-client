@@ -602,7 +602,11 @@ func (s *Store) Renewal(id string) (paths, plan string, valid bool, synced int64
 			continue
 		}
 		for _, entry := range sub.Entries {
-			_, _ = io.WriteString(digest, entry.Raw+"\n")
+			path := entry.Raw
+			if sub.Key == "" {
+				path = entry.Server.ID // of all but the name: providers write the traffic that is left into it
+			}
+			_, _ = io.WriteString(digest, path+"\n")
 			found = true
 		}
 		plan += strconv.FormatInt(sub.ExpireUnix, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "

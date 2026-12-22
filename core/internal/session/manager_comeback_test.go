@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -270,4 +271,283 @@ func TestDisconnectUnderTheKillSwitchForgetsTheSession(t *testing.T) {
 	if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix != 0 {
 		t.Fatalf("a person's connect: %#v", status)
 	}
+}
+
+// refusedWhileUp is a session that was up and whose key is then refused for longer than the patience: blocked, with the
+// network held by the kill switch.
+func refusedWhileUp(t *testing.T, killSwitch string, sub *atomic.Pointer[SubState]) (*Manager, *Subscription, *engine.Fake, *settings.Store) {
+	t.Helper()
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	store := testSettings(t, killSwitch)
+	timing := defaultManagerTiming()
+	timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 10*time.Millisecond, 5*time.Millisecond, 10*time.Millisecond
+	timing.refusalPatience = 20 * time.Millisecond
+	manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{5 * time.Millisecond})
+	manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+	t.Cleanup(manager.Close)
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(subscription.Close)
+	leftOn(t, store, true)
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, connected)
+	fake.SetFailStartCode("auth_rejected")
+	fake.SetProbeErr(errors.New("dead"))
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "auth_rejected" })
+	fake.SetProbeErr(nil)
+	return manager, subscription, fake, store
+}
+
+// The network is held when the renewal comes (the session was up): it stays held through every attempt to come back,
+// whatever they fail with, and a key that is refused again leaves it as it was, with the button that opens it.
+func TestComesBackWithTheNetworkHeld(t *testing.T) {
+	for _, code := range []string{"no_server_answers", "offline", "server_not_found", "verify_failed", "tunnel_failed", "auth_rejected"} {
+		t.Run(code, func(t *testing.T) {
+			var sub atomic.Pointer[SubState]
+			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+			manager, subscription, fake, _ := refusedWhileUp(t, "while", &sub)
+			before, stops := len(fake.Targets()), fake.StopCount()
+			fake.SetFailStartCode(code)
+			sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+			manager.SubscriptionsChanged()
+			if code == "auth_rejected" {
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" })
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == code })
+			} else {
+				for deadline := time.Now().Add(2 * time.Second); len(fake.Targets()) < before+4; time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						status, _ := manager.Status(context.Background())
+						t.Fatalf("%d attempts, then %#v", len(fake.Targets())-before, status)
+					}
+				}
+			}
+			for i, target := range fake.Targets()[before:] {
+				if !target.Hold {
+					t.Fatalf("attempt %d opened the network", i+1)
+				}
+			}
+			if fake.StopCount() != stops {
+				t.Fatal("the engine was stopped, which opens the network")
+			}
+			if code != "auth_rejected" {
+				fake.SetFailStartCode("")
+				if back := waitForStatus(t, subscription.C, connected); back.RenewedUnix == 0 {
+					t.Fatalf("came back and does not say so: %#v", back)
+				}
+			}
+		})
+	}
+}
+
+// A return that failed for another reason has not used up the renewal: the next change tries again.
+func TestComesBackAfterAFailedReturn(t *testing.T) {
+	for code, hidden := range map[string]bool{"verify_failed": false, "tunnel_failed": true} {
+		t.Run(code, func(t *testing.T) {
+			var sub atomic.Pointer[SubState]
+			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+			manager, subscription, fake, store := comebackManager(t, "off")
+			manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+			leftOn(t, store, true)
+			fake.SetFailStartCode("auth_rejected")
+			if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+				t.Fatal(err)
+			}
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+			fake.SetFailStartCode(code)
+			sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+			manager.SubscriptionsChanged()
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == code })
+			starts := fake.StartCount()
+			manager.SubscriptionsChanged() // nothing new
+			staysPut(t, manager, fake, "error", starts)
+			if hidden { // by the kill switch, turned to "always" meanwhile
+				turnKillSwitch(t, manager, store, "always")
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" })
+			}
+			fake.SetFailStartCode("")
+			sub.Store(&SubState{Paths: "other key", Plan: "april", Valid: true, Synced: 3})
+			manager.SubscriptionsChanged()
+			waitForStatus(t, subscription.C, connected)
+		})
+	}
+}
+
+// The kill switch turned to "always" after the refusal hides it in the status; the rule for a refused key goes on.
+func TestARefusalUnderTheKillSwitchKeepsItsRule(t *testing.T) {
+	var sub atomic.Pointer[SubState]
+	sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+	manager, subscription, fake, store := comebackManager(t, "while")
+	manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+	leftOn(t, store, true)
+	fake.SetFailStartCode("auth_rejected")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+	turnKillSwitch(t, manager, store, "always")
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" })
+	starts := fake.StartCount()
+	fake.SetFailStartCode("")
+	manager.SubscriptionsChanged() // nothing new
+	staysPut(t, manager, fake, "blocked", starts)
+	sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, connected)
+}
+
+func turnKillSwitch(t *testing.T, manager *Manager, store *settings.Store, value string) {
+	t.Helper()
+	setKillSwitch(t, store, value)
+	manager.SettingsChanged()
+}
+
+// A disconnect ends what was owed, also where the kill switch keeps the network closed after it: the ended session it had
+// covered, and a return that had failed.
+func TestDisconnectEndsWhatWasOwed(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		manager, subscription, fake, store := comebackManager(t, "always")
+		leftOn(t, store, true) // even so: the disconnect alone says it
+		if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+			t.Fatal(err)
+		}
+		waitForStatus(t, subscription.C, connected)
+		fake.SetProfiles()
+		fake.SetFailStartCode("no_subscription")
+		fake.SetStale(true)
+		manager.SubscriptionsChanged()
+		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+		fake.SetStale(false)
+		if failed {
+			fake.SetProfiles(autoProfiles("p1", "p2")...)
+			fake.SetFailStartCode("unsupported_os")
+			manager.SubscriptionsChanged()
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "unsupported_os" })
+		} else {
+			manager.SettingsChanged()
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" })
+		}
+		if _, err := manager.Disconnect(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		starts := fake.StartCount()
+		fake.SetProfiles(autoProfiles("p1", "p2")...)
+		fake.SetFailStartCode("")
+		manager.SubscriptionsChanged()
+		staysPut(t, manager, fake, "blocked", starts)
+		turnKillSwitch(t, manager, store, "while") // the hold lifted: off, as after any disconnect
+		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "off" })
+		manager.SubscriptionsChanged()
+		staysPut(t, manager, fake, "off", starts)
+	}
+}
+
+// The session had moved to another server on its own when it ended: it comes back to the one the person chose.
+func TestComesBackToTheChosenServer(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	store := testSettings(t, "off")
+	if _, err := store.Set(map[string]json.RawMessage{"on_server_down": json.RawMessage(`"next"`)}); err != nil {
+		t.Fatal(err)
+	}
+	leftOn(t, store, true)
+	timing := defaultManagerTiming()
+	timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 5*time.Millisecond, 2*time.Millisecond, time.Millisecond
+	manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{2 * time.Millisecond})
+	defer manager.Close()
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, connected)
+	fake.SetFailing("p1")
+	fake.SetProbeErr(errors.New("dead"))
+	for last := ""; last != "p2"; time.Sleep(time.Millisecond) {
+		targets := fake.Targets()
+		last = targets[len(targets)-1].Server
+	}
+	fake.SetFailStartCode("no_subscription")
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	before := len(fake.Targets())
+	fake.SetProbeErr(nil)
+	fake.SetFailing()
+	fake.SetFailStartCode("")
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, connected)
+	if got := fake.Targets()[before].Server; got != "p1" {
+		t.Fatalf("came back to %q, want the chosen p1", got)
+	}
+}
+
+// The subscription changes while the attempt runs: its signal finds a session that has not ended. The refusal that comes
+// after it is looked at again, once.
+func TestAChangeDuringTheAttemptIsNotLost(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: 50 * time.Millisecond, FailAt: engine.StepVerify, FailCode: "auth_rejected"})
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	store := testSettings(t, "while")
+	manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+	defer manager.Close()
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	var sub atomic.Pointer[SubState]
+	sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+	manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+	leftOn(t, store, true)
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStarts(t, fake, 1)
+	sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+	manager.SubscriptionsChanged()
+	waitForStarts(t, fake, 2)
+	time.Sleep(600 * time.Millisecond) // refused again, with nothing new: the end of it
+	staysPut(t, manager, fake, "error", 2)
+}
+
+// In the bypass there is no VPN to come back to.
+func TestDoesNotComeBackInTheBypass(t *testing.T) {
+	manager, subscription, fake, store := comebackManager(t, "off")
+	leftOn(t, store, true)
+	fake.SetProfiles()
+	fake.SetFailStartCode("no_subscription")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	if _, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"bypass"`)}); err != nil {
+		t.Fatal(err)
+	}
+	starts := fake.StartCount()
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	fake.SetFailStartCode("")
+	manager.SubscriptionsChanged()
+	staysPut(t, manager, fake, "error", starts)
+}
+
+// After no_subscription the path alone is enough, whatever else the subscription says.
+func TestComesBackAsSoonAsThePathIsThere(t *testing.T) {
+	manager, subscription, fake, store := comebackManager(t, "off")
+	manager.SubState = func(engine.Target) SubState { return SubState{Paths: "others", Plan: "march", Synced: 1} }
+	leftOn(t, store, true)
+	fake.SetProfiles(autoProfiles("p2")...)
+	fake.SetFailStartCode("no_subscription")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	fake.SetFailStartCode("")
+	manager.SubscriptionsChanged()
+	waitForStatus(t, subscription.C, connected)
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -536,7 +537,7 @@ func TestRenewal(t *testing.T) {
 	info.Store(fmt.Sprintf("upload=0; download=10; total=100; expire=%d", end))
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Subscription-Userinfo", info.Load().(string))
-		_, _ = w.Write([]byte("hy2://auth@one.example:443#first"))
+		_, _ = w.Write([]byte("hy2://auth@one.example:443#" + url.QueryEscape(info.Load().(string)))) // the name says what is left
 	}))
 	defer server.Close()
 	store := openTestStore(t, t.TempDir(), server)
@@ -560,6 +561,15 @@ func TestRenewal(t *testing.T) {
 	if p, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400)); p != paths || q == plan || !v {
 		t.Fatalf("renewed: same paths=%v same plan=%v valid=%v", p == paths, q == plan, v)
 	}
+	_, small, _ := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400))
+	if _, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=200; expire=%d", end+86400)); q == small || !v {
+		t.Fatalf("a raised limit: same plan=%v valid=%v", q == small, v)
+	}
+	store.state.Subscriptions[0].Halt = true
+	if _, _, v, _ := store.Renewal(added.ID); v {
+		t.Fatal("valid while the panel has stopped it")
+	}
+	store.state.Subscriptions[0].Halt = false
 	if _, _, v := refreshed(fmt.Sprintf("upload=0; download=100; total=100; expire=%d", end+86400)); v {
 		t.Fatal("valid with its traffic used up")
 	}
@@ -576,5 +586,39 @@ func TestRenewal(t *testing.T) {
 	}
 	if p, _, v, s := store.Renewal("gone"); p != "" || v || s != 0 {
 		t.Fatal("an unknown subscription")
+	}
+}
+
+// Clash keeps the name in a field: it is no part of the path either, the password is.
+func TestRenewalGoesByThePathNotItsName(t *testing.T) {
+	proxy := func(name, password string) string {
+		return "proxies:\n  - {name: " + name + ", type: hysteria2, server: one.example, port: 443, password: " + password + "}\n"
+	}
+	var body atomic.Value
+	body.Store(proxy("ten-left", "one"))
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body.Load().(string)))
+	}))
+	defer server.Close()
+	store := openTestStore(t, t.TempDir(), server)
+	added, err := store.Add(context.Background(), server.URL+"/sub?token=t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _, _ := store.Renewal(added.ID)
+	refreshed := func(text string) string {
+		t.Helper()
+		body.Store(text)
+		if _, err := store.Refresh(context.Background(), added.ID); err != nil {
+			t.Fatal(err)
+		}
+		paths, _, _, _ := store.Renewal(added.ID)
+		return paths
+	}
+	if refreshed(proxy("nine-left", "one")) != first {
+		t.Error("another name made another path")
+	}
+	if refreshed(proxy("nine-left", "two")) == first {
+		t.Error("another key made no other path")
 	}
 }

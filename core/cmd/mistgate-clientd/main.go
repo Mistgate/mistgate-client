@@ -120,11 +120,35 @@ func savedServerGone(configured settings.Settings, profiles func() ([]profile.Pr
 	return !found
 }
 
-// endedBySubscription: the person left the VPN on and the subscription has no path for it now (it ran out). Whatever the
-// two settings say, the service begins the connect: it ends at once with no_subscription, holds nothing, and the session
-// then comes back by itself when the subscription is renewed, as it would without the restart.
+// endedBySubscription: the person left the VPN on, a restart would bring it back (by one of the two settings, or by the
+// kill switch, as shouldResumeAtStart does for a tunnel that was up), and the subscription has no path for it now (it ran
+// out). The service begins the connect: it ends at once with no_subscription, holds nothing, and the session then comes
+// back by itself when the subscription is renewed, as it would without the restart.
 func endedBySubscription(configured settings.Settings, profiles func() ([]profile.Profile, error)) bool {
-	return configured.LastOn && configured.LastServer != "" && configured.Mode != "bypass" && savedServerGone(configured, profiles)
+	kept := configured.Restore || configured.Autoconnect || configured.KillSwitchNow() != "off"
+	return configured.LastOn && configured.LastServer != "" && configured.Mode != "bypass" && kept && savedServerGone(configured, profiles)
+}
+
+// newSession is the session with its two looks at the subscription a target belongs to.
+func newSession(eng engine.Engine, store *subs.Store, configured func() settings.Settings, routes session.RouteState) *session.Manager {
+	manager := session.NewManager(eng, configured, routes)
+	subOf := func(target engine.Target) string {
+		last := target.Sub
+		if last == "" {
+			last = configured().LastSub
+		}
+		return subscriptionOf(store.List(), target.Server, last)
+	}
+	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
+		if sub := subOf(target); sub != "" {
+			store.RefreshBeforeConnect(ctx, sub)
+		}
+	}
+	manager.SubState = func(target engine.Target) (state session.SubState) {
+		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(subOf(target))
+		return state
+	}
+	return manager
 }
 
 // keepLastUp writes last_up from the session's own states: connected sets it, a session that ended in an error (the
@@ -148,6 +172,14 @@ func keepLastUp(statuses <-chan session.Event, store *settings.Store) {
 // device: one in this window is at most 6, and both causes share it.
 const refreshAfterRejection = 10 * time.Minute
 
+// The server may take the renewed key back only after the panel says that it was renewed, and the next refresh of the
+// subscription's own may be hours away. So a session that a refusal ended gets one more refresh, a little after the pause
+// the session keeps between its attempts (session's refusalRetry); a key that stays refused, no more than one an hour.
+const (
+	refreshLater      = refreshAfterRejection + 30*time.Second
+	refreshLaterEvery = time.Hour
+)
+
 // subscriptionOf is the subscription of the server a status names; the one the person connected through when the status
 // names none (a first connect that failed).
 func subscriptionOf(list []subs.Subscription, serverID, lastSub string) string {
@@ -160,17 +192,25 @@ func subscriptionOf(list []subs.Subscription, serverID, lastSub string) string {
 }
 
 // refreshOnRejection asks for a refresh of the subscription when a connect or reconnect is refused for its key, or when
-// no server answered (noAnswer), at most once per window for each subscription. refresh must not wait for the network:
-// this loop drains the session's events.
-func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID string) string, refresh func(sub string, noAnswer bool), now func() time.Time) {
-	last := make(map[string]time.Time)
+// no server answered (noAnswer), at most once per window for each subscription, and for one more, later, when the refusal
+// ended the session (see refreshLater). refresh and later must not wait: this loop drains the session's events.
+func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID string) string, refresh func(sub string, noAnswer bool), later func(sub string), now func() time.Time) {
+	last, put := make(map[string]time.Time), make(map[string]time.Time)
 	for event := range statuses {
 		status, ok := event.Data.(session.Status)
-		if !ok || status.Error != "auth_rejected" && status.Error != "no_server_answers" || status.State != "reconnecting" && status.State != "error" {
+		if !ok || status.Error != "auth_rejected" && status.Error != "no_server_answers" ||
+			status.State != "reconnecting" && status.State != "error" && status.State != "blocked" {
 			continue
 		}
 		sub := subOf(status.ServerID)
-		if at, asked := last[sub]; sub == "" || asked && now().Sub(at) < refreshAfterRejection {
+		if sub == "" {
+			continue
+		}
+		if at, before := put[sub]; status.Error == "auth_rejected" && status.State != "reconnecting" && (!before || now().Sub(at) >= refreshLaterEvery) {
+			put[sub] = now()
+			later(sub)
+		}
+		if at, asked := last[sub]; asked && now().Sub(at) < refreshAfterRejection {
 			continue
 		}
 		last[sub] = now()
@@ -375,23 +415,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return ids
 		},
 	}
-	manager := session.NewManager(eng, settingsStore.Get, routeState)
-	subOf := func(target engine.Target) string {
-		lastSub := target.Sub
-		if lastSub == "" {
-			lastSub = settingsStore.Get().LastSub
-		}
-		return subscriptionOf(store.List(), target.Server, lastSub)
-	}
-	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
-		if sub := subOf(target); sub != "" {
-			store.RefreshBeforeConnect(ctx, sub)
-		}
-	}
-	manager.SubState = func(target engine.Target) (state session.SubState) {
-		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(subOf(target))
-		return state
-	}
+	manager := newSession(eng, store, settingsStore.Get, routeState)
 	defer manager.Close()
 	// a sync says it leaves outside the tunnel only with the VPN off: connecting, a held network and a tunnel that is up
 	// or coming back all send it through the tunnel or not at all
@@ -440,6 +464,12 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 				manager.Resync("running")
 				manager.Resync(store.Resync(ctx, sub))
 			}()
+		}, func(sub string) {
+			time.AfterFunc(refreshLater, func() {
+				if ctx.Err() == nil {
+					_, _ = store.Refresh(ctx, sub)
+				}
+			})
 		}, time.Now)
 	}
 	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) || endedBySubscription(configured, store.Profiles) {
