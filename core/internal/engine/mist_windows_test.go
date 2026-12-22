@@ -139,6 +139,55 @@ func TestMistOutboundRecovery(t *testing.T) {
 	}
 }
 
+// A computer keeps far more connections open than the library's default of 64.
+func TestMistManyConnections(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	exit := session.NewServer(session.ServerConfig{MaxStreams: 256, Dial: func(context.Context, string, string, string) (net.Conn, error) {
+		c, peer := net.Pipe()
+		go func() { defer peer.Close(); io.Copy(peer, peer) }()
+		return c, nil
+	}})
+	defer exit.Close()
+	key := strings.Repeat("ba", 32)
+	s := httptest.NewUnstartedServer(pipe.Handler(func(token string) (string, bool) { return "test-device", token == key }, exit.Serve))
+	s.EnableHTTP2 = true
+	s.StartTLS()
+	defer s.Close()
+	raw, _ := json.Marshal(map[string]any{"urls": []string{s.URL + "/mist/v1"}, "credential": key, "server_name": "example.com"})
+	p, err := profile.ParseMistPath(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := resolveMist(ctx, p, netip.ParseAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := paths.transport(p.ServerName, func(ctx context.Context, ep netip.AddrPort) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", ep.String())
+	})
+	tr.TLSClientConfig.RootCAs = s.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	out, err := startMist(ctx, paths, key, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	for i := range 200 {
+		c, err := out.DialTCP(ctx, netip.MustParseAddrPort("192.0.2.1:443"))
+		if err != nil {
+			t.Fatalf("connection %d: %v", i+1, err)
+		}
+		defer c.Close()
+		got := []byte{0}
+		if _, err := c.Write([]byte{byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(c, got); err != nil || got[0] != byte(i) {
+			t.Fatalf("connection %d: echo %v, %v", i+1, got, err)
+		}
+	}
+}
+
 func TestMistPinnedRoutes(t *testing.T) {
 	p := &profile.Mist{Paths: []profile.MistPath{
 		{Host: "missing.example.test", Port: 443, URL: "https://missing.example.test:443/mist/v1"},
