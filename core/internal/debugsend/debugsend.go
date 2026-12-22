@@ -25,7 +25,7 @@ const (
 	maxLines    = 20000
 	maxLine     = 8192
 	maxMsg      = 1024
-	maxNote     = 1000 // characters, as the window takes them
+	noteLine    = 900 // bytes: the panel cleans a line before it cuts it to maxMsg, and that may make it longer
 	maxKV       = 16
 	maxValue    = 160
 	logWindow   = 24 * time.Hour
@@ -251,13 +251,14 @@ func Build(in Input) (Bundle, error) {
 		}
 	}
 	if note := strings.TrimSpace(in.Note); note != "" {
-		if runes := []rune(note); len(runes) > maxNote {
-			note = string(runes[:maxNote])
-		}
-		// the panel keeps maxMsg bytes of a line, and a letter may take three: a long note goes in several, in order
+		// the panel keeps maxMsg bytes of a line, and a letter may take three: a long note goes in several, in order,
+		// between words where there are spaces
 		for rest := scrub(note); rest != ""; {
 			l := line(now.UnixMilli(), "info", "note", "", nil)
-			l.Msg = cut(rest, maxMsg)
+			l.Msg = cut(rest, noteLine)
+			if space := strings.LastIndexByte(l.Msg, ' '); space >= 0 && len(l.Msg) < len(rest) {
+				l.Msg = l.Msg[:space+1]
+			}
 			rest = rest[len(l.Msg):]
 			add(l, false)
 		}
