@@ -68,7 +68,7 @@
     <div class="sheet conf" role="alertdialog" aria-label="Turn on Always mode">
       <span class="cf-ic"><span class="gl g-lock" aria-hidden="true"></span></span>
       <b class="cf-t">Без VPN не будет интернета?</b>
-      <p class="cf-p">В режиме «Всегда» ничто на этом компьютере не выйдет в сеть без VPN — в том числе после перезагрузки и когда Mistgate закрыт.</p>
+      <p class="cf-p">В режиме «Всегда» без VPN интернета не будет, даже когда Mistgate закрыт. Пока Windows загружается, сеть ещё открыта: защита включается вместе со службой Mistgate.</p>
       <p class="cf-n"><span class="gl g-info-circle" aria-hidden="true"></span><span>Чтобы вернуть интернет без VPN, откройте Mistgate и нажмите «Снять блокировку».</span></p>
       <div class="cf-a"><button class="lsb" onClick="{{ksNo}}">Отмена</button><button class="addb" onClick="{{ksYes}}">Включить</button></div>
     </div>
@@ -130,12 +130,12 @@ class Component extends DCLogic {
       return [c, a, f];
     };
     const ksV = s0.ks || 'while', prV = s0.pr || 'авто', chV = s0.ch || 'stable';
-    // «Always» включается только после подтверждения: без VPN интернета не будет даже после перезагрузки
+    // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
     const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['авто', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: 'Выкл — если VPN оборвётся, приложения выйдут в сеть без него', while: 'Если VPN оборвётся, с этого ПК ничего не уйдёт, пока он не вернётся', always: 'Интернета нет совсем, пока VPN выключен, — даже после перезагрузки' };
+    const KSN = { off: 'Выкл — если VPN оборвётся, приложения выйдут в сеть без него. Программы, открытые до включения VPN, могут идти мимо него. Перезапустите их', while: 'Если VPN оборвётся, с этого ПК ничего не уйдёт, пока он не вернётся', always: 'Пока VPN выключен, интернета нет совсем, даже когда Mistgate закрыт' };
     const PRN = { auto: 'Mistgate пробует все пути и оставляет тот, что работает в вашей сети', h2: 'Только Hysteria2. Если его заблокируют, Mistgate сам не переключится', awg: 'Только AmneziaWG. Если его заблокируют, Mistgate сам не переключится', vless: 'Только VLESS. Если его заблокируют, Mistgate сам не переключится', tt: 'Только TrustTunnel. Если его заблокируют, Mistgate сам не переключится' };
     const EX0 = [['192.168.1.50', 'Домашний NAS'], ['10.0.0.0/8', 'Рабочая сеть'], ['office.example.com', 'Рабочий портал']];
     const gone = s0.exGone || [];

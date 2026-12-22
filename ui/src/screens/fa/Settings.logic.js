@@ -75,12 +75,12 @@ class Component extends DCLogic {
       return [c, a, f];
     };
     const ksV = s0.ks || 'while', prV = s0.pr || 'خودکار', chV = s0.ch || 'stable';
-    // «Always» включается только после подтверждения: без VPN интернета не будет даже после перезагрузки
+    // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
     const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['خودکار', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: 'خاموش — اگر VPN قطع شود، برنامه‌ها بدون آن آنلاین می‌شوند', while: 'اگر VPN قطع شود، تا برگشتنش چیزی از این رایانه خارج نمی‌شود', always: 'تا VPN روشن نباشد اصلاً اینترنت نیست، حتی پس از راه‌اندازی مجدد' };
+    const KSN = { off: 'خاموش — اگر VPN قطع شود، برنامه‌ها بدون آن آنلاین می‌شوند. برنامه‌هایی که پیش از روشن‌شدن VPN باز شده‌اند ممکن است آن را دور بزنند. آن‌ها را دوباره اجرا کنید', while: 'اگر VPN قطع شود، تا برگشتنش چیزی از این رایانه خارج نمی‌شود', always: 'تا وقتی VPN خاموش است اصلاً اینترنت نیست، حتی وقتی Mistgate بسته است' };
     const PRN = { auto: '‏Mistgate همه راه‌ها را امتحان می‌کند و راهی را که در شبکه شما کار می‌کند نگه می‌دارد', h2: 'فقط Hysteria2. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد', awg: 'فقط AmneziaWG. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد', vless: 'فقط VLESS. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد', tt: 'فقط TrustTunnel. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد' };
     const EX0 = [['192.168.1.50', '‏NAS خانه'], ['10.0.0.0/8', 'شبکه کاری'], ['office.example.com', 'پورتال اداری']];
     const gone = s0.exGone || [];

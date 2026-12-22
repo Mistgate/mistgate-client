@@ -32,6 +32,7 @@ func qualityManager(t *testing.T, fake *engine.Fake, mem *auto.Memory, c *clock,
 		Now:        c.now,
 	}}
 	manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{5 * time.Millisecond}, route)
+	t.Cleanup(mem.Flush) // as in memoryManager
 	t.Cleanup(manager.Close)
 	subscription, err := manager.Events().Subscribe([]string{"status"})
 	if err != nil {
