@@ -728,3 +728,67 @@ func TestAHeldReturnWithoutASubscriptionOpensTheNetwork(t *testing.T) {
 		t.Fatal("the network stayed closed")
 	}
 }
+
+// The kill switch is turned down while the return runs: the attempt that began with the network closed ends with it closed.
+func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
+	for _, to := range []string{"while", "off"} {
+		t.Run(to, func(t *testing.T) {
+			fake := engine.NewFake(engine.FakeConfig{StepDelay: 40 * time.Millisecond, FailAt: engine.StepVerify, FailCode: "auth_rejected"})
+			fake.SetProfiles(autoProfiles("p1", "p2")...)
+			store := testSettings(t, "always")
+			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+			defer manager.Close()
+			subscription, err := manager.Events().Subscribe([]string{"status"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer subscription.Close()
+			var sub atomic.Pointer[SubState]
+			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+			manager.SubState = func(engine.Target) SubState { return *sub.Load() }
+			leftOn(t, store, true)
+			fake.SetProfiles()
+			fake.SetFailStartCode("no_subscription")
+			if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+				t.Fatal(err)
+			}
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+			fake.SetProfiles(autoProfiles("p1", "p2")...)
+			fake.SetFailStartCode("")
+			manager.SubscriptionsChanged()
+			waitForStarts(t, fake, 2)
+			turnKillSwitch(t, manager, store, to)
+			ended := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "auth_rejected" })
+			if targets := fake.Targets(); len(targets) != 2 || !targets[1].Hold {
+				t.Fatalf("the return did not hold the network: %#v", targets)
+			}
+			if ended.State != "blocked" {
+				t.Fatalf("the network is closed and the status says %#v", ended)
+			}
+		})
+	}
+}
+
+// A provider whose plan is another one at every refresh, and a key that stays refused: one attempt for a refresh, and none
+// between them.
+func TestOneAttemptForOneRefresh(t *testing.T) {
+	manager, subscription, fake, store := comebackManager(t, "while")
+	var refreshes atomic.Int64
+	manager.SubState = func(engine.Target) SubState {
+		n := refreshes.Load()
+		return SubState{Paths: "key", Plan: time.Unix(n, 0).String(), Valid: true, Synced: n}
+	}
+	leftOn(t, store, true)
+	fake.SetFailStartCode("auth_rejected")
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+	for n := uint64(1); n <= 5; n++ {
+		refreshes.Add(1)
+		for range 3 { // the refresh, and signals that bring nothing
+			manager.SubscriptionsChanged()
+			staysPut(t, manager, fake, "error", n+1)
+		}
+	}
+}

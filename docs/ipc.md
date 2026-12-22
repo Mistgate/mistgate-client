@@ -175,7 +175,8 @@ refresh that went through after the last attempt, at least 10 minutes after it. 
 calls it off, and a request without an answer changes nothing). A return that fails for another reason is
 tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect.
 A return that ends while the network is closed (a setting changed meanwhile, or `always`) ends in `blocked` with its code,
-not in `error`: "Unblock" opens it. `always` turned down opens the network that it held after `no_subscription`.
+not in `error`, so that the window has its "Unblock": it opens the network at once, but under `always`, where the first
+press leaves the session (`blocked`, `kill_switch`) and the second opens the network. `always` turned down opens the network that it held after `no_subscription`.
 `renewed_unix` in the status says when such a connection came up; it is absent after any other connect. Under the kill
 switch `always` the status may be `blocked`, `kill_switch` by then: the VPN comes back from it too, and when that hold is
 lifted first the status is the old `error` again, not `off`. At start, when `autoconnect`, `restore` or the kill switch

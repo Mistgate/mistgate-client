@@ -194,6 +194,7 @@ type attemptResult struct {
 	// what the memory of Auto was asked: the network's key and kind, and the path the attempt was told to go to
 	net, kind, prefer string
 	refused           refusal // the subscription as the attempt found it
+	hold              bool    // the attempt closed the network, whatever the settings have become since
 }
 type probeResult struct {
 	generation uint64
@@ -736,7 +737,7 @@ func (m *Manager) run() {
 					}
 					always := m.currentSettings().KillSwitchNow() == "always"
 					retry := false
-					held := state.target.Hold // the network is closed when this attempt has ended the session
+					held := request.hold // the network is closed when this attempt has ended the session
 					byRule := state.status.WhitelistByRule
 					switch {
 					case code == "kill_switch_unsupported":
@@ -1284,7 +1285,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 			}
 		})
 		select {
-		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found}:
+		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found, hold: target.Hold}:
 		case <-m.done:
 		}
 	}()
