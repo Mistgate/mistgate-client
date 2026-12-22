@@ -887,7 +887,8 @@ func TestAHeldReturnWithoutASubscriptionOpensTheNetwork(t *testing.T) {
 	}
 }
 
-// The kill switch is turned down while the return runs: the attempt that began with the network closed ends with it closed.
+// The kill switch is turned down while the return runs: with "while" the attempt that began with the network closed ends with
+// it closed, "off" opens the network at once and the return goes on so.
 func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 	for _, to := range []string{"while", "off"} {
 		t.Run(to, func(t *testing.T) {
@@ -917,11 +918,16 @@ func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 			turnKillSwitch(t, manager, store, to)
 			fake.finish(t, manager)
 			ended := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "auth_rejected" })
-			if targets := fake.Targets(); len(targets) != 2 || !targets[1].Hold {
-				t.Fatalf("the return did not hold the network: %#v", targets)
+			want, attempts := "blocked", 2
+			if to == "off" {
+				want, attempts = "error", 3
 			}
-			if ended.State != "blocked" {
-				t.Fatalf("the network is closed and the status says %#v", ended)
+			targets := fake.Targets()
+			if len(targets) != attempts || !targets[1].Hold || targets[attempts-1].Hold != (to != "off") {
+				t.Fatalf("the return went by %#v", targets)
+			}
+			if ended.State != want {
+				t.Fatalf("the status says %#v; want %s", ended, want)
 			}
 		})
 	}
