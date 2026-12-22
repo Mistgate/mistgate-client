@@ -133,7 +133,7 @@ func (l *liveRun) awg(srv *liveAWG, profiles *atomic.Pointer[[]profile.Profile],
 	srv.take(false)
 	profiles.Store(&[]profile.Profile{})
 	l.manager.SubscriptionsChanged()
-	l.wait("no subscription", time.Minute, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	l.wait("no subscription", time.Minute, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 	time.Sleep(3 * time.Second)
 	srv.take(true)
 	profiles.Store(&here)

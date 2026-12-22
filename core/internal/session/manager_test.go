@@ -383,15 +383,15 @@ func testNoSubscriptionStopsTheEngine(t *testing.T) {
 		t.Fatalf("Start() calls = %d, want no retry", got)
 	}
 
-	// "always" keeps the network closed while the VPN is off: held again, and the session is in error all the same
+	// "always" keeps the network closed while the VPN is off: held again, and the status says so
 	held := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, FailStartCode: "no_subscription"})
 	always, events := retryManager(t, held, "always", 5*time.Millisecond)
 	if _, err := always.Resume(context.Background(), engine.Target{Server: "gone"}); err != nil {
 		t.Fatal(err)
 	}
-	status = waitForStatus(t, events.C, func(status Status) bool { return status.State == "error" })
-	if status.Error != "no_subscription" || held.StopCount() != 0 || held.HoldCount() < 3 {
-		t.Fatalf("status = %#v, Stop() calls = %d, Hold() calls = %d; want error with the hold kept", status, held.StopCount(), held.HoldCount())
+	status = waitForStatus(t, events.C, func(status Status) bool { return status.Error == "no_subscription" })
+	if status.State != "blocked" || held.StopCount() != 0 || held.HoldCount() < 3 {
+		t.Fatalf("status = %#v, Stop() calls = %d, Hold() calls = %d; want blocked with the hold kept", status, held.StopCount(), held.HoldCount())
 	}
 }
 

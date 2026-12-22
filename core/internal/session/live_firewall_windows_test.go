@@ -372,7 +372,7 @@ func TestLiveFirewall(t *testing.T) {
 	l.begin("4a always: the subscription is gone", "none")
 	profiles.Store(&[]profile.Profile{})
 	l.manager.SubscriptionsChanged()
-	l.wait("no subscription", 30*time.Second, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	l.wait("no subscription", 30*time.Second, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 	time.Sleep(3 * time.Second)
 	l.end()
 	turnKillSwitch(t, l.manager, l.store, "while")
