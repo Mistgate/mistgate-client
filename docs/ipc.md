@@ -166,6 +166,17 @@ and a return to the same path leave it out, and an `upgrade` clears an older one
 session goes on (it is not cleared by a reconnect) and is absent after the person's `connect` or `disconnect`, and for a
 named server.
 
+A session that ended in `no_subscription` or `auth_rejected` comes back by itself: when a change of the subscription names
+the chosen path again and the person has not disconnected since (`last_on`), the service connects to what they had chosen.
+After `auth_rejected` the path and its key may be the same as before, so the change must be one of these: other paths or keys
+(or a path that was gone and is back); another end or traffic limit, or a plan that is valid again; or, with nothing new, a
+refresh that went through after the last attempt, at least 10 minutes after it.
+`renewed_unix` in the status says when such a connection came up; it is absent after any other connect. Under the kill
+switch `always` the status may be `blocked`, `kill_switch` by then: the VPN comes back from it too, and when that hold is
+lifted first the status is the old `error` again, not `off`. At start the service begins the connect of a person who left
+the VPN on and whose subscription has no path now, whatever `autoconnect` and `restore` say: it ends in `no_subscription`
+at once and waits for the renewal the same way.
+
 Auto also watches the connection it made (only with the memory above, and not on a server the person named or on the
 path marked `purpose: whitelist`, except for the return from it, below). Nothing here changes what Auto does when there
 is no memory.

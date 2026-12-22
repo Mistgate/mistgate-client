@@ -15,7 +15,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched };
+type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched; renewed_unix?: number };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -47,6 +47,12 @@ export function startNotify() {
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const [title, body] = words().notify.backup;
         show('n1', title, body(PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '', s.switched && Date.now() / 1000 - s.switched.unix < 60 ? switchNote(s.switched) : undefined)); // an older note is of an earlier move
+      }
+      // it came back by itself after a renewal: said once, the status comes again with every change
+      if (s.renewed_unix && get('ntf.renewed') !== String(s.renewed_unix)) {
+        set('ntf.renewed', String(s.renewed_unix));
+        const [, title, text] = words().renewed;
+        show('n2', title, text);
       }
       was = s;
     } else if (s.state === 'reconnecting') {

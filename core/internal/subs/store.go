@@ -589,6 +589,29 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 	_, _ = s.refresh(ctx, id)
 }
 
+// Renewal is what tells a renewed subscription from an unchanged one: a digest of its paths with their keys ("" when it
+// has none), its plan (the end and the traffic limit), whether that plan holds now, and the unix of the last successful
+// refresh. A failed refresh changes none of it.
+func (s *Store) Renewal(id string) (paths, plan string, valid bool, synced int64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, sub := range s.state.Subscriptions {
+		if sub.ID != id {
+			continue
+		}
+		if len(sub.Entries) != 0 {
+			digest := sha256.New()
+			for _, entry := range sub.Entries {
+				_, _ = io.WriteString(digest, entry.Raw+"\n")
+			}
+			paths = hex.EncodeToString(digest.Sum(nil))
+		}
+		ended := sub.ExpireUnix > 0 && sub.ExpireUnix <= s.now().Unix() || sub.TotalBytes > 0 && sub.UsedBytes >= sub.TotalBytes
+		return paths, strconv.FormatInt(sub.ExpireUnix, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10), !ended && !sub.Halt, sub.UpdatedUnix
+	}
+	return "", "", false, 0
+}
+
 func (s *Store) Run(ctx context.Context) {
 	refreshDue := func() {
 		for _, id := range s.due(time.Now().Unix()) {

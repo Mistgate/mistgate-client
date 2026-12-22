@@ -528,3 +528,42 @@ func TestRefreshBeforeConnectAsksOncePerWindow(t *testing.T) {
 		t.Fatalf("want one refresh per window: hits=%d", hits.Load())
 	}
 }
+
+// What tells a renewal: the same link with a later end is another plan, the used up traffic makes it invalid.
+func TestRenewal(t *testing.T) {
+	var info atomic.Value
+	end := time.Now().Add(-time.Hour).Unix()
+	info.Store(fmt.Sprintf("upload=0; download=10; total=100; expire=%d", end))
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Subscription-Userinfo", info.Load().(string))
+		_, _ = w.Write([]byte("hy2://auth@one.example:443#first"))
+	}))
+	defer server.Close()
+	store := openTestStore(t, t.TempDir(), server)
+	added, err := store.Add(context.Background(), server.URL+"/sub?token=t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, plan, valid, synced := store.Renewal(added.ID)
+	if paths == "" || valid || synced == 0 {
+		t.Fatalf("ended: paths=%q valid=%v synced=%d", paths, valid, synced)
+	}
+	refreshed := func(text string) (string, string, bool) {
+		t.Helper()
+		info.Store(text)
+		if _, err := store.Refresh(context.Background(), added.ID); err != nil {
+			t.Fatal(err)
+		}
+		paths, plan, valid, _ := store.Renewal(added.ID)
+		return paths, plan, valid
+	}
+	if p, q, v := refreshed(fmt.Sprintf("upload=0; download=20; total=100; expire=%d", end+86400)); p != paths || q == plan || !v {
+		t.Fatalf("renewed: same paths=%v same plan=%v valid=%v", p == paths, q == plan, v)
+	}
+	if _, _, v := refreshed(fmt.Sprintf("upload=0; download=100; total=100; expire=%d", end+86400)); v {
+		t.Fatal("valid with its traffic used up")
+	}
+	if p, _, v, s := store.Renewal("gone"); p != "" || v || s != 0 {
+		t.Fatal("an unknown subscription")
+	}
+}

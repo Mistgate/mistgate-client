@@ -78,6 +78,26 @@ func TestSavedServerGone(t *testing.T) {
 	}
 }
 
+// A VPN left on whose subscription ran out is begun at start whatever the two settings say; one that still has a path is not.
+func TestEndedBySubscription(t *testing.T) {
+	list := []profile.Profile{{ID: "a", Sub: "s", Protocol: "hysteria2"}}
+	for _, c := range []struct {
+		name string
+		s    settings.Settings
+		want bool
+	}{
+		{"left on, ran out", settings.Settings{LastServer: "auto", LastSub: "gone", LastOn: true}, true},
+		{"left on, still there", settings.Settings{LastServer: "auto", LastSub: "s", LastOn: true}, false},
+		{"switched off, ran out", settings.Settings{LastServer: "auto", LastSub: "gone"}, false},
+		{"never connected", settings.Settings{LastOn: true}, false},
+		{"bypass", settings.Settings{LastServer: "auto", LastSub: "gone", LastOn: true, Mode: "bypass"}, false},
+	} {
+		if got := endedBySubscription(c.s, func() ([]profile.Profile, error) { return list, nil }); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestKeepLastUpFollowsTheSession(t *testing.T) {
 	store, err := settings.Open(t.TempDir())
 	if err != nil {

@@ -120,6 +120,13 @@ func savedServerGone(configured settings.Settings, profiles func() ([]profile.Pr
 	return !found
 }
 
+// endedBySubscription: the person left the VPN on and the subscription has no path for it now (it ran out). Whatever the
+// two settings say, the service begins the connect: it ends at once with no_subscription, holds nothing, and the session
+// then comes back by itself when the subscription is renewed, as it would without the restart.
+func endedBySubscription(configured settings.Settings, profiles func() ([]profile.Profile, error)) bool {
+	return configured.LastOn && configured.LastServer != "" && configured.Mode != "bypass" && savedServerGone(configured, profiles)
+}
+
 // keepLastUp writes last_up from the session's own states: connected sets it, a session that ended in an error (the
 // network is open then) clears it. "off" is left alone: the service says it when it stops too, and a disconnect the
 // person asked for clears the flag where it is handled. "blocked" keeps it: the network is held, as it will be again.
@@ -369,14 +376,21 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		},
 	}
 	manager := session.NewManager(eng, settingsStore.Get, routeState)
-	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
+	subOf := func(target engine.Target) string {
 		lastSub := target.Sub
 		if lastSub == "" {
 			lastSub = settingsStore.Get().LastSub
 		}
-		if sub := subscriptionOf(store.List(), target.Server, lastSub); sub != "" {
+		return subscriptionOf(store.List(), target.Server, lastSub)
+	}
+	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
+		if sub := subOf(target); sub != "" {
 			store.RefreshBeforeConnect(ctx, sub)
 		}
+	}
+	manager.SubState = func(target engine.Target) (state session.SubState) {
+		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(subOf(target))
+		return state
 	}
 	defer manager.Close()
 	// a sync says it leaves outside the tunnel only with the VPN off: connecting, a held network and a tunnel that is up
@@ -428,7 +442,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			}()
 		}, time.Now)
 	}
-	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) {
+	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) || endedBySubscription(configured, store.Profiles) {
 		target := engine.Target{Server: configured.LastServer, Protocol: "auto", Sub: configured.LastSub}
 		resume := shouldResumeAtStart(configured)
 		if resume && savedServerGone(configured, store.Profiles) {
@@ -438,7 +452,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		}
 		if resume {
 			_, _ = manager.Resume(ctx, target)
-		} else if shouldConnectAtStart(configured) {
+		} else if shouldConnectAtStart(configured) || endedBySubscription(configured, store.Profiles) {
 			_, _ = manager.ConnectAtStart(ctx, target)
 		}
 	}

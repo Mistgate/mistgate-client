@@ -138,6 +138,9 @@ func TestDebugSendAndDecline(t *testing.T) {
 	for i := 0; syncs() < before+3 && i < 500; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
+	if syncs() < before+3 {
+		t.Fatalf("%d background syncs after three answers", syncs()-before)
+	}
 	store.opMu.Lock()
 	store.opMu.Unlock() //nolint:staticcheck // waited for, nothing to guard
 
