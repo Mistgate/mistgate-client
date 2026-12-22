@@ -348,3 +348,62 @@ func TestTheKillSwitchTurnedOffOpensABlockedNetwork(t *testing.T) {
 		})
 	}
 }
+
+// Turned off while a held change of the server is under way it opens the network at once, and the change goes on.
+func TestTheKillSwitchTurnedOffDuringASwitch(t *testing.T) {
+	fake := newDoorFake(2, false)
+	store := testSettings(t, "while")
+	manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+	defer manager.Close()
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	connectTo(t, manager, "p1")
+	waitForStatus(t, subscription.C, connected)
+	connectTo(t, manager, "p2")
+	waitForStarts(t, fake.Fake, 2)
+	if !fake.closed.Load() {
+		t.Fatal("the change is not held: the test is not about it")
+	}
+	setKillSwitch(t, store, "off")
+	manager.SettingsChanged()
+	status := waitForStatus(t, subscription.C, connected)
+	if targets := fake.Targets(); status.ServerID != "p2" || len(targets) != 3 || targets[2].Hold || fake.closed.Load() {
+		t.Fatalf("on %s after %d attempts, the network closed = %v", status.ServerID, len(targets), fake.closed.Load())
+	}
+}
+
+// The servers go from the subscription while the VPN is up: the network was held for the attempt that found nothing, and
+// what the person connects to next is a first connect, open.
+func TestConnectAfterTheServersWereGone(t *testing.T) {
+	for _, killSwitch := range []string{"off", "while"} {
+		t.Run(killSwitch, func(t *testing.T) {
+			fake := newDoorFake(0, false)
+			manager := newManagerWithTimings(fake, testSettings(t, killSwitch).Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+			defer manager.Close()
+			subscription, err := manager.Events().Subscribe([]string{"status"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer subscription.Close()
+			connectTo(t, manager, "p1")
+			waitForStatus(t, subscription.C, connected)
+			fake.SetProfiles()
+			fake.SetFailStartCode("no_subscription")
+			fake.SetStale(true)
+			manager.SubscriptionsChanged()
+			if status := waitForStatus(t, subscription.C, ended); status.State != "error" || status.Error != "no_subscription" || fake.closed.Load() {
+				t.Fatalf("%s %s with the network closed = %v", status.State, status.Error, fake.closed.Load())
+			}
+			fake.SetStale(false)
+			fake.SetProfiles(autoProfiles("p2")...)
+			fake.SetFailStartCode("no_server_answers")
+			connectTo(t, manager, "p2")
+			if status := waitForStatus(t, subscription.C, ended); status.State != "error" || fake.closed.Load() {
+				t.Fatalf("the next connect: %s %s with the network closed = %v", status.State, status.Error, fake.closed.Load())
+			}
+		})
+	}
+}

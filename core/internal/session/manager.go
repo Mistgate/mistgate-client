@@ -755,6 +755,7 @@ func (m *Manager) run() {
 						if held = always && m.engine.Hold(); !held {
 							m.engine.Stop()
 						}
+						state.holdReconnect = false
 						state.status.State = "error"
 						state.status.Error = code
 						state.status.Purpose = ""
@@ -1499,8 +1500,9 @@ func (m *Manager) settingsChanged(state *actorState) {
 		}
 		// Auto's next path in a first connect goes on with this target: as open as the attempt before it, unless "always" came
 		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
+		wasHeld := state.target.Hold
 		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
-		if configured.KillSwitchNow() == "off" && !state.holdReconnect && state.status.State == "reconnecting" {
+		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
 			wasRunning := state.runCancel != nil
 			if wasRunning {
 				state.runCancel()
