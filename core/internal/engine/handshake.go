@@ -167,7 +167,14 @@ func startHy2Scoped(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort
 			tlsConfig.InsecureSkipVerify = p.Insecure
 		}
 		config := &client.Config{ServerAddr: serverAddr, Auth: p.Auth, TLSConfig: tlsConfig, ConnFactory: connFactory}
-		hclient, err := client.NewReconnectableClient(func() (*client.Config, error) { return config, nil }, nil, false)
+		// The library reconnects a dead client for each new flow, one whole handshake after another under one mutex. A run
+		// that has ended reconnects nothing.
+		hclient, err := client.NewReconnectableClient(func() (*client.Config, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return config, nil
+		}, nil, false)
 		done <- result{client: hclient, err: err}
 	}()
 	select {
