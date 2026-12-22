@@ -62,11 +62,11 @@ export function startShell() {
     if (document.hidden || looking || since < 5 * 60_000 || Date.now() - failed < 60_000) return;
     looking = true;
     try {
-      const [{ subs }, s] = await Promise.all([rpc<{ subs: Sub[] }>('subs.list'), rpc<{ state: string; error: string }>('status')]);
+      const [{ subs }, s] = await Promise.all([rpc<{ subs: Sub[] }>('subs.list'), rpc<{ state: string; error: string; route?: string }>('status')]);
       const u = subs.find((x) => x.id === pref.get('sub')) ?? subs[0];
       // this device's own trouble with the panel: a refresh by hand
       if (!u || u.kind !== 'url' || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
-      const ended = ['off', 'error', 'blocked'].includes(s.state)
+      const ended = (s.route === 'bypass' || ['off', 'error', 'blocked'].includes(s.state)) // the bypass is no VPN
         && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
       if (!ended && (!u.managed || since < 10 * 60_000)) return;
       await rpc('subs.refresh', { id: u.id });

@@ -24,7 +24,7 @@
 @keyframes ak-in{from{opacity:0}}
 
 /* ---- Окно ---- */
-.sheet.aw{--aw-bg:var(--surface);width:504px;max-width:calc(100% - 24px);outline:none;max-height:calc(100% - 24px);overflow-y:auto;scrollbar-width:none;gap:16px;padding:20px;
+.sheet.aw{--aw-bg:var(--surface);width:504px;max-width:calc(100% - 24px);outline:none;max-height:calc(100% - 24px);overflow-y:auto;scrollbar-width:thin;gap:16px;padding:20px;
   --aw-cut:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M5 5l14 14M19 5 5 19'/%3E%3C/svg%3E")}
 .t-dark .sheet.aw{--aw-bg:#1c1c22}
 /* путь: вы, точки, администратор. Состояние окна читается по этой строке */
@@ -86,7 +86,7 @@
 .aw-p .on{color:var(--text)}
 .aw-p .on .cb{background:var(--accent);box-shadow:none;color:var(--ink)}
 .aw-p .cb .i{width:11px;height:11px;stroke-width:3.4}
-.aw-ln{height:148px;margin:0;overflow:auto;direction:ltr;text-align:left;font:500 11.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:color-mix(in oklab,var(--text) 82%,transparent);scrollbar-width:thin;user-select:text}
+.aw-ln{height:148px;margin:0;overflow:auto;text-align:start;font:500 11.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:color-mix(in oklab,var(--text) 82%,transparent);scrollbar-width:thin;user-select:text}
 
 .sheet.aw .ta textarea{display:block;height:auto;min-height:44px;max-height:84px;padding:12px 14px;field-sizing:content}
 .aw-a{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}

@@ -31,6 +31,8 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
   snap: Snap | null = null;
   line: Promise<unknown> = Promise.resolve();
   code = '';
+  note = '';
+  bad = ''; // why there are no lines to show
   behind: HTMLElement[] = [];
 
   sheet() { return document.querySelector<HTMLElement>('.sheet.aw'); }
@@ -40,6 +42,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     this.behind = [...(sheet?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement && !x.inert && x !== sheet && !x.matches('.scrim'));
     for (const x of this.behind) x.inert = true;
     sheet?.focus();
+    sheet?.addEventListener('input', this.typed);
     sheet?.addEventListener('change', this.fresh); // the person's own words are one of the lines
     document.addEventListener('keydown', this.onKey);
     this.fresh();
@@ -54,13 +57,13 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     const sheet = this.sheet();
     if (was.st !== this.state.st && !sheet?.contains(document.activeElement)) sheet?.focus(); // the pressed button is gone
   }
+  typed = (e: Event) => { if (e.target instanceof HTMLTextAreaElement) this.note = e.target.value; };
   onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) this.close(); };
   close = () => { if (this.state.st !== 'sending') this.props.close(); };
 
   want() {
     const { q, sub } = this.props.a;
-    const note = (this.sheet()?.querySelector('textarea')?.value ?? '').trim().slice(0, 1000);
-    return { sub, parts: PARTS.filter((_, i) => !this.state.off[i]).map((p) => p[0]), note, request: q.id };
+    return { sub, parts: PARTS.filter((_, i) => !this.state.off[i]).map((p) => p[0]), note: this.note.trim().slice(0, 1000), request: q.id };
   }
   // The lines for what is ticked now. One at a time: the service keeps only the latest, and that one is sent.
   take() {
@@ -69,8 +72,13 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
       if (this.snap?.key === key && Date.now() - this.snap.at < SNAP_MS) return this.snap;
       try {
         const r = await rpc<Omit<Snap, 'key' | 'at'>>('debug.preview', want);
+        this.bad = '';
         return (this.snap = { ...r, key, at: Date.now() });
-      } catch (e) { this.snap = null; throw e; } // the old lines must not stay on the screen
+      } catch (e) { // the old lines must not stay on the screen
+        this.snap = null;
+        this.bad = whyNot({ code: (e as { code?: string } | null)?.code }, words().ask.soon);
+        throw e;
+      }
     });
     this.line = next.catch(() => {});
     return next;
@@ -108,7 +116,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
       t: st === 'sent' ? w.okT : st === 'fail' ? w.noT : st === 'gone' ? words().dbg.gone : w.title,
       brief: !full, fullX: String(full), flip: () => { if (!busy) this.setState({ full: !full }, this.fresh); },
       parts, going, none: !going.length, // nothing ticked: nothing to send
-      size: this.snap ? w.size(Math.max(1, Math.round(this.snap.bytes / 1024))) : '', lines: this.snap ? asText(this.snap.lines) : '',
+      size: this.snap ? w.size(Math.max(1, Math.round(this.snap.bytes / 1024))) : '', lines: this.snap ? asText(this.snap.lines) : this.bad, lnDir: this.snap ? 'ltr' : 'auto',
       ready: st === 'ask' || st === 'fail', sent: st === 'sent', gone: st === 'gone', goT: st === 'fail' ? w.again : w.send, goI: st === 'fail' ? 'refresh' : 'send-diagonal',
       send: this.send, close: this.close,
       // not now: Home does not show this request again, nobody is told, it stays on Diagnostics
@@ -139,7 +147,7 @@ register('AskWin', AskWin as unknown as typeof DCLogic, `
       </div></sc-if>
       <sc-if value="{{full}}"><div class="aw-f">
         <div class="aw-p"><sc-for list="{{parts}}" as="p"><button class="{{p.c}}" role="checkbox" aria-checked="{{p.on}}" onClick="{{p.flip}}"><span class="cb">${CHECK}</span>{{p.n}}</button></sc-for></div>
-        <pre class="aw-ln mo" role="group" aria-label="{{w.inside}}" tabindex="0" dir="ltr">{{lines}}</pre>
+        <pre class="aw-ln mo" role="group" aria-label="{{w.inside}}" tabindex="0" dir="{{lnDir}}">{{lines}}</pre>
       </div></sc-if>
       <button class="aw-in" aria-expanded="{{fullX}}" onClick="{{flip}}">{{w.inside}}<span>{{size}}</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     </div>

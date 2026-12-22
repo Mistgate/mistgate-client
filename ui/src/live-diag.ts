@@ -130,6 +130,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     openAsk = () => {
       const u = this.cur(), q = this.ask();
       if (u && q) this.setState({ askFor: { q, sub: u.id, host: u.host || u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase() } satisfies AskFor });
+      else this.forceUpdate(); // its time ran out while it was on the screen
     };
     want() {
       const poff = this.state?.poff ?? {};
@@ -324,7 +325,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       Object.assign(v, {
         showHelp: v.showHelp && can && !q, asked: false, bestCls: 'hide', // support's request has its own message and window
         ask: can && q ? { ...askSay(q), c: 'flat', open: this.openAsk } : undefined,
-        askFor: this.state?.askFor, askClose: () => this.setState({ askFor: undefined }),
+        askFor: this.state?.askFor, askClose: () => { this.snap = null; this.setState({ askFor: undefined }); }, // the service keeps the window's lines now, not the sheet's
         shSub: String(v.shSub).replace('vpn.example.com', u?.host || u?.name || ''),
         parts: v.parts.filter((_: any, i: number) => PART[i]).map((p: any) => ({ ...p, flip: () => { p.flip(); setTimeout(this.resize); } })),
         repSize: this.snap ? nums(v.repSize, Math.max(1, Math.round(this.snap.bytes / 1024))) : '',
