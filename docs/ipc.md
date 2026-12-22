@@ -288,7 +288,9 @@ with the same code, and the network is open. So a retry given up for good (`auth
 with `while` and `error` with `off`, and a change of the server whose new one does not answer is `blocked` with `while`.
 Whether it was held is the attempt's own: a kill switch changed to `while` during it closes nothing, and a change of `dns`,
 `mtu` or the route mode holds the network for the attempt that follows, with `off` and in a first `connect` too. Where the
-firewall is not available (a console run) it is always `error`. `no_subscription` (the server
+firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
+opens a `blocked` network: turning it off does, and after a change of `dns` or `mtu` with `off` already set whatever is
+written next (the status goes to `error` with the same code). `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped; in `always` the network stays closed, as after a `disconnect`. Calling
 `connect` in `reconnecting` or a failure-blocked state retries immediately, with the network as closed as it was, and again until it

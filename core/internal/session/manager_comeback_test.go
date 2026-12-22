@@ -431,24 +431,34 @@ func TestAGivenUpSessionSaysWhetherTheNetworkIsClosed(t *testing.T) {
 	}
 }
 
-// With the kill switch off a refused key leaves the network open, and a renewal brings the VPN back from there too.
+// With the kill switch off a refused key leaves the network open, and a renewal brings the VPN back from there too. The same
+// when it was turned off after the refusal, which had left the network closed.
 func TestComesBackFromARefusalWithTheNetworkOpen(t *testing.T) {
-	var sub atomic.Pointer[SubState]
-	sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
-	manager, subscription, fake, _ := refusedWhileUp(t, "off", &sub)
-	fake.SetFailStartCode("")
-	starts := fake.StartCount()
-	manager.SubscriptionsChanged() // nothing new
-	staysPut(t, manager, fake, "error", starts)
-	sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
-	manager.SubscriptionsChanged()
-	if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix == 0 || status.ServerID != "p1" {
-		t.Fatalf("came back as %#v", status)
-	}
-	for i, target := range fake.Targets() {
-		if target.Hold {
-			t.Fatalf("attempt %d held the network with the kill switch off", i+1)
-		}
+	for _, killSwitch := range []string{"off", "while"} {
+		t.Run(killSwitch, func(t *testing.T) {
+			var sub atomic.Pointer[SubState]
+			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+			manager, subscription, fake, store := refusedWhileUp(t, killSwitch, &sub)
+			if killSwitch != "off" {
+				setKillSwitch(t, store, "off")
+				manager.SettingsChanged()
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+			}
+			fake.SetFailStartCode("")
+			starts := fake.StartCount()
+			manager.SubscriptionsChanged() // nothing new
+			staysPut(t, manager, fake, "error", starts)
+			sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+			manager.SubscriptionsChanged()
+			if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix == 0 || status.ServerID != "p1" {
+				t.Fatalf("came back as %#v", status)
+			}
+			for _, target := range fake.Targets()[starts:] {
+				if target.Hold {
+					t.Fatal("the return held the network with the kill switch off")
+				}
+			}
+		})
 	}
 }
 

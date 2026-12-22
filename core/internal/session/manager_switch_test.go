@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/engine"
+	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
 type holdOrderFake struct {
@@ -125,11 +126,12 @@ func TestConnectedServerSwitchWithKillSwitchOffStaysUnheld(t *testing.T) {
 	}
 }
 
-// switched is a session that was up on p1 and was sent to another server; none answers from then on.
-func switched(t *testing.T, killSwitch, server string, console bool) (*Manager, *Subscription, *doorFake) {
+// switched is a session that was up on p1 and was sent to another server; every attempt fails with code from then on.
+func switched(t *testing.T, killSwitch, server, code string, console bool) (*Manager, *Subscription, *doorFake, *settings.Store) {
 	t.Helper()
 	fake := newDoorFake(0, console)
-	manager := newManagerWithTimings(fake, testSettings(t, killSwitch).Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+	store := testSettings(t, killSwitch)
+	manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 	t.Cleanup(manager.Close)
 	subscription, err := manager.Events().Subscribe([]string{"status"})
 	if err != nil {
@@ -138,9 +140,9 @@ func switched(t *testing.T, killSwitch, server string, console bool) (*Manager, 
 	t.Cleanup(subscription.Close)
 	connectTo(t, manager, "p1")
 	waitForStatus(t, subscription.C, connected)
-	fake.SetFailing("p1", "p2", "p3")
+	fake.SetFailStartCode(code)
 	connectTo(t, manager, server)
-	return manager, subscription, fake
+	return manager, subscription, fake, store
 }
 
 func connectTo(t *testing.T, manager *Manager, server string) {
@@ -167,7 +169,7 @@ func TestAFailedSwitchSaysWhetherTheNetworkIsClosed(t *testing.T) {
 		{"while, a console run", "while", "p2", true, "error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			manager, subscription, fake := switched(t, c.killSwitch, c.server, c.console)
+			manager, subscription, fake, _ := switched(t, c.killSwitch, c.server, "no_server_answers", c.console)
 			status := waitForStatus(t, subscription.C, ended)
 			if closed := fake.closed.Load(); status.State != c.want || status.Error != "no_server_answers" || closed != (c.want == "blocked") {
 				t.Fatalf("%s %s with the network closed = %v; want %s", status.State, status.Error, closed, c.want)
@@ -181,7 +183,7 @@ func TestAFailedSwitchSaysWhetherTheNetworkIsClosed(t *testing.T) {
 		})
 	}
 	t.Run("always goes on trying", func(t *testing.T) {
-		_, subscription, fake := switched(t, "always", "p2", false)
+		_, subscription, fake, _ := switched(t, "always", "p2", "no_server_answers", false)
 		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" && s.Error == "no_server_answers" })
 		if !fake.closed.Load() {
 			t.Fatal("the network is open")
@@ -194,7 +196,7 @@ func TestAFailedSwitchSaysWhetherTheNetworkIsClosed(t *testing.T) {
 func TestConnectAfterAFailedSwitch(t *testing.T) {
 	for _, server := range []string{"p2", "p3", "auto"} { // the same again, a third one, Auto
 		t.Run(server, func(t *testing.T) {
-			manager, subscription, fake := switched(t, "while", "p2", false)
+			manager, subscription, fake, _ := switched(t, "while", "p2", "no_server_answers", false)
 			waitForStatus(t, subscription.C, ended)
 			manager.Resync("same")
 			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Resync == "same" })
@@ -223,9 +225,9 @@ func TestConnectAfterAFailedSwitch(t *testing.T) {
 
 // Other paths from the panel are a reason for a new attempt from "blocked" as from "error".
 func TestResyncAfterAFailedSwitch(t *testing.T) {
-	manager, subscription, fake := switched(t, "while", "p2", false)
+	manager, subscription, fake, _ := switched(t, "while", "p2", "no_server_answers", false)
 	waitForStatus(t, subscription.C, ended)
-	fake.SetFailing()
+	fake.SetFailStartCode("")
 	manager.Resync("changed")
 	if status := waitForStatus(t, subscription.C, connected); status.ServerID != "p2" {
 		t.Fatalf("connected to %q", status.ServerID)
@@ -257,6 +259,17 @@ func TestASettingChangedDuringAFirstConnect(t *testing.T) {
 				fake.finish(t, manager)
 				if status := waitForStatus(t, subscription.C, ended); status.State != "blocked" || !fake.closed.Load() {
 					t.Fatalf("%s %s with the network closed = %v; want blocked", status.State, status.Error, fake.closed.Load())
+				}
+				if killSwitch == "off" { // nothing of the settings asks for that hold now
+					manager.SettingsChanged()
+					if status := waitForStatus(t, subscription.C, ended); status.State != "error" || fake.closed.Load() {
+						t.Fatalf("after another setting: %s with the network closed = %v", status.State, fake.closed.Load())
+					}
+					connectTo(t, manager, "p1")
+					waitForStatus(t, subscription.C, ended)
+					if targets := fake.Targets(); targets[len(targets)-1].Hold || fake.closed.Load() {
+						t.Fatal("the next connect closed the network")
+					}
 				}
 				if _, err := manager.Disconnect(context.Background()); err != nil || fake.closed.Load() {
 					t.Fatalf("the network was not opened: %v", err)
@@ -306,4 +319,32 @@ func TestAFirstConnectStaysOpenWhenSettingsChange(t *testing.T) {
 		connectTo(t, manager, "p2")
 		check(t, subscription, fake, 2)
 	})
+}
+
+// The kill switch turned off in the settings opens a "blocked" network, and the session has ended as it had: "error" with the
+// same code. Turned down from "always" to "while" it leaves the network closed.
+func TestTheKillSwitchTurnedOffOpensABlockedNetwork(t *testing.T) {
+	for _, c := range []struct{ killSwitch, code string }{{"while", "no_server_answers"}, {"while", "auth_rejected"}, {"always", "auth_rejected"}} {
+		t.Run(c.killSwitch+"/"+c.code, func(t *testing.T) {
+			manager, subscription, fake, store := switched(t, c.killSwitch, "p2", c.code, false)
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == c.code })
+			if c.killSwitch == "always" {
+				setKillSwitch(t, store, "while")
+				manager.SettingsChanged()
+				if status, err := manager.Status(context.Background()); err != nil || status.State != "blocked" || !fake.closed.Load() {
+					t.Fatalf("always to while: %s with the network closed = %v, %v", status.State, fake.closed.Load(), err)
+				}
+			}
+			setKillSwitch(t, store, "off")
+			manager.SettingsChanged()
+			if status := waitForStatus(t, subscription.C, ended); status.State != "error" || status.Error != c.code || fake.closed.Load() {
+				t.Fatalf("turned off: %s %s with the network closed = %v", status.State, status.Error, fake.closed.Load())
+			}
+			connectTo(t, manager, "p3")
+			waitForStatus(t, subscription.C, ended)
+			if targets := fake.Targets(); targets[len(targets)-1].Hold || fake.closed.Load() {
+				t.Fatal("the next connect closed the network")
+			}
+		})
+	}
 }

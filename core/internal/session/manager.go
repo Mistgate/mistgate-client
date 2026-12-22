@@ -1524,11 +1524,14 @@ func (m *Manager) settingsChanged(state *actorState) {
 			m.engine.Stop() // "always" had kept the network closed after the session (no_subscription)
 		}
 	case "blocked":
-		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" {
-			// only "always" holds the network for a session with nothing to connect to
+		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" ||
+			state.status.Error != "kill_switch" && configured.KillSwitchNow() == "off" {
+			// Only "always" holds the network for a session with nothing to connect to, and "off" holds it for none: not after
+			// a change of the DNS or the MTU either, whose hold was for the attempt.
 			if m.engine != nil {
 				m.engine.Stop()
 			}
+			state.holdReconnect = false
 			state.status.State = "error"
 			m.hub.Publish("status", state.status)
 		} else if state.status.Error == "kill_switch" && configured.KillSwitchNow() != "always" {
