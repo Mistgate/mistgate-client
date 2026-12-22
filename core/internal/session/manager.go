@@ -658,13 +658,14 @@ func (m *Manager) run() {
 			case subscriptionsChangedRequest:
 				m.subscriptionsChanged(&state)
 			case resyncRequest:
-				if state.status.State == "connecting" || state.status.State == "reconnecting" || state.status.State == "error" {
+				unanswered := (state.status.State == "error" || state.status.State == "blocked") && state.status.Error == "no_server_answers"
+				if state.status.State == "connecting" || state.status.State == "reconnecting" || state.status.State == "error" || unanswered {
 					state.status.Resync, state.status.ResyncUnix = request.result, time.Now().Unix()
 					m.hub.Publish("status", state.status)
 					if request.result == "changed" && state.status.State == "reconnecting" {
 						clearTimer(&retryTimer, &retryC)
 						m.networkChanged(&state, "resync", 0, time.Now())
-					} else if request.result == "changed" && state.status.State == "error" && state.status.Error == "no_server_answers" {
+					} else if request.result == "changed" && unanswered {
 						// the session had ended: one new attempt, as if the person pressed the button, and the status keeps saying why
 						clearTimer(&healthTimer, &healthC)
 						clearTimer(&retryTimer, &retryC)
@@ -790,11 +791,7 @@ func (m *Manager) run() {
 						}
 					case state.status.State == "reconnecting":
 						if fatalReconnectCode(code) && !m.stillPatient(&state, code) {
-							// "blocked" tells the person that nothing leaves the PC: only where this attempt held the network
 							state.status.State = "error"
-							if held {
-								state.status.State = "blocked"
-							}
 							state.status.Error = code
 							state.status.Purpose = ""
 							clearTimer(&retryTimer, &retryC)
@@ -833,8 +830,10 @@ func (m *Manager) run() {
 						resetTimer(&retryTimer, &retryC, delay)
 					} else if state.status.State == "error" {
 						state.bootConnect = false
-						if state.renewed && held {
-							// nobody was there to see it begin: a closed network needs the button that opens it
+						// Where the attempt held the network it is closed still: "blocked" says so and has the button that opens
+						// it. Hold tells whether it really is: a console run has no firewall. After no_subscription the hold is
+						// that of "always", as after a disconnect; only a return, which nobody saw begin, is "blocked" there.
+						if held && (code != "no_subscription" || state.renewed) && m.engine.Hold() {
 							state.status.State = "blocked"
 						}
 					}
@@ -986,8 +985,10 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	// Only while a session is being brought back: the idle hold of "always" (blocked, kill_switch) is no session, and a
 	// person who picks Auto there after a named server must get Auto.
 	if reconnecting {
-		if target.Server == "" || target.Server == "auto" {
-			target.Server = state.userServer // not state.target.Server: that may be a server "next" moved to
+		// not state.target.Server: that may be a server "next" moved to. A session that has ended is another matter: whoever
+		// picks Auto after a server that did not answer must get Auto.
+		if target.Server == "" || target.Server == "auto" && state.status.State == "reconnecting" {
+			target.Server = state.userServer
 		}
 		if target.Protocol == "" || target.Protocol == "auto" {
 			target.Protocol = state.target.Protocol
@@ -1029,6 +1030,9 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 			state.probeCancel = nil
 		}
 		if state.status.State == "blocked" {
+			if target.Server != state.userServer {
+				state.status.Server, state.status.ServerID, state.status.Protocol = target.Server, "", target.Protocol
+			}
 			state.status.State = "reconnecting"
 			state.status.Step = ""
 			state.status.SinceUnix = time.Now().Unix()

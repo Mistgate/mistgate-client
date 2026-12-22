@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -121,5 +122,140 @@ func TestConnectedServerSwitchWithKillSwitchOffStaysUnheld(t *testing.T) {
 	targets := fake.Targets()
 	if len(targets) != 2 || targets[1].Hold || fake.HoldCount() != holdsBefore {
 		t.Fatalf("second attempt hold=%v; Hold calls=%d -> %d", len(targets) == 2 && targets[1].Hold, holdsBefore, fake.HoldCount())
+	}
+}
+
+// switched is a session that was up on p1 and was sent to another server; none answers from then on.
+func switched(t *testing.T, killSwitch, server string, console bool) (*Manager, *Subscription, *doorFake) {
+	t.Helper()
+	fake := newDoorFake(0, console)
+	manager := newManagerWithTimings(fake, testSettings(t, killSwitch).Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+	t.Cleanup(manager.Close)
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(subscription.Close)
+	connectTo(t, manager, "p1")
+	waitForStatus(t, subscription.C, connected)
+	fake.SetFailing("p1", "p2", "p3")
+	connectTo(t, manager, server)
+	return manager, subscription, fake
+}
+
+func connectTo(t *testing.T, manager *Manager, server string) {
+	t.Helper()
+	if _, err := manager.Connect(context.Background(), engine.Target{Server: server, Protocol: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ended(s Status) bool { return s.State == "error" || s.State == "blocked" }
+
+// The kill switch keeps the network closed for a change of the server. When the new one does not answer it is closed still:
+// "blocked", which has the button that opens it, and "error" only where the network is open.
+func TestAFailedSwitchSaysWhetherTheNetworkIsClosed(t *testing.T) {
+	for _, c := range []struct {
+		name, killSwitch, server string
+		console                  bool
+		want                     string
+	}{
+		{"while, a named server", "while", "p2", false, "blocked"},
+		{"while, Auto", "while", "auto", false, "blocked"},
+		{"off, a named server", "off", "p2", false, "error"},
+		{"off, Auto", "off", "auto", false, "error"},
+		{"while, a console run", "while", "p2", true, "error"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			manager, subscription, fake := switched(t, c.killSwitch, c.server, c.console)
+			status := waitForStatus(t, subscription.C, ended)
+			if closed := fake.closed.Load(); status.State != c.want || status.Error != "no_server_answers" || closed != (c.want == "blocked") {
+				t.Fatalf("%s %s with the network closed = %v; want %s", status.State, status.Error, closed, c.want)
+			}
+			if c.server == "auto" && fake.StartCount() < 3 {
+				t.Fatalf("Auto gave up after %d attempts in all", fake.StartCount())
+			}
+			if status, err := manager.Disconnect(context.Background()); err != nil || status.State != "off" || fake.closed.Load() {
+				t.Fatalf("after a disconnect: %#v, %v, closed = %v", status, err, fake.closed.Load())
+			}
+		})
+	}
+	t.Run("always goes on trying", func(t *testing.T) {
+		_, subscription, fake := switched(t, "always", "p2", false)
+		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" && s.Error == "no_server_answers" })
+		if !fake.closed.Load() {
+			t.Fatal("the network is open")
+		}
+	})
+}
+
+// "Connect" after that is a reconnect, held and tried again without end: to the server the person chooses now, and a
+// disconnect ends it and opens the network.
+func TestConnectAfterAFailedSwitch(t *testing.T) {
+	for _, server := range []string{"p2", "p3", "auto"} { // the same again, a third one, Auto
+		t.Run(server, func(t *testing.T) {
+			manager, subscription, fake := switched(t, "while", "p2", false)
+			waitForStatus(t, subscription.C, ended)
+			before := fake.StartCount()
+			connectTo(t, manager, server)
+			if status := waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" }); server != "p2" && (status.Server != server || status.ServerID != "") {
+				t.Fatalf("on the way to %s the status names %q, %q", server, status.Server, status.ServerID)
+			}
+			waitForStarts(t, fake.Fake, before+3)
+			for _, target := range fake.Targets()[before:] {
+				if target.Server != server || !target.Hold {
+					t.Fatalf("an attempt went to %q, hold = %v", target.Server, target.Hold)
+				}
+			}
+			status, err := manager.Disconnect(context.Background())
+			if err != nil || status.State != "off" || fake.closed.Load() {
+				t.Fatalf("after a disconnect: %#v, %v, closed = %v", status, err, fake.closed.Load())
+			}
+		})
+	}
+}
+
+// Other paths from the panel are a reason for a new attempt from "blocked" as from "error".
+func TestResyncAfterAFailedSwitch(t *testing.T) {
+	manager, subscription, fake := switched(t, "while", "p2", false)
+	waitForStatus(t, subscription.C, ended)
+	fake.SetFailing()
+	manager.Resync("changed")
+	if status := waitForStatus(t, subscription.C, connected); status.ServerID != "p2" {
+		t.Fatalf("connected to %q", status.ServerID)
+	}
+}
+
+// Another DNS server or packet size during a first connect needs a new attempt, and that one holds the network whatever the
+// kill switch says.
+func TestASettingChangedDuringAFirstConnect(t *testing.T) {
+	for _, killSwitch := range []string{"off", "while"} {
+		for key, value := range map[string]string{"dns": `"9.9.9.9"`, "mtu": `1300`} {
+			t.Run(killSwitch+"/"+key, func(t *testing.T) {
+				fake := newDoorFake(1, false)
+				fake.SetFailing("p1")
+				store := testSettings(t, killSwitch)
+				manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+				defer manager.Close()
+				subscription, err := manager.Events().Subscribe([]string{"status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer subscription.Close()
+				connectTo(t, manager, "p1")
+				waitForStarts(t, fake.Fake, 1)
+				if _, err := store.Set(map[string]json.RawMessage{key: json.RawMessage(value)}); err != nil {
+					t.Fatal(err)
+				}
+				manager.SettingsChanged()
+				fake.finish(t, manager)
+				if status := waitForStatus(t, subscription.C, ended); status.State != "blocked" || !fake.closed.Load() {
+					t.Fatalf("%s %s with the network closed = %v; want blocked", status.State, status.Error, fake.closed.Load())
+				}
+				if _, err := manager.Disconnect(context.Background()); err != nil || fake.closed.Load() {
+					t.Fatalf("the network was not opened: %v", err)
+				}
+			})
+		}
 	}
 }

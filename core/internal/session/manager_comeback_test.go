@@ -47,18 +47,26 @@ type slowFake struct {
 }
 
 // doorFake is a slowFake that knows whether the network is closed, by the rules of the real engine: an attempt closes it or
-// opens it when it begins and leaves it so when it fails, Hold closes it, Stop opens it.
+// opens it when it begins and leaves it so when it fails, Hold closes it, Stop opens it. A console run closes nothing.
 type doorFake struct {
 	*slowFake
-	closed atomic.Bool
+	console bool
+	closed  atomic.Bool
+}
+
+func newDoorFake(slow uint64, console bool) *doorFake {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	fake.SetProfiles(autoProfiles("p1", "p2", "p3")...)
+	fake.SetHoldResult(!console)
+	return &doorFake{slowFake: &slowFake{fake, slow, make(chan struct{})}, console: console}
 }
 
 func (f *doorFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
-	f.closed.Store(target.Hold)
+	f.closed.Store(target.Hold && !f.console)
 	return f.slowFake.Start(ctx, target, report)
 }
 
-func (f *doorFake) Hold() bool { f.closed.Store(true); return f.slowFake.Hold() }
+func (f *doorFake) Hold() bool { f.closed.Store(!f.console); return f.slowFake.Hold() }
 func (f *doorFake) Stop()      { f.closed.Store(false); f.slowFake.Stop() }
 
 // newSlowFake refuses every attempt at its last step with code.
@@ -377,12 +385,12 @@ func TestAGivenUpSessionSaysWhetherTheNetworkIsClosed(t *testing.T) {
 		{"off, another MTU", "off", set("mtu", `1300`), "blocked"},
 		{"off to while", "off", set("kill_switch", `"while"`), "error"},
 		{"while to off", "while", set("kill_switch", `"off"`), "error"},
+		{"while, a console run", "while", nil, "error"},
 	} {
 		for _, code := range []string{"auth_rejected", "unsupported_os"} {
 			t.Run(c.name+"/"+code, func(t *testing.T) {
-				plain := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
-				plain.SetProfiles(autoProfiles("p1", "p2")...)
-				fake := &doorFake{slowFake: &slowFake{plain, 2, make(chan struct{})}}
+				fake := newDoorFake(2, c.name == "while, a console run")
+				plain := fake.Fake
 				store := testSettings(t, c.killSwitch)
 				timing := defaultManagerTiming()
 				timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 10*time.Millisecond, 5*time.Millisecond, 10*time.Millisecond
