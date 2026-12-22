@@ -100,6 +100,8 @@ func debugServer(t *testing.T) (*Server, *debugPanel, string, string, func(metho
 	}
 	manager := session.NewManager(engine.NewFake(engine.FakeConfig{}), settingsStore.Get)
 	t.Cleanup(manager.Close)
+	// The sync after an answer still writes into dataDir when waitSync has seen its request; a refresh waits for it.
+	t.Cleanup(func() { _, _ = store.Refresh(context.Background(), managed.ID) })
 	logs := NewLogStore()
 	logs.add(LogEntry{TUnixMS: time.Now().UnixMilli(), Level: "info", Msg: "tunnel to 198.51.100.7 is up", Src: "engine"})
 	server := &Server{Manager: manager, Subs: store, Settings: settingsStore, Logs: logs}

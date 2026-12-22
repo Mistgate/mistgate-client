@@ -521,7 +521,7 @@ func TestRefreshBeforeConnectAsksOncePerWindow(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("refreshed right after adding: hits=%d", hits.Load())
 	}
-	now = now.Add(preConnectFresh)
+	now = time.Now().Add(preConnectFresh) // the refresh is stamped with the real clock, maybe a second after the first now
 	store.RefreshBeforeConnect(context.Background(), added.ID)
 	store.RefreshBeforeConnect(context.Background(), added.ID)
 	if hits.Load() != 2 {
