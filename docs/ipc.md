@@ -290,13 +290,14 @@ Whether it was held is the attempt's own: a kill switch changed to `while` durin
 `mtu` or the route mode holds the network for the attempt that follows, with `off` and in a first `connect` too. Where the
 firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
 opens a `blocked` network: turning it off does (during an attempt that holds the network it opens it at once, and the
-attempt starts again without the hold), and after a change of `dns` or `mtu` with `off` already set whatever is
+attempt starts again without the hold; but a reconnect that a change of `dns`, `mtu`, the route mode or the path began stays
+held until it connects or `disconnect` is called), and after a change of `dns` or `mtu` with `off` already set whatever is
 written next (the status goes to `error` with the same code). `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped; in `always` the network stays closed, as after a `disconnect`. Calling
 `connect` in `reconnecting` or a failure-blocked state retries immediately, with the network as closed as it was, and again until it
-connects, `disconnect` is called or an attempt ends the session: `auth_rejected` once the refusals have lasted their ten
-minutes (after that every `connect` gets one attempt, until one succeeds), `unsupported_os`, and `no_subscription`, which
+connects, `disconnect` is called or an attempt ends the session: `auth_rejected` (in `always` at once, otherwise when the
+refusals have lasted ten minutes; after that every `connect` gets one attempt, until one succeeds), `unsupported_os`, and `no_subscription`, which
 opens the network as above. From `blocked` with `kill_switch`, it
 starts a normal connect with the network held. Calling `disconnect` stops retries; in `always` it leaves the network
 held and reports `blocked` with `kill_switch`, otherwise it opens the network. A first
