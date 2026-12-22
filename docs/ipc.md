@@ -478,7 +478,7 @@ for a subscription that is not managed.
 `debug.preview` builds the bundle and shows it, line for line, before anything leaves the machine. `parts`: `system`
 (one line: version, Windows build, architecture, route mode, session state, protocol), `checks` (the last finished
 network check: one line per verdict and per server path, with the panel's path id, never a host), `log` (the log ring,
-last 24 hours). A `note` adds one line. Every text goes through a second scrub (addresses, links, e-mail addresses,
+last 24 hours). A `note` (up to 1000 characters) adds one line, or several in order when it is over 1 KiB. Every text goes through a second scrub (addresses, links, e-mail addresses,
 `\Users\<name>` paths, MAC addresses and long tokens become `[removed]`) and the panel's limits are kept (a line 8 KiB,
 a message 1 KiB, 16 allowed `kv` keys of 160 characters, 20000 lines, 1 MiB gzipped; the oldest log lines go first).
 `request`, when given, must be the open request of that subscription (`no_request`), and the bundle then answers it.
