@@ -1392,6 +1392,11 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	r.lifecycle.Lock()
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &realRun{ctx: runCtx, cancel: cancel, tunnel: &realTunnel{}, hold: hold, lastStatsAt: time.Now()}
+	if err := ctx.Err(); err != nil {
+		// called off before it began: the network stays as Stop or Hold has left it since, nobody would open it after this
+		r.lifecycle.Unlock()
+		return runCtx, run, err
+	}
 	r.mu.Lock()
 	old := r.current
 	r.current = run
