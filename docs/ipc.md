@@ -282,8 +282,11 @@ its session needs to come up. `error`: a code such as `no_server_answers`,
 `no_ipv6` (the path's address is IPv6 and the device has no IPv6; retried like `server_not_found`), or `kill_switch`.
 
 `reconnecting` means the service detected a dead tunnel and is retrying; whether the network stays closed depends on
-`kill_switch`. `error` may contain the most recent failed retry code. `blocked` means a retry failed with
-`auth_rejected` or `unsupported_os`, or the `always` kill switch is holding the network. `no_subscription` (the server
+`kill_switch`. `error` may contain the most recent failed retry code. `blocked` means that the network is closed: a retry
+that held it failed with `auth_rejected` or `unsupported_os`, or the `always` kill switch is holding it. A retry that did
+not hold it (kill switch `off`) ends in `error` with the same code, and the network is open. Whether it was held is the
+attempt's own: a kill switch changed to `while` during it closes nothing, and with `off` a change of `dns`, `mtu` or the
+route mode does hold the network for the attempt that follows. `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped; in `always` the network stays closed, as after a `disconnect`. Calling
 `connect` in `reconnecting` or a failure-blocked state retries immediately; from `blocked` with `kill_switch`, it
@@ -390,7 +393,7 @@ to write them.
 
 | `kill_switch` | connected | tunnel died / retrying | off or first connect failed | service start |
 |---|---|---|---|---|
-| `off` | DNS rules only | network open; retries are unheld | open | open |
+| `off` | DNS rules only | network open; retries are unheld (`reconnecting`; `error` for `auth_rejected`, `unsupported_os`) | open | open |
 | `while` | full rules | held | open | open |
 | `always` | full rules | held; failed attempt is retried (`reconnecting`; `blocked` for `auth_rejected`, `unsupported_os`) | held; `reconnecting` with the failure code while retrying, `blocked` with `kill_switch` after `disconnect` | held at once |
 

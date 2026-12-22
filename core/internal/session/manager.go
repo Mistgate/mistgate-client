@@ -790,7 +790,11 @@ func (m *Manager) run() {
 						}
 					case state.status.State == "reconnecting":
 						if fatalReconnectCode(code) && !m.stillPatient(&state, code) {
-							state.status.State = "blocked"
+							// "blocked" tells the person that nothing leaves the PC: only where this attempt held the network
+							state.status.State = "error"
+							if held {
+								state.status.State = "blocked"
+							}
 							state.status.Error = code
 							state.status.Purpose = ""
 							clearTimer(&retryTimer, &retryC)
