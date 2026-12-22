@@ -1329,6 +1329,7 @@ div.r.tgr{gap:12px;min-height:58px;padding:8px 8px 8px 10px}
 .onb-alt button,.onb-alt a{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;color:color-mix(in oklab,var(--text) 78%,transparent);font:600 12.5px/1 Onest,"Noto Sans SC Variable",sans-serif}
 .onb-alt button:hover,.onb-alt a:hover{color:var(--text)}
 .onb-alt .i{width:15px;height:15px}
+.onb .cta{order:1;width:360px;height:46px;margin-top:22px;border-radius:14px;font-size:14px}
 /* служебные элементы шаблона не участвуют в раскладке */
 sc-if,sc-for{display:contents}
 /* поля: без внутренней рамки браузера, фокус показывает сама обёртка */

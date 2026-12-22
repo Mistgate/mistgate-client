@@ -54,6 +54,7 @@
             <label class="onb-in rise d2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><input type="text" placeholder="https://…, vless://… or tt://…" aria-label="Subscription link" spellcheck="false"><button class="onb-go" onClick="{{addSub}}" aria-label="添加订阅"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></label>
             <button class="clip rise d2" onClick="{{addSub}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="12" height="16" rx="2.5"/><path d="M9.5 4.5V3.5h5v1"/><path d="M9.5 11h5M9.5 14.5h3"/></svg><span>剪贴板中发现链接</span><b>使用</b></button>
             <p class="onb-alt rise d3"><button onClick="{{addFile}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/><path d="M12 11.5v5M9.5 14l2.5 2.5 2.5-2.5"/></svg>从文件导入</button><i aria-hidden="true"></i><a href="https://vpn.example.com" target="_blank" rel="noopener">在哪里获取链接？</a></p>
+            <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><button class="cta ghost rise d3" onClick="{{csUnblock}}">解除阻断</button></sc-if>
           </div>
         </sc-if>
         <sc-if value="{{notNone}}" hint-placeholder-val="{{true}}">
@@ -94,15 +95,18 @@
           <sc-if value="{{blk}}" hint-placeholder-val="{{false}}">
             <div class="blk-b rise">
               <sc-if value="{{isExpired}}" hint-placeholder-val="{{false}}">
-                <a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">续订订阅<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+                <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">续订订阅<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a></sc-if>
+                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">续订订阅<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a><button class="cta ghost" onClick="{{csUnblock}}">解除阻断</button></div></sc-if>
                 <p class="cta-sub">您的服务器和设置将保持不变</p>
               </sc-if>
               <sc-if value="{{isRemoved}}" hint-placeholder-val="{{false}}">
                 <button class="cta" onClick="{{addSub}}">重新添加这台电脑</button>
+                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><button class="cta ghost" onClick="{{csUnblock}}">解除阻断</button></sc-if>
                 <p class="cta-sub">5 个设备名额中有 3 个空闲</p>
               </sc-if>
               <sc-if value="{{isNoSrv}}" hint-placeholder-val="{{false}}">
-                <button class="cta ghost {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button>
+                <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><button class="cta ghost {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button></sc-if>
+                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><button class="cta {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button><button class="cta ghost" onClick="{{csUnblock}}">解除阻断</button></div></sc-if>
                 <p class="cta-sub">3 分钟前更新</p>
               </sc-if>
             </div>
@@ -735,7 +739,7 @@ class Component extends DCLogic {
       showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
       csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
       fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? '正在修复…' : '修复', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
-      blk: !!blk, notBlk: !blk, blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
+      blk: !!blk, notBlk: !blk, blkKs: !!blk && csRaw === 'ks', blkOk: csRaw !== 'ks', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
       isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? '暂无代理' : '此订阅不含 Telegram 代理', tgeS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : '服务商尚未添加', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s 个有问题'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,

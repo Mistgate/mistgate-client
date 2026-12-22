@@ -1,7 +1,9 @@
 // What this checks: "Unblock internet" opens the network with one press, and changes the kill switch only where "always"
-// holds the network. It runs the real ui/src/unblock.ts against a stand-in of the service.
+// holds the network. It runs the real ui/src/unblock.ts against a stand-in of the service. And that Home has the button on
+// every screen a subscription takes over (ended, no servers, removed, adding one), only while the network is closed.
 // Run: node --experimental-strip-types tools/check-unblock.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 let service, calls;
 globalThis.window = { __TAURI_INTERNALS__: { invoke: async (cmd, { method, params }) => {
@@ -31,4 +33,20 @@ for (const error of ['auth_rejected', 'no_server_answers']) {
 }
 await press('always', 'auth_rejected', 'disconnect');
 assert.deepEqual(calls, ['disconnect'], 'the kill switch was changed after a disconnect that failed');
-console.log('unblock: one press opens the network, and only "always" is stepped down');
+
+const SCREENS = { isExpired: { si: 4 }, isNoSrv: { svN: 0 }, isRemoved: { subst: 'removed' }, isNone: { si: 5 } };
+for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
+  const read = (ext) => readFileSync(new URL(`../src/screens/${lang}/Main.${ext}`, import.meta.url), 'utf8');
+  const { default: Screen } = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read('logic.js').replace(/^import .*$/m, 'class DCLogic { props = {}; setState() {} }')));
+  for (const [flag, state] of Object.entries(SCREENS)) for (const cs of ['ks', '', 'error']) {
+    const v = Object.assign(new Screen(), { state: { ...state, cs } }).renderVals();
+    assert.deepEqual([v[flag], v.blkKs, v.blkOk], [true, cs === 'ks', cs !== 'ks'], `${lang}, ${flag}, ${cs || 'open'}`);
+  }
+  // the screen's own part of the template, from its condition to the next one's
+  const html = read('html'), at = (flag) => html.indexOf(`<sc-if value="{{${flag}}}"`);
+  for (const [from, to] of [['isNone', 'notNone'], ['isExpired', 'isRemoved'], ['isRemoved', 'isNoSrv'], ['isNoSrv', 'csAct']]) {
+    const part = html.slice(at(from), at(to));
+    assert.match(part, /<sc-if value="\{\{blkKs\}\}"[^>]*>(?:(?!<\/sc-if>).)*onClick="\{\{csUnblock\}\}"/, `${lang}: no button on ${from}`);
+  }
+}
+console.log('unblock: one press opens the network, only "always" is stepped down, and four screens have the button');
