@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,6 +52,7 @@ type slowFake struct {
 type doorFake struct {
 	*slowFake
 	console bool
+	door    sync.Mutex
 	closed  atomic.Bool
 }
 
@@ -62,12 +64,22 @@ func newDoorFake(slow uint64, console bool) *doorFake {
 }
 
 func (f *doorFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
-	f.closed.Store(target.Hold && !f.console)
+	f.door.Lock()
+	if ctx.Err() == nil { // called off before it began: whoever did that has the last word
+		f.closed.Store(target.Hold && !f.console)
+	}
+	f.door.Unlock()
 	return f.slowFake.Start(ctx, target, report)
 }
 
-func (f *doorFake) Hold() bool { f.closed.Store(!f.console); return f.slowFake.Hold() }
-func (f *doorFake) Stop()      { f.closed.Store(false); f.slowFake.Stop() }
+func (f *doorFake) Hold() bool { f.set(!f.console); return f.slowFake.Hold() }
+func (f *doorFake) Stop()      { f.set(false); f.slowFake.Stop() }
+
+func (f *doorFake) set(closed bool) {
+	f.door.Lock()
+	defer f.door.Unlock()
+	f.closed.Store(closed)
+}
 
 // newSlowFake refuses every attempt at its last step with code.
 func newSlowFake(slow uint64, code string) *slowFake {
@@ -892,7 +904,7 @@ func TestAHeldReturnWithoutASubscriptionOpensTheNetwork(t *testing.T) {
 func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 	for _, to := range []string{"while", "off"} {
 		t.Run(to, func(t *testing.T) {
-			fake := newSlowFake(2, "auth_rejected")
+			fake := &doorFake{slowFake: newSlowFake(2, "auth_rejected")}
 			store := testSettings(t, "always")
 			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 			defer manager.Close()
@@ -926,8 +938,8 @@ func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 			if len(targets) != attempts || !targets[1].Hold || targets[attempts-1].Hold != (to != "off") {
 				t.Fatalf("the return went by %#v", targets)
 			}
-			if ended.State != want {
-				t.Fatalf("the status says %#v; want %s", ended, want)
+			if ended.State != want || fake.closed.Load() != (want == "blocked") {
+				t.Fatalf("the network closed = %v and the status says %#v; want %s", fake.closed.Load(), ended, want)
 			}
 		})
 	}

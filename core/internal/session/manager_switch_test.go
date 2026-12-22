@@ -226,7 +226,7 @@ func TestConnectAfterAFailedSwitch(t *testing.T) {
 // Other paths from the panel are a reason for a new attempt from "blocked" as from "error".
 func TestResyncAfterAFailedSwitch(t *testing.T) {
 	manager, subscription, fake, _ := switched(t, "while", "p2", "no_server_answers", false)
-	waitForStatus(t, subscription.C, ended)
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_server_answers" })
 	fake.SetFailStartCode("")
 	manager.Resync("changed")
 	if status := waitForStatus(t, subscription.C, connected); status.ServerID != "p2" {
