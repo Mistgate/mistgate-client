@@ -2,7 +2,7 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { askMark, askOf, askSeen, askWords, PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
+import { askMark, askOf, askSay, askSeen, PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { version } from '../package.json';
 
@@ -82,10 +82,10 @@ export function startNotify() {
       // not at start: the window already says so, and it happened while nobody watched
       if (gone && !removed.has(u.id) && !first) show('n3', w.notify.removed[0], w.notify.removed[1](u.name));
       if (gone) removed.add(u.id); else removed.delete(u.id);
-      // support asked for diagnostics: once for each request, in the words of Home's banner. It has no switch of its
+      // support asked for diagnostics: once for each request, in the words of Home's message. It has no switch of its
       // own in Settings: the main one only.
       const q = askOf(u);
-      if (q && !askSeen('ask.ntf', q.id)) { askMark('ask.ntf', q.id); show('nt', ...askWords()); }
+      if (q && !askSeen('ask.ntf', q.id)) { askMark('ask.ntf', q.id); const { title, why } = askSay(q); show('nt', title, why); }
     }
     first = false;
   };

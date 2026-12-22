@@ -110,16 +110,14 @@ function compileElement(el: Element, key: number): Compiled {
   return {
     render: (scope, nav) => {
       const props: Record<string, unknown> = { ...fixed };
-      let to = page;
       for (const [name, get] of live) {
         const v = get(scope);
-        if (tag === 'a' && name === 'href' && PAGE.test(String(v))) to = String(v).match(PAGE)![1]; // a link the logic chose (Home's banner)
-        else if (!(name === 'src' && v === '')) props[name] = v;
+        if (!(name === 'src' && v === '')) props[name] = v;
       }
-      if (to) {
-        const screen = to;
+      if (page) {
+        const to = page;
         props.href = '#';
-        props.onClick = (e: React.MouseEvent) => { e.preventDefault(); nav(screen); };
+        props.onClick = (e: React.MouseEvent) => { e.preventDefault(); nav(to); };
       }
       if (input && 'value' in props && !props.onChange) { props.defaultValue = props.value; delete props.value; }
       return React.createElement(tag, props, ...kids.map((k) => ('fixed' in k ? k.fixed : k.render(scope, nav))));

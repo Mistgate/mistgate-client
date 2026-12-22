@@ -40,17 +40,18 @@ export type Sub = {
 };
 export type Ask = { id: string; level: string; note?: string; expires_unix: number };
 // Support's open request for diagnostics, if this PC has not answered it yet. The panel says "answered" only at its
-// next sync, so the answered ones are remembered here (and the ones a notification was shown for: once each).
+// next sync, so the answered ones are remembered here (and the ones a notification was shown for, once each, and the
+// ones put off on Home).
 const ids = (key: string) => pref.get(key).split(',').filter(Boolean);
-export const askSeen = (key: 'ask.done' | 'ask.ntf', id: string) => ids(key).includes(id);
-export const askMark = (key: 'ask.done' | 'ask.ntf', id: string) => pref.set(key, [...ids(key).filter((x) => x !== id), id].slice(-20).join(','));
+type AskMark = 'ask.done' | 'ask.ntf' | 'ask.hid';
+export const askSeen = (key: AskMark, id: string) => ids(key).includes(id);
+export const askMark = (key: AskMark, id: string) => pref.set(key, [...ids(key).filter((x) => x !== id), id].slice(-20).join(','));
 export function askOf(u?: Pick<Sub, 'debug'> | null) {
   const q = u?.debug?.intake ? u.debug.request : undefined;
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
-// the design's banner for it (title, line), rendered by its logic without mounting it: the notification says the same
-export let askWords = (): [string, string] => ['', ''];
-let askHid = ''; // the request whose banner was closed: stays closed until the app starts again
+// the message about it (its markup is in screens/index.ts): support's own words when there are some
+export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
 
 const rpc = <T = Status>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 // The design words four steps; its second ("UDP looks blocked") is a detector's line, not a step of ours.
@@ -224,12 +225,7 @@ export function routeWords(r: { mode: string; effective: string }, sample: strin
 }
 let pingedAtStart = false; // the first list of the session is measured without being asked
 
-// the banner leads to Diagnostics: say that the request's sheet is meant (the design's link names the screen only)
-let asking = false; // the banner on the screen is that one, not the one of another VPN
-const toAsk = (e: MouseEvent) => { if (asking && (e.target as Element | null)?.closest?.('.bn a')) try { sessionStorage.setItem('mg.ask', '1'); } catch { /* opens on the screen itself */ } };
-
 export function liveHome(Base: typeof DCLogic): typeof DCLogic {
-  askWords = () => { const l: any = new (Base as any)({ banner: 'debug' }); l.state = {}; const b = l.renderVals().bn; return [b.t ?? '', b.s ?? '']; };
   return class LiveHome extends (Base as any) {
     off: Promise<UnlistenFn>[] = [];
     live: Status | null = null;
@@ -288,7 +284,6 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('input', this.onSearch, true);
       document.addEventListener('click', this.onClickAway);
       document.addEventListener('click', this.onTg);
-      document.addEventListener('click', toAsk, true);
       window.addEventListener('storage', this.onStore);
       // the choice made before the window went to another screen, or was closed
       this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => this.sync());
@@ -301,7 +296,6 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.removeEventListener('input', this.onSearch, true);
       document.removeEventListener('click', this.onClickAway);
       document.removeEventListener('click', this.onTg);
-      document.removeEventListener('click', toAsk, true);
       window.removeEventListener('storage', this.onStore);
       this.off.forEach((p) => void p.then((un) => un()));
     }
@@ -620,12 +614,15 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
-      // support asked for diagnostics: the design's banner for it, until it is answered, past its time or closed
-      const q = askOf(this.sub()), bn = q && q.id !== askHid ? 'debug' : 'none';
-      this.state = { ...real, bn, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
+      this.state = { ...real, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
-      asking = bn === 'debug';
-      if (q && v.bn?.on) v.bn.close = () => { askHid = q.id; this.forceUpdate(); };
+      // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
+      const q = askOf(this.sub());
+      if (q && !askSeen('ask.hid', q.id)) v.ask = {
+        ...askSay(q), hide: () => { askMark('ask.hid', q.id); this.forceUpdate(); setTimeout(() => document.querySelector<HTMLElement>('.subsel')?.focus()); }, // the pressed button is gone
+        // the window is on Diagnostics: it opens there at once
+        open: () => { try { sessionStorage.setItem('mg.ask', '1'); } catch { /* the same button is there */ } this.context('Diag'); },
+      };
       PROTO.trusttunnel[0] = 'isTt' in (v.cur ?? {}) ? 'tt' : 'vless';
       const s: Status | null = this.live;
       const on = !!s && s.state === 'connected';
