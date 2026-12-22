@@ -87,7 +87,9 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 	// The context lives as long as the session, so a timer ends only the start.
 	runCtx, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(mistStartWait, cancel)
-	client, err := mist.NewClient(runCtx, paths.urls, key, &http.Client{Transport: tr})
+	// Every connection and UDP flow of the computer is a stream, and a browser alone fills the default of 64. The
+	// server's own limit applies as well: one that allows fewer gives fewer.
+	client, err := mist.NewClientWithOptions(runCtx, paths.urls, key, &http.Client{Transport: tr}, session.Options{MaxStreams: session.MaxStreamLimit})
 	if !timer.Stop() && err == nil {
 		client.Close()
 		err = context.DeadlineExceeded
