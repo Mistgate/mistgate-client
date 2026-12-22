@@ -658,13 +658,14 @@ func (m *Manager) run() {
 			case subscriptionsChangedRequest:
 				m.subscriptionsChanged(&state)
 			case resyncRequest:
-				if state.status.State == "connecting" || state.status.State == "reconnecting" || state.status.State == "error" {
+				unanswered := (state.status.State == "error" || state.status.State == "blocked") && state.status.Error == "no_server_answers"
+				if state.status.State == "connecting" || state.status.State == "reconnecting" || state.status.State == "error" || unanswered {
 					state.status.Resync, state.status.ResyncUnix = request.result, time.Now().Unix()
 					m.hub.Publish("status", state.status)
 					if request.result == "changed" && state.status.State == "reconnecting" {
 						clearTimer(&retryTimer, &retryC)
 						m.networkChanged(&state, "resync", 0, time.Now())
-					} else if request.result == "changed" && state.status.State == "error" && state.status.Error == "no_server_answers" {
+					} else if request.result == "changed" && unanswered {
 						// the session had ended: one new attempt, as if the person pressed the button, and the status keeps saying why
 						clearTimer(&healthTimer, &healthC)
 						clearTimer(&retryTimer, &retryC)
@@ -754,6 +755,7 @@ func (m *Manager) run() {
 						if held = always && m.engine.Hold(); !held {
 							m.engine.Stop()
 						}
+						state.holdReconnect = false
 						state.status.State = "error"
 						state.status.Error = code
 						state.status.Purpose = ""
@@ -790,7 +792,7 @@ func (m *Manager) run() {
 						}
 					case state.status.State == "reconnecting":
 						if fatalReconnectCode(code) && !m.stillPatient(&state, code) {
-							state.status.State = "blocked"
+							state.status.State = "error"
 							state.status.Error = code
 							state.status.Purpose = ""
 							clearTimer(&retryTimer, &retryC)
@@ -829,8 +831,11 @@ func (m *Manager) run() {
 						resetTimer(&retryTimer, &retryC, delay)
 					} else if state.status.State == "error" {
 						state.bootConnect = false
-						if state.renewed && held {
-							// nobody was there to see it begin: a closed network needs the button that opens it
+						// Where the attempt held the network it stays closed: "blocked" says so and has the button that opens it.
+						// Hold makes it sure and tells whether it can be: a console run has no firewall. After no_subscription
+						// the hold is that of "always", as after a disconnect; only a return, which nobody saw begin, is
+						// "blocked" there.
+						if held && (code != "no_subscription" || state.renewed) && m.engine.Hold() {
 							state.status.State = "blocked"
 						}
 					}
@@ -982,8 +987,10 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	// Only while a session is being brought back: the idle hold of "always" (blocked, kill_switch) is no session, and a
 	// person who picks Auto there after a named server must get Auto.
 	if reconnecting {
-		if target.Server == "" || target.Server == "auto" {
-			target.Server = state.userServer // not state.target.Server: that may be a server "next" moved to
+		// not state.target.Server: that may be a server "next" moved to. A session that has ended is another matter: whoever
+		// picks Auto after a server that did not answer must get Auto.
+		if target.Server == "" || target.Server == "auto" && state.status.State == "reconnecting" {
+			target.Server = state.userServer
 		}
 		if target.Protocol == "" || target.Protocol == "auto" {
 			target.Protocol = state.target.Protocol
@@ -1016,6 +1023,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 
 	if reconnecting {
 		state.status.OtherVPN = otherVPN
+		state.status.Resync, state.status.ResyncUnix = "", 0
 		if state.runCancel != nil {
 			state.runCancel()
 			state.runCancel = nil
@@ -1025,7 +1033,11 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 			state.probeCancel = nil
 		}
 		if state.status.State == "blocked" {
+			if target.Server != state.userServer {
+				state.status.Server, state.status.ServerID, state.status.Protocol = target.Server, "", target.Protocol
+			}
 			state.status.State = "reconnecting"
+			state.status.Error = ""
 			state.status.Step = ""
 			state.status.SinceUnix = time.Now().Unix()
 			m.hub.Publish("status", state.status)
@@ -1486,8 +1498,11 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.routeSettings = configured
 			state.attemptPath = path
 		}
-		state.target.Hold = m.retryHold(state, configured)
-		if configured.KillSwitchNow() == "off" && !state.holdReconnect && state.status.State == "reconnecting" {
+		// Auto's next path in a first connect goes on with this target: as open as the attempt before it, unless "always" came
+		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
+		wasHeld := state.target.Hold
+		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
+		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
 			wasRunning := state.runCancel != nil
 			if wasRunning {
 				state.runCancel()
@@ -1511,11 +1526,14 @@ func (m *Manager) settingsChanged(state *actorState) {
 			m.engine.Stop() // "always" had kept the network closed after the session (no_subscription)
 		}
 	case "blocked":
-		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" {
-			// only "always" holds the network for a session with nothing to connect to
+		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" ||
+			state.status.Error != "kill_switch" && configured.KillSwitchNow() == "off" {
+			// Only "always" holds the network for a session with nothing to connect to, and "off" holds it for none: not after
+			// a change of the DNS or the MTU either, whose hold was for the attempt.
 			if m.engine != nil {
 				m.engine.Stop()
 			}
+			state.holdReconnect = false
 			state.status.State = "error"
 			m.hub.Publish("status", state.status)
 		} else if state.status.Error == "kill_switch" && configured.KillSwitchNow() != "always" {

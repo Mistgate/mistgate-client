@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,6 +45,40 @@ type slowFake struct {
 	*engine.Fake
 	slow uint64
 	let  chan struct{}
+}
+
+// doorFake is a slowFake that knows whether the network is closed, by the rules of the real engine: an attempt closes it or
+// opens it when it begins and leaves it so when it fails, Hold closes it, Stop opens it. A console run closes nothing.
+type doorFake struct {
+	*slowFake
+	console bool
+	door    sync.Mutex
+	closed  atomic.Bool
+}
+
+func newDoorFake(slow uint64, console bool) *doorFake {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	fake.SetProfiles(autoProfiles("p1", "p2", "p3")...)
+	fake.SetHoldResult(!console)
+	return &doorFake{slowFake: &slowFake{fake, slow, make(chan struct{})}, console: console}
+}
+
+func (f *doorFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	f.door.Lock()
+	if ctx.Err() == nil { // called off before it began: whoever did that has the last word
+		f.closed.Store(target.Hold && !f.console)
+	}
+	f.door.Unlock()
+	return f.slowFake.Start(ctx, target, report)
+}
+
+func (f *doorFake) Hold() bool { f.set(!f.console); return f.slowFake.Hold() }
+func (f *doorFake) Stop()      { f.set(false); f.slowFake.Stop() }
+
+func (f *doorFake) set(closed bool) {
+	f.door.Lock()
+	defer f.door.Unlock()
+	f.closed.Store(closed)
 }
 
 // newSlowFake refuses every attempt at its last step with code.
@@ -310,7 +345,7 @@ func TestDisconnectUnderTheKillSwitchForgetsTheSession(t *testing.T) {
 }
 
 // refusedWhileUp is a session that was up and whose key is then refused for longer than the patience: blocked, with the
-// network held by the kill switch.
+// network held by the kill switch, or an error with it off.
 func refusedWhileUp(t *testing.T, killSwitch string, sub *atomic.Pointer[SubState]) (*Manager, *Subscription, *engine.Fake, *settings.Store) {
 	t.Helper()
 	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
@@ -334,9 +369,109 @@ func refusedWhileUp(t *testing.T, killSwitch string, sub *atomic.Pointer[SubStat
 	waitForStatus(t, subscription.C, connected)
 	fake.SetFailStartCode("auth_rejected")
 	fake.SetProbeErr(errors.New("dead"))
-	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "auth_rejected" })
+	ended := "blocked"
+	if killSwitch == "off" {
+		ended = "error"
+	}
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == ended && s.Error == "auth_rejected" })
 	fake.SetProbeErr(nil)
 	return manager, subscription, fake, store
+}
+
+// A session that was up and is given up for good says "blocked" where the network is closed and "error" where it is open,
+// whatever became of the settings while its last attempt ran: a person told "blocked" believes that nothing leaves the PC,
+// and one told "error" with the network closed has no button to open it.
+func TestAGivenUpSessionSaysWhetherTheNetworkIsClosed(t *testing.T) {
+	set := func(key, value string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{key: json.RawMessage(value)}
+	}
+	for _, c := range []struct {
+		name, killSwitch string
+		meanwhile        map[string]json.RawMessage // set during the attempt that is refused
+		want             string
+	}{
+		{"off", "off", nil, "error"},
+		{"while", "while", nil, "blocked"},
+		{"always", "always", nil, "blocked"},
+		{"off, another DNS", "off", set("dns", `"9.9.9.9"`), "blocked"}, // a new adapter: the network is held for it
+		{"off, another MTU", "off", set("mtu", `1300`), "blocked"},
+		{"off to while", "off", set("kill_switch", `"while"`), "error"},
+		{"while to off", "while", set("kill_switch", `"off"`), "error"},
+		{"while, a console run", "while", nil, "error"},
+	} {
+		for _, code := range []string{"auth_rejected", "unsupported_os"} {
+			t.Run(c.name+"/"+code, func(t *testing.T) {
+				fake := newDoorFake(2, c.name == "while, a console run")
+				plain := fake.Fake
+				store := testSettings(t, c.killSwitch)
+				timing := defaultManagerTiming()
+				timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 10*time.Millisecond, 5*time.Millisecond, 10*time.Millisecond
+				manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{5 * time.Millisecond})
+				manager.refusalPatience = 0 // the first refusal ends it (in the timings 0 is the default)
+				defer manager.Close()
+				subscription, err := manager.Events().Subscribe([]string{"status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer subscription.Close()
+				if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+					t.Fatal(err)
+				}
+				waitForStatus(t, subscription.C, connected)
+				plain.SetFailStartCode(code)
+				plain.SetProbeErr(errors.New("dead"))
+				waitForStarts(t, plain, 2)
+				if c.meanwhile != nil {
+					if _, err := store.Set(c.meanwhile); err != nil {
+						t.Fatal(err)
+					}
+					manager.SettingsChanged()
+				}
+				fake.finish(t, manager)
+				ended := waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" || s.State == "blocked" })
+				if closed := fake.closed.Load(); ended.State != c.want || ended.Error != code || closed != (c.want == "blocked") {
+					t.Fatalf("%s %s with the network closed = %v; want %s %s", ended.State, ended.Error, closed, c.want, code)
+				}
+				if _, err := manager.Disconnect(context.Background()); err != nil { // "Unblock"
+					t.Fatal(err)
+				}
+				if fake.closed.Load() != (c.killSwitch == "always") {
+					t.Fatalf("after a disconnect the network is closed = %v", fake.closed.Load())
+				}
+			})
+		}
+	}
+}
+
+// With the kill switch off a refused key leaves the network open, and a renewal brings the VPN back from there too. The same
+// when it was turned off after the refusal, which had left the network closed.
+func TestComesBackFromARefusalWithTheNetworkOpen(t *testing.T) {
+	for _, killSwitch := range []string{"off", "while"} {
+		t.Run(killSwitch, func(t *testing.T) {
+			var sub atomic.Pointer[SubState]
+			sub.Store(&SubState{Paths: "key", Plan: "march", Valid: true, Synced: 1})
+			manager, subscription, fake, store := refusedWhileUp(t, killSwitch, &sub)
+			if killSwitch != "off" {
+				setKillSwitch(t, store, "off")
+				manager.SettingsChanged()
+				waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
+			}
+			fake.SetFailStartCode("")
+			starts := fake.StartCount()
+			manager.SubscriptionsChanged() // nothing new
+			staysPut(t, manager, fake, "error", starts)
+			sub.Store(&SubState{Paths: "key", Plan: "april", Valid: true, Synced: 2})
+			manager.SubscriptionsChanged()
+			if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix == 0 || status.ServerID != "p1" {
+				t.Fatalf("came back as %#v", status)
+			}
+			for _, target := range fake.Targets()[starts:] {
+				if target.Hold {
+					t.Fatal("the return held the network with the kill switch off")
+				}
+			}
+		})
+	}
 }
 
 // The network is held when the renewal comes (the session was up): it stays held through every attempt to come back,
@@ -764,11 +899,12 @@ func TestAHeldReturnWithoutASubscriptionOpensTheNetwork(t *testing.T) {
 	}
 }
 
-// The kill switch is turned down while the return runs: the attempt that began with the network closed ends with it closed.
+// The kill switch is turned down while the return runs: with "while" the attempt that began with the network closed ends with
+// it closed, "off" opens the network at once and the return goes on so.
 func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 	for _, to := range []string{"while", "off"} {
 		t.Run(to, func(t *testing.T) {
-			fake := newSlowFake(2, "auth_rejected")
+			fake := &doorFake{slowFake: newSlowFake(2, "auth_rejected")}
 			store := testSettings(t, "always")
 			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
 			defer manager.Close()
@@ -794,11 +930,16 @@ func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 			turnKillSwitch(t, manager, store, to)
 			fake.finish(t, manager)
 			ended := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "auth_rejected" })
-			if targets := fake.Targets(); len(targets) != 2 || !targets[1].Hold {
-				t.Fatalf("the return did not hold the network: %#v", targets)
+			want, attempts := "blocked", 2
+			if to == "off" {
+				want, attempts = "error", 3
 			}
-			if ended.State != "blocked" {
-				t.Fatalf("the network is closed and the status says %#v", ended)
+			targets := fake.Targets()
+			if len(targets) != attempts || !targets[1].Hold || targets[attempts-1].Hold != (to != "off") {
+				t.Fatalf("the return went by %#v", targets)
+			}
+			if ended.State != want || fake.closed.Load() != (want == "blocked") {
+				t.Fatalf("the network closed = %v and the status says %#v; want %s", fake.closed.Load(), ended, want)
 			}
 		})
 	}

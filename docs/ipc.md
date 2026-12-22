@@ -282,14 +282,26 @@ its session needs to come up. `error`: a code such as `no_server_answers`,
 `no_ipv6` (the path's address is IPv6 and the device has no IPv6; retried like `server_not_found`), or `kill_switch`.
 
 `reconnecting` means the service detected a dead tunnel and is retrying; whether the network stays closed depends on
-`kill_switch`. `error` may contain the most recent failed retry code. `blocked` means a retry failed with
-`auth_rejected` or `unsupported_os`, or the `always` kill switch is holding the network. `no_subscription` (the server
+`kill_switch`. `error` may contain the most recent failed retry code. `blocked` means that the network is closed: an attempt
+that held it ended the session, or the `always` kill switch is holding it. An attempt that did not hold it ends in `error`
+with the same code, and the network is open. So a retry given up for good (`auth_rejected`, `unsupported_os`) is `blocked`
+with `while` and `error` with `off`, and a change of the server whose new one does not answer is `blocked` with `while`.
+Whether it was held is the attempt's own: a kill switch changed to `while` during it closes nothing, and a change of `dns`,
+`mtu` or the route mode holds the network for the attempt that follows, with `off` and in a first `connect` too. Where the
+firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
+opens a `blocked` network: turning it off does (during an attempt that holds the network it opens it at once, and the
+attempt starts again without the hold; but a reconnect that a change of `dns`, `mtu`, the route mode or the path began stays
+held until it connects or `disconnect` is called), and after a change of `dns` or `mtu` with `off` already set whatever is
+written next (the status goes to `error` with the same code). `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped; in `always` the network stays closed, as after a `disconnect`. Calling
-`connect` in `reconnecting` or a failure-blocked state retries immediately; from `blocked` with `kill_switch`, it
+`connect` in `reconnecting` or a failure-blocked state retries immediately, with the network as closed as it was, and again until it
+connects, `disconnect` is called or an attempt ends the session: `auth_rejected` (in `always` at once, otherwise when the
+refusals have lasted ten minutes; after that every `connect` gets one attempt, until one succeeds), `unsupported_os`, and `no_subscription`, which
+opens the network as above. From `blocked` with `kill_switch`, it
 starts a normal connect with the network held. Calling `disconnect` stops retries; in `always` it leaves the network
 held and reports `blocked` with `kill_switch`, otherwise it opens the network. A first
-user-initiated `connect` failure ends in `error` with the network open. In `always` the network is held already, so a
+user-initiated `connect` failure ends in `error` with the network open (but for the changes named above). In `always` the network is held already, so a
 failed first `connect` goes the way of a dropped session: `reconnecting` with the attempt's error code and the usual
 retries (and a network change starts an attempt at once); only `auth_rejected` and `unsupported_os` end in `blocked`.
 
@@ -303,7 +315,7 @@ server, or the subscriptions change. The three keys are absent when they do not 
 say which server it was that did not come up.
 
 `resync` says that the service asked the panel for the subscription again because the session ended an attempt with
-`no_server_answers` (in `reconnecting` or `error`; not for `offline`, `server_not_found` or `auth_rejected`; a
+`no_server_answers` (in `reconnecting`, `error` or `blocked`; not for `offline`, `server_not_found` or `auth_rejected`; a
 `auth_rejected` has its own refresh, which sets no `resync`). One request at most in 10 minutes for each subscription,
 shared with that refresh (the panel counts 30 requests an hour per device, a `304` too); it leaves outside the tunnel,
 as `subs.refresh` does. Values: `running` (the request is on its way), then how it ended: `changed` (the panel gave other
@@ -313,7 +325,7 @@ is more likely the network) or `failed` (the panel did not answer or refused). `
 Both keys stay while the session keeps trying, and are gone once it connects, is stopped or `connect` is called; they
 are absent otherwise. A first `connect` that ended in `error` with `no_server_answers` gets one new attempt after
 `changed`, as if the person pressed it again: the status goes to `connecting` and keeps `resync: "changed"` until that
-attempt ends. If it fails too, the session stays in `error`.
+attempt ends. If it fails too, the session stays in `error`. From `blocked` it goes to `reconnecting`, as a `connect` does.
 
 `other_vpn` says that another VPN is on this PC while the session runs: `{"engine": "amnezia", "state": "default_route"}`.
 The service looks once, when `connect` begins (Windows; the network adapters and the routes of the PC), and the key
@@ -346,7 +358,7 @@ a few seconds). Everything else in the paragraph above holds. This applies only 
 of a session that was connected or is reconnecting, never to the first `connect` (in `always` a failed first `connect` is
 retried as a reconnect, so it counts there), and it does not change the user's choice:
 `last_server` stays, and a `connect` call goes to the server it names (an omitted or `auto` server in `reconnecting`
-means the user's original choice, not the one the retries moved to).
+means the user's original choice, not the one the retries moved to; in `blocked` it is Auto).
 
 Settings are saved as plain JSON in `<data directory>\settings.json`; a missing or broken file starts with defaults.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
@@ -390,7 +402,7 @@ to write them.
 
 | `kill_switch` | connected | tunnel died / retrying | off or first connect failed | service start |
 |---|---|---|---|---|
-| `off` | DNS rules only | network open; retries are unheld | open | open |
+| `off` | DNS rules only | network open; retries are unheld (`reconnecting`; `error` for `auth_rejected`, `unsupported_os`) | open | open |
 | `while` | full rules | held | open | open |
 | `always` | full rules | held; failed attempt is retried (`reconnecting`; `blocked` for `auth_rejected`, `unsupported_os`) | held; `reconnecting` with the failure code while retrying, `blocked` with `kill_switch` after `disconnect` | held at once |
 
@@ -886,7 +898,7 @@ a check starts nothing and answers with the state. A request is not held to the 
 
 ```json
 { "active": true,
-  "set": {"seq": 2, "date_unix": 1796083200},
+  "set": {"seq": 3, "date_unix": 1796083200},
   "network": {"kind": "wifi", "known": true, "changed_unix": 0},
   "allowlist": false,
   "check": {"running": false, "first": false, "done": 3, "total": 3, "last_unix": 0},
@@ -895,7 +907,7 @@ a check starts nothing and answers with the state. A request is not held to the 
                             {"id": "quic",  "outcome": "quic_off"},
                             {"id": "voice", "outcome": "unsupported"} ] } ],
   "sites": [ {"site": "example.com", "outcome": "self", "strategy": 1, "at_unix": 0, "checking": false} ],
-  "catalog": { "seq": 2, "date_unix": 1796083200, "categories": ["popular"], "services": [ … ] } }
+  "catalog": { "seq": 3, "date_unix": 1796083200, "categories": ["popular"], "services": [ … ] } }
 ```
 
 - `active` is `true` while the service runs the bypass. When it is `false` no part or site that a check can reach has a
@@ -1121,7 +1133,8 @@ Measured on a test machine: 1.2 to 1.4 seconds of open network, 5.3 on the third
 Choosing another server while connected (a `connect` in the `connected` state, or while an attempt has its tunnel
 up) keeps the network held for the new attempt when the kill switch is not `off`: the old tunnel goes, the filters
 stay. The new server's name is then asked for by the service's own sockets, since Windows' resolver is behind the
-filters. Before 0.1.6 this opened the network until the new tunnel was up.
+filters. Before 0.1.6 this opened the network until the new tunnel was up. If the new attempt fails, the network stays
+closed and the status is `blocked` with the attempt's code; `disconnect` opens it.
 
 The pipe takes at most eight connections at once. A caller that is not trusted gets one answer (`status`) and is
 closed; one place is always kept for a trusted caller. The caller's file is read only from a local fixed drive (and,
