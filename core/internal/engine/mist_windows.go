@@ -54,8 +54,14 @@ func resolveMist(ctx context.Context, p *profile.Mist, resolve func(string) (net
 	return routes, nil
 }
 
+// mistStartWait bounds the first connection. Mist itself keeps retrying for its
+// whole recovery budget (12 s), which suits a lost path of a live session, but
+// here a dead server must give way to the next one. A variable for the test.
+var mistStartWait = 6 * time.Second
+
 type mistOutbound struct {
 	client    *session.Client
+	cancel    context.CancelFunc
 	transport *http.Transport
 }
 
@@ -78,8 +84,16 @@ func (routes mistPaths) transport(serverName string, dial func(context.Context, 
 }
 
 func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transport) (*mistOutbound, error) {
-	client, err := mist.NewClient(ctx, paths.urls, key, &http.Client{Transport: tr})
+	// The context lives as long as the session, so a timer ends only the start.
+	runCtx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(mistStartWait, cancel)
+	client, err := mist.NewClient(runCtx, paths.urls, key, &http.Client{Transport: tr})
+	if !timer.Stop() && err == nil {
+		client.Close()
+		err = context.DeadlineExceeded
+	}
 	if err != nil {
+		cancel()
 		tr.CloseIdleConnections()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -94,7 +108,7 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 			return nil, failure("no_server_answers", "Mist handshake")
 		}
 	}
-	return &mistOutbound{client: client, transport: tr}, nil
+	return &mistOutbound{client: client, cancel: cancel, transport: tr}, nil
 }
 
 func (o *mistOutbound) path() string          { return o.client.Stats().Path }
@@ -102,6 +116,7 @@ func (o *mistOutbound) done() <-chan struct{} { return o.client.Done() }
 
 func (o *mistOutbound) Close() error {
 	err := o.client.Close()
+	o.cancel()
 	o.transport.CloseIdleConnections()
 	return err
 }
