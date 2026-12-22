@@ -45,7 +45,12 @@ export type Ask = { id: string; level: string; note?: string; expires_unix: numb
 const ids = (key: string) => pref.get(key).split(',').filter(Boolean);
 type AskMark = 'ask.done' | 'ask.ntf' | 'ask.hid';
 export const askSeen = (key: AskMark, id: string) => ids(key).includes(id);
-export const askMark = (key: AskMark, id: string) => pref.set(key, [...ids(key).filter((x) => x !== id), id].slice(-20).join(','));
+// what the person wrote for a request and has not sent: kept while the app runs, never on the disk
+export const askDraft = new Map<string, string>();
+export const askMark = (key: AskMark, id: string) => {
+  pref.set(key, [...ids(key).filter((x) => x !== id), id].slice(-20).join(','));
+  if (key !== 'ask.ntf') askDraft.delete(id); // sent or put off
+};
 export function askOf(u?: Pick<Sub, 'debug'> | null) {
   const q = u?.debug?.intake ? u.debug.request : undefined;
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;

@@ -2,7 +2,7 @@
 // design's board (RuAskWin) with its words taken from live-i18n; Diagnostics opens it (screens/index.ts places it).
 import { invoke } from '@tauri-apps/api/core';
 import { DCLogic, register } from './dc';
-import { askMark, type Ask } from './live';
+import { askDraft, askMark, type Ask } from './live';
 import { words } from './live-i18n';
 import './ask.css';
 
@@ -31,7 +31,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
   snap: Snap | null = null;
   line: Promise<unknown> = Promise.resolve();
   code = '';
-  note = '';
+  note = askDraft.get(this.props.a.q.id) ?? '';
   bad = ''; // why there are no lines to show
   behind: HTMLElement[] = [];
 
@@ -41,6 +41,8 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     // the keyboard and the screen reader stay in the window while it is open
     this.behind = [...(sheet?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement && !x.inert && x !== sheet && !x.matches('.scrim'));
     for (const x of this.behind) x.inert = true;
+    const box = sheet?.querySelector('textarea');
+    if (box) box.value = this.note;
     sheet?.focus();
     sheet?.addEventListener('input', this.typed);
     sheet?.addEventListener('change', this.fresh); // the person's own words are one of the lines
@@ -57,7 +59,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     const sheet = this.sheet();
     if (was.st !== this.state.st && !sheet?.contains(document.activeElement)) sheet?.focus(); // the pressed button is gone
   }
-  typed = (e: Event) => { if (e.target instanceof HTMLTextAreaElement) this.note = e.target.value; };
+  typed = (e: Event) => { if (e.target instanceof HTMLTextAreaElement) askDraft.set(this.props.a.q.id, this.note = e.target.value); };
   onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) this.close(); };
   close = () => { if (this.state.st !== 'sending') this.props.close(); };
 
