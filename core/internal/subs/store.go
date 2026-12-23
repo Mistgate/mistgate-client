@@ -407,7 +407,23 @@ func (s *Store) Refresh(ctx context.Context, id string) (Subscription, error) {
 func (s *Store) RefreshQuietly(ctx context.Context, id string) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
-	_, err := s.refresh(ctx, id, false)
+	return s.inBackground(ctx, id, false)
+}
+
+// RefreshInBackground is Refresh for the app itself, with no person who asked for it.
+func (s *Store) RefreshInBackground(ctx context.Context, id string) error {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	return s.inBackground(ctx, id, true)
+}
+
+// inBackground is refresh, under opMu, for all that the app asks by itself. A device the owner removed is left alone:
+// without its key the refresh would enrol it anew, and that is for a person.
+func (s *Store) inBackground(ctx context.Context, id string, noteFailure bool) error {
+	if slices.ContainsFunc(s.List(), func(sub Subscription) bool { return sub.ID == id && sub.Error == "device_removed" }) {
+		return &Error{Code: "device_removed"}
+	}
+	_, err := s.refresh(ctx, id, noteFailure)
 	return err
 }
 
@@ -418,7 +434,7 @@ func (s *Store) Resync(ctx context.Context, id string) string {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	raws := s.pathRaws(id)
-	if _, err := s.refresh(ctx, id, true); err != nil {
+	if err := s.inBackground(ctx, id, true); err != nil {
 		return "failed"
 	}
 	if !slices.Equal(s.pathRaws(id), raws) {
@@ -649,7 +665,7 @@ func (s *Store) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			_, _ = s.Refresh(ctx, id)
+			_ = s.RefreshInBackground(ctx, id)
 		}
 	}
 	refreshDue()

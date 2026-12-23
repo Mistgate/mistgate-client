@@ -512,7 +512,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		go refreshOnRejection(statuses.C, subInUse, func(sub string, noAnswer bool) {
 			go func() {
 				if !noAnswer {
-					store.Refresh(ctx, sub) // the store tells the session when the profiles changed
+					_ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
 					return
 				}
 				manager.Resync("running")
