@@ -32,10 +32,10 @@ func ConfigureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 	if !dnsSupported {
 		return nil, errors.Join(errors.New("darwin supplemental DNS requires cgo"), closeDevice())
 	}
-	return configureTunnel(ctx, name, dns, closeDevice, runDarwinCommand, splitRouteOwner, net.InterfaceByName, setTunnelDNS)
+	return configureTunnel(ctx, name, dns, closeDevice, runDarwinCommand, func() func(netip.Prefix) (int, error) { return cachedRouteOwner(routeTable) }, net.InterfaceByName, setTunnelDNS)
 }
 
-func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDevice func() error, run func(context.Context, string, ...string) error, routeOwner func(netip.Prefix) (int, error), getInterface func(string) (*net.Interface, error), setDNS func(context.Context, string, []netip.Addr) (func() error, error)) (_ func() error, err error) {
+func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDevice func() error, run func(context.Context, string, ...string) error, newRouteOwner func() func(netip.Prefix) (int, error), getInterface func(string) (*net.Interface, error), setDNS func(context.Context, string, []netip.Addr) (func() error, error)) (_ func() error, err error) {
 	var clearDNS func() error
 	cleanup := sync.OnceValue(func() error {
 		var err error
@@ -57,7 +57,7 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 		return nil, errors.New("tunnel requires a DNS resolver")
 	}
 	for _, addr := range dns {
-		if !addr.IsGlobalUnicast() || addr.Zone() != "" {
+		if !addr.IsGlobalUnicast() || addr.Is4In6() || addr.Zone() != "" {
 			return nil, fmt.Errorf("invalid tunnel DNS address: %s", addr)
 		}
 	}
@@ -88,13 +88,24 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 	}
 	// A lingering 0.0.0.0/1 or ::/1 route would intercept XNU's IP_BOUND_IF/IPV6_BOUND_IF
 	// all-zero fallback lookup and break physical-uplink egress with ENETUNREACH.
+	preCheck := newRouteOwner()
 	for _, dst := range legacyZeroHalves {
-		index, err := routeOwner(netip.MustParsePrefix(dst))
+		index, err := preCheck(netip.MustParsePrefix(dst))
 		if err != nil {
 			return nil, err
 		}
 		if index != 0 {
 			return nil, fmt.Errorf("route %s already exists on %s", dst, conflictTarget(index))
+		}
+	}
+	for _, dst := range captureRoutes {
+		prefix := netip.MustParsePrefix(dst)
+		index, err := preCheck(prefix)
+		if err != nil {
+			return nil, err
+		}
+		if index != 0 {
+			return nil, fmt.Errorf("route %s already exists on %s", prefix, conflictTarget(index))
 		}
 	}
 	for _, dst := range captureRoutes {
@@ -106,17 +117,14 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		index, err := routeOwner(prefix)
-		if err != nil {
-			return nil, err
-		}
-		if index != 0 {
-			return nil, fmt.Errorf("route %s already exists on %s", prefix, conflictTarget(index))
-		}
 		if err := runDarwinStep(ctx, run, "/sbin/route", "-n", "add", family, dst, "-interface", name); err != nil {
 			return nil, err
 		}
-		index, err = routeOwner(prefix)
+	}
+	verifyOwner := newRouteOwner()
+	for _, dst := range captureRoutes {
+		prefix := netip.MustParsePrefix(dst)
+		index, err := verifyOwner(prefix)
 		if err != nil {
 			return nil, err
 		}
@@ -138,12 +146,16 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 }
 
 func conflictTarget(index int) string {
+	if index < 0 {
+		return "non-direct or ambiguous route"
+	}
 	if index > 0 {
 		if iface, err := net.InterfaceByIndex(index); err == nil {
 			return fmt.Sprintf("%s (interface %d)", iface.Name, index)
 		}
+		return fmt.Sprintf("interface %d", index)
 	}
-	return fmt.Sprintf("interface %d", index)
+	return "unknown interface"
 }
 
 func runDarwinStep(ctx context.Context, run func(context.Context, string, ...string) error, path string, args ...string) error {
@@ -168,12 +180,14 @@ func routeAcknowledged(output, command, iface string) bool {
 	return !strings.Contains(line, "\n") && strings.HasPrefix(line, command+" net ") && strings.HasSuffix(line, ": gateway "+iface)
 }
 
-// Capture all routable IPv4 (outside 0.0.0.0/8) and IPv6 (outside ::/8) without
-// matching 0.0.0.0 or ::, which XNU's IP_BOUND_IF/IPV6_BOUND_IF fallback looks up
-// masklessly to find the unscoped physical default route.
+// Capture all routable IPv4 (outside 0.0.0.0/8) and IPv6 (outside ::/8, plus
+// 64:ff9b::/32 for NAT64 well-known 64:ff9b::/96 and local-use 64:ff9b:1::/48)
+// without matching 0.0.0.0 or ::, which XNU's IP_BOUND_IF/IPV6_BOUND_IF fallback
+// looks up masklessly to find the unscoped physical default route.
 var captureRoutes = [...]string{
 	"1.0.0.0/8", "2.0.0.0/7", "4.0.0.0/6", "8.0.0.0/5",
 	"16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/2", "128.0.0.0/1",
+	"64:ff9b::/32",
 	"100::/8", "200::/7", "400::/6", "800::/5",
 	"1000::/4", "2000::/3", "4000::/2", "8000::/1",
 }
@@ -212,10 +226,6 @@ func routeOwnerFrom(fetch func(int) ([]route.Message, error), prefix netip.Prefi
 		return 0, err
 	}
 	return exactRouteOwner(prefix, messages), nil
-}
-
-func splitRouteOwner(prefix netip.Prefix) (int, error) {
-	return routeOwnerFrom(routeTable, prefix)
 }
 
 func cachedRouteOwner(fetch func(int) ([]route.Message, error)) func(netip.Prefix) (int, error) {
@@ -301,13 +311,14 @@ type uplinkFamily struct {
 }
 
 // Uplink is comparable so a caller can tear down and reconnect when the
-// physical default's interface, gateway or assigned IPv4 addresses change.
-// IPv6 addresses are excluded because macOS rotates temporary addresses.
+// physical default's interface, gateway, assigned IPv4 addresses or global
+// IPv6 /64 prefixes change (avoiding churn from daily temporary IPv6 rotation).
 // A family without a usable physical default never uses an unbound socket.
 type Uplink struct{ v4, v6 uplinkFamily }
 
 // Interface returns the physical interface name for a numeric destination.
 func (u Uplink) Interface(addr netip.Addr) (string, error) {
+	addr = addr.Unmap()
 	family := u.v6
 	if addr.Is4() {
 		family = u.v4
@@ -344,15 +355,12 @@ func physicalDefault(family int) (uplinkFamily, error) {
 		if err != nil {
 			return uplinkFamily{}, err
 		}
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || strings.HasPrefix(iface.Name, "utun") {
+		if !isPhysicalInterface(iface) {
 			return uplinkFamily{}, fmt.Errorf("default is not on a physical interface: %s", iface.Name)
 		}
-		var addrs []net.Addr
-		if family == unix.AF_INET {
-			addrs, err = iface.Addrs()
-			if err != nil {
-				return uplinkFamily{}, err
-			}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			return uplinkFamily{}, err
 		}
 		return uplinkFamily{iface.Index, iface.Name, fmt.Sprint(m.Addrs[unix.RTAX_GATEWAY]), uplinkAddresses(family, addrs)}, nil
 	}
@@ -360,17 +368,33 @@ func physicalDefault(family int) (uplinkFamily, error) {
 }
 
 func uplinkAddresses(family int, addrs []net.Addr) string {
-	if family != unix.AF_INET {
-		return ""
-	}
 	var ips []string
 	for _, addr := range addrs {
-		if p, err := netip.ParsePrefix(addr.String()); err == nil && p.Addr().Is4() {
-			ips = append(ips, addr.String())
+		p, err := netip.ParsePrefix(addr.String())
+		if err != nil {
+			continue
+		}
+		a := p.Addr()
+		if family == unix.AF_INET {
+			if a.Is4() {
+				ips = append(ips, addr.String())
+			}
+			continue
+		}
+		if family == unix.AF_INET6 && a.Is6() && !a.Is4In6() && a.IsGlobalUnicast() {
+			ips = append(ips, netip.PrefixFrom(a, 64).Masked().String())
 		}
 	}
 	slices.Sort(ips)
+	ips = slices.Compact(ips)
 	return strings.Join(ips, ",")
+}
+
+func isPhysicalInterface(iface *net.Interface) bool {
+	return iface != nil &&
+		iface.Flags&net.FlagUp != 0 &&
+		iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) == 0 &&
+		!strings.HasPrefix(iface.Name, "utun")
 }
 
 func zeroRouteAddr(addr route.Addr, family int) bool {
@@ -417,4 +441,20 @@ func filterIPv4DNS(raw []string) []netip.Addr {
 		}
 	}
 	return out
+}
+
+func selectPhysicalDNS4(setup, state []string) []netip.Addr {
+	if hasParsedAddr(setup) {
+		return filterIPv4DNS(setup)
+	}
+	return filterIPv4DNS(state)
+}
+
+func hasParsedAddr(raw []string) bool {
+	for _, s := range raw {
+		if _, err := netip.ParseAddr(strings.TrimSpace(s)); err == nil {
+			return true
+		}
+	}
+	return false
 }

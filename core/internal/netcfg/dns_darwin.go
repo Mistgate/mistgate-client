@@ -18,24 +18,29 @@ static int publishDNS(SCDynamicStoreRef store, CFStringRef key, CFArrayRef serve
     const void *domain[] = {CFSTR("")}; // wildcard supplemental resolver
     CFArrayRef domains = CFArrayCreate(NULL, domain, 1, &kCFTypeArrayCallBacks);
     int priority = 1;
+    int noSearchFlag = 1;
     CFNumberRef order = CFNumberCreate(NULL, kCFNumberIntType, &priority);
-    if (!domains || !order) {
+    CFNumberRef noSearch = CFNumberCreate(NULL, kCFNumberIntType, &noSearchFlag);
+    if (!domains || !order || !noSearch) {
         if (domains) CFRelease(domains);
         if (order) CFRelease(order);
+        if (noSearch) CFRelease(noSearch);
         return -1;
     }
     const void *orders[] = {order};
     CFArrayRef orderList = CFArrayCreate(NULL, orders, 1, &kCFTypeArrayCallBacks);
     if (!orderList) {
+        CFRelease(noSearch);
         CFRelease(order);
         CFRelease(domains);
         return -1;
     }
-    const void *values[] = {servers, domains, orderList, order};
+    const void *values[] = {servers, domains, orderList, noSearch};
     CFDictionaryRef dns = CFDictionaryCreate(NULL, keys, values, 4,
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     if (!dns) {
         CFRelease(orderList);
+        CFRelease(noSearch);
         CFRelease(order);
         CFRelease(domains);
         return -1;
@@ -43,6 +48,7 @@ static int publishDNS(SCDynamicStoreRef store, CFStringRef key, CFArrayRef serve
     int status = SCDynamicStoreAddTemporaryValue(store, key, dns) ? 0 : SCError();
     CFRelease(dns);
     CFRelease(orderList);
+    CFRelease(noSearch);
     CFRelease(order);
     CFRelease(domains);
     return status;
@@ -56,17 +62,17 @@ static void appendCFString(CFMutableArrayRef array, CFStringRef value) {
     CFArrayAppendValue(array, value);
 }
 
-static CFStringRef copyPrimaryPhysicalService(SCDynamicStoreRef store) {
+static CFStringRef copyPrimaryPhysicalService(SCDynamicStoreRef store, char *ifaceBuf, size_t ifaceLen) {
     CFDictionaryRef global = SCDynamicStoreCopyValue(store, CFSTR("State:/Network/Global/IPv4"));
     if (!global || CFGetTypeID(global) != CFDictionaryGetTypeID()) {
         if (global) CFRelease(global);
         return NULL;
     }
-    CFStringRef iface = CFDictionaryGetValue(global, CFSTR("PrimaryInterface"));
-    CFStringRef service = CFDictionaryGetValue(global, CFSTR("PrimaryService"));
+    CFStringRef iface = CFDictionaryGetValue(global, kSCDynamicStorePropNetPrimaryInterface);
+    CFStringRef service = CFDictionaryGetValue(global, kSCDynamicStorePropNetPrimaryService);
     if (!iface || CFGetTypeID(iface) != CFStringGetTypeID() ||
         !service || CFGetTypeID(service) != CFStringGetTypeID() ||
-        CFStringHasPrefix(iface, CFSTR("utun"))) {
+        !CFStringGetCString(iface, ifaceBuf, (CFIndex)ifaceLen, kCFStringEncodingUTF8)) {
         CFRelease(global);
         return NULL;
     }
@@ -75,8 +81,8 @@ static CFStringRef copyPrimaryPhysicalService(SCDynamicStoreRef store) {
     return service;
 }
 
-static CFArrayRef copyServiceDNSServers(SCDynamicStoreRef store, CFStringRef service) {
-    CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR("State:/Network/Service/%@/DNS"), service);
+static CFArrayRef copyDomainDNSServers(SCDynamicStoreRef store, CFStringRef format, CFStringRef service) {
+    CFStringRef key = CFStringCreateWithFormat(NULL, NULL, format, service);
     if (!key) return NULL;
     CFDictionaryRef dns = SCDynamicStoreCopyValue(store, key);
     CFRelease(key);
@@ -85,13 +91,21 @@ static CFArrayRef copyServiceDNSServers(SCDynamicStoreRef store, CFStringRef ser
         return NULL;
     }
     CFArrayRef servers = CFDictionaryGetValue(dns, kSCPropNetDNSServerAddresses);
-    if (!servers || CFGetTypeID(servers) != CFArrayGetTypeID()) {
+    if (!servers || CFGetTypeID(servers) != CFArrayGetTypeID() || CFArrayGetCount(servers) == 0) {
         CFRelease(dns);
         return NULL;
     }
     CFRetain(servers);
     CFRelease(dns);
     return servers;
+}
+
+static CFArrayRef copySetupServiceDNSServers(SCDynamicStoreRef store, CFStringRef service) {
+    return copyDomainDNSServers(store, CFSTR("Setup:/Network/Service/%@/DNS"), service);
+}
+
+static CFArrayRef copyStateServiceDNSServers(SCDynamicStoreRef store, CFStringRef service) {
+    return copyDomainDNSServers(store, CFSTR("State:/Network/Service/%@/DNS"), service);
 }
 
 static int copyArrayStringAt(CFArrayRef array, CFIndex idx, char *buf, size_t len) {
@@ -108,6 +122,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"unsafe"
 )
@@ -126,24 +141,24 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 	}
 	store := C.createStore()
 	if store == 0 {
-		return nil, fmt.Errorf("open SystemConfiguration: %d", C.SCError())
+		code := C.SCError()
+		return nil, fmt.Errorf("open SystemConfiguration: %s (%d)", C.GoString(C.SCErrorString(code)), code)
 	}
 	key := cfString("State:/Network/Service/com.mistgate.tunnel." + name + "/DNS")
 	if key == 0 {
 		C.CFRelease(C.CFTypeRef(store))
 		return nil, errors.New("allocate dynamic store key")
 	}
+	defer C.CFRelease(C.CFTypeRef(key))
 	servers := C.CFArrayCreateMutable(0, 0, &C.kCFTypeArrayCallBacks)
 	if servers == 0 {
-		C.CFRelease(C.CFTypeRef(key))
 		C.CFRelease(C.CFTypeRef(store))
 		return nil, errors.New("allocate DNS server array")
 	}
+	defer C.CFRelease(C.CFTypeRef(servers))
 	for _, addr := range addrs {
 		s := cfString(addr.String())
 		if s == 0 {
-			C.CFRelease(C.CFTypeRef(servers))
-			C.CFRelease(C.CFTypeRef(key))
 			C.CFRelease(C.CFTypeRef(store))
 			return nil, errors.New("allocate DNS server string")
 		}
@@ -151,13 +166,13 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 		C.CFRelease(C.CFTypeRef(s))
 	}
 	status := C.publishDNS(store, key, C.CFArrayRef(servers))
-	C.CFRelease(C.CFTypeRef(servers))
 	if status != 0 {
-		C.CFRelease(C.CFTypeRef(key))
 		C.CFRelease(C.CFTypeRef(store))
-		return nil, fmt.Errorf("publish supplemental DNS: %d", status)
+		if status < 0 {
+			return nil, errors.New("publish supplemental DNS: allocate dictionary")
+		}
+		return nil, fmt.Errorf("publish supplemental DNS: %s (%d)", C.GoString(C.SCErrorString(status)), status)
 	}
-	C.CFRelease(C.CFTypeRef(key))
 	return func() error {
 		// Close only our session; configd removes its temporary key, including
 		// on process exit. Never remove another session's value by key name.
@@ -167,19 +182,33 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 }
 
 // PhysicalDNS4 returns the IPv4 DNS servers of the primary physical network
-// service from SystemConfiguration, or nil if unavailable.
+// service from SystemConfiguration (preferring manual Setup: over State:),
+// or nil if unavailable.
 func PhysicalDNS4() []netip.Addr {
 	store := C.createStore()
 	if store == 0 {
 		return nil
 	}
 	defer C.CFRelease(C.CFTypeRef(store))
-	service := C.copyPrimaryPhysicalService(store)
+	var ifaceBuf [128]C.char
+	service := C.copyPrimaryPhysicalService(store, &ifaceBuf[0], C.size_t(len(ifaceBuf)))
 	if service == 0 {
 		return nil
 	}
 	defer C.CFRelease(C.CFTypeRef(service))
-	servers := C.copyServiceDNSServers(store, service)
+	iface, err := net.InterfaceByName(C.GoString(&ifaceBuf[0]))
+	if err != nil || !isPhysicalInterface(iface) {
+		return nil
+	}
+	setup := readCFStringArray(C.copySetupServiceDNSServers(store, service))
+	var state []string
+	if len(setup) == 0 {
+		state = readCFStringArray(C.copyStateServiceDNSServers(store, service))
+	}
+	return selectPhysicalDNS4(setup, state)
+}
+
+func readCFStringArray(servers C.CFArrayRef) []string {
 	if servers == 0 {
 		return nil
 	}
@@ -192,5 +221,5 @@ func PhysicalDNS4() []netip.Addr {
 			raw = append(raw, C.GoString(&buf[0]))
 		}
 	}
-	return filterIPv4DNS(raw)
+	return raw
 }

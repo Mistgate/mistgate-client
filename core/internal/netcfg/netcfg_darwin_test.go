@@ -18,8 +18,8 @@ import (
 func fakeUtun(name string) (*net.Interface, error) { return &net.Interface{Index: 42, Name: name}, nil }
 
 func TestDarwinCaptureRoutesCoverage(t *testing.T) {
-	if len(captureRoutes) != 16 {
-		t.Fatalf("captureRoutes len = %d, want 16", len(captureRoutes))
+	if len(captureRoutes) != 17 {
+		t.Fatalf("captureRoutes len = %d, want 17", len(captureRoutes))
 	}
 
 	var v4, v6 []netip.Prefix
@@ -34,11 +34,11 @@ func TestDarwinCaptureRoutesCoverage(t *testing.T) {
 			v6 = append(v6, p)
 		}
 	}
-	if len(v4) != 8 || len(v6) != 8 {
-		t.Fatalf("family counts = (%d, %d), want (8, 8)", len(v4), len(v6))
+	if len(v4) != 8 || len(v6) != 9 {
+		t.Fatalf("family counts = (%d, %d), want (8, 9)", len(v4), len(v6))
 	}
 
-	checkFamily := func(name string, prefixes []netip.Prefix, width, excludedBits uint) {
+	checkFamily := func(name string, prefixes []netip.Prefix, width, excludedBits uint, extraBits ...uint) {
 		t.Helper()
 		covered := new(big.Int)
 		for i, p := range prefixes {
@@ -51,12 +51,15 @@ func TestDarwinCaptureRoutesCoverage(t *testing.T) {
 		}
 		want := new(big.Int).Lsh(big.NewInt(1), width)
 		want.Sub(want, new(big.Int).Lsh(big.NewInt(1), excludedBits))
+		for _, bits := range extraBits {
+			want.Add(want, new(big.Int).Lsh(big.NewInt(1), bits))
+		}
 		if covered.Cmp(want) != 0 {
 			t.Fatalf("%s cover size = %s, want %s", name, covered, want)
 		}
 	}
 	checkFamily("ipv4", v4, 32, 24)
-	checkFamily("ipv6", v6, 128, 120)
+	checkFamily("ipv6", v6, 128, 120, 96)
 
 	matchesCapture := func(s string) bool {
 		addr := netip.MustParseAddr(s)
@@ -74,7 +77,7 @@ func TestDarwinCaptureRoutesCoverage(t *testing.T) {
 	}
 	for _, captured := range []string{
 		"1.1.1.1", "8.8.8.8", "10.0.0.1", "192.168.1.1", "255.255.255.254",
-		"2001:4860:4860::8888", "2606:4700:4700::1111", "fd3d:6d69:7374::1",
+		"64:ff9b::101:101", "64:ff9b:1::101:101", "2001:4860:4860::8888", "2606:4700:4700::1111", "fd3d:6d69:7374::1",
 	} {
 		if !matchesCapture(captured) {
 			t.Errorf("target address %s did not match captureRoutes", captured)
@@ -167,6 +170,29 @@ func TestExactRouteOwner(t *testing.T) {
 	if got := exactRouteOwner(p, []route.Message{m}); got != 0 {
 		t.Errorf("different mask: got %d, want absent", got)
 	}
+	v6p := netip.MustParsePrefix("64:ff9b::/32")
+	v6m := &route.RouteMessage{
+		Index: 42,
+		Flags: unix.RTF_UP,
+		Addrs: []route.Addr{
+			unix.RTAX_DST:     &route.Inet6Addr{IP: v6p.Addr().As16()},
+			unix.RTAX_NETMASK: &route.Inet6Addr{IP: [16]byte{0xff, 0xff, 0xff, 0xff}},
+		},
+	}
+	if got := exactRouteOwner(v6p, []route.Message{v6m}); got != 42 {
+		t.Errorf("v6 exact match: got %d, want 42", got)
+	}
+	for _, badFlags := range []int{unix.RTF_UP | unix.RTF_BLACKHOLE, unix.RTF_UP | unix.RTF_REJECT, 0} {
+		v6m.Flags = badFlags
+		if got := exactRouteOwner(v6p, []route.Message{v6m}); got != -1 {
+			t.Errorf("v6 flags %x: got %d, want -1", badFlags, got)
+		}
+	}
+	v6m.Flags = unix.RTF_UP
+	v6m.Index = 0
+	if got := exactRouteOwner(v6p, []route.Message{v6m}); got != -1 {
+		t.Errorf("v6 zero index: got %d, want -1", got)
+	}
 	for _, tc := range []struct {
 		name   string
 		prefix netip.Prefix
@@ -222,28 +248,83 @@ func TestRunDarwinStepTimeoutAndWithoutCancel(t *testing.T) {
 func TestUplinkAddresses(t *testing.T) {
 	v4a := &net.IPNet{IP: net.ParseIP("192.168.1.10").To4(), Mask: net.CIDRMask(24, 32)}
 	v4b := &net.IPNet{IP: net.ParseIP("10.0.0.5").To4(), Mask: net.CIDRMask(8, 32)}
-	v6Temp := &net.IPNet{IP: net.ParseIP("2001:db8::1234"), Mask: net.CIDRMask(64, 128)}
+	v6Stable := &net.IPNet{IP: net.ParseIP("2001:db8:1:2::10"), Mask: net.CIDRMask(64, 128)}
+	v6Temp1 := &net.IPNet{IP: net.ParseIP("2001:db8:1:2::aaaa"), Mask: net.CIDRMask(64, 128)}
+	v6Temp2 := &net.IPNet{IP: net.ParseIP("2001:db8:1:2::bbbb"), Mask: net.CIDRMask(64, 128)}
+	v6OtherNet := &net.IPNet{IP: net.ParseIP("2001:db8:9:9::1"), Mask: net.CIDRMask(64, 128)}
+	v6ULA := &net.IPNet{IP: net.ParseIP("fd12:3456:789a::1"), Mask: net.CIDRMask(64, 128)}
+	v4Mapped := &net.IPNet{IP: net.ParseIP("::ffff:192.0.2.1"), Mask: net.CIDRMask(128, 128)}
 	v6LL := &net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)}
-	if got := uplinkAddresses(unix.AF_INET, []net.Addr{v4a, v6Temp, v4b}); got != "10.0.0.5/8,192.168.1.10/24" {
+	if got := uplinkAddresses(unix.AF_INET, []net.Addr{v4a, v6Stable, v4b}); got != "10.0.0.5/8,192.168.1.10/24" {
 		t.Fatalf("AF_INET uplinkAddresses = %q", got)
 	}
-	if got := uplinkAddresses(unix.AF_INET6, []net.Addr{v4a, v6Temp, v6LL}); got != "" {
-		t.Fatalf("AF_INET6 uplinkAddresses = %q, want empty", got)
+	if got := uplinkAddresses(unix.AF_INET6, []net.Addr{v4a, v6Stable, v6Temp1, v6LL}); got != "2001:db8:1:2::/64" {
+		t.Fatalf("AF_INET6 uplinkAddresses = %q, want 2001:db8:1:2::/64", got)
+	}
+	if got := uplinkAddresses(unix.AF_INET6, []net.Addr{v6OtherNet, v6ULA, v6Stable, v4Mapped, v6LL}); got != "2001:db8:1:2::/64,2001:db8:9:9::/64,fd12:3456:789a::/64" {
+		t.Fatalf("AF_INET6 sorted prefixes = %q", got)
+	}
+	if got := uplinkAddresses(unix.AF_INET6, []net.Addr{v6LL, v4Mapped}); got != "" {
+		t.Fatalf("AF_INET6 link-local/mapped only = %q, want empty", got)
+	}
+	if got1, got2 := uplinkAddresses(unix.AF_INET6, []net.Addr{v6Stable, v6Temp1, v6LL}), uplinkAddresses(unix.AF_INET6, []net.Addr{v6Stable, v6Temp2, v6LL}); got1 != got2 {
+		t.Fatalf("temporary IPv6 rotation changed uplink: %q vs %q", got1, got2)
+	}
+	if got1, got2 := uplinkAddresses(unix.AF_INET6, []net.Addr{v6Stable, v6LL}), uplinkAddresses(unix.AF_INET6, []net.Addr{v6OtherNet, v6LL}); got1 == got2 {
+		t.Fatalf("different IPv6 /64 networks matched: %q", got1)
 	}
 }
 
 func TestUplinkFailsClosedOnMissingFamily(t *testing.T) {
-	u := Uplink{v4: uplinkFamily{index: 1}}
+	u := Uplink{v4: uplinkFamily{index: 1, interfaceName: "en0"}}
 	for _, network := range []string{"tcp6", "udp6", "udp"} {
 		if err := u.Control(network, "", nil); err == nil {
 			t.Fatalf("unscoped %s socket", network)
 		}
 	}
+	if got, err := u.Interface(netip.MustParseAddr("1.1.1.1")); err != nil || got != "en0" {
+		t.Fatalf("Interface(v4) = (%q, %v), want (en0, nil)", got, err)
+	}
+	if got, err := u.Interface(netip.MustParseAddr("::ffff:1.1.1.1")); err != nil || got != "en0" {
+		t.Fatalf("Interface(v4-in-v6) = (%q, %v), want (en0, nil)", got, err)
+	}
+	for _, bad := range []netip.Addr{{}, netip.MustParseAddr("2001:db8::1")} {
+		if _, err := u.Interface(bad); err == nil {
+			t.Fatalf("Interface(%v) succeeded without uplink", bad)
+		}
+	}
+	u6 := Uplink{v6: uplinkFamily{index: 2, interfaceName: "en1"}}
+	if got, err := u6.Interface(netip.MustParseAddr("2001:db8::1")); err != nil || got != "en1" {
+		t.Fatalf("Interface(v6) = (%q, %v), want (en1, nil)", got, err)
+	}
+}
+
+func TestIsPhysicalInterfaceAndConflictTarget(t *testing.T) {
+	if !isPhysicalInterface(&net.Interface{Name: "en0", Flags: net.FlagUp}) {
+		t.Fatal("en0 should be physical")
+	}
+	for _, bad := range []*net.Interface{
+		nil,
+		{Name: "en0", Flags: 0},
+		{Name: "lo0", Flags: net.FlagUp | net.FlagLoopback},
+		{Name: "ppp0", Flags: net.FlagUp | net.FlagPointToPoint},
+		{Name: "utun4", Flags: net.FlagUp},
+	} {
+		if isPhysicalInterface(bad) {
+			t.Fatalf("unexpected physical interface: %+v", bad)
+		}
+	}
+	if got := conflictTarget(-1); got != "non-direct or ambiguous route" {
+		t.Fatalf("conflictTarget(-1) = %q", got)
+	}
+	if got := conflictTarget(0); got != "unknown interface" {
+		t.Fatalf("conflictTarget(0) = %q", got)
+	}
 }
 
 func TestTunnelTransaction(t *testing.T) {
 	dns := []netip.Addr{netip.MustParseAddr("1.1.1.1")}
-	for _, scenario := range []string{"success", "invalid", "alias", "legacy-conflict", "conflict", "partial-add", "DNS", "cancel"} {
+	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "DNS", "cancel"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -312,7 +393,13 @@ func TestTunnelTransaction(t *testing.T) {
 			if scenario == "invalid" {
 				name = "en0"
 			}
-			cleanup, err := configureTunnel(ctx, name, dns, closeDevice, run, func(p netip.Prefix) (int, error) { return owners[p], nil }, fakeUtun, setDNS)
+			scenarioDNS := dns
+			if scenario == "mapped-dns" {
+				scenarioDNS = []netip.Addr{netip.MustParseAddr("::ffff:1.1.1.1")}
+			}
+			cleanup, err := configureTunnel(ctx, name, scenarioDNS, closeDevice, run, func() func(netip.Prefix) (int, error) {
+				return func(p netip.Prefix) (int, error) { return owners[p], nil }
+			}, fakeUtun, setDNS)
 			if scenario == "success" {
 				if err != nil || cleanup == nil || len(cleanupOrder) != 0 {
 					t.Fatal(err, cleanupOrder)
@@ -329,6 +416,9 @@ func TestTunnelTransaction(t *testing.T) {
 				}
 				if scenario == "cancel" && !errors.Is(err, context.Canceled) {
 					t.Fatal(err)
+				}
+				if scenario == "conflict" && adds != 0 {
+					t.Fatalf("conflict added %d routes before failing", adds)
 				}
 			}
 			want := []string{"close"}
@@ -356,9 +446,30 @@ func TestFilterIPv4DNS(t *testing.T) {
 	}
 }
 
+func TestSelectPhysicalDNS4(t *testing.T) {
+	if got := selectPhysicalDNS4([]string{"1.1.1.1"}, []string{"8.8.8.8"}); !slices.Equal(got, []netip.Addr{netip.MustParseAddr("1.1.1.1")}) {
+		t.Fatalf("manual v4 setup = %v, want [1.1.1.1]", got)
+	}
+	if got := selectPhysicalDNS4([]string{"2606:4700:4700::1111"}, []string{"8.8.8.8"}); len(got) != 0 {
+		t.Fatalf("manual v6-only setup fell back to DHCP: %v", got)
+	}
+	if got := selectPhysicalDNS4([]string{"2606:4700:4700::1111", "1.1.1.1"}, []string{"8.8.8.8"}); !slices.Equal(got, []netip.Addr{netip.MustParseAddr("1.1.1.1")}) {
+		t.Fatalf("dual-stack setup = %v, want [1.1.1.1]", got)
+	}
+	if got := selectPhysicalDNS4([]string{}, []string{"8.8.8.8"}); !slices.Equal(got, []netip.Addr{netip.MustParseAddr("8.8.8.8")}) {
+		t.Fatalf("empty setup slice = %v, want [8.8.8.8]", got)
+	}
+	if got := selectPhysicalDNS4([]string{"", "  "}, []string{"8.8.8.8"}); !slices.Equal(got, []netip.Addr{netip.MustParseAddr("8.8.8.8")}) {
+		t.Fatalf("whitespace setup = %v, want [8.8.8.8]", got)
+	}
+	if got := selectPhysicalDNS4(nil, []string{"8.8.8.8", "2001:4860:4860::8888"}); !slices.Equal(got, []netip.Addr{netip.MustParseAddr("8.8.8.8")}) {
+		t.Fatalf("DHCP fallback = %v, want [8.8.8.8]", got)
+	}
+}
+
 func TestPhysicalDNS4(t *testing.T) {
 	for _, addr := range PhysicalDNS4() {
-		if !addr.Is4() || addr.Is4In6() {
+		if !addr.Is4() {
 			t.Fatalf("non-IPv4 address returned by PhysicalDNS4: %v", addr)
 		}
 	}
