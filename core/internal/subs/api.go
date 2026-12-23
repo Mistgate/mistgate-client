@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/mirrors"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/version"
 )
@@ -31,7 +32,7 @@ import (
 var dnsTunnelEngine = runtime.GOOS == "windows"
 
 const (
-	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1"
+	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2"
 	apiUserAgent       = "Mistgate/" + version.Service + " (Windows)"
 	minSyncSeconds     = 600
 	maxSyncSeconds     = 7 * 24 * 3600
@@ -68,12 +69,14 @@ const retryAfterRefusal = 24 * time.Hour
 
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
-	Base      string `json:"base,omitempty"`
-	Key       string `json:"key,omitempty"`
-	ETag      string `json:"etag,omitempty"`
-	SyncEvery int64  `json:"sync_every_s,omitempty"`
-	NextUnix  int64  `json:"next_unix,omitempty"` // no automatic sync before this
-	Halt      bool   `json:"halt,omitempty"`      // no automatic refresh at all
+	// Mirrors contains secret paths; it is never shown or logged and is replaced, not mutated.
+	Mirrors   *mirrors.List `json:"mirrors,omitempty"`
+	Base      string        `json:"base,omitempty"`
+	Key       string        `json:"key,omitempty"`
+	ETag      string        `json:"etag,omitempty"`
+	SyncEvery int64         `json:"sync_every_s,omitempty"`
+	NextUnix  int64         `json:"next_unix,omitempty"` // no automatic sync before this
+	Halt      bool          `json:"halt,omitempty"`      // no automatic refresh at all
 
 	// With Halt: the one automatic attempt that is still made, after a refusal the owner can undo (retryCodes).
 	RetryUnix int64 `json:"retry_unix,omitempty"`
@@ -95,10 +98,11 @@ type apiState struct {
 }
 
 type syncBody struct {
-	V         int    `json:"v"`
-	Status    string `json:"status"`
-	Reason    string `json:"reason"`
-	SyncEvery int64  `json:"sync_every_s"`
+	Mirrors   json.RawMessage `json:"mirrors"`
+	V         int             `json:"v"`
+	Status    string          `json:"status"`
+	Reason    string          `json:"reason"`
+	SyncEvery int64           `json:"sync_every_s"`
 	Brand     struct {
 		Parts []string `json:"parts"`
 	} `json:"brand"`
@@ -568,6 +572,9 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 		}
 		return st, err
 	}
+	if st.Base != base {
+		st.Mirrors = nil
+	}
 	st.URL, st.Base, st.Key, st.ETag, st.Halt, st.Error = link, base, key, "", false, ""
 	return s.syncNow(ctx, st)
 }
@@ -580,6 +587,7 @@ func applyDeviceCode(st *storedSubscription, code string) {
 	}
 	switch code {
 	case "device_removed":
+		st.Mirrors = nil
 		st.Key, st.Base, st.ETag, st.Managed, st.Notice = "", "", "", false, ""
 		st.Servers, st.Entries, st.Unsupported, st.UnsupportedKinds, st.Telegram = []Server{}, nil, 0, nil, nil
 	case "device_blocked":
@@ -611,9 +619,34 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	if direct {
 		headers = []string{"X-Mistgate-Direct", "1"}
 	}
-	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, 15*time.Second, etag, headers...)
+	route := s.mirrorRoute(st.ID)
+	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, route.BaseWait(), etag, headers...)
+	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
-		return fail(fetchErrorCode(err))
+		baseCode = fetchErrorCode(err)
+	}
+	verdict := mirrors.Verdict{}
+	if err == nil {
+		verdict = mirrors.JudgeBase(mirrors.Answer{Status: r.status, Header: r.header, Body: r.body})
+	}
+	fromMirror := false
+	if verdict.Panel {
+		route.BaseAnswered()
+	} else {
+		a, v, ok := s.askMirrors(ctx, route, st, etag)
+		if !ok {
+			if ctx.Value(askerKey{}) == beforeConnect && st.Mirrors != nil {
+				return st, &Error{Code: baseCode} // the mirrors are not asked now and may well answer: no trouble to show yet
+			}
+			return fail(baseCode)
+		}
+		r, verdict, fromMirror, direct = reply{a.Status, a.Header, a.Body}, v, true, false
+	}
+	if r.status == http.StatusOK && verdict.Code == "unsupported_format" {
+		return fail("unsupported_format")
+	}
+	if r.status == http.StatusOK && !verdict.Accept {
+		return fail(baseCode)
 	}
 	now := time.Now()
 	switch {
@@ -622,22 +655,24 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.schedule(now, st.SyncEvery)
 		return st, nil
 	case r.status != http.StatusOK:
-		switch code := replyCode(r.body); code {
+		switch code := verdict.Code; code {
 		case "device_removed", "device_blocked", "link_changed":
-			applyDeviceCode(&st, code)
-			return st, &Error{Code: code}
+			if !fromMirror || r.status == http.StatusUnauthorized {
+				applyDeviceCode(&st, code)
+				return st, &Error{Code: code}
+			}
 		}
-		if n, err := strconv.ParseInt(r.header.Get("Retry-After"), 10, 64); err == nil && n > 0 && (r.status == 429 || r.status == 503) {
-			st.NextUnix = now.Unix() + min(n, maxRetryAfter)
+		if d := mirrors.RetryAfter(r.header); !fromMirror && d > 0 && (r.status == 429 || r.status >= 500) {
+			st.NextUnix = now.Unix() + int64(d/time.Second)
 		}
-		return fail("fetch_failed")
+		return fail(baseCode)
 	}
 	var b syncBody
 	if json.Unmarshal(r.body, &b) != nil {
-		return fail("fetch_failed")
+		return fail(baseCode)
 	}
-	if b.V != 1 {
-		return fail("unsupported_format")
+	if list, ok := mirrors.ParseList(b.Mirrors); ok {
+		st.Mirrors = list
 	}
 	st.Halt, st.Error, st.ETag, st.UpdatedUnix = false, "", r.header.Get("ETag"), now.Unix()
 	st.schedule(now, b.SyncEvery)

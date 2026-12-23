@@ -469,6 +469,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	// a path whose address is IPv6 is marked for the window when the device has none
 	store.IPv6 = engine.HasIPv6
+	store.Online = func() bool { _, kind := diag.NetworkKey(memory.Salt()); return kind != "" || engine.HasIPv6() }
 	// the panel's ASN is the network's: note which network the device was in when the sync brought it
 	store.ASNSeen = func(sub string) {
 		key, _ := diag.NetworkKey(memory.Salt())
@@ -512,7 +513,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		go refreshOnRejection(statuses.C, subInUse, func(sub string, noAnswer bool) {
 			go func() {
 				if !noAnswer {
-					_ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
+					_, _ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
 					return
 				}
 				manager.Resync("running")

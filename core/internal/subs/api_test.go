@@ -30,13 +30,16 @@ type fakePanel struct {
 	discover bool   // announce the Client API on the plain answer
 	plain    string // the plain subscription body
 
-	enrolFail  int    // enrol requests recorded and then answered with a broken page
-	enrolCode  string // answer enrol with this error code
-	enrolKeys  []string
-	enrolAuth  []string
-	enrolHwids []string
-	keyOnDisk  []bool // the key was in the store file when the request arrived
-	plainHwids []string
+	enrolEntered chan struct{}
+	enrolRelease chan struct{}
+	enrolBase    string
+	enrolFail    int    // enrol requests recorded and then answered with a broken page
+	enrolCode    string // answer enrol with this error code
+	enrolKeys    []string
+	enrolAuth    []string
+	enrolHwids   []string
+	keyOnDisk    []bool // the key was in the store file when the request arrived
+	plainHwids   []string
 
 	syncStatus  int // 0 = 200
 	syncBody    string
@@ -107,6 +110,10 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.enrolHwids = append(p.enrolHwids, req["hwid"])
 		p.enrolAuth = append(p.enrolAuth, r.Header.Get("Authorization"))
 		p.keyOnDisk = append(p.keyOnDisk, bytes.Contains(data, []byte(req["device_key"])))
+		if p.enrolEntered != nil {
+			p.enrolEntered <- struct{}{}
+			<-p.enrolRelease
+		}
 		switch {
 		case p.enrolFail > 0:
 			p.enrolFail--
@@ -117,7 +124,11 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = fmt.Fprintf(w, `{"error":%q}`, p.enrolCode)
 		default:
-			_, _ = fmt.Fprintf(w, `{"device_id":"dev_1","base":%q,"sync_every_s":3600}`, p.server.URL+"/client")
+			base := p.enrolBase
+			if base == "" {
+				base = p.server.URL + "/client"
+			}
+			_, _ = fmt.Fprintf(w, `{"device_id":"dev_1","base":%q,"sync_every_s":3600}`, base)
 		}
 	case strings.HasSuffix(r.URL.Path, "/client/sync"):
 		p.syncAuth = append(p.syncAuth, r.Header.Get("Authorization"))
@@ -687,7 +698,7 @@ func TestClientAPIRefusalIsAskedOnceADay(t *testing.T) {
 
 	// still refused: the next attempt is a day after this one, not at the next tick
 	now = start.Add(25 * time.Hour)
-	if _, err = store.Refresh(ctx, added.ID); err != nil || len(panel.enrolKeys) != enrols+1 {
+	if _, err = store.RefreshInBackground(ctx, added.ID); err != nil || len(panel.enrolKeys) != enrols+1 {
 		t.Fatalf("retry = %v, enrols %d -> %d", err, enrols, len(panel.enrolKeys))
 	}
 	if st := store.state.Subscriptions[0]; !st.Halt || st.Error != "user_inactive" || st.RetryUnix != now.Unix()+day || len(store.due(now.Unix()+day-1)) != 0 {
@@ -698,7 +709,7 @@ func TestClientAPIRefusalIsAskedOnceADay(t *testing.T) {
 	panel.set(func() { panel.enrolCode = "" })
 	now = now.Add(time.Duration(day) * time.Second)
 	for _, id := range store.due(now.Unix()) {
-		if _, err = store.Refresh(ctx, id); err != nil {
+		if _, err = store.RefreshInBackground(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}
