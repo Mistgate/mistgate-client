@@ -58,6 +58,21 @@ func TestSessionReadsPacketsInOrderWithOffset(t *testing.T) {
 	}
 }
 
+func TestSessionDropsWhatDoesNotFitAndReadsOn(t *testing.T) {
+	pump, fake := startFakePump(t)
+	session := pump.newSession(1500)
+	t.Cleanup(func() { _ = session.Close() })
+	buffer, sizes := make([]byte, 2016), []int{0} // as amneziawg-go gives it, and an error ends its tunnel
+	sendFakePacket(t, fake, make([]byte, 5000))
+	if n, err := session.Read([][]byte{buffer}, sizes, 16); n != 0 || err != nil {
+		t.Fatalf("Read() = %d, %v; want nothing and no error", n, err)
+	}
+	sendFakePacket(t, fake, []byte("next"))
+	if n, err := session.Read([][]byte{buffer}, sizes, 16); n != 1 || err != nil || string(buffer[16:][:sizes[0]]) != "next" {
+		t.Fatalf("Read() = %d, %v, %q; want the next packet", n, err, buffer[16:][:sizes[0]])
+	}
+}
+
 func TestSessionCloseUnblocksRead(t *testing.T) {
 	pump, _ := startFakePump(t)
 	session := pump.newSession(1500)

@@ -22,7 +22,7 @@ const (
 	ringPacket   = 0xffff // the longest packet
 
 	// As in amneziawg-go: above 800 Mbit/s both ways together an empty ring is looked at again for a while before the reader
-	// sleeps, which costs more than the wait. Go's clock on Windows moves every half a millisecond, so the while is up to that.
+	// sleeps, which costs more than the wait. Go's clock on Windows moves by half a millisecond or more, so the while is up to that.
 	ringFast   = 100_000_000 // bytes a second
 	ringWindow = time.Second / 2
 	ringSpin   = 12500 * time.Nanosecond

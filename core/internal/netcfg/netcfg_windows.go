@@ -635,7 +635,7 @@ func (d *sessionDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error
 	default:
 	}
 	if offset > len(bufs[0]) || len(bufs[0])-offset < d.pump.size {
-		return 0, errors.New("Wintun read buffer is too small")
+		return 0, nil // no packet of Windows but a piece of a spoilt ring; an error would end the tunnel of amneziawg-go
 	}
 	size := copy(bufs[0][offset:], d.pump.buffer[:d.pump.size])
 	sizes[0] = size

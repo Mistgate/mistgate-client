@@ -266,6 +266,7 @@ func readFake(t *testing.T, d *ringDevice) string {
 func TestDeviceReadsLapAfterLap(t *testing.T) {
 	d, session := newFakeDevice(t)
 	random := rand.New(rand.NewPCG(1, 2))
+	var all uint64
 	for number := range 3 * ringCapacity / 30_000 {
 		packets := []string{fmt.Sprint(number), strings.Repeat(string(rune('a'+number%26)), 1+random.IntN(ringPacket))}
 		session.put(packets...)
@@ -273,10 +274,14 @@ func TestDeviceReadsLapAfterLap(t *testing.T) {
 			if got := readFake(t, d); got != want {
 				t.Fatalf("pair %d: read %d bytes, not the %d that were sent", number, len(got), len(want))
 			}
+			all += uint64(len(want))
 		}
 		if head := atomic.LoadUint32(&session.theirs.head); head != session.theirs.tail {
 			t.Fatalf("pair %d: everything is read, and the place is not given back: %d of %d", number, head, session.theirs.tail)
 		}
+	}
+	if d.moved.Load() != all {
+		t.Fatalf("%d bytes counted, %d read", d.moved.Load(), all)
 	}
 }
 
@@ -308,7 +313,9 @@ func TestSpoiltPlaceIsPassedBy(t *testing.T) {
 			session.put(waits...)
 			*(*uint32)(unsafe.Pointer(&session.theirs.data[bad])) = size
 			go func() {
-				time.Sleep(50 * time.Millisecond)
+				for atomic.LoadUint32(&session.theirs.head) != atomic.LoadUint32(&session.theirs.tail) && !session.ended.Load() {
+					time.Sleep(time.Millisecond) // until the spoilt place is passed
+				}
 				session.put("after", "and on")
 			}()
 			for _, want := range []string{"after", "and on"} {
@@ -414,6 +421,14 @@ func TestCloseWaitsForWhoIsInTheRing(t *testing.T) {
 	early := session.ended.Load()
 	d.reading.Unlock()
 	<-closed
+	if _, err := d.Write([][]byte{make([]byte, 100)}, 0); !errors.Is(err, os.ErrClosed) || session.written.Load() != 0 {
+		t.Fatalf("a write after Close: %v, %d packets went into the ring", err, session.written.Load())
+	}
+	d.theirs = session.theirs
+	session.theirs.tail = ringCapacity/2 + 8
+	if d.thin(); d.read != 0 {
+		t.Fatal("the ring is read after Close")
+	}
 	if early || !session.ended.Load() {
 		t.Fatalf("the ring's memory went from under who reads it: %v; the session ended: %v", early, session.ended.Load())
 	}
