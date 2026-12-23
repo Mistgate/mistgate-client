@@ -36,6 +36,8 @@ version. `v` is this API's version. The Windows client also announces `mist=1`.
 
 An accepted sync may include a panel public key and mirror base URLs, which the client stores with the subscription. The client seals the sync request to the panel's public key and opens the panel's sealed answer; the mirror only forwards the encrypted bytes (see `core/internal/mirrors`).
 
+The same link through a known mirror is the same subscription. Any other link through a mirror is a link of its own, because the mirror list is only the panel's word.
+
 The client tries mirrors when the base fails to answer as the panel: for example, a network error, timeout, redirect, 404, or an unrecognizable response. Each mirror has 10 seconds, the whole operation has 40 seconds, and automatic sync tries at most three mirrors; a manual sync can try more within the total deadline. Mirror paths are secret and are not shown or logged. The quick refresh before a connect never asks mirrors; enrol, leave, debug and probe always go to the base.
 
 ## Discovery

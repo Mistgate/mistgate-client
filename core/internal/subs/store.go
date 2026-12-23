@@ -161,10 +161,11 @@ type Store struct {
 	// IPv6 says that this device reaches IPv6 outside the tunnel. nil: it is taken to (no row is marked needs_ipv6).
 	IPv6 func() bool
 
-	backgroundMu     sync.Mutex                // guards the next two; after opMu or alone
-	backgroundCancel context.CancelFunc        // stops the background sync that runs now; nil: none to stop
-	waiting          int                       // calls a person waits for that want opMu
-	routes           map[string]*mirrors.Route // guarded by opMu
+	backgroundMu         sync.Mutex                // guards cancellation and waiting; after opMu or alone
+	backgroundPersonOnly bool                      // a connect does not stop it: the plain fetch, which a connect has never waited for
+	backgroundCancel     context.CancelFunc        // stops the background sync that runs now; nil: none to stop
+	waiting              int                       // calls a person waits for that want opMu
+	routes               map[string]*mirrors.Route // guarded by opMu
 
 	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under mu
 
@@ -294,6 +295,14 @@ func (s *Store) Link(id string) (string, error) {
 }
 
 func (s *Store) Preview(ctx context.Context, text string) (Subscription, error) {
+	if link, ok := subscriptionURL(text); ok {
+		if sub, found := s.known(link); found {
+			// a plain fetch would make a second device through a mirror, and get the placeholder of an enrolled one directly;
+			// Add says what is wrong when there are no servers
+			sub.ID = ""
+			return sub, nil
+		}
+	}
 	stored, err := s.preview(ctx, text, "")
 	return stored.Subscription, err
 }
@@ -307,6 +316,12 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 	}
 	defer s.opMu.Unlock()
 
+	if link, ok := subscriptionURL(text); ok {
+		if sub, found := s.known(link); found {
+			return s.refresh(ctx, sub.ID, true)
+		}
+	}
+
 	var id string
 	var rotated *storedSubscription // a managed subscription of the same panel whose link the panel has rotated
 	if rawURL, ok := subscriptionURL(text); ok {
@@ -317,10 +332,6 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 			}
 			if sub.URL == rawURL {
 				id, rotated = sub.ID, nil
-				if sub.Key != "" {
-					s.mu.RUnlock()
-					return s.refresh(ctx, id, true) // a managed subscription is never fetched plain again
-				}
 				break
 			}
 			if sub.Error == "link_changed" && sub.Key != "" && originOf(sub.URL) == originOf(rawURL) {
@@ -483,7 +494,7 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 	var next storedSubscription
 	var err error
 	if current.Key != "" {
-		syncCtx, done := s.interruptible(ctx)
+		syncCtx, done := s.interruptible(ctx, false)
 		next, err = s.syncNow(syncCtx, current)
 		stopped := err != nil && syncCtx.Err() == context.Canceled
 		done()
@@ -494,6 +505,9 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 	} else if next, err = s.loadURL(ctx, current.URL, id); err != nil {
+		if err == context.Canceled { // stopped for a person: nothing is known, nothing is written
+			return publicCopy(current.Subscription), err
+		}
 		if !noteFailure && next.Halt == current.Halt {
 			return publicCopy(current.Subscription), err
 		}
@@ -756,7 +770,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" {
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	interruptCtx, done := s.interruptible(ctx, true) // the fetch only: an enrolment that has begun is finished
+	defer done()
+	requestCtx, cancel := context.WithTimeout(interruptCtx, 15*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -785,6 +801,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		if interruptCtx != ctx && interruptCtx.Err() == context.Canceled {
+			return storedSubscription{}, context.Canceled
+		}
 		return storedSubscription{}, &Error{Code: fetchErrorCode(err)}
 	}
 	defer response.Body.Close()
@@ -796,6 +815,10 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "fetch_failed"}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
+	stopped := interruptCtx != ctx && interruptCtx.Err() == context.Canceled // only a background fetch has its own
+	if stopped {
+		return storedSubscription{}, context.Canceled
+	}
 	if err != nil || len(body) > maxBodyBytes {
 		return storedSubscription{}, &Error{Code: "fetch_failed"}
 	}
