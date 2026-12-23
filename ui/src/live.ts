@@ -56,6 +56,10 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
   const q = u?.debug?.intake ? u.debug.request : undefined;
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
+// The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
+// failure that Home sends to Diagnostics with (no internet and no subscription are not that).
+export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string } | null) =>
+  askOf(u) || (s?.state === 'error' && !['offline', 'no_subscription'].includes(s.error ?? '')) ? '' : 'hide';
 // the message about it (its markup is in screens/index.ts): support's own words when there are some
 export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
 
@@ -73,6 +77,14 @@ export const PROTO: Record<string, [fam: string, label: string, full: string]> =
 export const wlOf = (servers: Server[]) => servers.filter((x) => x.purpose === 'whitelist');
 export const wlName = (x: Server) => countryName((x.country ?? '').toLowerCase()) || x.node_label || x.city || flagOf(x.name).text;
 export const wlFlag = (x: Server) => FLAG[(x.country ?? '').toLowerCase()] ?? flagOf(x.name).flag;
+// The server the running attempt goes to. The status names it by its id, or says "auto": then there is no name yet.
+// While it reconnects, the status may still have the server before the last choice (its name after a lost connection, else
+// its id): the choice says it, unless the service itself went to the channel for allowlists.
+export function goalOf(s: { state: string; server: string; server_id?: string; whitelist_by_rule?: boolean } | null, servers: Server[], sel: string) {
+  const chosen = s?.state === 'reconnecting' && !s.whitelist_by_rule ? servers.find((x) => x.id === sel) : undefined;
+  if (chosen || !s?.server || s.server === 'auto') return chosen;
+  return servers.find((x) => x.id === s.server) ?? servers.find((x) => (s.server_id ? x.id === s.server_id : x.name === s.server));
+}
 const mbps = (bps: number) => (bps / 1e6).toFixed(1);
 const DAY = 86400;
 
@@ -229,6 +241,8 @@ export function routeWords(r: { mode: string; effective: string }, sample: strin
   const region = /^[a-z]{2}$/.test(r.effective) ? r.effective.toUpperCase() : '';
   return r.mode === 'smart' ? (region ? sample.replace('RU', region) : smart) : r.mode === 'selected' ? only : all;
 }
+// What the service said last. Home is made anew each time it is opened: it starts from this, not from "nothing known".
+const seen: { status?: Status; subs?: Sub[]; route?: { mode: string; effective: string } } = {};
 let pingedAtStart = false; // the first list of the session is measured without being asked
 
 export function liveHome(Base: typeof DCLogic): typeof DCLogic {
@@ -266,7 +280,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     };
     closeSubs() { if (this.st().subsPop) this.setState({ subsPop: false, mFor: undefined }); }
     tipLast: unknown = null; // the card keeps its last content while it fades out
-    route: { mode: string; effective: string } | null = null; // the route mode, for the chip beside the state
+    route: { mode: string; effective: string } | null = seen.route ?? null; // the route mode, for the chip beside the state
     rmId = '';
 
     componentDidMount() {
@@ -277,7 +291,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         listen<Traffic>('mg://traffic', (e) => { this.traffic = e.payload; if (!document.hidden) this.forceUpdate(); }),
         listen<{ subs: Sub[] }>('mg://subs', (e) => this.applySubs(e.payload.subs)),
         listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? this.sync() : this.setState({ cs: 'svc', wave: false }))),
-        listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = e.payload; this.paint(); }),
+        listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = seen.route = e.payload; this.paint(); }),
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
         listen('mg://add', () => this.takeLink()),
         listen<{ whitelist_auto?: boolean }>('mg://settings', (e) => this.setState({ wlAuto: !!e.payload.whitelist_auto })),
@@ -292,7 +306,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('click', this.onTg);
       window.addEventListener('storage', this.onStore);
       // the choice made before the window went to another screen, or was closed
-      this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => this.sync());
+      this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => { this.recall(); this.sync(); });
+    }
+    recall() {
+      // only while it has what is chosen now: applySubs drops a choice that its list does not know (made on another screen)
+      const { liveSub, sel } = this.st();
+      if (seen.subs?.some((u) => u.id === liveSub && (sel === 'auto' || u.servers.some((x) => x.id === sel)))) this.applySubs(seen.subs);
+      if (seen.status) this.apply(seen.status);
     }
     componentWillUnmount() {
       super.componentWillUnmount();
@@ -322,7 +342,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const r = this.route;
       document.querySelectorAll<HTMLElement>('.rchip').forEach((a) => {
         const t = [...a.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
-        if (!t || !r) return;
+        if (!t) return;
+        a.style.visibility = r ? '' : 'hidden'; // its place is kept, the design's sample mode is not shown
+        if (!r) return;
         a.dataset.smart ??= t.nodeValue ?? '';
         const text = routeWords(r, a.dataset.smart);
         if (t.nodeValue !== text) t.nodeValue = text;
@@ -400,7 +422,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
 
     sync() {
       this.ask('status');
-      rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = r; this.paint(); }, () => {});
+      rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = seen.route = r; this.paint(); }, () => {});
       rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
     }
     ask(method: string, params?: object) {
@@ -414,7 +436,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the bypass has its own screens: here the VPN is off, and its errors are not this card's
       if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false, other_vpn: undefined };
       const was = this.live?.state;
-      this.live = s;
+      this.live = seen.status = s;
       if (s.state !== 'connected') this.traffic = null;
       const next: Record<string, unknown> = { sw: false, cs: '', wave: false };
       if (s.state !== 'connecting') next.wlTry = false; // "Try" on the hint shows busy until the connect ends either way
@@ -442,7 +464,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       return list.find((u) => u.id === this.st().liveSub) ?? list[0] ?? null;
     }
     applySubs(list: Sub[]) {
-      this.subsList = list;
+      this.subsList = seen.subs = list;
       const sub = this.sub();
       // the design's own switches: which sample plan it thinks is shown (5 none, 4 expired) and whether it has servers
       const expired = !!sub && sub.expire_unix > 0 && sub.expire_unix * 1000 < Date.now();
@@ -620,7 +642,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
-      this.state = { ...real, wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
+      // before the first status the design's own default is "connected"
+      this.state = { ...real, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
       const q = askOf(this.sub());
@@ -650,7 +673,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       v.det = on && note && !wlSel ? { on: true, c: back ? 'said' : '', t: note, a: '' } : { on: false };
       if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
-      if (this.subsList) this.subsVals(v, on ? s : null);
+      if (!s) v.offOk = false; // nothing is known yet: neither "connected" nor "off" is said
+      v.rdDiag = diagDot(this.sub(), s);
+      // "Fix it" when the service does not answer: ask again (the design's sample only hides the notice)
+      v.csFix = () => { this.setState({ fix: true }); this.sync(); setTimeout(() => this.setState({ fix: false }), 1400); };
+      const sample: string = v.cur.title;
+      if (this.subsList) this.subsVals(v, on ? s : null); else this.noVals(v);
+      // "Connecting to …": the server of this attempt; while Auto has not chosen one, no name
+      if (!wlSel && this.st().cstep === 2) v.stepTxt = this.goal() ? v.stepTxt.replace(sample, v.cur.title) : v.connT;
       if (wlSel) v.msTxt.cur = v.cur.ms = '—'; // the channel has no latency number
       return v;
     }
@@ -681,6 +711,26 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         tryGo: () => { if (trying) return; pref.set('wl', c.id); pref.set('server', c.id); this.setState({ sel: c.id, pop: false, wlTry: true, phase: 'ing', cs: '', cstep: 0, wave: false }, () => this.connect()); },
       });
       if (wlSel && v.cur?.isWl) Object.assign(v.cur, { flag: wlFlag(c), country: wlName(c), title: wlName(c), flagLabel: wlName(c) });
+    }
+
+    goal() {
+      const s: Status | null = this.live;
+      return s && ['connecting', 'reconnecting'].includes(s.state) ? goalOf(s, this.sub()?.servers ?? [], this.st().sel || 'auto') : undefined;
+    }
+
+    // Until the service has given the list: the same card, plan and list with nothing in them, so that nothing moves when
+    // it comes. The subscription, its days and the servers of the design are a sample.
+    noVals(v: any) {
+      const none = () => {}, line = '\u00a0'; // an empty line keeps its height
+      v.sub = { name: line, ini: '', tone: 'lav', meta: line, metaC: '', srcT: '', srcCls: 'hide' };
+      for (const k of ['t', 'd', 'v']) Object.assign(v.sub, { [k + 'V']: '—', [k + 'S']: line, [k + 'P']: '0%', [k + 'G']: '', [k + 'N']: 1, [k + 'Inf']: false, [k + 'Fin']: true });
+      v.sigCls.de = 'nov';
+      v.msTxt.de = v.msTxt.cur = '—';
+      Object.assign(v, {
+        subs: [], subsOpen: false, toggleSubs: none, rows: [], rowsBad: [], badLbl: 'hide', srvN: '', tgN: '', noTg: false, hasTg: false,
+        cur: {}, profs: [], showBar: false, tip: { pl: [] }, tipC: '', updT: '', refreshSub: none, pingAll: none,
+        svCls: this.cs === 'svc' ? 'dim' : '', // no list to come while the service is not there
+      });
     }
 
     subsVals(v: any, on: Status | null) {
@@ -752,8 +802,6 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // Telegram proxies come from a Mistgate panel only; their rows are plain markup, filled in paintTg
       const tgN = sub?.telegram?.length ?? 0;
       Object.assign(v, { tgN, noTg: tgN === 0, hasTg: tgN > 0, tgOpen: () => {} });
-      // "Fix it" when the service does not answer: ask again (the design's sample only hides the notice)
-      v.csFix = () => { this.setState({ fix: true }); this.sync(); setTimeout(() => this.setState({ fix: false }), 1400); };
 
       // ---- servers: one row per node
       const servers = sub?.servers ?? [];
@@ -849,13 +897,15 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // Auto connects to the server that answers quickest: the bar shows the one the numbers point to
       const quick = (n: Node) => Math.min(...n.entries.map((e) => pings[e.s.id] || Infinity));
       const quickest = nodes.reduce<Node | undefined>((a, n) => (quick(n) < (a ? quick(a) : Infinity) ? n : a), undefined);
-      const node = (on && nodes.find((n) => n.entries.some((e) => inUse(e)))) || nodes.find((n) => has(n, sel)) || quickest || nodes[0];
+      const goal = this.goal();
+      const node = (on && nodes.find((n) => n.entries.some((e) => inUse(e)))) || (goal && nodes.find((n) => has(n, goal.id))) || nodes.find((n) => has(n, sel)) || quickest || nodes[0];
+      if (!node && !wlSel) v.showBar = false; // only channels for allowlists, none chosen: there is no server to name
       if (node && !wlSel) {
         // (the plain path first in the list: Auto does not choose a relay or a WARP exit when a plain path exists)
-        const entry = (on && node.entries.find((e) => inUse(e))) || node.entries.find((e) => e.s.id === sel) || node.entries[0];
+        const entry = (on && node.entries.find((e) => inUse(e))) || (goal && node.entries.find((e) => e.s.id === goal.id)) || node.entries.find((e) => e.s.id === sel) || node.entries[0];
         const picked = this.st().prof === 'h2' && sel !== 'auto';
         Object.assign(v.cur, {
-          country: node.name, suf: sufOf(node), title: node.name, flag: node.flag, fam: entry.fam, label: entry.label,
+          country: node.name, suf: sufOf(node), title: node.name, flag: node.flag, flagLabel: String(v.cur.flagLabel).replace(v.cur.country, node.name), fam: entry.fam, label: entry.label,
           isH2: entry.fam === 'h2', isAwg: entry.fam === 'awg', isVless: entry.fam === 'vless', isTt: entry.fam === 'tt',
           // the design says "direct" after the dot; a node reached through another says so in the subscription's words
           srvSub: viaOf(node) ? String(v.cur.srvSub).split(' · ')[0] + ' · ' + viaOf(node) : v.cur.srvSub,

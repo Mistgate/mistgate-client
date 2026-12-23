@@ -215,8 +215,7 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Reconnecting…", "Network changed — traffic is held safely", ""], "offline": ["No internet", "We’ll connect as soon as it’s back", ""], "error": ["No server answers", "Tried 12 ways on 8 servers from your network", "warn"], "ks": ["Internet is blocked", "VPN is off, so nothing leaves this PC", ""], "svc": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "rf": ["Refreshing subscription…", "Servers didn’t answer", ""], "rfnew": ["New settings", "Reconnecting with them", ""], "rfsame": ["Settings unchanged", "The problem is on the network side", "warn"], "wlerr": ["Channel didn’t come up", "No DNS server responds", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = 'Your PC woke up — traffic is held safely';
+    const CSX = {"rec": ["Reconnecting…", "", ""], "offline": ["No internet", "We’ll connect as soon as it’s back", ""], "error": ["No server answers", "Tried 12 ways on 8 servers from your network", "warn"], "ks": ["Internet is blocked", "VPN is off, so nothing leaves this PC", ""], "svc": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "rf": ["Refreshing subscription…", "Servers didn’t answer", ""], "rfnew": ["New settings", "Reconnecting with them", ""], "rfsame": ["Settings unchanged", "The problem is on the network side", "warn"], "wlerr": ["Channel didn’t come up", "No DNS server responds", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
     this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
@@ -291,6 +290,7 @@ class Component extends DCLogic {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Switching server' : 'Connecting',
       stepTxt: this.isSw() ? 'To %s — your traffic is held safely'.replace('%s', cur.country) : (wlSel ? 'Looking for a working DNS server' : ['Checking your network', 'UDP looks blocked — trying TCP', 'Reaching %s'.replace('%s', cur.title), 'Securing the tunnel'][this.st().cstep || 0]),
+      connT: 'Connecting…',
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),

@@ -92,7 +92,8 @@ class Component extends DCLogic {
     const LOG = [["14:02:11", "info", "guard", "Germany \u00b7 VLESS \u00b7 TCP is healthy, rtt 38 ms"], ["14:02:09", "info", "guard", "Netherlands \u2192 VLESS \u00b7 TCP (udp_blocked)"], ["14:02:08", "warn", "guard", "Netherlands \u00b7 Hysteria2: no QUIC answer, 3 tries"], ["14:01:58", "info", "detect", "tspuprobe: hop 6 cuts the test address, control ok"], ["14:01:41", "info", "detect", "dns: system and DoH answers match (3/3)"], ["14:01:33", "error", "path", "Romania: download stalled at 64 KiB, idle 6 s"], ["14:01:20", "info", "net", "interface: Wi-Fi \u2192 Mobile hotspot, metered"], ["14:01:19", "info", "core", "network changed, rechecking paths"], ["14:00:02", "info", "sub", "subscription synced, 8 servers, no changes"], ["13:58:52", "info", "guard", "Germany: rtt back to 41 ms"], ["13:58:47", "warn", "guard", "Germany: rtt jump 38 \u2192 210 ms, watching"], ["13:55:10", "info", "core", "connected \u00b7 Germany \u00b7 VLESS \u00b7 TCP"], ["13:55:08", "info", "core", "route found in 1.9 s (3 candidates)"], ["13:55:06", "info", "core", "connect requested by user"]];
     const lf = s0.lf || 'all';
     const LV = { info: 'INFO', warn: 'WARN', error: 'ERR' };
-    const logRows = LOG.filter((r) => lf === 'all' || (lf === 'warn' ? r[1] !== 'info' : r[1] === 'error')).map((r) => ({ t: r[0], lv: r[1], lvT: LV[r[1]], src: r[2], msg: r[3] }));
+    const inLog = (f) => LOG.filter((r) => f === 'all' || (f === 'warn' ? r[1] !== 'info' : r[1] === 'error'));
+    const logRows = inLog(lf).map((r) => ({ t: r[0], lv: r[1], lvT: LV[r[1]], src: r[2], msg: r[3] }));
     const PARTS = [["cpu", "System", "App, service and Windows versions, settings"], ["clock", "Timeline", "Connection states and route changes, last 24 h"], ["activity", "Paths", "Latency, losses and errors for each route"], ["shield-search", "Checks", "Latest diagnostics results"], ["network", "Network", "Interfaces, routes, DNS, firewall state"], ["journal-page", "Service log", "Last 24 h, secrets already removed"]];
     const poff = s0.poff || {};
     const parts = PARTS.map((p, i) => ({ g: p[0], name: p[1], sub: p[2], cls: poff[i] ? '' : 'on', on: poff[i] ? 'false' : 'true', flip: () => this.setState({ poff: Object.assign({}, poff, { [i]: !poff[i] }) }) }));
@@ -126,7 +127,7 @@ class Component extends DCLogic {
       steps: steps, runPct: [10, 32, 54, 74, 90][step] + '%', runTime: 'About ' + ['2½ min', '1 min 50 s', '1 min 10 s', '40 s', '15 s'][step] + ' left · you stay connected',
       start: () => this.start(), cancel: () => { clearTimeout(this.tk); this.setState({ ck: 'idle' }); },
       isRes: tab === 'res', isLog: tab === 'log', tCls: tCls, tOn: tOn, tPick: tPick,
-      logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length,
+      logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length, lfN: { warn: inLog('warn').length, error: inLog('error').length },
       liveCls: s0.paused ? 'off' : '', liveTxt: s0.paused ? 'Paused' : 'Live', toggleLive: () => this.setState({ paused: !s0.paused }),
       anonCls: anon ? 'on' : '', anonOn: anon ? 'true' : 'false', toggleAnon: () => { if (anonK !== 'old') this.setState({ anonK: anon ? 'off' : 'fresh' }); }, anonBox: anonK === 'old' ? 'dis' : '', anonMore: anon,
       repShown: rep === 'open' || rep === 'off' || rep === 'sent', repForm: rep === 'open' || rep === 'off', repSent: rep === 'sent',

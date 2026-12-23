@@ -9,7 +9,7 @@ import BRANDS from '../tools/brands.json';
 const ICONS = new Map<string, string>(); // a program's icon as a picture address, by its path; '' while asked or when it has none
 import './brands.css';
 import type { DCLogic } from './dc';
-import { flagOf, PROTO } from './live';
+import { flagOf, PROTO, type Sub } from './live';
 import { words } from './live-i18n';
 import { liveChip } from './live-settings';
 
@@ -104,6 +104,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
       rpc<Routes>('routes.get').then((r) => this.applyRoutes(r), () => {});
       this.loadLists(); // the Lists button counts them
+      const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload)));
+      rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
       void this.loadApps();
       // the "add a site" row is plain markup in the design
       document.addEventListener('click', this.onClick);
@@ -389,6 +392,8 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
 
       // the Lists sheet: the lists behind the rules of the mode on screen, with the service's numbers
       v.updateNow = () => this.updateNow();
+      const at = Math.max(0, ...(this.lists?.lists ?? []).map((l) => l.updated_unix)); // 0: none was taken yet
+      v.updT = at ? w.synced(w.time(at)) : '';
       v.openLists = () => { this.setState({ view: 'lists', back: this.state?.view }); this.loadLists(); };
       v.addList = () => this.addList();
       const inUse = new Set<string>([...(m === 'only' ? r?.rules?.vpn.collections : r?.rules?.direct.collections) ?? [], ...(m === 'except' && r?.available ? ['region:' + r.effective] : [])]);

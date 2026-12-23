@@ -243,8 +243,7 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["در حال اتصال مجدد…", "شبکه تغییر کرد — ترافیک ایمن نگه داشته شده", ""], "offline": ["اینترنت نیست", "به‌محض برگشتن وصل می‌شویم", ""], "error": ["هیچ سروری پاسخ نمی‌دهد", "12 راه روی 8 سرور از شبکه شما امتحان شد", "warn"], "ks": ["اینترنت مسدود است", "‏VPN خاموش است، پس چیزی از این رایانه خارج نمی‌شود", ""], "svc": ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد", "warn"], "rf": ["در حال به‌روزرسانی اشتراک…", "سرورها پاسخ ندادند", ""], "rfnew": ["تنظیمات جدید", "با آن‌ها دوباره وصل می‌شویم", ""], "rfsame": ["تنظیمات همان است", "مشکل از سمت شبکه است", "warn"], "wlerr": ["کانال برقرار نشد", "هیچ سرور DNS پاسخ نمی‌دهد", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = 'رایانه بیدار شد — ترافیک ایمن نگه داشته شده';
+    const CSX = {"rec": ["در حال اتصال مجدد…", "", ""], "offline": ["اینترنت نیست", "به‌محض برگشتن وصل می‌شویم", ""], "error": ["هیچ سروری پاسخ نمی‌دهد", "12 راه روی 8 سرور از شبکه شما امتحان شد", "warn"], "ks": ["اینترنت مسدود است", "‏VPN خاموش است، پس چیزی از این رایانه خارج نمی‌شود", ""], "svc": ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد", "warn"], "rf": ["در حال به‌روزرسانی اشتراک…", "سرورها پاسخ ندادند", ""], "rfnew": ["تنظیمات جدید", "با آن‌ها دوباره وصل می‌شویم", ""], "rfsame": ["تنظیمات همان است", "مشکل از سمت شبکه است", "warn"], "wlerr": ["کانال برقرار نشد", "هیچ سرور DNS پاسخ نمی‌دهد", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
     this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
@@ -319,6 +318,7 @@ class Component extends DCLogic {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'تغییر سرور' : 'در حال اتصال',
       stepTxt: this.isSw() ? 'به %s — ترافیک شما ایمن نگه داشته شده'.replace('%s', cur.country) : (wlSel ? 'در جست‌وجوی سرور DNS فعال' : ['در حال بررسی شبکه', 'به نظر UDP مسدود است — TCP را امتحان می‌کنیم', 'در حال اتصال به %s'.replace('%s', cur.title), 'در حال ایمن‌سازی تونل'][this.st().cstep || 0]),
+      connT: 'در حال اتصال…',
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),

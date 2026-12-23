@@ -215,8 +215,7 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Yeniden bağlanıyor…", "Ağ değişti — trafik güvenle bekletiliyor", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Ağınızdan 8 sunucuda 12 yol denendi", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "rf": ["Abonelik yenileniyor…", "Sunucular yanıt vermedi", ""], "rfnew": ["Yeni ayarlar", "Bunlarla yeniden bağlanıyoruz", ""], "rfsame": ["Ayarlar aynı", "Sorun ağ tarafında", "warn"], "wlerr": ["Kanal kurulamadı", "Hiçbir DNS sunucusu yanıt vermiyor", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = 'Bilgisayar uyandı — trafik güvenle bekletiliyor';
+    const CSX = {"rec": ["Yeniden bağlanıyor…", "", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Ağınızdan 8 sunucuda 12 yol denendi", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "rf": ["Abonelik yenileniyor…", "Sunucular yanıt vermedi", ""], "rfnew": ["Yeni ayarlar", "Bunlarla yeniden bağlanıyoruz", ""], "rfsame": ["Ayarlar aynı", "Sorun ağ tarafında", "warn"], "wlerr": ["Kanal kurulamadı", "Hiçbir DNS sunucusu yanıt vermiyor", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
     this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
@@ -291,6 +290,7 @@ class Component extends DCLogic {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Sunucu değiştiriliyor' : 'Bağlanıyor',
       stepTxt: this.isSw() ? 'Yeni sunucu: %s — trafiğiniz güvenle bekletiliyor'.replace('%s', cur.country) : (wlSel ? 'Çalışan bir DNS sunucusu aranıyor' : ['Ağınız denetleniyor', 'UDP engelli görünüyor — TCP deneniyor', 'Ulaşılıyor: %s'.replace('%s', cur.title), 'Tünel güvene alınıyor'][this.st().cstep || 0]),
+      connT: 'Bağlanıyor…',
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),

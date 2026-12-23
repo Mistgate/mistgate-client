@@ -313,6 +313,16 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const cu = this.cur(), rs = reportState(cu);
       v.toggleAnon = () => { if (rs.can && cu) void rpc('report.set', { sub: cu.id, on: !rs.on }).catch(() => {}); };
       if (!rs.can) { if (cu?.probe) v.anonTxt = reportOff(); } else v.anonTxt = withName(rs.on && rs.at ? String(v.anonTxt).replace(/\d{1,2}[:.]\d{2}/, hhmm(rs.at)) : v.anonTxt, cu!.name);
+      // ---- the Log tab: the service's own log. One rule for the list, its number and the numbers at the filters; the
+      // list draws the last 200 of them
+      const inLog = (f: string) => this.log.filter((e) => f === 'all' || (f === 'warn' ? e.level !== 'info' && e.level !== 'debug' : e.level === 'error'));
+      const LV: Record<string, string> = { info: 'INFO', warn: 'WARN', error: 'ERR' };
+      const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
+      const rows = inLog(this.state?.lf || 'all');
+      v.logRows = rows.slice(-200).reverse()
+        .map((e) => ({ t: clock(e.t_unix_ms), lv: LV[e.level] ? e.level : 'info', lvT: LV[e.level] ?? 'INFO', src: e.src ?? 'service', msg: e.msg }));
+      v.logN = rows.length;
+      v.lfN = { warn: inLog('warn').length, error: inLog('error').length };
       if (!S) return v;
       const { I, G, look } = S;
       const d = this.diag, r = d.result;
@@ -392,15 +402,6 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         v.ovTxt = words().time(r.at_unix);
       }
 
-      // ---- the Log tab: the service's own log
-      const lf: string = this.state?.lf || 'all';
-      const LV: Record<string, string> = { info: 'INFO', warn: 'WARN', error: 'ERR' };
-      const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
-      v.logRows = this.log
-        .filter((e) => lf === 'all' || (lf === 'warn' ? e.level !== 'info' && e.level !== 'debug' : e.level === 'error'))
-        .slice(-200).reverse()
-        .map((e) => ({ t: clock(e.t_unix_ms), lv: LV[e.level] ? e.level : 'info', lvT: LV[e.level] ?? 'INFO', src: e.src ?? 'service', msg: e.msg }));
-      v.logN = v.logRows.length;
       // the design's button only says "Copied"
       v.copySum = () => {
         void navigator.clipboard?.writeText([v.R?.title, v.R?.sub, v.R?.srvSum, v.R?.netSum].filter(Boolean).join('\n')).catch(() => {});
