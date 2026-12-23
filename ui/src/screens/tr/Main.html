@@ -93,7 +93,7 @@
               <sc-if value="{{isNoSrv}}" hint-placeholder-val="{{false}}">
                 <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><button class="cta ghost {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button></sc-if>
                 <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><button class="cta {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button><button class="cta ghost" onClick="{{csUnblock}}">İnternet engelini kaldır</button></div></sc-if>
-                <p class="cta-sub">3 dakika önce güncellendi</p>
+                <sc-if value="{{updT}}" hint-placeholder-val="{{true}}"><p class="cta-sub">{{updT}}</p></sc-if>
               </sc-if>
             </div>
           </sc-if>

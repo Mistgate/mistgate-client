@@ -125,9 +125,9 @@ class Component extends DCLogic {
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const phase = this.phase();
-    const sel = this.st().sel || this.props.sel || 'otomatik';
+    const sel = this.st().sel || this.props.sel || 'auto';
     const tab = this.st().tab || this.props.tab || 'vpn';
-    const prof = this.st().prof || this.props.prof || 'otomatik';
+    const prof = this.st().prof || this.props.prof || 'auto';
     const popOpen = this.st().pop !== undefined ? this.st().pop : this.props.pop === 'open';
     const NODES_ALL = [["de", "de", "Almanya", ["h2", "h2w", "vt", "vx", "awg", "tt"], 39, ""], ["de2", "de", "Almanya", ["h2", "h2w", "vt", "vx"], 44, ""], ["mass", "de", "Almanya", ["h2"], 61, ""], ["be", "by", "Belarus", ["h2", "vt", "vx"], 58, "RU"], ["nl", "nl", "Hollanda", ["h2", "h2w", "vt", "vx", "awg", "tt"], 48, ""], ["ru", "ru", "Rusya", ["h2", "vt", "vx", "tt"], 12, ""], ["ru2", "ru", "Rusya", ["h2", "vt", "vx"], 15, ""], ["ro", "ro", "Romanya", ["h2", "h2w", "vt", "vx"], 63, ""], ["fi", "fi", "Finlandiya", ["h2", "vt", "vx", "awg"], 41, ""], ["nl2", "nl", "Hollanda", ["h2", "vt"], 51, ""], ["lv", "lv", "Letonya", ["h2", "vt", "vx"], 36, ""], ["pl", "pl", "Polonya", ["h2", "vt", "vx"], 45, ""], ["ee", "ee", "Estonya", ["h2", "vt"], 38, ""], ["se", "se", "İsveç", ["h2", "vt", "vx", "awg"], 55, ""], ["fr", "fr", "Fransa", ["h2", "h2w", "vt", "vx"], 62, ""], ["de3", "de", "Almanya", ["vt", "vx"], 47, ""], ["fi2", "fi", "Finlandiya", ["awg"], 43, ""], ["pl2", "pl", "Polonya", ["vt"], 49, ""], ["nl3", "nl", "Hollanda", ["h2", "awg"], 53, ""], ["se2", "se", "İsveç", ["vt", "vx"], 58, ""], ["fr2", "fr", "Fransa", ["h2"], 66, ""], ["ro2", "ro", "Romanya", ["vt", "vx"], 70, ""], ["lv2", "lv", "Letonya", ["h2", "vt"], 40, ""], ["ee2", "ee", "Estonya", ["awg"], 42, ""]];
     const svN = this.st().svN !== undefined ? this.st().svN : (this.props.srv !== undefined ? Number(this.props.srv) : 8);
@@ -139,9 +139,9 @@ class Component extends DCLogic {
     const FAM = { h2: 'h2', h2w: 'h2', vt: 'vless', vx: 'vless', awg: 'awg', tt: 'tt' };
     const LABEL = { h2: 'HY2', h2w: 'HY2 · WARP', vt: 'VLESS · TCP', vx: 'VLESS · XHTTP', awg: 'AWG 3.1', tt: 'TT' };
     const FULL = { h2: 'Hysteria2 · UDP', h2w: 'WARP çıkışlı Hysteria2', vt: 'VLESS · TCP · REALITY', vx: 'VLESS · XHTTP', awg: 'AmneziaWG 3.1 · UDP', tt: 'TrustTunnel · TCP + UDP' };
-    const node = NODES.find((n) => n[0] === (sel === 'otomatik' ? 'de' : sel)) || NODES[0] || NODES_ALL[0];
-    const p = prof !== 'otomatik' && node[3].indexOf(prof) >= 0 ? prof : (node[3].indexOf('vt') >= 0 ? 'vt' : node[3][0]);
-    const isProfAuto = !(prof !== 'otomatik' && node[3].indexOf(prof) >= 0);
+    const node = NODES.find((n) => n[0] === (sel === 'auto' ? 'de' : sel)) || NODES[0] || NODES_ALL[0];
+    const p = prof !== 'auto' && node[3].indexOf(prof) >= 0 ? prof : (node[3].indexOf('vt') >= 0 ? 'vt' : node[3][0]);
+    const isProfAuto = !(prof !== 'auto' && node[3].indexOf(prof) >= 0);
     this.nodes = NODES;
     const pings = this.st().pings || {}, checking = this.st().checking || {}, flash = this.st().flash || {};
     const msOf = (n) => (pings[n[0]] != null ? pings[n[0]] : n[4]);
@@ -162,7 +162,7 @@ class Component extends DCLogic {
     const cs0 = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const wlK = this.st().wl !== undefined ? this.st().wl : (this.props.wl || 'none'), wlHas = wlK !== 'none' && NODES.length > 0 && siPre < 4, wlDown = wlK === 'down', wlSel = wlHas && !wlDown && sel === 'wl';
     const wlN = Number(this.st().wlN !== undefined ? this.st().wlN : (this.props.wln || 1)), WLL = [['nl', 'Hollanda'], ['de', 'Almanya'], ['fi', 'Finlandiya'], ['lv', 'Letonya'], ['pl', 'Polonya']].slice(0, wlN), wlC = WLL.find((x) => x[0] === this.st().wlCur) || WLL[0];
-    const pickSrv = (id) => { const to = id === 'otomatik' ? 'de' : id; if (phase === 'on' && !cs0 && to !== (wlSel ? 'wl' : node[0])) this.switchTo(id); else this.setState({ sel: id, pop: false }); };
+    const pickSrv = (id) => { const to = id === 'auto' ? 'de' : id; if (phase === 'on' && !cs0 && to !== (wlSel ? 'wl' : node[0])) this.switchTo(id); else this.setState({ sel: id, pop: false }); };
     const bnK0 = this.st().bn !== undefined ? this.st().bn : (this.props.banner || 'none');
     const NEWV = bnK0 === 'newver' ? { mass: 1, ru2: 1 } : {};
     const rows = NODES.map((n) => {
@@ -196,7 +196,7 @@ class Component extends DCLogic {
     });
     const cur = { cc: node[1], flag: FLAGS[node[1]], country: node[2], suf: NAMEOF[node[0]], title: node[2] + NAMEOF[node[0]], node: node[0], flagLabel: 'Bayrak: ' + node[2], fam: FAM[p], label: LABEL[p],
       isH2: FAM[p] === 'h2', isVless: FAM[p] === 'vless', isAwg: FAM[p] === 'awg', isTt: FAM[p] === 'tt', ms: String(msOf(node)),
-      sub: '', srvSub: (sel === 'otomatik' ? 'Otomatik' : 'Sizin seçiminiz') + ' · ' + (node[5] ? 'aktarma: ' + node[5] : 'doğrudan'), prSub: isProfAuto ? 'Otomatik' : 'Sizin seçiminiz' };
+      sub: '', srvSub: (sel === 'auto' ? 'Otomatik' : 'Sizin seçiminiz') + ' · ' + (node[5] ? 'aktarma: ' + node[5] : 'doğrudan'), prSub: isProfAuto ? 'Otomatik' : 'Sizin seçiminiz' };
     if (wlSel) Object.assign(cur, { cc: wlC[0], flag: FLAGS[wlC[0]], country: wlC[1], suf: '', title: wlC[1], node: 'wl', flagLabel: wlC[1], fam: 'wl', label: 'Beyaz liste', isH2: false, isVless: false, isAwg: false, isTt: false, isWl: true, ms: '—', srvSub: 'yedek kanal', prSub: 'DNS üzerinden' });
     const profs = node[3].map((k) => ({ fam: FAM[k], label: LABEL[k], full: FULL[k], isH2: FAM[k] === 'h2', isVless: FAM[k] === 'vless', isAwg: FAM[k] === 'awg', isTt: FAM[k] === 'tt',
       cls: !isProfAuto && k === p ? 'on' : '', on: !isProfAuto && k === p ? 'true' : 'false', pick: () => this.setState({ prof: k, pop: false }) }));
@@ -307,6 +307,7 @@ class Component extends DCLogic {
       isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'Henüz proxy yok' : 'Bu abonelikte Telegram proxy’si yok', tgeS: blk === 'none' ? 'Abonelik eklediğiniz anda burada görünürler' : 'Sağlayıcınız henüz eklemedi', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s sorunlu'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
+      updT: '3 dakika önce güncellendi',
       seT: blk === 'none' ? 'Henüz sunucu yok' : 'Bu abonelikte sunucu yok', seS: blk === 'none' ? 'Abonelik eklediğiniz anda burada görünürler' : 'Sağlayıcınız güncelliyor olabilir. Birkaç dakika sonra tekrar deneyin',
       svCls: blk === 'expired' ? 'dim' : '',
       refCls: ref ? 'busy' : '', refTxt: ref ? 'Güncelleniyor…' : 'Aboneliği güncelle',
@@ -319,11 +320,11 @@ class Component extends DCLogic {
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1).replace('.', ','), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1).replace('.', ','),
       cur: cur, notOn: phase !== 'on',
-      isAuto: sel === 'otomatik', autoCls: sel === 'otomatik' ? 'on' : '',
+      isAuto: sel === 'auto', autoCls: sel === 'auto' ? 'on' : '',
       isVpn: tab !== 'telegram', isTg: tab === 'telegram',
       vpnTabCls: tab !== 'telegram' ? 'on' : '', tgTabCls: tab === 'telegram' ? 'on' : '',
       tabVpn: () => this.setState({ tab: 'vpn' }), tabTg: () => this.setState({ tab: 'telegram' }),
-      pickAuto: () => pickSrv('otomatik'),
+      pickAuto: () => pickSrv('auto'),
       rcls: rcls, rOn: rOn, pickN: pickN, nowN: nowN,
       tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok ? 'hide' : '',
       tgOpen: () => { if (tgMissing) this.setState({ tgw: true, tgCopied: false }); else { this.setState({ tgok: true }); setTimeout(() => this.setState({ tgok: false }), 2200); } },
@@ -338,7 +339,7 @@ class Component extends DCLogic {
       sigCls: sigCls, msTxt: Object.assign({ cur: wlSel ? '—' : String(msOf(node)) }, msTxt), ping: ping, pingAll: () => this.pingAll(), allBusy: anyBusy ? 'busy' : '',
       profAuto: isProfAuto, poAutoCls: isProfAuto ? 'on' : '', profs: profs,
       popOpen: !!popOpen && !wlSel, togglePop: () => { if (!wlSel) this.setState({ pop: !popOpen }); },
-      pickProfAuto: () => this.setState({ prof: 'otomatik', pop: false })
+      pickProfAuto: () => this.setState({ prof: 'auto', pop: false })
     };
   }
 }
