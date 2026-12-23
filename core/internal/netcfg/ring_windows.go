@@ -19,8 +19,8 @@ import (
 const (
 	ringCapacity = 16 << 20 // a power of two, one ring each way
 	ringStuck    = 100 * time.Millisecond
-	ringPacket   = 0xffff  // the longest packet
-	ringSpare    = 8 << 10 // more than two packets of any MTU the adapter gets
+	ringPacket   = 0xffff   // the longest packet
+	ringSpare    = 64 << 10 // of half the ring: for the packets that go in to move the head
 
 	// As in amneziawg-go: above 800 Mbit/s both ways together an empty ring is looked at again for a while before the reader
 	// sleeps, which costs more than the wait. Go's clock on Windows moves by half a millisecond or more, so the while is up to that.
@@ -37,11 +37,11 @@ const (
 // in no release yet.
 type ringGuard struct {
 	capacity uint32
-	seen     uint32   // the furthest head so far
-	tail     uint32   // where the next packet goes
-	ends     []uint32 // where the packets from seen to tail end: the only places a new head can be at
-	stuck    time.Time
-	asked    uint32 // the head when a packet last went in over the limit
+	seen     uint32        // the furthest head so far
+	tail     uint32        // where the next packet goes
+	ends     []uint32      // where the packets from seen to tail end: the only places a new head can be at
+	stuck    time.Time     // since when, or since the last packet that went in to move the head
+	wait     time.Duration // how long till the next one
 }
 
 func (g *ringGuard) from(place uint32) uint32 { return (place - g.seen) & (g.capacity - 1) }
@@ -57,29 +57,29 @@ func (g *ringGuard) fits(head, size uint32, now func() time.Time) bool {
 		return true // the driver has closed the ring: the library says so itself
 	}
 	// A head can be late by nearly the whole ring, and then looks like one ahead. So it has to be the end of a packet that
-	// is still out, not only to lie between seen and tail. An old head may still be at such a place by chance. Therefore a
-	// little less than half the ring is in use: after one such head Windows holds as much again as we count, and that fits too.
+	// is still out, not only to lie between seen and tail. An old head may still be at such a place by chance. Therefore no more
+	// than half the ring is ever in use: after one such head Windows holds as much again as we count, and that fits too.
 	if i, found := slices.BinarySearchFunc(g.ends, g.from(head), func(end, at uint32) int { return cmp.Compare(g.from(end), at) }); found {
-		g.seen, g.ends, g.stuck, g.asked = head, g.ends[i+1:], time.Time{}, g.capacity
+		g.seen, g.ends, g.stuck = head, g.ends[i+1:], time.Time{}
 	}
 	used := g.from(g.tail)
 	if used+size <= g.capacity/2-ringSpare {
 		return true
 	}
-	if used+size > g.capacity-4 {
+	if used+size > g.capacity/2-4 {
 		return false
 	}
-	// If the last head written was an old one, it stays: with nothing going in, nothing comes back to move it. One packet into
-	// the other half overwrites nothing, and its return brings a new head. Until the head moves Windows may hold all of it, and
-	// a second one could.
+	// If the last head written was an old one, it stays: with nothing going in, nothing comes back to move it. So a packet goes
+	// in now and then, and its return brings a new head. The waits double: the room kept for them does not run out while Windows
+	// is only slow.
 	switch t := now(); {
 	case g.stuck.IsZero():
-		g.stuck = t
+		g.stuck, g.wait = t, ringStuck
 		return false
-	case t.Sub(g.stuck) < ringStuck || head == g.asked:
+	case t.Sub(g.stuck) < g.wait:
 		return false
 	default:
-		g.stuck, g.asked = t, head
+		g.stuck, g.wait = t, 2*g.wait
 		return true
 	}
 }
@@ -345,7 +345,6 @@ func (d *ringDevice) send(data []byte) error {
 	switch err {
 	case nil:
 	case windows.ERROR_BUFFER_OVERFLOW:
-		d.guard.asked = d.guard.capacity // it did not go in, a shorter one may
 		return nil
 	case windows.ERROR_HANDLE_EOF:
 		return os.ErrClosed
