@@ -163,6 +163,32 @@ func TestRingGuardStandsOneOldHeadThatLooksNew(t *testing.T) {
 	}
 }
 
+func TestRingGuardWaitsWhileWindowsGivesNothingBack(t *testing.T) {
+	const size = 1000
+	guard := &ringGuard{capacity: 1 << 17}
+	now := time.Unix(0, 0)
+	head, held := uint32(0), uint32(0)
+	fill := func() {
+		for range 1000 { // a hundred seconds
+			for guard.fits(head, size, func() time.Time { return now }) {
+				guard.sent(size)
+				if held += size; held > guard.capacity-4 {
+					t.Fatalf("Windows holds %d bytes, the ring has %d", held, guard.capacity)
+				}
+			}
+			now = now.Add(ringStuck)
+		}
+	}
+	guard.sent(size)
+	head = size // the first one came back
+	fill()
+	head = guard.tail - 10*size // of the lap before, and by chance where a packet of ours ends
+	fill()
+	if held <= guard.capacity/2 {
+		t.Fatalf("only %d bytes went in, half the ring is %d", held, guard.capacity/2)
+	}
+}
+
 // fakeSession is a session with Windows' side of it: the ring of packets from Windows is as the driver fills it, the other one
 // has only its beginning.
 type fakeSession struct {

@@ -40,6 +40,7 @@ type ringGuard struct {
 	tail     uint32   // where the next packet goes
 	ends     []uint32 // where the packets from seen to tail end: the only places a new head can be at
 	stuck    time.Time
+	asked    uint32 // the head when a packet last went in over the limit
 }
 
 func (g *ringGuard) from(place uint32) uint32 { return (place - g.seen) & (g.capacity - 1) }
@@ -58,7 +59,7 @@ func (g *ringGuard) fits(head, size uint32, now func() time.Time) bool {
 	// is still out, not only to lie between seen and tail. An old head may still be at such a place by chance. Therefore half
 	// the ring at most is in use: after one such head Windows holds up to a half more than we count, and that fits too.
 	if i, found := slices.BinarySearchFunc(g.ends, g.from(head), func(end, at uint32) int { return cmp.Compare(g.from(end), at) }); found {
-		g.seen, g.ends, g.stuck = head, g.ends[i+1:], time.Time{}
+		g.seen, g.ends, g.stuck, g.asked = head, g.ends[i+1:], time.Time{}, g.capacity
 	}
 	used := g.from(g.tail)
 	if used+size <= g.capacity/2 {
@@ -67,16 +68,17 @@ func (g *ringGuard) fits(head, size uint32, now func() time.Time) bool {
 	if used+size > g.capacity-4 {
 		return false
 	}
-	// If the last head written was an old one, it stays: with nothing going in, nothing comes back to move it. A packet into
-	// the other half overwrites nothing, and its return brings a new head.
+	// If the last head written was an old one, it stays: with nothing going in, nothing comes back to move it. One packet into
+	// the other half overwrites nothing, and its return brings a new head. Until the head moves Windows may hold all of it, and
+	// a second one could.
 	switch t := now(); {
 	case g.stuck.IsZero():
 		g.stuck = t
 		return false
-	case t.Sub(g.stuck) < ringStuck:
+	case t.Sub(g.stuck) < ringStuck || head == g.asked:
 		return false
 	default:
-		g.stuck = t
+		g.stuck, g.asked = t, head
 		return true
 	}
 }
