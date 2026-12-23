@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -450,6 +451,45 @@ func TestNoServersSaysWhetherTheNetworkIsClosed(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The subscription ends while the VPN is on, and its servers stop answering or refuse the key before a refresh takes them off
+// the list. The network is closed for the retries; the first one that sees the empty list ends them.
+func TestServersGoneWhileRetrying(t *testing.T) {
+	for _, c := range []struct{ killSwitch, code, want string }{
+		{"while", "no_server_answers", "error"},
+		{"while", "auth_rejected", "error"},
+		{"always", "no_server_answers", "blocked"}, // a refused key is "blocked" there at once
+	} {
+		t.Run(c.killSwitch+"/"+c.code, func(t *testing.T) {
+			fake := newDoorFake(0, false)
+			timing := defaultManagerTiming()
+			timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 10*time.Millisecond, 5*time.Millisecond, 10*time.Millisecond
+			manager := newManagerWithTimings(fake, testSettings(t, c.killSwitch).Get, timing, []time.Duration{5 * time.Millisecond})
+			defer manager.Close()
+			subscription, err := manager.Events().Subscribe([]string{"status"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer subscription.Close()
+			connectTo(t, manager, "p1")
+			waitForStatus(t, subscription.C, connected)
+			fake.SetFailStartCode(c.code)
+			fake.SetProbeErr(errors.New("dead"))
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" && s.Error == c.code })
+			if !fake.closed.Load() {
+				t.Fatal("the retries leave the network open: the test is not about it")
+			}
+			fake.SetProfiles()
+			fake.SetFailStartCode("no_subscription")
+			manager.SubscriptionsChanged()
+			status := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "no_subscription" })
+			if status.State != c.want || fake.closed.Load() != (c.want == "blocked") {
+				t.Fatalf("%s with the network closed = %v; want %s", status.State, fake.closed.Load(), c.want)
+			}
+			staysPut(t, manager, fake.Fake, c.want, fake.StartCount())
+		})
 	}
 }
 
