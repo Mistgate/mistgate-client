@@ -387,7 +387,7 @@ func TestLiveFirewall(t *testing.T) {
 	l.connect()
 	l.phase("6a off: up", "", 3*time.Second)
 	srv.up(false)
-	l.wait("refused for good", 90*time.Second, refused)
+	l.wait("refused for good", 90*time.Second, func(s Status) bool { return s.State == "error" && s.Error == "auth_rejected" })
 	l.phase("6b off: refused", "some", 5*time.Second)
 	srv.up(true)
 	l.renew()
