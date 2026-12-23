@@ -145,6 +145,22 @@ func TestRingGuardTakesOnlyTheEndOfAPacketForAHead(t *testing.T) {
 	}
 }
 
+func TestRingGuardStandsOneOldHeadThatLooksNew(t *testing.T) {
+	const size = 1000
+	guard := &ringGuard{capacity: 1 << 17}
+	head, held := uint32(0), uint32(0) // Windows gives nothing back
+	for range 2 {
+		for guard.fits(head, size, func() time.Time { return time.Unix(0, 0) }) {
+			guard.sent(size)
+			held += size
+		}
+		head = guard.tail // of the lap before, and by chance where our last packet ends
+	}
+	if held <= guard.capacity/2 || held > guard.capacity {
+		t.Fatalf("%d bytes went in, the ring has %d", held, guard.capacity)
+	}
+}
+
 // fakeSession is a session with Windows' side of it: what comes out of the ring is what the test puts in, and a packet may
 // have any length, as in a spoilt ring.
 type fakeSession struct {
@@ -153,6 +169,7 @@ type fakeSession struct {
 	event   windows.Handle
 	in      chan []byte // nil: the library finds the ring spoilt
 	holds   bool        // Windows gives no packet back
+	born    time.Time
 	written atomic.Int64
 	ended   atomic.Bool
 }
@@ -215,7 +232,7 @@ func newFakeDevice(t *testing.T) (*ringDevice, chan *fakeSession) {
 			return nil, err
 		}
 		events = append(events, event)
-		s := &fakeSession{t: t, memory: make([]uint32, 1024), event: event, in: make(chan []byte, 16)}
+		s := &fakeSession{t: t, memory: make([]uint32, 1024), event: event, in: make(chan []byte, 16), born: time.Now()}
 		sessions <- s
 		return s, nil
 	}}
@@ -314,15 +331,14 @@ func TestSpoiltRingIsReplacedAndPacketsGoOn(t *testing.T) {
 			}
 			first.put(bad)
 			for number := range 2 { // spoilt again and again: a new ring each time, with a rest between them
-				began := time.Now()
 				var next *fakeSession
 				select {
 				case next = <-sessions:
 				case <-time.After(5 * time.Second):
 					t.Fatal("no new ring")
 				}
-				if number > 0 && time.Since(began) < ringRest/2 {
-					t.Fatalf("the next new ring came after %v", time.Since(began))
+				if rest := next.born.Sub(first.born); number > 0 && rest < ringRest/2 {
+					t.Fatalf("the next new ring came after %v", rest)
 				}
 				if !first.ended.Load() {
 					t.Fatal("the old session goes on")
@@ -374,9 +390,11 @@ func TestDeviceWritesNoMoreThanHalfARingWindowsHolds(t *testing.T) {
 	for range 2 { // and as much again into a new ring
 		session := <-sessions
 		session.holds = true
+		began := time.Now()
 		writeFakeDevice(t, d, int(half)*3/2)
-		if got := session.written.Load(); got < half || got > half+2 { // the odd one goes in to move the head
-			t.Fatalf("%d packets written, half the ring is %d", got, half)
+		odd := int64(time.Since(began)/ringStuck) + 1 // go in to move the head
+		if got := session.written.Load(); got < half || got > half+odd {
+			t.Fatalf("%d packets written, half the ring is %d and %d", got, half, odd)
 		}
 		if err := d.renew(); err != nil {
 			t.Fatal(err)

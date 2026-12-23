@@ -49,12 +49,12 @@ func (g *ringGuard) fits(head, size uint32, now func() time.Time) bool {
 		return true // the driver has closed the ring: the library says so itself
 	}
 	// A head can be late by nearly the whole ring, and then looks like one ahead. So it has to be the end of a packet that
-	// is still out, not only to lie between seen and tail. Half the ring at most is in use for the same reason: the less
-	// lies there, the fewer old heads look new.
+	// is still out, not only to lie between seen and tail. An old head may still be at such a place by chance. Therefore half
+	// the ring at most is in use: after one such head Windows holds up to a half more than we count, and that fits too.
 	if i, found := slices.BinarySearchFunc(g.ends, g.from(head), func(end, at uint32) int { return cmp.Compare(g.from(end), at) }); found {
 		g.seen, g.ends, g.stuck = head, g.ends[i+1:], time.Time{}
 	}
-	used := g.from(g.tail) // never less than what Windows still holds
+	used := g.from(g.tail)
 	if used+size <= g.capacity/2 {
 		return true
 	}
