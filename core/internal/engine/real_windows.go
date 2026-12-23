@@ -432,9 +432,10 @@ func (r *Real) DebugRoutes() []DebugRoute {
 		split = *p
 	}
 	directDNS := bridge.direct != nil && time.Now().UnixNano() >= bridge.dnsDown.Load()
+	doh := bridge.doh != nil && bridge.doh.ready()
 	var result []DebugRoute
 	for _, site := range debugSites {
-		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), bridge.doh.ready(), directDNS)
+		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), doh, directDNS)
 		result = append(result, DebugRoute{site.label, decision.Route, decision.Why, decision.DNS})
 	}
 	return result
