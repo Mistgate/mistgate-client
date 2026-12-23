@@ -152,6 +152,7 @@ type fakeSession struct {
 	memory  []uint32 // head, tail, flag, then the ring
 	event   windows.Handle
 	in      chan []byte // nil: the library finds the ring spoilt
+	holds   bool        // Windows gives no packet back
 	written atomic.Int64
 	ended   atomic.Bool
 }
@@ -172,7 +173,9 @@ func (s *fakeSession) SendPacket(packet []byte) {
 	s.written.Add(1)
 	end := (atomic.LoadUint32(&s.memory[1]) + ringSize(len(packet))) & (ringCapacity - 1)
 	atomic.StoreUint32(&s.memory[1], end)
-	atomic.StoreUint32(&s.memory[0], end) // Windows gives it back at once
+	if !s.holds {
+		atomic.StoreUint32(&s.memory[0], end) // Windows gives it back at once
+	}
 }
 
 func (s *fakeSession) ReceivePacket() ([]byte, error) {
@@ -200,16 +203,23 @@ func (s *fakeSession) put(packet []byte) {
 func newFakeDevice(t *testing.T) (*ringDevice, chan *fakeSession) {
 	t.Helper()
 	sessions := make(chan *fakeSession, 16)
-	d := &ringDevice{guarded: true, events: make(chan tun.Event, 1), closed: make(chan struct{}), start: func() (ringSession, error) {
+	var events []windows.Handle
+	t.Cleanup(func() { // after the device's Close, which needs them
+		for _, event := range events {
+			_ = windows.CloseHandle(event)
+		}
+	})
+	d := &ringDevice{events: make(chan tun.Event, 1), closed: make(chan struct{}), start: func() (ringSession, error) {
 		event, err := windows.CreateEvent(nil, 0, 0, nil)
 		if err != nil {
 			return nil, err
 		}
-		t.Cleanup(func() { _ = windows.CloseHandle(event) })
+		events = append(events, event)
 		s := &fakeSession{t: t, memory: make([]uint32, 1024), event: event, in: make(chan []byte, 16)}
 		sessions <- s
 		return s, nil
 	}}
+	d.guarded.Store(true)
 	if err := d.renew(); err != nil {
 		t.Fatal(err)
 	}
@@ -345,5 +355,73 @@ func TestDeviceClosesWhileItWaitsForANewRing(t *testing.T) {
 	}
 	if _, more := <-got; more {
 		t.Fatal("a packet from nowhere")
+	}
+}
+
+func writeFakeDevice(t *testing.T, d *ringDevice, packets int) {
+	t.Helper()
+	packet := make([]byte, 1000)
+	for range packets {
+		if _, err := d.Write([][]byte{packet}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDeviceWritesNoMoreThanHalfARingWindowsHolds(t *testing.T) {
+	d, sessions := newFakeDevice(t)
+	half := int64(ringCapacity / 2 / ringSize(1000))
+	for range 2 { // and as much again into a new ring
+		session := <-sessions
+		session.holds = true
+		writeFakeDevice(t, d, int(half)*3/2)
+		if got := session.written.Load(); got < half || got > half+2 { // the odd one goes in to move the head
+			t.Fatalf("%d packets written, half the ring is %d", got, half)
+		}
+		if err := d.renew(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDeviceWithoutTheGuardWritesOnAndKeepsNothing(t *testing.T) {
+	for name, prepare := range map[string]func(*ringDevice, *fakeSession){
+		"another driver": func(d *ringDevice, _ *fakeSession) { d.guarded.Store(false) },
+		"another ring":   func(_ *ringDevice, s *fakeSession) { s.memory[1] = 4 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, sessions := newFakeDevice(t)
+			session := <-sessions
+			session.holds = true
+			prepare(d, session)
+			packets := int(ringCapacity / ringSize(1000))
+			writeFakeDevice(t, d, packets)
+			if got := session.written.Load(); got != int64(packets) {
+				t.Fatalf("%d of %d packets written", got, packets)
+			}
+			if len(d.guard.ends) != 0 {
+				t.Fatalf("%d places kept for a guard that does not look at them", len(d.guard.ends))
+			}
+		})
+	}
+}
+
+func TestPumpThinsTheRingWhileNobodyReads(t *testing.T) {
+	d, sessions := newFakeDevice(t)
+	session := <-sessions
+	pump := newDevicePump(d)
+	reader := pump.newSession(1500)
+	defer func() { _ = reader.Close() }()
+	first := fakePacket("first")
+	*(*uint32)(unsafe.Add(unsafe.Pointer(&first[0]), -12)) = ringCapacity/2 + 2*ringSize(1000)
+	session.put(first)
+	waitPacketPending(t, reader)
+	for range 3 {
+		session.in <- make([]byte, 1000)
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(session.in) != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d packets wait behind the one nobody takes, 1 fits into half the ring", len(session.in))
+		}
 	}
 }

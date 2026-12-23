@@ -88,12 +88,13 @@ type ringSession interface {
 	End()
 }
 
-// ringDevice is the Wintun adapter. It is amneziawg-go's NativeTun with ringGuard before every write, and it starts a new
-// session when the ring of packets from Windows is spoilt.
+// ringDevice is the Wintun adapter, in place of amneziawg-go's NativeTun. What it has over that one: twice the ring, ringGuard
+// before every write, the oldest packets dropped from a crowded ring, and a new session when a ring is spoilt. What it has
+// not: the short spin before a sleep when much is sent.
 type ringDevice struct {
 	adapter *wintun.Adapter
 	start   func() (ringSession, error)
-	guarded bool
+	guarded atomic.Bool
 	events  chan tun.Event
 	mtu     int
 	closed  chan struct{}
@@ -119,12 +120,12 @@ func newRingDevice(name string, guid *windows.GUID, mtu int) (*ringDevice, error
 	}
 	// Only 0.14 is known to need the guard and to have the ring as send expects it; the next release has the fix.
 	version, err := wintun.RunningVersion()
-	guarded := err == nil && version == 14
-	if !guarded {
+	d := &ringDevice{adapter: adapter, mtu: mtu, events: make(chan tun.Event, 1), closed: make(chan struct{}),
+		start: func() (ringSession, error) { return adapter.StartSession(ringCapacity) }}
+	d.guarded.Store(err == nil && version == 14)
+	if !d.guarded.Load() {
 		slog.Warn("netcfg: not Wintun 0.14, its ring is left without our guard", "version", fmt.Sprintf("%d.%d", version>>16, version&0xffff), "error", err)
 	}
-	d := &ringDevice{adapter: adapter, guarded: guarded, mtu: mtu, events: make(chan tun.Event, 1), closed: make(chan struct{}),
-		start: func() (ringSession, error) { return adapter.StartSession(ringCapacity) }}
 	if err := d.renew(); err != nil {
 		_ = adapter.Close()
 		return nil, err
@@ -200,7 +201,7 @@ func (d *ringDevice) receive() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.guarded && d.read == 0 && d.theirTail == nil {
+	if d.guarded.Load() && d.read == 0 && d.theirTail == nil {
 		// As in send: the first packet lies right after the ring's head, tail and flag and its own size.
 		if *(*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -16)) == 0 {
 			d.theirTail = (*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -12))
@@ -311,14 +312,14 @@ func (d *ringDevice) send(data []byte) error {
 		return fmt.Errorf("write to Wintun: %w", err)
 	}
 	copy(packet, data)
-	if d.guarded && d.head == nil {
+	if d.guarded.Load() && d.head == nil {
 		// The first packet of a session lies at the ring's beginning, right after its head, tail and flag and its own size.
 		head := (*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -16))
 		tail := (*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -12))
 		empty := atomic.LoadUint32(head) == 0 && atomic.LoadUint32(tail) == 0
 		d.session.SendPacket(packet)
 		if !empty || atomic.LoadUint32(tail) != size {
-			d.guarded = false
+			d.guarded.Store(false)
 			slog.Warn("netcfg: Wintun's ring is not where it is expected, it is left without our guard")
 			return nil
 		}
@@ -326,6 +327,8 @@ func (d *ringDevice) send(data []byte) error {
 	} else {
 		d.session.SendPacket(packet)
 	}
-	d.guard.sent(size)
+	if d.head != nil { // or nobody takes what is sent out of the guard again
+		d.guard.sent(size)
+	}
 	return nil
 }
