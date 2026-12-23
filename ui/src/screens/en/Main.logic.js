@@ -307,6 +307,7 @@ class Component extends DCLogic {
       isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'No proxies yet' : 'This subscription has no Telegram proxies', tgeS: blk === 'none' ? 'They appear here as soon as you add a subscription' : 'Your provider hasn’t added any yet', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s with trouble'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
+      updT: 'Last updated 3 minutes ago',
       seT: blk === 'none' ? 'No servers yet' : 'This subscription has no servers', seS: blk === 'none' ? 'They appear here as soon as you add a subscription' : 'Your provider may be updating it. Try again in a few minutes',
       svCls: blk === 'expired' ? 'dim' : '',
       refCls: ref ? 'busy' : '', refTxt: ref ? 'Updating…' : 'Update subscription',

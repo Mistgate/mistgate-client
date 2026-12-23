@@ -81,6 +81,8 @@ jobs:
       - run: node --experimental-strip-types tools/check-updater-gating.mjs
       - run: node --experimental-strip-types tools/check-links.mjs
       - run: node --experimental-strip-types tools/check-unblock.mjs
+      - run: node tools/check-home-lines.mjs
+      - run: node tools/check-inner-words.mjs
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
       - run: node tools/prepare-bundle.mjs

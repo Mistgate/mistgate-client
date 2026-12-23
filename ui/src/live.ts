@@ -741,6 +741,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       };
       v.addSub = () => this.addFromField();
       v.addFile = () => this.addFromFile();
+      v.updT = sub?.updated_unix ? w.synced(w.time(sub.updated_unix)) : ''; // under "No servers yet": when the list was last taken
       v.refCls = this.st().ref ? 'busy' : '';
       v.refreshSub = () => {
         if (!sub || this.st().ref) return;

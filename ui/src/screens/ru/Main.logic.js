@@ -125,9 +125,9 @@ class Component extends DCLogic {
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const phase = this.phase();
-    const sel = this.st().sel || this.props.sel || 'авто';
+    const sel = this.st().sel || this.props.sel || 'auto';
     const tab = this.st().tab || this.props.tab || 'vpn';
-    const prof = this.st().prof || this.props.prof || 'авто';
+    const prof = this.st().prof || this.props.prof || 'auto';
     const popOpen = this.st().pop !== undefined ? this.st().pop : this.props.pop === 'open';
     const NODES_ALL = [["de", "de", "Германия", ["h2", "h2w", "vt", "vx", "awg", "tt"], 39, ""], ["de2", "de", "Германия", ["h2", "h2w", "vt", "vx"], 44, ""], ["mass", "de", "Германия", ["h2"], 61, ""], ["be", "by", "Беларусь", ["h2", "vt", "vx"], 58, "RU"], ["nl", "nl", "Нидерланды", ["h2", "h2w", "vt", "vx", "awg", "tt"], 48, ""], ["ru", "ru", "Россия", ["h2", "vt", "vx", "tt"], 12, ""], ["ru2", "ru", "Россия", ["h2", "vt", "vx"], 15, ""], ["ro", "ro", "Румыния", ["h2", "h2w", "vt", "vx"], 63, ""], ["fi", "fi", "Финляндия", ["h2", "vt", "vx", "awg"], 41, ""], ["nl2", "nl", "Нидерланды", ["h2", "vt"], 51, ""], ["lv", "lv", "Латвия", ["h2", "vt", "vx"], 36, ""], ["pl", "pl", "Польша", ["h2", "vt", "vx"], 45, ""], ["ee", "ee", "Эстония", ["h2", "vt"], 38, ""], ["se", "se", "Швеция", ["h2", "vt", "vx", "awg"], 55, ""], ["fr", "fr", "Франция", ["h2", "h2w", "vt", "vx"], 62, ""], ["de3", "de", "Германия", ["vt", "vx"], 47, ""], ["fi2", "fi", "Финляндия", ["awg"], 43, ""], ["pl2", "pl", "Польша", ["vt"], 49, ""], ["nl3", "nl", "Нидерланды", ["h2", "awg"], 53, ""], ["se2", "se", "Швеция", ["vt", "vx"], 58, ""], ["fr2", "fr", "Франция", ["h2"], 66, ""], ["ro2", "ro", "Румыния", ["vt", "vx"], 70, ""], ["lv2", "lv", "Латвия", ["h2", "vt"], 40, ""], ["ee2", "ee", "Эстония", ["awg"], 42, ""]];
     const svN = this.st().svN !== undefined ? this.st().svN : (this.props.srv !== undefined ? Number(this.props.srv) : 8);
@@ -139,9 +139,9 @@ class Component extends DCLogic {
     const FAM = { h2: 'h2', h2w: 'h2', vt: 'vless', vx: 'vless', awg: 'awg', tt: 'tt' };
     const LABEL = { h2: 'HY2', h2w: 'HY2 · WARP', vt: 'VLESS · TCP', vx: 'VLESS · XHTTP', awg: 'AWG 3.1', tt: 'TT' };
     const FULL = { h2: 'Hysteria2 · UDP', h2w: 'Hysteria2 с выходом через WARP', vt: 'VLESS · TCP · REALITY', vx: 'VLESS · XHTTP', awg: 'AmneziaWG 3.1 · UDP', tt: 'TrustTunnel · TCP + UDP' };
-    const node = NODES.find((n) => n[0] === (sel === 'авто' ? 'de' : sel)) || NODES[0] || NODES_ALL[0];
-    const p = prof !== 'авто' && node[3].indexOf(prof) >= 0 ? prof : (node[3].indexOf('vt') >= 0 ? 'vt' : node[3][0]);
-    const isProfAuto = !(prof !== 'авто' && node[3].indexOf(prof) >= 0);
+    const node = NODES.find((n) => n[0] === (sel === 'auto' ? 'de' : sel)) || NODES[0] || NODES_ALL[0];
+    const p = prof !== 'auto' && node[3].indexOf(prof) >= 0 ? prof : (node[3].indexOf('vt') >= 0 ? 'vt' : node[3][0]);
+    const isProfAuto = !(prof !== 'auto' && node[3].indexOf(prof) >= 0);
     this.nodes = NODES;
     const pings = this.st().pings || {}, checking = this.st().checking || {}, flash = this.st().flash || {};
     const msOf = (n) => (pings[n[0]] != null ? pings[n[0]] : n[4]);
@@ -162,7 +162,7 @@ class Component extends DCLogic {
     const cs0 = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const wlK = this.st().wl !== undefined ? this.st().wl : (this.props.wl || 'none'), wlHas = wlK !== 'none' && NODES.length > 0 && siPre < 4, wlDown = wlK === 'down', wlSel = wlHas && !wlDown && sel === 'wl';
     const wlN = Number(this.st().wlN !== undefined ? this.st().wlN : (this.props.wln || 1)), WLL = [['nl', 'Нидерланды'], ['de', 'Германия'], ['fi', 'Финляндия'], ['lv', 'Латвия'], ['pl', 'Польша']].slice(0, wlN), wlC = WLL.find((x) => x[0] === this.st().wlCur) || WLL[0];
-    const pickSrv = (id) => { const to = id === 'авто' ? 'de' : id; if (phase === 'on' && !cs0 && to !== (wlSel ? 'wl' : node[0])) this.switchTo(id); else this.setState({ sel: id, pop: false }); };
+    const pickSrv = (id) => { const to = id === 'auto' ? 'de' : id; if (phase === 'on' && !cs0 && to !== (wlSel ? 'wl' : node[0])) this.switchTo(id); else this.setState({ sel: id, pop: false }); };
     const bnK0 = this.st().bn !== undefined ? this.st().bn : (this.props.banner || 'none');
     const NEWV = bnK0 === 'newver' ? { mass: 1, ru2: 1 } : {};
     const rows = NODES.map((n) => {
@@ -196,7 +196,7 @@ class Component extends DCLogic {
     });
     const cur = { cc: node[1], flag: FLAGS[node[1]], country: node[2], suf: NAMEOF[node[0]], title: node[2] + NAMEOF[node[0]], node: node[0], flagLabel: 'Флаг: ' + node[2], fam: FAM[p], label: LABEL[p],
       isH2: FAM[p] === 'h2', isVless: FAM[p] === 'vless', isAwg: FAM[p] === 'awg', isTt: FAM[p] === 'tt', ms: String(msOf(node)),
-      sub: '', srvSub: (sel === 'авто' ? 'Авто' : 'Выбран вами') + ' · ' + (node[5] ? 'через ' + node[5] : 'напрямую'), prSub: isProfAuto ? 'Авто' : 'Выбран вами' };
+      sub: '', srvSub: (sel === 'auto' ? 'Авто' : 'Выбран вами') + ' · ' + (node[5] ? 'через ' + node[5] : 'напрямую'), prSub: isProfAuto ? 'Авто' : 'Выбран вами' };
     if (wlSel) Object.assign(cur, { cc: wlC[0], flag: FLAGS[wlC[0]], country: wlC[1], suf: '', title: wlC[1], node: 'wl', flagLabel: wlC[1], fam: 'wl', label: 'Белые списки', isH2: false, isVless: false, isAwg: false, isTt: false, isWl: true, ms: '—', srvSub: 'запасной канал', prSub: 'через DNS' });
     const profs = node[3].map((k) => ({ fam: FAM[k], label: LABEL[k], full: FULL[k], isH2: FAM[k] === 'h2', isVless: FAM[k] === 'vless', isAwg: FAM[k] === 'awg', isTt: FAM[k] === 'tt',
       cls: !isProfAuto && k === p ? 'on' : '', on: !isProfAuto && k === p ? 'true' : 'false', pick: () => this.setState({ prof: k, pop: false }) }));
@@ -244,11 +244,11 @@ class Component extends DCLogic {
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
     const wlHintOn = wlHas && !wlDown && !this.st().wlHintOff && (cs === 'error' || (!!this.st().wlTry && ph === 'ing'));
     const wlBase = { cs: '', wlHintOff: false, wlTry: false, tab: 'vpn', si: si > 3 ? 0 : si, svN: svN || 8 };
-    devOpt('wl', 'none', !wlHas, () => this.setState(Object.assign({}, wlBase, { wl: 'none', sel: sel === 'wl' ? 'авто' : sel })));
-    devOpt('wl', 'yes', wlHas && !wlDown && !wlSel && !wlHintOn, () => { this.setState(Object.assign({}, wlBase, { wl: 'yes', sel: sel === 'wl' ? 'авто' : sel })); this.wlEnd(); });
+    devOpt('wl', 'none', !wlHas, () => this.setState(Object.assign({}, wlBase, { wl: 'none', sel: sel === 'wl' ? 'auto' : sel })));
+    devOpt('wl', 'yes', wlHas && !wlDown && !wlSel && !wlHintOn, () => { this.setState(Object.assign({}, wlBase, { wl: 'yes', sel: sel === 'wl' ? 'auto' : sel })); this.wlEnd(); });
     devOpt('wl', 'on', wlSel && !wlHintOn, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState(Object.assign({}, wlBase, { wl: 'yes', sel: 'wl', phase: 'on', sw: false })); this.wlEnd(); });
-    devOpt('wl', 'down', wlHas && wlDown, () => { this.setState(Object.assign({}, wlBase, { wl: 'down', sel: sel === 'wl' ? 'авто' : sel })); this.wlEnd(); });
-    devOpt('wl', 'hint', wlHintOn, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState(Object.assign({}, wlBase, { wl: 'yes', sel: sel === 'wl' ? 'авто' : sel, cs: 'error', wave: false })); });
+    devOpt('wl', 'down', wlHas && wlDown, () => { this.setState(Object.assign({}, wlBase, { wl: 'down', sel: sel === 'wl' ? 'auto' : sel })); this.wlEnd(); });
+    devOpt('wl', 'hint', wlHintOn, () => { clearTimeout(this.t1); clearTimeout(this.t2); this.setState(Object.assign({}, wlBase, { wl: 'yes', sel: sel === 'wl' ? 'auto' : sel, cs: 'error', wave: false })); });
     [1, 3, 5].forEach((v) => devOpt('wn', v, wlN === v, () => { this.setState(Object.assign({ wlN: v, wlCur: 'nl' }, wlHas ? {} : { wl: 'yes' })); }));
     [['no', true], ['yes', false]].forEach((v) => devOpt('udp', v[0], noUdp === v[1], () => { this.setState({ udp: v[0] }); if (wlHas) setTimeout(() => this.wlTip(), 80); }));
     const wlTrying = !!this.st().wlTry && ph === 'ing';
@@ -293,7 +293,7 @@ class Component extends DCLogic {
       stepTxt: this.isSw() ? 'Новый сервер: %s — трафик под защитой'.replace('%s', cur.country) : (wlSel ? 'Ищем рабочий DNS-сервер' : ['Проверяем сеть', 'Похоже, UDP блокируют — пробуем TCP', 'Подключаемся: %s'.replace('%s', cur.title), 'Защищаем туннель'][this.st().cstep || 0]),
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
-      sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'сейчас' : ''))),
+      sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
@@ -307,6 +307,7 @@ class Component extends DCLogic {
       isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'Прокси пока нет' : 'В этой подписке нет прокси для Telegram', tgeS: blk === 'none' ? 'Они появятся здесь, как только вы добавите подписку' : 'Провайдер их пока не добавил', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s с проблемами'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
+      updT: 'Обновлено 3 минуты назад',
       seT: blk === 'none' ? 'Серверов пока нет' : 'В этой подписке нет серверов', seS: blk === 'none' ? 'Они появятся здесь, как только вы добавите подписку' : 'Возможно, провайдер её обновляет. Повторите через несколько минут',
       svCls: blk === 'expired' ? 'dim' : '',
       refCls: ref ? 'busy' : '', refTxt: ref ? 'Обновляем…' : 'Обновить подписку',
@@ -319,11 +320,11 @@ class Component extends DCLogic {
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1).replace('.', ','), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1).replace('.', ','),
       cur: cur, notOn: phase !== 'on',
-      isAuto: sel === 'авто', autoCls: sel === 'авто' ? 'on' : '',
+      isAuto: sel === 'auto', autoCls: sel === 'auto' ? 'on' : '',
       isVpn: tab !== 'telegram', isTg: tab === 'telegram',
       vpnTabCls: tab !== 'telegram' ? 'on' : '', tgTabCls: tab === 'telegram' ? 'on' : '',
       tabVpn: () => this.setState({ tab: 'vpn' }), tabTg: () => this.setState({ tab: 'telegram' }),
-      pickAuto: () => pickSrv('авто'),
+      pickAuto: () => pickSrv('auto'),
       rcls: rcls, rOn: rOn, pickN: pickN, nowN: nowN,
       tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok ? 'hide' : '',
       tgOpen: () => { if (tgMissing) this.setState({ tgw: true, tgCopied: false }); else { this.setState({ tgok: true }); setTimeout(() => this.setState({ tgok: false }), 2200); } },
@@ -338,7 +339,7 @@ class Component extends DCLogic {
       sigCls: sigCls, msTxt: Object.assign({ cur: wlSel ? '—' : String(msOf(node)) }, msTxt), ping: ping, pingAll: () => this.pingAll(), allBusy: anyBusy ? 'busy' : '',
       profAuto: isProfAuto, poAutoCls: isProfAuto ? 'on' : '', profs: profs,
       popOpen: !!popOpen && !wlSel, togglePop: () => { if (!wlSel) this.setState({ pop: !popOpen }); },
-      pickProfAuto: () => this.setState({ prof: 'авто', pop: false })
+      pickProfAuto: () => this.setState({ prof: 'auto', pop: false })
     };
   }
 }
