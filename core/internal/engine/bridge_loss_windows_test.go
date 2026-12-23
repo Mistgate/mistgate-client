@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"math/rand/v2"
 	"net"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -30,9 +33,19 @@ func (p *pausingTun) Write(bufs [][]byte, offset int) (int, error) {
 	return p.appTun.Write(bufs, offset)
 }
 
-// Fast downloads over an adapter that pauses must all arrive, and without most of their packets going out again: a packet
-// sent too many times ends its connection. How often one breaks is luck, how much is sent again is not.
+// lossStream is the bytes of one download: no two are alike, and no part of one is like another part.
+func lossStream(number byte, size int) []byte {
+	stream := make([]byte, size)
+	_, _ = rand.NewChaCha8([32]byte{number}).Read(stream)
+	return stream
+}
+
+// Fast downloads over an adapter that pauses must all arrive as they were sent, and without most of their packets going out
+// again: a packet sent too many times ends its connection. How often one breaks is luck, how much is sent again is not.
 func TestFastDownloadsSurviveAnAdaptersPauses(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 4 {
+		t.Skip("fewer than 4 processors do not send fast enough: the test would pass without the setting too")
+	}
 	const flows, size = 4, 64 << 20
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -47,7 +60,10 @@ func TestFastDownloadsSurviveAnAdaptersPauses(t *testing.T) {
 			}
 			go func() {
 				defer conn.Close()
-				_, _ = conn.Write(make([]byte, size))
+				var number [1]byte
+				if _, err := io.ReadFull(conn, number[:]); err == nil {
+					_, _ = conn.Write(lossStream(number[0], size))
+				}
 			}()
 		}
 	}()
@@ -67,8 +83,16 @@ func TestFastDownloadsSurviveAnAdaptersPauses(t *testing.T) {
 			}
 			defer conn.Close()
 			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Minute))
-			if n, err := io.Copy(io.Discard, conn); err != nil || n != size {
-				t.Errorf("download %d ended after %d of %d bytes: %v", i, n, size, err)
+			if _, err := conn.Write([]byte{i}); err != nil {
+				t.Errorf("download %d: %v", i, err)
+				return
+			}
+			got, err := io.ReadAll(conn)
+			if err != nil || len(got) != size {
+				t.Errorf("download %d ended after %d of %d bytes: %v", i, len(got), size, err)
+			}
+			if !bytes.HasPrefix(lossStream(i, size), got) {
+				t.Errorf("download %d brought other bytes than were sent", i)
 			}
 		})
 	}
