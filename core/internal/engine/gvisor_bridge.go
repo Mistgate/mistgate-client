@@ -96,7 +96,8 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 	}
 	// RACK, gVisor's default way to find lost packets, takes most of what is on its way over this link for lost and sends it
 	// again and again; a segment sent 16 times then ends a live connection when the adapter pauses for a moment. Without RACK
-	// SACK, on by default, finds the losses. See google/gvisor#16670 and tailscale/tailscale#21946.
+	// SACK, on by default, finds the losses; only the last packet of an answer, when lost, waits for the timer, 200 ms and
+	// more. See google/gvisor#16670 and tailscale/tailscale#21946.
 	recovery := tcpip.TCPRecovery(0)
 	if err := st.SetTransportProtocolOption(tcp.ProtocolNumber, &recovery); err != nil {
 		fail()
