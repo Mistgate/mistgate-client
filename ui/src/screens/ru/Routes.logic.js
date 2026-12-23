@@ -140,7 +140,7 @@ class Component extends DCLogic {
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'Только выбранное' : 'Умный режим',
-      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, rdDiag: '', rdSet: 'hide',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),

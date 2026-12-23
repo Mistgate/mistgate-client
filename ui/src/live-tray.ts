@@ -6,7 +6,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import GLYPHS from './design/tray-icons.json';
 import { words } from './live-i18n';
-import { nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
+import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 
@@ -159,7 +159,9 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     paintRoute() {
       const line = document.querySelector<HTMLElement>('.fy-hint'), r = this.route;
       const text = line && [...line.childNodes].find((n) => n.nodeType === 3 && n.textContent!.trim());
-      if (!line || !text || !r) return;
+      if (!line || !text) return;
+      line.style.visibility = r ? '' : 'hidden'; // its place is kept, the design's sample mode is not shown
+      if (!r) return;
       line.dataset.smart ??= text.textContent ?? '';
       const head = line.dataset.smart.split(':')[0]; // "Routes"
       const mode = routeWords(r, line.dataset.smart), say = mode.startsWith(head) ? mode : head + ': ' + mode.toLowerCase();
@@ -182,16 +184,17 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const wlC = (wlUsed && wls.find((x) => x.id === s!.server_id)) || wls.find((x) => x.id === picked) || wls.find((x) => x.id === pref.get('wl')) || wls[0];
       const real = this.state;
       let v: any;
-      this.state = { ...real, wl: wls.length ? 'yes' : 'none', ...(wlSel ? { sel: 'wl' } : {}) };
+      // before the first status the design's own default is "connected"
+      this.state = { ...real, ts: real?.ts ?? 'off', wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
       const sample: string = v.rows?.[1]?.n ?? ''; // the design's sample server inside its own texts
-      const target = s && s.state === 'connected' ? s.server : (servers.find((n) => n.id === sel) ?? servers[0])?.name ?? '';
-      const name = flagOf(target).text;
+      const goal = goalOf(s, servers, sel);
+      const name = s?.state === 'connected' ? flagOf(s.server).text : goal?.purpose === 'whitelist' ? wlName(goal) : flagOf(goal?.name ?? '').text;
 
       v.isFly = true; v.isMenu = v.isTip = v.isToast = false;
-      v.subName = sub?.name ?? v.subName;
+      v.subName = sub?.name ?? '';
       v.subMeta = sub ? words().servers(servers.length) : '';
       v.H = { ...v.H };
       if (state === 'on' && s) {

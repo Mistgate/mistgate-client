@@ -215,8 +215,7 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Переподключаемся…", "Сеть сменилась — трафик под защитой", ""], "offline": ["Нет интернета", "Подключимся, как только он вернётся", ""], "error": ["Ни один сервер не отвечает", "Проверено 12 путей на 8 серверах из вашей сети", "warn"], "ks": ["Интернет заблокирован", "VPN выключен, поэтому с этого ПК ничего не уходит", ""], "svc": ["Служба не отвечает", "Для подключения Mistgate нужна фоновая служба", "warn"], "rf": ["Обновляем подписку…", "Серверы не ответили", ""], "rfnew": ["Новые настройки", "Подключаемся по ним заново", ""], "rfsame": ["Настройки те же", "Проблема на стороне сети", "warn"], "wlerr": ["Канал не поднялся", "Ни один DNS-сервер не отвечает", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = 'ПК проснулся — трафик под защитой';
+    const CSX = {"rec": ["Переподключаемся…", "", ""], "offline": ["Нет интернета", "Подключимся, как только он вернётся", ""], "error": ["Ни один сервер не отвечает", "Проверено 12 путей на 8 серверах из вашей сети", "warn"], "ks": ["Интернет заблокирован", "VPN выключен, поэтому с этого ПК ничего не уходит", ""], "svc": ["Служба не отвечает", "Для подключения Mistgate нужна фоновая служба", "warn"], "rf": ["Обновляем подписку…", "Серверы не ответили", ""], "rfnew": ["Новые настройки", "Подключаемся по ним заново", ""], "rfsame": ["Настройки те же", "Проблема на стороне сети", "warn"], "wlerr": ["Канал не поднялся", "Ни один DNS-сервер не отвечает", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
     this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
@@ -291,6 +290,7 @@ class Component extends DCLogic {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Смена сервера' : 'Подключение',
       stepTxt: this.isSw() ? 'Новый сервер: %s — трафик под защитой'.replace('%s', cur.country) : (wlSel ? 'Ищем рабочий DNS-сервер' : ['Проверяем сеть', 'Похоже, UDP блокируют — пробуем TCP', 'Подключаемся: %s'.replace('%s', cur.title), 'Защищаем туннель'][this.st().cstep || 0]),
+      connT: 'Подключаемся…',
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),

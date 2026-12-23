@@ -106,7 +106,7 @@
       <section class="lcard dg-r" aria-label="Sonuçlar">
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>Sonuçlar</button>
-          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Günlük<span class="k">3 yeni</span></button>
+          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Günlük</button>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
@@ -179,8 +179,8 @@
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="Günlükte ara" aria-label="Günlükte ara"></label>
             <div class="lgf" role="tablist" aria-label="Level">
               <button class="{{lfCls.all}}" onClick="{{lfPick.all}}">Tümü</button>
-              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Uyarılar<span class="k">3</span></button>
-              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Hatalar<span class="k">1</span></button>
+              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Uyarılar<sc-if value="{{lfN.warn}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.warn}}</span></sc-if></button>
+              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Hatalar<sc-if value="{{lfN.error}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.error}}</span></sc-if></button>
             </div>
           </div>
           <div class="lg">
@@ -191,7 +191,7 @@
           </div>
           <div class="lgfoot">
             <button class="lvb {{liveCls}}" onClick="{{toggleLive}}"><i aria-hidden="true"></i>{{liveTxt}}</button>
-            <span class="lgn">{{logN}} kayıt · son 24 saat</span>
+            <span class="lgn">{{logN}} kayıt</span>
             <button class="lsb sm"><span class="gl g-copy" aria-hidden="true"></span><span>Kopyala</span></button>
             <button class="lsb sm"><span class="gl g-download" aria-hidden="true"></span><span>Kaydet</span></button>
             <button class="lsb sm ghost">Temizle</button>
@@ -341,7 +341,8 @@ class Component extends DCLogic {
     const LOG = [["14:02:11", "info", "guard", "Germany \u00b7 VLESS \u00b7 TCP is healthy, rtt 38 ms"], ["14:02:09", "info", "guard", "Netherlands \u2192 VLESS \u00b7 TCP (udp_blocked)"], ["14:02:08", "warn", "guard", "Netherlands \u00b7 Hysteria2: no QUIC answer, 3 tries"], ["14:01:58", "info", "detect", "tspuprobe: hop 6 cuts the test address, control ok"], ["14:01:41", "info", "detect", "dns: system and DoH answers match (3/3)"], ["14:01:33", "error", "path", "Romania: download stalled at 64 KiB, idle 6 s"], ["14:01:20", "info", "net", "interface: Wi-Fi \u2192 Mobile hotspot, metered"], ["14:01:19", "info", "core", "network changed, rechecking paths"], ["14:00:02", "info", "sub", "subscription synced, 8 servers, no changes"], ["13:58:52", "info", "guard", "Germany: rtt back to 41 ms"], ["13:58:47", "warn", "guard", "Germany: rtt jump 38 \u2192 210 ms, watching"], ["13:55:10", "info", "core", "connected \u00b7 Germany \u00b7 VLESS \u00b7 TCP"], ["13:55:08", "info", "core", "route found in 1.9 s (3 candidates)"], ["13:55:06", "info", "core", "connect requested by user"]];
     const lf = s0.lf || 'all';
     const LV = { info: 'INFO', warn: 'WARN', error: 'ERR' };
-    const logRows = LOG.filter((r) => lf === 'all' || (lf === 'warn' ? r[1] !== 'info' : r[1] === 'error')).map((r) => ({ t: r[0], lv: r[1], lvT: LV[r[1]], src: r[2], msg: r[3] }));
+    const inLog = (f) => LOG.filter((r) => f === 'all' || (f === 'warn' ? r[1] !== 'info' : r[1] === 'error'));
+    const logRows = inLog(lf).map((r) => ({ t: r[0], lv: r[1], lvT: LV[r[1]], src: r[2], msg: r[3] }));
     const PARTS = [["cpu", "Sistem", "Uygulama, hizmet ve Windows sürümleri, ayarlar"], ["clock", "Zaman çizelgesi", "Son 24 saatin bağlantı durumları ve rota değişiklikleri"], ["activity", "Yollar", "Her rota için gecikme, kayıp ve hatalar"], ["shield-search", "Denetimler", "Son tanılama sonuçları"], ["network", "Ağ", "Arayüzler, rotalar, DNS, güvenlik duvarı durumu"], ["journal-page", "Hizmet günlüğü", "Son 24 saat, gizli bilgiler çıkarıldı"]];
     const poff = s0.poff || {};
     const parts = PARTS.map((p, i) => ({ g: p[0], name: p[1], sub: p[2], cls: poff[i] ? '' : 'on', on: poff[i] ? 'false' : 'true', flip: () => this.setState({ poff: Object.assign({}, poff, { [i]: !poff[i] }) }) }));
@@ -375,7 +376,7 @@ class Component extends DCLogic {
       steps: steps, runPct: [10, 32, 54, 74, 90][step] + '%', runTime: 'Yaklaşık ' + ['2½ dk', '1 dk 50 sn', '1 dk 10 sn', '40 sn', '15 sn'][step] + ' kaldı · bağlantınız sürüyor',
       start: () => this.start(), cancel: () => { clearTimeout(this.tk); this.setState({ ck: 'idle' }); },
       isRes: tab === 'res', isLog: tab === 'log', tCls: tCls, tOn: tOn, tPick: tPick,
-      logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length,
+      logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length, lfN: { warn: inLog('warn').length, error: inLog('error').length },
       liveCls: s0.paused ? 'off' : '', liveTxt: s0.paused ? 'Duraklatıldı' : 'Canlı', toggleLive: () => this.setState({ paused: !s0.paused }),
       anonCls: anon ? 'on' : '', anonOn: anon ? 'true' : 'false', toggleAnon: () => { if (anonK !== 'old') this.setState({ anonK: anon ? 'off' : 'fresh' }); }, anonBox: anonK === 'old' ? 'dis' : '', anonMore: anon,
       repShown: rep === 'open' || rep === 'off' || rep === 'sent', repForm: rep === 'open' || rep === 'off', repSent: rep === 'sent',

@@ -92,7 +92,7 @@
       <section class="lcard dg-r" aria-label="结果">
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>结果</button>
-          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>日志<span class="k">3 条新记录</span></button>
+          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>日志</button>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
@@ -165,8 +165,8 @@
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="搜索日志" aria-label="搜索日志"></label>
             <div class="lgf" role="tablist" aria-label="Level">
               <button class="{{lfCls.all}}" onClick="{{lfPick.all}}">全部</button>
-              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>警告<span class="k">3</span></button>
-              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>错误<span class="k">1</span></button>
+              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>警告<sc-if value="{{lfN.warn}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.warn}}</span></sc-if></button>
+              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>错误<sc-if value="{{lfN.error}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.error}}</span></sc-if></button>
             </div>
           </div>
           <div class="lg">
@@ -177,7 +177,7 @@
           </div>
           <div class="lgfoot">
             <button class="lvb {{liveCls}}" onClick="{{toggleLive}}"><i aria-hidden="true"></i>{{liveTxt}}</button>
-            <span class="lgn">{{logN}} 条记录 · 最近 24 小时</span>
+            <span class="lgn">{{logN}} 条记录</span>
             <button class="lsb sm"><span class="gl g-copy" aria-hidden="true"></span><span>复制</span></button>
             <button class="lsb sm"><span class="gl g-download" aria-hidden="true"></span><span>保存</span></button>
             <button class="lsb sm ghost">清空</button>

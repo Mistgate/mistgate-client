@@ -75,7 +75,7 @@
           <sc-if value="{{hasCs}}" hint-placeholder-val="{{false}}">
             <p class="ttl rise {{csTone}}" role="status">{{csT}}</p>
             <span class="comet rise d1 {{csComet}}" aria-hidden="true"></span>
-            <p class="sub-t rise d1">{{csS}}</p>
+            <sc-if value="{{csS}}" hint-placeholder-val="{{true}}"><p class="sub-t rise d1">{{csS}}</p></sc-if>
           </sc-if>
           <sc-if value="{{offOk}}" hint-placeholder-val="{{false}}">
             <p class="ttl rise" role="status">VPN kapalı</p>
@@ -271,7 +271,7 @@
           <kbd>Ctrl K</kbd>
         </label>
         <button class="icb ping {{allBusy}}" aria-label="Test speed of all servers" title="Test ping of all servers" onClick="{{pingAll}}"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 18.5a9.2 9.2 0 1 1 16.8 0"/><path d="M12 6.2v1.6M5.9 9.3l1.1 1M18.1 9.3l-1.1 1"/><path class="ndl" d="M12 14.2 16.3 9.6"/><circle cx="12" cy="14.2" r="1.6"/></svg></button>
-        <button class="icb sync {{refCls}}" aria-label="Aboneliği güncelle" title="Update subscription · last update 3 min ago" onClick="{{refreshSub}}"><svg class="i s16 rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg></button>
+        <button class="icb sync {{refCls}}" aria-label="Aboneliği güncelle" title="{{updT}}" onClick="{{refreshSub}}"><svg class="i s16 rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg></button>
       </div>
 
       <div class="list" aria-label="Sunucular">
@@ -651,8 +651,7 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Yeniden bağlanıyor…", "Ağ değişti — trafik güvenle bekletiliyor", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Ağınızdan 8 sunucuda 12 yol denendi", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "rf": ["Abonelik yenileniyor…", "Sunucular yanıt vermedi", ""], "rfnew": ["Yeni ayarlar", "Bunlarla yeniden bağlanıyoruz", ""], "rfsame": ["Ayarlar aynı", "Sorun ağ tarafında", "warn"], "wlerr": ["Kanal kurulamadı", "Hiçbir DNS sunucusu yanıt vermiyor", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = 'Bilgisayar uyandı — trafik güvenle bekletiliyor';
+    const CSX = {"rec": ["Yeniden bağlanıyor…", "", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Ağınızdan 8 sunucuda 12 yol denendi", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "rf": ["Abonelik yenileniyor…", "Sunucular yanıt vermedi", ""], "rfnew": ["Yeni ayarlar", "Bunlarla yeniden bağlanıyoruz", ""], "rfsame": ["Ayarlar aynı", "Sorun ağ tarafında", "warn"], "wlerr": ["Kanal kurulamadı", "Hiçbir DNS sunucusu yanıt vermiyor", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
     this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
@@ -727,6 +726,7 @@ class Component extends DCLogic {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Sunucu değiştiriliyor' : 'Bağlanıyor',
       stepTxt: this.isSw() ? 'Yeni sunucu: %s — trafiğiniz güvenle bekletiliyor'.replace('%s', cur.country) : (wlSel ? 'Çalışan bir DNS sunucusu aranıyor' : ['Ağınız denetleniyor', 'UDP engelli görünüyor — TCP deneniyor', 'Ulaşılıyor: %s'.replace('%s', cur.title), 'Tünel güvene alınıyor'][this.st().cstep || 0]),
+      connT: 'Bağlanıyor…',
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),

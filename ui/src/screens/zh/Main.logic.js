@@ -215,8 +215,7 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["正在重新连接…", "网络已变更 — 流量已安全暂停", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "已从您的网络在 8 台服务器上尝试 12 种方式", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = '电脑已唤醒 — 流量已安全暂停';
+    const CSX = {"rec": ["正在重新连接…", "", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "已从您的网络在 8 台服务器上尝试 12 种方式", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
     this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
@@ -291,6 +290,7 @@ class Component extends DCLogic {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? '正在切换服务器' : '正在连接',
       stepTxt: this.isSw() ? '切换到 %s — 流量已安全暂停'.replace('%s', cur.country) : (wlSel ? '正在寻找可用的 DNS 服务器' : ['正在检查网络', 'UDP 似乎被封锁 — 正在尝试 TCP', '正在连接 %s'.replace('%s', cur.title), '正在加固隧道'][this.st().cstep || 0]),
+      connT: '正在连接…',
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),

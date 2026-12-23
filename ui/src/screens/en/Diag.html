@@ -92,7 +92,7 @@
       <section class="lcard dg-r" aria-label="Results">
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>Results</button>
-          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log<span class="k">3 new</span></button>
+          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log</button>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
@@ -165,8 +165,8 @@
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="Search the log" aria-label="Search the log"></label>
             <div class="lgf" role="tablist" aria-label="Level">
               <button class="{{lfCls.all}}" onClick="{{lfPick.all}}">All</button>
-              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Warnings<span class="k">3</span></button>
-              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Errors<span class="k">1</span></button>
+              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Warnings<sc-if value="{{lfN.warn}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.warn}}</span></sc-if></button>
+              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Errors<sc-if value="{{lfN.error}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.error}}</span></sc-if></button>
             </div>
           </div>
           <div class="lg">
@@ -177,7 +177,7 @@
           </div>
           <div class="lgfoot">
             <button class="lvb {{liveCls}}" onClick="{{toggleLive}}"><i aria-hidden="true"></i>{{liveTxt}}</button>
-            <span class="lgn">{{logN}} entries · last 24 hours</span>
+            <span class="lgn">{{logN}} entries</span>
             <button class="lsb sm"><span class="gl g-copy" aria-hidden="true"></span><span>Copy</span></button>
             <button class="lsb sm"><span class="gl g-download" aria-hidden="true"></span><span>Save</span></button>
             <button class="lsb sm ghost">Clear</button>

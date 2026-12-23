@@ -7,12 +7,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { version } from '../package.json';
-import type { Sub } from './live';
+import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
 import { ABOUT, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
-type Status = { state: string; server: string; server_id?: string; protocol?: string; route?: string };
+type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
 type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
@@ -102,6 +102,9 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     server = '';
     proto = '';
     serverId = ''; // the server in use: names repeat, ids do not
+    last: Status | null = null;
+    subs: Sub[] = [];
+    sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
       super.componentDidMount?.();
       this.off = [
@@ -119,6 +122,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     mounted() {}
     status(s: Status) {
       if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
+      this.last = s;
       this.server = s.state === 'connected' ? s.server : '';
       this.proto = s.state === 'connected' ? s.protocol ?? '' : '';
       this.serverId = s.state === 'connected' ? s.server_id ?? '' : '';
@@ -126,6 +130,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     }
     renderVals() {
       const v = super.renderVals();
+      if (v.rdDiag === '') v.rdDiag = diagDot(this.sub(), this.last); // Diagnostics itself has none
       if (v.tbs) {
         const off = (this.state?.vp ?? 'on') === 'off';
         Object.assign(v.tbs, {
@@ -233,7 +238,6 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         }
       }
     };
-    sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     // The Subscription section: the subscription shown on Home, with the service's numbers.
     subVals(v: any, u: Sub) {
       const w = words(), now = Date.now() / 1000, DAY = 86400;

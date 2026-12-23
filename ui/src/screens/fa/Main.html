@@ -61,7 +61,7 @@
           <sc-if value="{{hasCs}}" hint-placeholder-val="{{false}}">
             <p class="ttl rise {{csTone}}" role="status">{{csT}}</p>
             <span class="comet rise d1 {{csComet}}" aria-hidden="true"></span>
-            <p class="sub-t rise d1">{{csS}}</p>
+            <sc-if value="{{csS}}" hint-placeholder-val="{{true}}"><p class="sub-t rise d1">{{csS}}</p></sc-if>
           </sc-if>
           <sc-if value="{{offOk}}" hint-placeholder-val="{{false}}">
             <p class="ttl rise" role="status">‏VPN خاموش است</p>
@@ -257,7 +257,7 @@
           <kbd>Ctrl K</kbd>
         </label>
         <button class="icb ping {{allBusy}}" aria-label="Test speed of all servers" title="Test ping of all servers" onClick="{{pingAll}}"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 18.5a9.2 9.2 0 1 1 16.8 0"/><path d="M12 6.2v1.6M5.9 9.3l1.1 1M18.1 9.3l-1.1 1"/><path class="ndl" d="M12 14.2 16.3 9.6"/><circle cx="12" cy="14.2" r="1.6"/></svg></button>
-        <button class="icb sync {{refCls}}" aria-label="به‌روزرسانی اشتراک" title="Update subscription · last update 3 min ago" onClick="{{refreshSub}}"><svg class="i s16 rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg></button>
+        <button class="icb sync {{refCls}}" aria-label="به‌روزرسانی اشتراک" title="{{updT}}" onClick="{{refreshSub}}"><svg class="i s16 rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg></button>
       </div>
 
       <div class="list" aria-label="سرورها">
