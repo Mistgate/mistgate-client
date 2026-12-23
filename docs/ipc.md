@@ -173,20 +173,23 @@ After `auth_rejected` the path and its key may be the same as before, so the cha
 refresh that went through after the last attempt, at least 10 minutes after it. The service asks for such a refresh once,
 10.5 minutes after the refusal that ended the session (at most once an hour while the subscription stays as it was; a connection, a disconnect or a new attempt
 calls it off, and a request without an answer changes nothing). A return that fails for another reason is
-tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect.
+tried again by the same rule. A `blocked` session comes back with the network held through every attempt, as a reconnect
+(from `no_subscription` as a new connect: `connecting` first).
 A return that ends while the network is closed (a setting changed meanwhile, or `always`) ends in `blocked` with its code,
-not in `error`, so that the window has its "Unblock": it opens the network at once, but under `always`, where the first
-press leaves the session (`blocked`, `kill_switch`) and the second opens the network. `always` turned down opens the network that it held after `no_subscription`.
-`renewed_unix` in the status says when such a connection came up; it is absent after any other connect. Under the kill
-switch `always` the status may be `blocked`, `kill_switch` by then: the VPN comes back from it too, and when that hold is
-lifted first the status is the old `error` again, not `off`. At start, when `autoconnect`, `restore` or the kill switch
+not in `error`, so that the window has its "Unblock internet". One press opens the network: the window calls `disconnect`
+and, where `always` still holds the network after it (`blocked`, `kill_switch`), sets `kill_switch` to `while`. Where `always`
+alone holds it already (`blocked` with `kill_switch` or `no_subscription`) the window only does the second, which keeps the
+return after a renewal.
+`renewed_unix` in the status says when such a connection came up; it is absent after any other connect. A kill
+switch turned to `always` after the session makes the status `blocked`, `kill_switch`: the VPN comes back from it too, and
+when that hold is lifted first the status is the old `error` again, not `off`. At start, when `autoconnect`, `restore` or the kill switch
 would have brought the VPN back and the subscription has no path now, the service begins the connect all the same: it ends in
-`no_subscription` at once and waits for the renewal.
+`no_subscription` at once (`blocked` in `always`) and waits for the renewal.
 
 Known limits: a session that ended in `auth_rejected` is not remembered over a restart while the subscription still has its
 paths; a server chosen by hand from a plain link counts as gone when its key changes; a subscription removed and added again
-is another one; with a clock that runs ahead a plan looks ended early; "Unblock" ends a `blocked`, `auth_rejected` session
-(`disconnect`), but under `kill_switch` it only lifts the hold.
+is another one; with a clock that runs ahead a plan looks ended early; "Unblock internet" ends a `blocked`, `auth_rejected`
+session (`disconnect`), so a renewal does not bring that one back.
 
 Auto also watches the connection it made (only with the memory above, and not on a server the person named or on the
 path marked `purpose: whitelist`, except for the return from it, below). Nothing here changes what Auto does when there
@@ -290,20 +293,21 @@ Whether it was held is the attempt's own: a kill switch changed to `while` durin
 `mtu` or the route mode holds the network for the attempt that follows, with `off` and in a first `connect` too. Where the
 firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
 opens a `blocked` network: turning it off does (during an attempt that holds the network it opens it at once, and the
-attempt starts again without the hold; but a reconnect that a change of `dns`, `mtu`, the route mode or the path began stays
-held until it connects or `disconnect` is called), and after a change of `dns` or `mtu` with `off` already set whatever is
+attempt starts again without the hold; but an attempt that a change of `dns`, `mtu`, the route mode or the path began stays
+held until it connects, ends the session or `disconnect` is called), and after a change of `dns` or `mtu` with `off` already set whatever is
 written next (the status goes to `error` with the same code). `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
-and the engine is stopped; in `always` the network stays closed, as after a `disconnect`. Calling
-`connect` in `reconnecting` or a failure-blocked state retries immediately, with the network as closed as it was, and again until it
+and the engine is stopped. In `always` the network stays closed, as after a `disconnect`, and the status is `blocked` with
+the code; `always` turned down opens it (`error`, the same code). Calling
+`connect` in `reconnecting`, or in `blocked` with another code than `kill_switch` and `no_subscription`, retries immediately, with the network as closed as it was, and again until it
 connects, `disconnect` is called or an attempt ends the session: `auth_rejected` (in `always` at once, otherwise when the
 refusals have lasted ten minutes; after that every `connect` gets one attempt, until one succeeds), `unsupported_os`, and `no_subscription`, which
-opens the network as above. From `blocked` with `kill_switch`, it
-starts a normal connect with the network held. Calling `disconnect` stops retries; in `always` it leaves the network
+ends as above. From `blocked` with `kill_switch` or `no_subscription` it
+starts a normal connect with the network held, and the subscription is refreshed first. Calling `disconnect` stops retries; in `always` it leaves the network
 held and reports `blocked` with `kill_switch`, otherwise it opens the network. A first
 user-initiated `connect` failure ends in `error` with the network open (but for the changes named above). In `always` the network is held already, so a
 failed first `connect` goes the way of a dropped session: `reconnecting` with the attempt's error code and the usual
-retries (and a network change starts an attempt at once); only `auth_rejected` and `unsupported_os` end in `blocked`.
+retries (and a network change starts an attempt at once); only `auth_rejected`, `unsupported_os` and `no_subscription` end in `blocked`.
 
 While the server in use (connecting or connected) is one marked `purpose: whitelist`, the status carries
 `purpose: "whitelist"`, and `whitelist_by_rule: true` when `whitelist_auto` chose it. `whitelist_hint: true` says "the
@@ -404,7 +408,7 @@ to write them.
 |---|---|---|---|---|
 | `off` | DNS rules only | network open; retries are unheld (`reconnecting`; `error` for `auth_rejected`, `unsupported_os`) | open | open |
 | `while` | full rules | held | open | open |
-| `always` | full rules | held; failed attempt is retried (`reconnecting`; `blocked` for `auth_rejected`, `unsupported_os`) | held; `reconnecting` with the failure code while retrying, `blocked` with `kill_switch` after `disconnect` | held at once |
+| `always` | full rules | held; failed attempt is retried (`reconnecting`; `blocked` for `auth_rejected`, `unsupported_os`, `no_subscription`) | held; `reconnecting` with the failure code while retrying, `blocked` with `kill_switch` after `disconnect` | held at once |
 
 `off` still denies DNS outside the tunnel's resolvers while connected. `lan: false` removes the local network permits
 from full rules, including while held. `always` uses the dynamic WFP session, so its rules start when the service
@@ -852,7 +856,7 @@ in `enrol` is per origin of the link once the origin has been enrolled; other or
 
 When a sync changes the path of the tunnel in use (anything of the path but its name), or takes it away, the tunnel is
 rebuilt as it is for a change of route mode: `reconnecting`, the network held, `auto` choosing a path again. A named
-server that is gone ends in `error` with `no_subscription`, as a `connect` to it would. A sync that changes nothing of
+server that is gone ends in `error` (in `always`, `blocked`) with `no_subscription`, as a `connect` to it would. A sync that changes nothing of
 the path (its data, the usage numbers, a new name) leaves the tunnel alone.
 
 A managed subscription reports its state in `error`; `subs.refresh` also returns it as the RPC error, except
@@ -1239,8 +1243,8 @@ the network is open); the "service start" column of the kill switch table is for
 reconnect is the one of a tunnel that died: the status is `reconnecting` (never `connecting`), the retries and
 `on_server_down` are the usual ones, and `disconnect`
 ends it and opens the network (`always` keeps it held and reports `blocked` with `kill_switch`). A failed attempt ends
-as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected` and
-`unsupported_os` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not
+as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected`,
+`unsupported_os` and `no_subscription` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not
 resume (and clears `last_up`): there is nothing to connect to, and holding the network would be for nothing. With the kill switch `off` nothing is held and
 `autoconnect` and `restore` decide as above. `last_up` is the service's own: set when a session becomes `connected`, cleared by `disconnect` and
 when a session ends in `error` (the network is open then), kept through `blocked`, a service stop and a crash. So a

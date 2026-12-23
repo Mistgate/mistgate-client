@@ -8,6 +8,7 @@ import type { DCLogic } from './dc';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { connectVPN, pref } from './live-settings';
+import { unblock } from './unblock';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
@@ -636,9 +637,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.up = mbps(this.traffic.tx_bps);
         v.msTxt.cur = v.cur.ms = this.traffic.rtt_ms ? String(this.traffic.rtt_ms) : '—'; // 0: not measured yet
       } else if (on) v.down = v.up = '0.0';
-      // "Unblock": open the network, stay off. Held by the "always" kill switch, that means stepping it down:
-      // the service opens the network and reports off.
-      v.csUnblock = () => (s?.error === 'kill_switch' ? void rpc('settings.set', { kill_switch: 'while' }).catch(() => {}) : this.ask('disconnect'));
+      v.csUnblock = () => void unblock(s).catch(() => this.ask('status')); // refused: show what is true
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {
         const o = words().otherVpn(s.other_vpn);

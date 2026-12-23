@@ -8,6 +8,7 @@ import GLYPHS from './design/tray-icons.json';
 import { words } from './live-i18n';
 import { nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { connectVPN, pref } from './live-settings';
+import { unblock } from './unblock';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -201,8 +202,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = ''; // the design counts tried servers; the service does not report that yet
       v.toggle = () => (state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
-      // held by the "always" kill switch, unblocking means stepping it down (as on Home)
-      v.unblock = () => void (s?.error === 'kill_switch' ? rpc('settings.set', { kill_switch: 'while' }) : rpc('disconnect')).catch(() => {});
+      v.unblock = () => void unblock(s).catch(() => {});
       const auto = v.rows?.[0];
       v.rows = [
         ...(auto ? [{ ...auto, ms: '—', c: sel === 'auto' && !wlSel ? 'on' : '', on: sel === 'auto' && !wlSel ? 'true' : 'false', nowC: 'hide', go: () => this.pick('auto') }] : []),

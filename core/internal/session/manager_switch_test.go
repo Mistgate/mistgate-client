@@ -3,7 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -405,5 +408,155 @@ func TestConnectAfterTheServersWereGone(t *testing.T) {
 				t.Fatalf("the next connect: %s %s with the network closed = %v", status.State, status.Error, fake.closed.Load())
 			}
 		})
+	}
+}
+
+// Nothing to connect to: the status says whether the network is closed, however the session came to it.
+func TestNoServersSaysWhetherTheNetworkIsClosed(t *testing.T) {
+	for _, c := range []struct {
+		killSwitch string
+		console    bool
+		want       string
+	}{{"always", false, "blocked"}, {"always", true, "error"}, {"while", false, "error"}, {"off", false, "error"}} {
+		for _, way := range []string{"while connected", "at start", "a connect"} {
+			t.Run(fmt.Sprintf("%s, console %v, %s", c.killSwitch, c.console, way), func(t *testing.T) {
+				fake := newDoorFake(0, c.console)
+				manager := newManagerWithTimings(fake, testSettings(t, c.killSwitch).Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+				defer manager.Close()
+				subscription, err := manager.Events().Subscribe([]string{"status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer subscription.Close()
+				if way == "while connected" {
+					connectTo(t, manager, "p1")
+					waitForStatus(t, subscription.C, connected)
+				}
+				fake.SetProfiles()
+				fake.SetFailStartCode("no_subscription")
+				fake.SetStale(true)
+				switch way {
+				case "while connected":
+					manager.SubscriptionsChanged()
+				case "at start":
+					if _, err := manager.ConnectAtStart(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					connectTo(t, manager, "p1")
+				}
+				status := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "no_subscription" })
+				if status.State != c.want || fake.closed.Load() != (c.want == "blocked") {
+					t.Fatalf("%s with the network closed = %v; want %s", status.State, fake.closed.Load(), c.want)
+				}
+			})
+		}
+	}
+}
+
+// The subscription ends while the VPN is on, and its servers stop answering or refuse the key before a refresh takes them off
+// the list. The network is closed for the retries; the first one that sees the empty list ends them.
+func TestServersGoneWhileRetrying(t *testing.T) {
+	for _, c := range []struct{ killSwitch, code, want string }{
+		{"while", "no_server_answers", "error"},
+		{"while", "auth_rejected", "error"},
+		{"always", "no_server_answers", "blocked"}, // a refused key is "blocked" there at once
+	} {
+		t.Run(c.killSwitch+"/"+c.code, func(t *testing.T) {
+			fake := newDoorFake(0, false)
+			timing := defaultManagerTiming()
+			timing.probeInterval, timing.probeRetryInterval, timing.probeFailureWindow = 10*time.Millisecond, 5*time.Millisecond, 10*time.Millisecond
+			manager := newManagerWithTimings(fake, testSettings(t, c.killSwitch).Get, timing, []time.Duration{5 * time.Millisecond})
+			defer manager.Close()
+			subscription, err := manager.Events().Subscribe([]string{"status"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer subscription.Close()
+			connectTo(t, manager, "p1")
+			waitForStatus(t, subscription.C, connected)
+			fake.SetFailStartCode(c.code)
+			fake.SetProbeErr(errors.New("dead"))
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "reconnecting" && s.Error == c.code })
+			if !fake.closed.Load() {
+				t.Fatal("the retries leave the network open: the test is not about it")
+			}
+			fake.SetProfiles()
+			fake.SetFailStartCode("no_subscription")
+			manager.SubscriptionsChanged()
+			status := waitForStatus(t, subscription.C, func(s Status) bool { return s.Error == "no_subscription" })
+			if status.State != c.want || fake.closed.Load() != (c.want == "blocked") {
+				t.Fatalf("%s with the network closed = %v; want %s", status.State, fake.closed.Load(), c.want)
+			}
+			staysPut(t, manager, fake.Fake, c.want, fake.StartCount())
+		})
+	}
+}
+
+// Held by "always" with no servers, also after a return that found none, a person's connect is a new one: the subscription is
+// refreshed first, for it may have been renewed, and Auto is Auto, not the server named before. Without a renewal it ends as
+// it was, and the network is closed all along.
+func TestConnectFromAHoldWithoutServers(t *testing.T) {
+	for _, returned := range []bool{false, true} {
+		for _, renewed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("after a return %v, renewed %v", returned, renewed), func(t *testing.T) {
+				fake := newDoorFake(0, false)
+				store := testSettings(t, "always")
+				leftOn(t, store, true)
+				manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{5 * time.Millisecond})
+				defer manager.Close()
+				var gone atomic.Bool
+				var refreshes atomic.Int32
+				manager.BeforeConnect = func(context.Context, engine.Target) {
+					if !gone.Load() {
+						return
+					}
+					refreshes.Add(1)
+					if renewed { // and nobody knew
+						fake.SetStale(false)
+						fake.SetProfiles(autoProfiles("p1", "p2")...)
+						fake.SetFailStartCode("")
+					}
+				}
+				subscription, err := manager.Events().Subscribe([]string{"status"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer subscription.Close()
+				noServers := func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" }
+				connectTo(t, manager, "p1")
+				waitForStatus(t, subscription.C, connected)
+				stops := fake.StopCount()
+				fake.SetProfiles()
+				fake.SetFailStartCode("no_subscription")
+				fake.SetStale(true)
+				manager.SubscriptionsChanged()
+				waitForStatus(t, subscription.C, noServers)
+				if returned {
+					fake.SetProfiles(autoProfiles("p1")...) // there, and the engine finds none
+					manager.SubscriptionsChanged()
+					waitForStarts(t, fake.Fake, 3)
+					waitForStatus(t, subscription.C, noServers)
+				}
+				gone.Store(true)
+				starts := fake.StartCount()
+				connectTo(t, manager, "auto")
+				if renewed {
+					if status := waitForStatus(t, subscription.C, connected); status.RenewedUnix != 0 {
+						t.Fatalf("a person's connect is called a return: %#v", status)
+					}
+				} else {
+					waitForStatus(t, subscription.C, noServers)
+					staysPut(t, manager, fake.Fake, "blocked", starts+1)
+				}
+				targets := fake.Targets()
+				if last := targets[len(targets)-1]; last.Server != "auto" || !last.Hold || refreshes.Load() != 1 {
+					t.Fatalf("%d refreshes, then an attempt on %#v", refreshes.Load(), last)
+				}
+				if fake.StopCount() != stops || !fake.closed.Load() {
+					t.Fatal("the network was opened")
+				}
+			})
+		}
 	}
 }

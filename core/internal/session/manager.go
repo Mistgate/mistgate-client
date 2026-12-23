@@ -832,10 +832,8 @@ func (m *Manager) run() {
 					} else if state.status.State == "error" {
 						state.bootConnect = false
 						// Where the attempt held the network it stays closed: "blocked" says so and has the button that opens it.
-						// Hold makes it sure and tells whether it can be: a console run has no firewall. After no_subscription
-						// the hold is that of "always", as after a disconnect; only a return, which nobody saw begin, is
-						// "blocked" there.
-						if held && (code != "no_subscription" || state.renewed) && m.engine.Hold() {
+						// Hold makes it sure and tells whether it can be: a console run has no firewall.
+						if held && m.engine.Hold() {
 							state.status.State = "blocked"
 						}
 					}
@@ -978,14 +976,16 @@ func (m *Manager) run() {
 
 func (m *Manager) connect(state *actorState, target engine.Target, atStart bool) (Status, error) {
 	// a boot connect waiting for the network is a first connect still: a person's connect over it starts afresh
-	reconnecting := state.status.State == "reconnecting" && !state.bootConnect || state.status.State == "blocked" && state.status.Error != "kill_switch"
+	// Where "always" alone holds the network (kill_switch, no_subscription) there is no session to bring back: a connect
+	// from there is a new one, with the subscription refreshed first, and a person who picks Auto after a named server must
+	// get Auto.
+	reconnecting := state.status.State == "reconnecting" && !state.bootConnect ||
+		state.status.State == "blocked" && state.status.Error != "kill_switch" && state.status.Error != "no_subscription"
 	settingsNow := m.currentSettings()
 	// StepVerify means an in-progress attempt has brought its tunnel up; replacing it must keep the firewall closed.
 	connectingWithTunnel := state.status.State == "connecting" &&
 		(state.target.Hold || state.status.Step == string(engine.StepVerify))
 	switching := (state.status.State == "connected" || connectingWithTunnel) && settingsNow.KillSwitchNow() != "off"
-	// Only while a session is being brought back: the idle hold of "always" (blocked, kill_switch) is no session, and a
-	// person who picks Auto there after a named server must get Auto.
 	if reconnecting {
 		// not state.target.Server: that may be a server "next" moved to. A session that has ended is another matter: whoever
 		// picks Auto after a server that did not answer must get Auto.
@@ -1523,7 +1523,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 			m.hub.Publish("status", state.status)
 		} else if state.status.State == "error" && configured.KillSwitchNow() != "always" && state.routeSettings.KillSwitchNow() == "always" && m.engine != nil {
-			m.engine.Stop() // "always" had kept the network closed after the session (no_subscription)
+			m.engine.Stop() // a network that "always" held is "blocked", not "error": this only makes sure
 		}
 	case "blocked":
 		if state.status.Error == "no_subscription" && configured.KillSwitchNow() != "always" ||

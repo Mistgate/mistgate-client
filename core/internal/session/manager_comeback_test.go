@@ -136,15 +136,20 @@ func TestComesBackAfterRenewal(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitForStatus(t, subscription.C, connected)
+			gone := "error"
+			if c.killSwitch == "always" {
+				gone = "blocked"
+			}
+			stops := fake.StopCount()
 			// it runs out: the servers are gone
 			fake.SetProfiles()
 			fake.SetFailStartCode("no_subscription")
 			fake.SetStale(true)
 			manager.SubscriptionsChanged()
-			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == gone && s.Error == "no_subscription" })
 			starts := fake.StartCount()
 			manager.SubscriptionsChanged() // a sync that still brings nothing
-			staysPut(t, manager, fake, "error", starts)
+			staysPut(t, manager, fake, gone, starts)
 			// renewed
 			fake.SetStale(false)
 			fake.SetProfiles(autoProfiles("p1", "p2")...)
@@ -160,6 +165,9 @@ func TestComesBackAfterRenewal(t *testing.T) {
 			targets := fake.Targets()
 			if last := targets[len(targets)-1]; last.Server != c.server || last.Hold != (c.killSwitch == "always") {
 				t.Fatalf("came back to %#v", last)
+			}
+			if gone == "blocked" && fake.StopCount() != stops {
+				t.Fatal("the network was opened on the way")
 			}
 		})
 	}
@@ -288,11 +296,11 @@ func TestDoesNotComeBack(t *testing.T) {
 	})
 }
 
-// The kill switch "always" takes the place of the error in the status at the next change of a setting. The VPN comes back
-// all the same, and a hold that is lifted before that leaves the error as it was, not "off".
+// The kill switch turned to "always" after the session takes the place of the error in the status. The VPN comes back all
+// the same, and a hold that is lifted before that leaves the error as it was, not "off".
 func TestComesBackFromUnderTheKillSwitch(t *testing.T) {
 	for _, lifted := range []bool{false, true} {
-		manager, subscription, fake, store := comebackManager(t, "always")
+		manager, subscription, fake, store := comebackManager(t, "while")
 		leftOn(t, store, true)
 		if _, err := manager.Connect(context.Background(), engine.Target{Server: "auto", Sub: "sub"}); err != nil {
 			t.Fatal(err)
@@ -303,13 +311,10 @@ func TestComesBackFromUnderTheKillSwitch(t *testing.T) {
 		fake.SetStale(true)
 		manager.SubscriptionsChanged()
 		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
-		manager.SettingsChanged()
+		turnKillSwitch(t, manager, store, "always")
 		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" })
 		if lifted {
-			if _, err := store.Set(map[string]json.RawMessage{"kill_switch": json.RawMessage(`"while"`)}); err != nil {
-				t.Fatal(err)
-			}
-			manager.SettingsChanged()
+			turnKillSwitch(t, manager, store, "while")
 			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
 		}
 		fake.SetStale(false)
@@ -593,7 +598,7 @@ func TestDisconnectEndsWhatWasOwed(t *testing.T) {
 		fake.SetFailStartCode("no_subscription")
 		fake.SetStale(true)
 		manager.SubscriptionsChanged()
-		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+		waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 		fake.SetStale(false)
 		if failed {
 			fake.SetProfiles(autoProfiles("p1", "p2")...)
@@ -601,7 +606,9 @@ func TestDisconnectEndsWhatWasOwed(t *testing.T) {
 			manager.SubscriptionsChanged()
 			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "unsupported_os" })
 		} else {
-			manager.SettingsChanged()
+			turnKillSwitch(t, manager, store, "while")
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+			turnKillSwitch(t, manager, store, "always") // the hold covers the ended session now
 			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" })
 		}
 		if _, err := manager.Disconnect(context.Background()); err != nil {
@@ -788,7 +795,7 @@ func TestTurningAlwaysDownOpensTheNetwork(t *testing.T) {
 	if _, err := manager.Connect(context.Background(), engine.Target{Server: "auto", Sub: "sub"}); err != nil {
 		t.Fatal(err)
 	}
-	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 	stops := fake.StopCount()
 	turnKillSwitch(t, manager, store, "while")
 	staysPut(t, manager, fake, "error", 1)
@@ -871,9 +878,10 @@ func TestAReturnWithoutASubscriptionUnderAlways(t *testing.T) {
 	if _, err := manager.Connect(context.Background(), engine.Target{Server: "auto", Sub: "sub"}); err != nil {
 		t.Fatal(err)
 	}
-	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 	fake.SetProfiles(autoProfiles("p1", "p2")...) // there, and the engine still finds none
 	manager.SubscriptionsChanged()
+	waitForStarts(t, fake, 2)
 	waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 	stops := fake.StopCount()
 	turnKillSwitch(t, manager, store, "while")
@@ -922,7 +930,7 @@ func TestTheKillSwitchTurnedDownDuringTheReturn(t *testing.T) {
 			if _, err := manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
 				t.Fatal(err)
 			}
-			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" })
+			waitForStatus(t, subscription.C, func(s Status) bool { return s.State == "blocked" && s.Error == "no_subscription" })
 			fake.SetProfiles(autoProfiles("p1", "p2")...)
 			fake.SetFailStartCode("")
 			manager.SubscriptionsChanged()
