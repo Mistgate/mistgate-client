@@ -125,7 +125,7 @@ func TestRingGuardGetsOutWhenTheLastHeadIsAnOldOne(t *testing.T) {
 		t.Fatal("nothing goes in any more")
 	}
 	ring.held, ring.holds, ring.head = nil, 0, ring.tail
-	for range ring.capacity / 2 / size {
+	for range (ring.capacity/2 - ringSpare) / size {
 		if !send() {
 			t.Fatal("the ring is empty again, and packets do not go in")
 		}
@@ -163,6 +163,33 @@ func TestRingGuardStandsOneOldHeadThatLooksNew(t *testing.T) {
 	}
 }
 
+func TestRingGuardAsksAgainAtTheSamePlaceALapLater(t *testing.T) {
+	const size = 1024 // the ring is a whole number of them: the places of one lap are those of the next
+	guard := &ringGuard{capacity: 1 << 17}
+	now := time.Unix(0, 0)
+	head := uint32(0)
+	send := func() bool {
+		if !guard.fits(head, size, func() time.Time { return now }) {
+			return false
+		}
+		guard.sent(size)
+		return true
+	}
+	for lap := range 2 {
+		for head = guard.tail; head != size; head = guard.tail {
+			if !send() {
+				t.Fatal("the ring is empty, and a packet does not go in")
+			}
+		}
+		for send() {
+		}
+		now = now.Add(ringStuck)
+		if !send() {
+			t.Fatalf("lap %d: nothing goes in any more", lap)
+		}
+	}
+}
+
 func TestRingGuardWaitsWhileWindowsGivesNothingBack(t *testing.T) {
 	const size = 1000
 	guard := &ringGuard{capacity: 1 << 17}
@@ -182,7 +209,7 @@ func TestRingGuardWaitsWhileWindowsGivesNothingBack(t *testing.T) {
 	guard.sent(size)
 	head = size // the first one came back
 	fill()
-	head = guard.tail - 10*size // of the lap before, and by chance where a packet of ours ends
+	head = guard.tail // of the lap before, and by chance where our last packet ends
 	fill()
 	if held <= guard.capacity/2 {
 		t.Fatalf("only %d bytes went in, half the ring is %d", held, guard.capacity/2)
@@ -198,6 +225,7 @@ type fakeSession struct {
 	theirs  *ringMemory
 	read    uint32 // the library's own place in it
 	holds   bool   // Windows gives no packet back
+	full    bool   // the library finds no room
 	written atomic.Int64
 	ended   atomic.Bool
 }
@@ -210,6 +238,9 @@ func (s *fakeSession) alive() {
 
 func (s *fakeSession) AllocateSendPacket(size int) ([]byte, error) {
 	s.alive()
+	if s.full {
+		return nil, windows.ERROR_BUFFER_OVERFLOW
+	}
 	return unsafe.Slice((*byte)(unsafe.Pointer(&s.memory[4])), size), nil // always the first place: only its being there matters
 }
 
@@ -473,12 +504,27 @@ func writeFakeDevice(t *testing.T, d *ringDevice, packets int) {
 func TestDeviceWritesNoMoreThanHalfARingWindowsHolds(t *testing.T) {
 	d, session := newFakeDevice(t)
 	session.holds = true
-	half := int64(ringCapacity / 2 / ringSize(1000))
+	half := int64((ringCapacity/2 - ringSpare) / ringSize(1000))
 	began := time.Now()
 	writeFakeDevice(t, d, int(half)*3/2)
 	odd := int64(time.Since(began)/ringStuck) + 1 // go in to move the head
 	if got := session.written.Load(); got < half || got > half+odd {
 		t.Fatalf("%d packets written, half the ring is %d and %d", got, half, odd)
+	}
+}
+
+func TestDeviceAsksAgainAfterAPacketTheLibraryDidNotTake(t *testing.T) {
+	d, session := newFakeDevice(t)
+	writeFakeDevice(t, d, 1) // Windows gives it back
+	session.holds = true
+	writeFakeDevice(t, d, int((ringCapacity/2-ringSpare)/ringSize(1000)))
+	before := session.written.Load()
+	for _, session.full = range []bool{true, false} {
+		d.guard.stuck = time.Unix(1, 0) // long ago
+		writeFakeDevice(t, d, 1)
+	}
+	if got := session.written.Load(); got != before+1 {
+		t.Fatalf("%d packets went in after one that did not, want 1", got-before)
 	}
 }
 

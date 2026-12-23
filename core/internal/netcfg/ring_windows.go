@@ -19,7 +19,8 @@ import (
 const (
 	ringCapacity = 16 << 20 // a power of two, one ring each way
 	ringStuck    = 100 * time.Millisecond
-	ringPacket   = 0xffff // the longest packet
+	ringPacket   = 0xffff  // the longest packet
+	ringSpare    = 8 << 10 // more than two packets of any MTU the adapter gets
 
 	// As in amneziawg-go: above 800 Mbit/s both ways together an empty ring is looked at again for a while before the reader
 	// sleeps, which costs more than the wait. Go's clock on Windows moves by half a millisecond or more, so the while is up to that.
@@ -56,13 +57,13 @@ func (g *ringGuard) fits(head, size uint32, now func() time.Time) bool {
 		return true // the driver has closed the ring: the library says so itself
 	}
 	// A head can be late by nearly the whole ring, and then looks like one ahead. So it has to be the end of a packet that
-	// is still out, not only to lie between seen and tail. An old head may still be at such a place by chance. Therefore half
-	// the ring at most is in use: after one such head Windows holds up to a half more than we count, and that fits too.
+	// is still out, not only to lie between seen and tail. An old head may still be at such a place by chance. Therefore a
+	// little less than half the ring is in use: after one such head Windows holds as much again as we count, and that fits too.
 	if i, found := slices.BinarySearchFunc(g.ends, g.from(head), func(end, at uint32) int { return cmp.Compare(g.from(end), at) }); found {
 		g.seen, g.ends, g.stuck, g.asked = head, g.ends[i+1:], time.Time{}, g.capacity
 	}
 	used := g.from(g.tail)
-	if used+size <= g.capacity/2 {
+	if used+size <= g.capacity/2-ringSpare {
 		return true
 	}
 	if used+size > g.capacity-4 {
@@ -344,6 +345,7 @@ func (d *ringDevice) send(data []byte) error {
 	switch err {
 	case nil:
 	case windows.ERROR_BUFFER_OVERFLOW:
+		d.guard.asked = d.guard.capacity // it did not go in, a shorter one may
 		return nil
 	case windows.ERROR_HANDLE_EOF:
 		return os.ErrClosed
