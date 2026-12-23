@@ -20,6 +20,12 @@ const (
 	ringCapacity = 16 << 20 // a power of two, one ring each way
 	ringStuck    = 100 * time.Millisecond
 	ringRest     = time.Second // between two new rings
+
+	// As in amneziawg-go: above 800 Mbit/s both ways together an empty ring is looked at again for a while before the reader
+	// sleeps, which costs more than the wait. Go's clock on Windows moves every half a millisecond, so the while is up to that.
+	ringFast   = 100_000_000 // bytes a second
+	ringWindow = time.Second / 2
+	ringSpin   = 12500 * time.Nanosecond
 )
 
 // ringGuard is our own count of what lies in the ring of packets for Windows.
@@ -89,8 +95,7 @@ type ringSession interface {
 }
 
 // ringDevice is the Wintun adapter, in place of amneziawg-go's NativeTun. What it has over that one: twice the ring, ringGuard
-// before every write, the oldest packets dropped from a crowded ring, and a new session when a ring is spoilt. What it has
-// not: the short spin before a sleep when much is sent.
+// before every write, the oldest packets dropped from a crowded ring, and a new session when a ring is spoilt.
 type ringDevice struct {
 	adapter *wintun.Adapter
 	start   func() (ringSession, error)
@@ -100,6 +105,7 @@ type ringDevice struct {
 	closed  chan struct{}
 	running sync.WaitGroup
 	once    sync.Once
+	moved   atomic.Uint64 // bytes both ways since measured
 
 	mu      sync.Mutex  // the session, which only the reading goroutine changes, and what send keeps
 	session ringSession // nil while there is none
@@ -111,6 +117,17 @@ type ringDevice struct {
 	read      uint32  // where the next packet is
 	spoilt    bool
 	started   time.Time
+	measured  time.Time
+	fast      bool
+}
+
+// busy says whether so much goes through that a sleep is not worth it.
+func (d *ringDevice) busy(now time.Time) bool {
+	if past := now.Sub(d.measured); past >= ringWindow {
+		d.fast = float64(d.moved.Swap(0)) >= ringFast*past.Seconds()
+		d.measured = now
+	}
+	return d.fast
 }
 
 func newRingDevice(name string, guid *windows.GUID, mtu int) (*ringDevice, error) {
@@ -239,6 +256,7 @@ func (d *ringDevice) thin() {
 func (d *ringDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	d.running.Add(1)
 	defer d.running.Done()
+	began := time.Now()
 	for {
 		if d.isClosed() {
 			return 0, os.ErrClosed
@@ -249,9 +267,14 @@ func (d *ringDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 		case nil:
 			sizes[0] = copy(bufs[0][offset:], packet)
 			d.session.ReleaseReceivePacket(packet)
+			d.moved.Add(uint64(sizes[0]))
 			return 1, nil
 		case windows.ERROR_NO_MORE_ITEMS:
+			if now := time.Now(); d.busy(now) && now.Sub(began) < ringSpin {
+				continue
+			}
 			_, _ = windows.WaitForSingleObject(d.session.ReadWaitEvent(), windows.INFINITE)
+			began = time.Now()
 		case windows.ERROR_HANDLE_EOF:
 			return 0, os.ErrClosed
 		case windows.ERROR_INVALID_DATA:
@@ -312,6 +335,7 @@ func (d *ringDevice) send(data []byte) error {
 		return fmt.Errorf("write to Wintun: %w", err)
 	}
 	copy(packet, data)
+	d.moved.Add(uint64(len(data)))
 	if d.guarded.Load() && d.head == nil {
 		// The first packet of a session lies at the ring's beginning, right after its head, tail and flag and its own size.
 		head := (*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -16))

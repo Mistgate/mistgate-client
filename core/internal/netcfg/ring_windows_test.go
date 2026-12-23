@@ -443,3 +443,27 @@ func TestPumpThinsTheRingWhileNobodyReads(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceIsBusyOnlyWhileMuchGoesThrough(t *testing.T) {
+	now := time.Unix(100, 0)
+	d := &ringDevice{measured: now}
+	for _, step := range []struct {
+		after time.Duration
+		bytes uint64
+		want  bool
+	}{
+		{time.Second / 10, 60_000_000, false}, // too early to say
+		{time.Second * 4 / 10, 0, true},
+		{time.Second / 10, 0, true},
+		{time.Second * 4 / 10, 0, false},
+		{time.Second, 90_000_000, false},
+		{time.Second, 110_000_000, true},
+		{time.Hour, 110_000_000, false},
+	} {
+		now = now.Add(step.after)
+		d.moved.Add(step.bytes)
+		if got := d.busy(now); got != step.want {
+			t.Fatalf("%v later and %d bytes more: busy is %v", step.after, step.bytes, got)
+		}
+	}
+}
