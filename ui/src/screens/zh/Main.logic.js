@@ -293,7 +293,7 @@ class Component extends DCLogic {
       stepTxt: this.isSw() ? '切换到 %s — 流量已安全暂停'.replace('%s', cur.country) : (wlSel ? '正在寻找可用的 DNS 服务器' : ['正在检查网络', 'UDP 似乎被封锁 — 正在尝试 TCP', '正在连接 %s'.replace('%s', cur.title), '正在加固隧道'][this.st().cstep || 0]),
       rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
-      sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? '当前' : ''))),
+      sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,

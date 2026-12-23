@@ -59,13 +59,13 @@ class Component extends DCLogic {
     const BR = BRS[pr.brand] || null, BT = BR ? BR[theme] : null;
     const view = s0.vw || pr.view || 'fly';
     const tk = s0.tk || pr.toast || 'n1';
-    const SERV = [["خودکار", "خودکار", "", 39, "", ""], ["ru", "روسیه", "", 12, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""], ["de", "آلمان", "", 39, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["de2", "آلمان", " 2", 44, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["nl", "هلند", " · آمستردام", 48, "/blob/36a15227713f5fed7fa96d99b57f5075.svg", "کند"], ["be", "بلاروس", "", 58, "/blob/04222ed858541273845e5c24792dfe0c.svg", ""], ["ru2", "روسیه", " 2", 15, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""]];
+    const SERV = [["auto", "خودکار", "", 39, "", ""], ["ru", "روسیه", "", 12, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""], ["de", "آلمان", "", 39, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["de2", "آلمان", " 2", 44, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["nl", "هلند", " · آمستردام", 48, "/blob/36a15227713f5fed7fa96d99b57f5075.svg", "کند"], ["be", "بلاروس", "", 58, "/blob/04222ed858541273845e5c24792dfe0c.svg", ""], ["ru2", "روسیه", " 2", 15, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""]];
     SERV.push(['wl', 'هلند', '', 0, '/blob/36a15227713f5fed7fa96d99b57f5075.svg', '']);
     const wlK = s0.wl !== undefined ? s0.wl : (pr.wl || 'none'), wlHas = wlK !== 'none';
-    const sel = s0.sel || (wlK === 'on' ? 'wl' : 'خودکار');
+    const sel = s0.sel || (wlK === 'on' ? 'wl' : 'auto');
     const DE = SERV.find((x) => x[0] === 'de');
-    const node = sel === 'خودکار' ? DE : SERV.find((x) => x[0] === sel);
-    const QUICK = {"recent": ["خودکار", "de", "nl", "ru", "be", "ru2"], "fast": ["خودکار", "ru", "ru2", "de", "de2", "be"]};
+    const node = sel === 'auto' ? DE : SERV.find((x) => x[0] === sel);
+    const QUICK = {"recent": ["auto", "de", "nl", "ru", "be", "ru2"], "fast": ["auto", "ru", "ru2", "de", "de2", "be"]};
     const LIST = (QUICK[pr.quick] || QUICK.recent).map((id) => SERV.find((x) => x[0] === id)).slice(0, wlHas ? 5 : 6);
     const sw = !!s0.sw && state === 'ing';
     const nodeT = node[1] + node[2];
@@ -82,10 +82,10 @@ class Component extends DCLogic {
     if (wlSel) { HX.on.s = 'برای لیست‌های سفید · از طریق DNS، کند'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
     const rows = LIST.map((x) => ({ n: x[1], suf: x[2], ms: x[3], flag: x[4], c: x[0] === sel ? 'on' : '', on: x[0] === sel ? 'true' : 'false',
-      fgC: x[0] === 'خودکار' ? 'au' : '', imC: x[0] === 'خودکار' ? 'hide' : '', auC: x[0] === 'خودکار' ? '' : 'hide',
+      fgC: x[0] === 'auto' ? 'au' : '', imC: x[0] === 'auto' ? 'hide' : '', auC: x[0] === 'auto' ? '' : 'hide',
       v: x[5], vC: x[5] ? '' : 'hide',
-      nowC: state === 'on' && sel === 'خودکار' && x[0] === node[0] ? '' : 'hide',
-      go: () => { const to = x[0] === 'خودکار' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
+      nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
+      go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
     const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide' };
     const dv = {}, dvSet = {};
