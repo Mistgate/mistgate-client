@@ -103,7 +103,6 @@ type ringDevice struct {
 	events  chan tun.Event
 	mtu     int
 	closed  chan struct{}
-	running sync.WaitGroup
 	once    sync.Once
 	moved   atomic.Uint64 // bytes both ways since measured
 
@@ -111,6 +110,8 @@ type ringDevice struct {
 	session ringSession // nil while there is none
 	guard   ringGuard
 	head    *uint32 // the ring's own head, shared with the driver; nil until the first packet
+
+	reading sync.Mutex // held while a packet is awaited or taken, so that Close ends no session in use
 
 	// Of the ring of packets from Windows, for the reading goroutine only.
 	theirTail *uint32 // the ring's own, nil until the first packet
@@ -193,9 +194,13 @@ func (d *ringDevice) Close() error {
 			_ = windows.SetEvent(d.session.ReadWaitEvent())
 		}
 		d.mu.Unlock()
-		d.running.Wait()
+		d.reading.Lock()
+		defer d.reading.Unlock()
+		d.mu.Lock()
+		defer d.mu.Unlock()
 		if d.session != nil {
 			d.session.End()
+			d.session = nil
 		}
 		if d.adapter != nil { // a test has none
 			_ = d.adapter.Close()
@@ -241,8 +246,13 @@ func (d *ringDevice) crowded() bool {
 // from a full ring itself, but it reads the ring's head outside its lock: when several processors send at once into a nearly
 // full ring, they write over packets that are not read yet, and the ring is spoilt.
 func (d *ringDevice) thin() {
-	d.running.Add(1)
-	defer d.running.Done()
+	d.reading.Lock()
+	defer d.reading.Unlock()
+	d.drop()
+}
+
+// drop is thin for who holds reading.
+func (d *ringDevice) drop() {
 	for !d.isClosed() && d.crowded() {
 		packet, err := d.receive()
 		if err != nil {
@@ -254,14 +264,14 @@ func (d *ringDevice) thin() {
 
 // Read is called by one goroutine.
 func (d *ringDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
-	d.running.Add(1)
-	defer d.running.Done()
+	d.reading.Lock()
+	defer d.reading.Unlock()
 	began := time.Now()
 	for {
 		if d.isClosed() {
 			return 0, os.ErrClosed
 		}
-		d.thin()
+		d.drop()
 		packet, err := d.receive()
 		switch err {
 		case nil:
@@ -300,8 +310,6 @@ func (d *ringDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 }
 
 func (d *ringDevice) Write(bufs [][]byte, offset int) (int, error) {
-	d.running.Add(1)
-	defer d.running.Done()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for i, buf := range bufs {
