@@ -19,7 +19,7 @@ import (
 const (
 	ringCapacity = 16 << 20 // a power of two, one ring each way
 	ringStuck    = 100 * time.Millisecond
-	ringRest     = time.Second // between two new rings
+	ringPacket   = 0xffff // the longest packet
 
 	// As in amneziawg-go: above 800 Mbit/s both ways together an empty ring is looked at again for a while before the reader
 	// sleeps, which costs more than the wait. Go's clock on Windows moves every half a millisecond, so the while is up to that.
@@ -84,6 +84,13 @@ func (g *ringGuard) fits(head, size uint32, now func() time.Time) bool {
 // ringSize is what a packet takes in the ring: its size, itself, up to a multiple of 4.
 func ringSize(packet int) uint32 { return uint32(4+packet+3) &^ 3 }
 
+// ringMemory is a ring of Wintun 0.14 as it lies in memory. A packet has its size before it and does not wrap: the ring goes
+// on for one longest packet beyond its end.
+type ringMemory struct {
+	head, tail, flag uint32
+	data             [ringCapacity + ringPacket + 1]byte
+}
+
 // ringSession is what the device uses of a wintun.Session.
 type ringSession interface {
 	AllocateSendPacket(size int) ([]byte, error)
@@ -95,10 +102,13 @@ type ringSession interface {
 }
 
 // ringDevice is the Wintun adapter, in place of amneziawg-go's NativeTun. What it has over that one: twice the ring, ringGuard
-// before every write, the oldest packets dropped from a crowded ring, and a new session when a ring is spoilt.
+// before every write, the oldest packets dropped from a crowded ring, and a spoilt place in a ring passed by.
+//
+// The session lives as long as the adapter. To end it and start another while programs send takes Windows down: a bugcheck
+// 0x50 in wintun.sys, which writes the first packet to a ring that is not there.
 type ringDevice struct {
 	adapter *wintun.Adapter
-	start   func() (ringSession, error)
+	session ringSession
 	guarded atomic.Bool
 	events  chan tun.Event
 	mtu     int
@@ -106,20 +116,19 @@ type ringDevice struct {
 	once    sync.Once
 	moved   atomic.Uint64 // bytes both ways since measured
 
-	mu      sync.Mutex  // the session, which only the reading goroutine changes, and what send keeps
-	session ringSession // nil while there is none
-	guard   ringGuard
-	head    *uint32 // the ring's own head, shared with the driver; nil until the first packet
+	mu    sync.Mutex // what send keeps
+	guard ringGuard
+	head  *uint32 // the ring's own head, shared with the driver; nil until the first packet
 
 	reading sync.Mutex // held while a packet is awaited or taken, so that Close ends no session in use
 
-	// Of the ring of packets from Windows, for the reading goroutine only.
-	theirTail *uint32 // the ring's own, nil until the first packet
-	read      uint32  // where the next packet is
-	spoilt    bool
-	started   time.Time
-	measured  time.Time
-	fast      bool
+	// Of the ring of packets from Windows, for who holds reading.
+	theirs   *ringMemory // nil until the first packet, and for good when the ring is not as we know it
+	looked   bool        // for theirs
+	read     uint32      // where the next packet is
+	told     time.Time   // of a spoilt ring
+	measured time.Time
+	fast     bool
 }
 
 // busy says whether so much goes through that a sleep is not worth it.
@@ -136,38 +145,25 @@ func newRingDevice(name string, guid *windows.GUID, mtu int) (*ringDevice, error
 	if err != nil {
 		return nil, fmt.Errorf("create the adapter: %w", err)
 	}
-	// Only 0.14 is known to need the guard and to have the ring as send expects it; the next release has the fix.
+	session, err := adapter.StartSession(ringCapacity)
+	if err != nil {
+		_ = adapter.Close()
+		return nil, fmt.Errorf("start the session: %w", err)
+	}
+	// Only 0.14 is known to need the guard and to have its rings as we expect them; the next release has the fix.
 	version, err := wintun.RunningVersion()
-	d := &ringDevice{adapter: adapter, mtu: mtu, events: make(chan tun.Event, 1), closed: make(chan struct{}),
-		start: func() (ringSession, error) { return adapter.StartSession(ringCapacity) }}
-	d.guarded.Store(err == nil && version == 14)
+	d := newRingDeviceOn(session, mtu, err == nil && version == 14)
+	d.adapter = adapter
 	if !d.guarded.Load() {
 		slog.Warn("netcfg: not Wintun 0.14, its ring is left without our guard", "version", fmt.Sprintf("%d.%d", version>>16, version&0xffff), "error", err)
-	}
-	if err := d.renew(); err != nil {
-		_ = adapter.Close()
-		return nil, err
 	}
 	return d, nil
 }
 
-// renew ends the session, if there is one, and starts another with empty rings.
-func (d *ringDevice) renew() error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.session != nil {
-		d.session.End()
-		d.session = nil
-	}
-	d.started = time.Now()
-	session, err := d.start()
-	if err != nil {
-		return fmt.Errorf("start the session: %w", err)
-	}
-	d.session = session
-	d.head, d.guard = nil, ringGuard{capacity: ringCapacity}
-	d.theirTail, d.read, d.spoilt = nil, 0, false
-	return nil
+func newRingDeviceOn(session ringSession, mtu int, guarded bool) *ringDevice {
+	d := &ringDevice{session: session, mtu: mtu, events: make(chan tun.Event, 1), closed: make(chan struct{}), guard: ringGuard{capacity: ringCapacity}}
+	d.guarded.Store(guarded)
+	return d
 }
 
 func (d *ringDevice) isClosed() bool {
@@ -189,19 +185,12 @@ func (d *ringDevice) BatchSize() int           { return 1 }
 func (d *ringDevice) Close() error {
 	d.once.Do(func() {
 		close(d.closed)
-		d.mu.Lock()
-		if d.session != nil {
-			_ = windows.SetEvent(d.session.ReadWaitEvent())
-		}
-		d.mu.Unlock()
+		_ = windows.SetEvent(d.session.ReadWaitEvent())
 		d.reading.Lock()
 		defer d.reading.Unlock()
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if d.session != nil {
-			d.session.End()
-			d.session = nil
-		}
+		d.session.End()
 		if d.adapter != nil { // a test has none
 			_ = d.adapter.Close()
 		}
@@ -210,35 +199,71 @@ func (d *ringDevice) Close() error {
 	return nil
 }
 
-// receive takes one packet from Windows out of the ring; the packet is to be released.
-func (d *ringDevice) receive() ([]byte, error) {
-	if d.spoilt {
-		return nil, windows.ERROR_INVALID_DATA
+// receive copies the next packet from Windows and gives its place back. It reads the ring itself: the library stops for good at
+// a spoilt place, and panics at an empty packet.
+func (d *ringDevice) receive(into []byte) (int, error) {
+	if d.theirs == nil {
+		return d.receiveByLibrary(into)
 	}
+	for {
+		tail := atomic.LoadUint32(&d.theirs.tail)
+		if tail >= ringCapacity {
+			return 0, windows.ERROR_HANDLE_EOF
+		}
+		if tail == d.read {
+			return 0, windows.ERROR_NO_MORE_ITEMS
+		}
+		size := *(*uint32)(unsafe.Pointer(&d.theirs.data[d.read]))
+		if size == 0 || size > ringPacket || ringSize(int(size)) > (tail-d.read)&(ringCapacity-1) {
+			// The driver wrote over packets that were not read. A packet always begins at the tail, so what is before it goes.
+			if now := time.Now(); now.Sub(d.told) > time.Minute {
+				d.told = now
+				slog.Warn("netcfg: Wintun's ring of outgoing packets was spoilt, some are lost")
+			}
+			d.giveBack(tail)
+			continue
+		}
+		n := copy(into, d.theirs.data[d.read+4:][:size])
+		d.giveBack((d.read + ringSize(int(size))) & (ringCapacity - 1))
+		return n, nil
+	}
+}
+
+func (d *ringDevice) giveBack(to uint32) {
+	d.read = to
+	atomic.StoreUint32(&d.theirs.head, to)
+}
+
+// receiveByLibrary takes the first packet, which shows where the ring is, and all of them when the ring is not as we know it.
+func (d *ringDevice) receiveByLibrary(into []byte) (int, error) {
 	packet, err := d.session.ReceivePacket()
-	// The driver never sends an empty packet, and the library cannot release it: it panics.
-	if d.spoilt = err == windows.ERROR_INVALID_DATA || err == nil && len(packet) == 0; d.spoilt {
-		return nil, windows.ERROR_INVALID_DATA
-	}
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	if d.guarded.Load() && d.read == 0 && d.theirTail == nil {
-		// As in send: the first packet lies right after the ring's head, tail and flag and its own size.
-		if *(*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -16)) == 0 {
-			d.theirTail = (*uint32)(unsafe.Add(unsafe.Pointer(&packet[0]), -12))
+	if len(packet) == 0 {
+		return 0, windows.ERROR_INVALID_DATA
+	}
+	var ring *ringMemory
+	if d.guarded.Load() && !d.looked {
+		// The first packet lies at the ring's beginning, right after its head, tail and flag and its own size.
+		if ring = (*ringMemory)(unsafe.Add(unsafe.Pointer(&packet[0]), -16)); atomic.LoadUint32(&ring.head) != 0 {
+			ring = nil
+			slog.Warn("netcfg: Wintun's ring of outgoing packets is not where it is expected, the library reads it")
 		}
 	}
-	d.read = (d.read + ringSize(len(packet))) & (ringCapacity - 1)
-	return packet, nil
+	d.looked = true
+	n, size := copy(into, packet), ringSize(len(packet))
+	d.session.ReleaseReceivePacket(packet)
+	d.theirs, d.read = ring, size
+	return n, nil
 }
 
 // crowded says that more than half of the ring of packets from Windows is waiting.
 func (d *ringDevice) crowded() bool {
-	if d.theirTail == nil {
+	if d.theirs == nil {
 		return false
 	}
-	tail := atomic.LoadUint32(d.theirTail)
+	tail := atomic.LoadUint32(&d.theirs.tail)
 	return tail < ringCapacity && (tail-d.read)&(ringCapacity-1) > ringCapacity/2
 }
 
@@ -254,11 +279,9 @@ func (d *ringDevice) thin() {
 // drop is thin for who holds reading.
 func (d *ringDevice) drop() {
 	for !d.isClosed() && d.crowded() {
-		packet, err := d.receive()
-		if err != nil {
+		if _, err := d.receive(nil); err != nil {
 			return // Read will meet it too
 		}
-		d.session.ReleaseReceivePacket(packet)
 	}
 }
 
@@ -272,12 +295,11 @@ func (d *ringDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 			return 0, os.ErrClosed
 		}
 		d.drop()
-		packet, err := d.receive()
+		n, err := d.receive(bufs[0][offset:])
 		switch err {
 		case nil:
-			sizes[0] = copy(bufs[0][offset:], packet)
-			d.session.ReleaseReceivePacket(packet)
-			d.moved.Add(uint64(sizes[0]))
+			sizes[0] = n
+			d.moved.Add(uint64(n))
 			return 1, nil
 		case windows.ERROR_NO_MORE_ITEMS:
 			if now := time.Now(); d.busy(now) && now.Sub(began) < ringSpin {
@@ -287,22 +309,6 @@ func (d *ringDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 			began = time.Now()
 		case windows.ERROR_HANDLE_EOF:
 			return 0, os.ErrClosed
-		case windows.ERROR_INVALID_DATA:
-			// Spoilt all the same. It stays so, and the VPN would take nothing more: new rings instead, but not one after
-			// another without a rest.
-			slog.Warn("netcfg: Wintun's ring of outgoing packets is spoilt, starting a new one")
-			for {
-				select {
-				case <-d.closed:
-					return 0, os.ErrClosed
-				case <-time.After(ringRest - time.Since(d.started)):
-				}
-				if err := d.renew(); err == nil {
-					break
-				} else {
-					slog.Error("netcfg: no new ring yet", "error", err)
-				}
-			}
 		default:
 			return 0, fmt.Errorf("read from Wintun: %w", err)
 		}
@@ -316,7 +322,7 @@ func (d *ringDevice) Write(bufs [][]byte, offset int) (int, error) {
 		if d.isClosed() {
 			return i, os.ErrClosed
 		}
-		if d.session == nil || len(buf) <= offset {
+		if len(buf) <= offset {
 			continue
 		}
 		if err := d.send(buf[offset:]); err != nil {

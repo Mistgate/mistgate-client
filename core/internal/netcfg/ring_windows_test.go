@@ -1,14 +1,16 @@
 package netcfg
 
 import (
+	"errors"
+	"fmt"
 	"math/rand/v2"
-	"sync"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
 
-	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
 	"golang.org/x/sys/windows"
 )
 
@@ -161,15 +163,15 @@ func TestRingGuardStandsOneOldHeadThatLooksNew(t *testing.T) {
 	}
 }
 
-// fakeSession is a session with Windows' side of it: what comes out of the ring is what the test puts in, and a packet may
-// have any length, as in a spoilt ring.
+// fakeSession is a session with Windows' side of it: the ring of packets from Windows is as the driver fills it, the other one
+// has only its beginning.
 type fakeSession struct {
 	t       *testing.T
-	memory  []uint32 // head, tail, flag, then the ring
+	memory  []uint32 // of the ring for Windows: head, tail, flag, then its packets
 	event   windows.Handle
-	in      chan []byte // nil: the library finds the ring spoilt
-	holds   bool        // Windows gives no packet back
-	born    time.Time
+	theirs  *ringMemory
+	read    uint32 // the library's own place in it
+	holds   bool   // Windows gives no packet back
 	written atomic.Int64
 	ended   atomic.Bool
 }
@@ -197,180 +199,223 @@ func (s *fakeSession) SendPacket(packet []byte) {
 
 func (s *fakeSession) ReceivePacket() ([]byte, error) {
 	s.alive()
-	select {
-	case packet := <-s.in:
-		if packet == nil {
-			return nil, windows.ERROR_INVALID_DATA
-		}
-		return packet, nil
-	default:
+	if s.read == atomic.LoadUint32(&s.theirs.tail) {
 		return nil, windows.ERROR_NO_MORE_ITEMS
 	}
+	size := *(*uint32)(unsafe.Pointer(&s.theirs.data[s.read]))
+	packet := s.theirs.data[s.read+4:][:size]
+	s.read = (s.read + ringSize(int(size))) & (ringCapacity - 1)
+	return packet, nil
 }
 
-func (s *fakeSession) ReleaseReceivePacket(packet []byte) { s.alive(); _ = packet[0] }
-func (s *fakeSession) ReadWaitEvent() windows.Handle      { return s.event }
-func (s *fakeSession) End()                               { s.alive(); s.ended.Store(true) }
+func (s *fakeSession) ReleaseReceivePacket(packet []byte) {
+	s.alive()
+	_ = packet[0] // as the library does
+	atomic.StoreUint32(&s.theirs.head, s.read)
+}
 
-func (s *fakeSession) put(packet []byte) {
-	s.in <- packet
+func (s *fakeSession) ReadWaitEvent() windows.Handle { return s.event }
+func (s *fakeSession) End()                          { s.alive(); s.ended.Store(true) }
+
+// put lays packets into the ring as the driver does, without a look at what is not read yet.
+func (s *fakeSession) put(packets ...string) {
+	tail := atomic.LoadUint32(&s.theirs.tail)
+	for _, packet := range packets {
+		*(*uint32)(unsafe.Pointer(&s.theirs.data[tail])) = uint32(len(packet))
+		copy(s.theirs.data[tail+4:], packet)
+		tail = (tail + ringSize(len(packet))) & (ringCapacity - 1)
+	}
+	atomic.StoreUint32(&s.theirs.tail, tail)
 	_ = windows.SetEvent(s.event)
 }
 
-func newFakeDevice(t *testing.T) (*ringDevice, chan *fakeSession) {
+func newFakeDevice(t *testing.T) (*ringDevice, *fakeSession) {
 	t.Helper()
-	sessions := make(chan *fakeSession, 16)
-	var events []windows.Handle
-	t.Cleanup(func() { // after the device's Close, which needs them
-		for _, event := range events {
-			_ = windows.CloseHandle(event)
-		}
-	})
-	d := &ringDevice{events: make(chan tun.Event, 1), closed: make(chan struct{}), start: func() (ringSession, error) {
-		event, err := windows.CreateEvent(nil, 0, 0, nil)
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, event)
-		s := &fakeSession{t: t, memory: make([]uint32, 1024), event: event, in: make(chan []byte, 16), born: time.Now()}
-		sessions <- s
-		return s, nil
-	}}
-	d.guarded.Store(true)
-	if err := d.renew(); err != nil {
+	event, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = d.Close() })
-	return d, sessions
+	session := &fakeSession{t: t, memory: make([]uint32, 1024), event: event, theirs: new(ringMemory)}
+	d := newRingDeviceOn(session, 1500, true)
+	t.Cleanup(func() {
+		_ = d.Close()
+		_ = windows.CloseHandle(event)
+	})
+	return d, session
 }
 
-func readFakeDevice(d *ringDevice) chan string {
-	got := make(chan string, 16)
+// readFake reads the next packet, and fails when there is none in 5 seconds.
+func readFake(t *testing.T, d *ringDevice) string {
+	t.Helper()
+	bufs, sizes, got := [][]byte{make([]byte, 65536)}, make([]int, 1), make(chan error, 1)
 	go func() {
-		defer close(got)
-		bufs, sizes := [][]byte{make([]byte, 65536)}, make([]int, 1)
-		for {
-			if _, err := d.Read(bufs, sizes, 0); err != nil {
-				return
-			}
-			got <- string(bufs[0][:sizes[0]])
-		}
+		_, err := d.Read(bufs, sizes, 0)
+		got <- err
 	}()
-	return got
-}
-
-func fakePacket(text string) []byte { // with the ring's head, tail and flag and its size before it, as the first one has
-	memory := make([]uint32, 4+len(text))
-	memory[1] = ringSize(len(text))
-	packet := unsafe.Slice((*byte)(unsafe.Pointer(&memory[4])), len(text))
-	copy(packet, text)
-	return packet
-}
-
-func TestCrowdedRingIsThinnedAndASpoiltPacketInItIsNotLost(t *testing.T) {
-	d, sessions := newFakeDevice(t)
-	session := <-sessions
-	first := fakePacket("first")
-	tail := (*uint32)(unsafe.Add(unsafe.Pointer(&first[0]), -12))
-	session.put(first)
-	bufs, sizes := [][]byte{make([]byte, 65536)}, make([]int, 1)
-	read := func() string {
-		if _, err := d.Read(bufs, sizes, 0); err != nil {
+	select {
+	case err := <-got:
+		if err != nil {
 			t.Fatal(err)
 		}
-		return string(bufs[0][:sizes[0]])
+	case <-time.After(5 * time.Second):
+		t.Fatal("no packet")
 	}
-	read()
-	*tail += ringCapacity/2 + 2*ringSize(1000)
-	for range 3 {
-		session.put(make([]byte, 1000))
-	}
-	session.put([]byte("newest"))
-	if read(); sizes[0] != 1000 || len(session.in) != 1 {
-		t.Fatalf("read %d bytes, %d packets left: two old ones were to go", sizes[0], len(session.in))
-	}
-	if text := read(); text != "newest" {
-		t.Fatalf("read %q", text)
-	}
-	*tail += ringCapacity / 2
-	session.put([]byte{}) // thin meets it, not Read
-	go func() { (<-sessions).put(fakePacket("new ring")) }()
-	if text := read(); text != "new ring" {
-		t.Fatalf("read %q", text)
+	return string(bufs[0][:sizes[0]])
+}
+
+func TestDeviceReadsLapAfterLap(t *testing.T) {
+	d, session := newFakeDevice(t)
+	random := rand.New(rand.NewPCG(1, 2))
+	for number := range 3 * ringCapacity / 30_000 {
+		packets := []string{fmt.Sprint(number), strings.Repeat(string(rune('a'+number%26)), 1+random.IntN(ringPacket))}
+		session.put(packets...)
+		for _, want := range packets {
+			if got := readFake(t, d); got != want {
+				t.Fatalf("pair %d: read %d bytes, not the %d that were sent", number, len(got), len(want))
+			}
+		}
+		if head := atomic.LoadUint32(&session.theirs.head); head != session.theirs.tail {
+			t.Fatalf("pair %d: everything is read, and the place is not given back: %d of %d", number, head, session.theirs.tail)
+		}
 	}
 }
 
-func TestSpoiltRingIsReplacedAndPacketsGoOn(t *testing.T) {
-	for name, bad := range map[string][]byte{"an empty packet": {}, "a wrong length": nil} {
+func TestCrowdedRingLosesItsOldestPackets(t *testing.T) {
+	d, session := newFakeDevice(t)
+	session.put("first")
+	readFake(t, d)
+	packets := make([]string, ringCapacity/2/ringSize(1000)+3)
+	for i := range packets {
+		packets[i] = fmt.Sprintf("%-1000d", i)
+	}
+	session.put(packets...)
+	if got := readFake(t, d); got != packets[3] {
+		t.Fatalf("read packet %s, the 3 oldest were to go", strings.TrimSpace(got))
+	}
+}
+
+func TestSpoiltPlaceIsPassedBy(t *testing.T) {
+	for name, size := range map[string]uint32{"an empty packet": 0, "longer than any": 70_000, "longer than a number holds": 0xffff_ffff, "longer than what waits": 5000} {
 		t.Run(name, func(t *testing.T) {
-			d, sessions := newFakeDevice(t)
-			got := readFakeDevice(d)
-			stop := make(chan struct{})
-			var writers sync.WaitGroup
-			for range 4 {
-				writers.Go(func() {
-					for {
-						select {
-						case <-stop:
-							return
-						default:
-						}
-						if _, err := d.Write([][]byte{make([]byte, 100)}, 0); err != nil {
-							t.Errorf("a write during the change: %v", err)
-							return
-						}
-					}
-				})
+			d, session := newFakeDevice(t)
+			session.put("before")
+			readFake(t, d)
+			bad := session.theirs.tail
+			waits := []string{"bad", "lost with it"}
+			if size == 70_000 {
+				waits = append(waits, strings.Repeat("x", ringPacket), strings.Repeat("x", ringPacket))
 			}
-			defer writers.Wait()
-			defer close(stop)
-			first := <-sessions
-			first.put(fakePacket("before"))
-			if text := <-got; text != "before" {
-				t.Fatalf("read %q", text)
+			session.put(waits...)
+			*(*uint32)(unsafe.Pointer(&session.theirs.data[bad])) = size
+			go func() {
+				time.Sleep(50 * time.Millisecond)
+				session.put("after", "and on")
+			}()
+			for _, want := range []string{"after", "and on"} {
+				if got := readFake(t, d); got != want {
+					t.Fatalf("read %q, not %q", got, want)
+				}
 			}
-			first.put(bad)
-			for number := range 2 { // spoilt again and again: a new ring each time, with a rest between them
-				var next *fakeSession
-				select {
-				case next = <-sessions:
-				case <-time.After(5 * time.Second):
-					t.Fatal("no new ring")
-				}
-				if rest := next.born.Sub(first.born); number > 0 && rest < ringRest/2 {
-					t.Fatalf("the next new ring came after %v", rest)
-				}
-				if !first.ended.Load() {
-					t.Fatal("the old session goes on")
-				}
-				next.put(fakePacket("after"))
-				if text := <-got; text != "after" {
-					t.Fatalf("read %q", text)
-				}
-				for deadline := time.Now().Add(5 * time.Second); next.written.Load() == 0; time.Sleep(time.Millisecond) {
-					if time.Now().After(deadline) {
-						t.Fatal("nothing is written to the new ring")
-					}
-				}
-				first = next
-				next.put(bad)
+			if session.ended.Load() {
+				t.Fatal("the session was ended: under load that takes Windows down")
 			}
 		})
 	}
 }
 
-func TestDeviceClosesWhileItWaitsForANewRing(t *testing.T) {
-	d, sessions := newFakeDevice(t)
-	got := readFakeDevice(d)
-	(<-sessions).put([]byte{})
-	time.Sleep(50 * time.Millisecond)
-	began := time.Now()
-	_ = d.Close()
-	if took := time.Since(began); took > ringRest/2 {
-		t.Fatalf("Close took %v", took)
+func TestDeviceGoesOnAfterPacketsWrittenOverOthers(t *testing.T) {
+	d, session := newFakeDevice(t)
+	session.put("first")
+	readFake(t, d)
+	random := rand.New(rand.NewPCG(3, 4))
+	noise := make([]byte, 1400)
+	for range 200 {
+		for i := range noise {
+			noise[i] = byte(random.IntN(256))
+		}
+		packets := make([]string, 1+random.IntN(40))
+		for i := range packets {
+			packets[i] = string(noise[:1+random.IntN(len(noise))])
+		}
+		session.put(packets...)
+		// The driver was a lap ahead: we stand somewhere inside a packet.
+		d.read = (d.read + 4*uint32(random.IntN(300))) & (ringCapacity - 1)
+		into := make([]byte, 65536)
+		for reads := 0; ; reads++ {
+			if _, err := d.receive(into); err == windows.ERROR_NO_MORE_ITEMS {
+				break
+			} else if err != nil || reads > 1000 {
+				t.Fatalf("after %d reads: %v", reads, err)
+			}
+		}
+		session.put("good")
+		if got := readFake(t, d); got != "good" {
+			t.Fatalf("read %d bytes that nobody sent", len(got))
+		}
 	}
-	if _, more := <-got; more {
-		t.Fatal("a packet from nowhere")
+}
+
+func TestLibraryReadsARingWeDoNotKnow(t *testing.T) {
+	for name, prepare := range map[string]func(*ringDevice, *fakeSession){
+		"another driver": func(d *ringDevice, _ *fakeSession) { d.guarded.Store(false) },
+		"another ring":   func(_ *ringDevice, s *fakeSession) { s.theirs.head = 4 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, session := newFakeDevice(t)
+			prepare(d, session)
+			for _, want := range []string{"one", "two", "three"} {
+				session.put(want)
+				if got := readFake(t, d); got != want {
+					t.Fatalf("read %q, not %q", got, want)
+				}
+			}
+			if session.read != session.theirs.tail {
+				t.Fatal("not the library read them")
+			}
+			session.put("")
+			if _, err := d.Read([][]byte{make([]byte, 65536)}, make([]int, 1), 0); err == nil {
+				t.Fatal("an empty packet, which the library cannot give back, was read")
+			}
+		})
+	}
+}
+
+func TestDeviceClosesWhileItWaitsForAPacket(t *testing.T) {
+	d, session := newFakeDevice(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Read([][]byte{make([]byte, 65536)}, make([]int, 1), 0)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	_ = d.Close()
+	select {
+	case err := <-done:
+		if !errors.Is(err, os.ErrClosed) {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Read goes on after Close")
+	}
+	if !session.ended.Load() {
+		t.Fatal("the session goes on after Close")
+	}
+}
+
+func TestCloseWaitsForWhoIsInTheRing(t *testing.T) {
+	d, session := newFakeDevice(t)
+	d.reading.Lock()
+	closed := make(chan struct{})
+	go func() {
+		_ = d.Close()
+		close(closed)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	early := session.ended.Load()
+	d.reading.Unlock()
+	<-closed
+	if early || !session.ended.Load() {
+		t.Fatalf("the ring's memory went from under who reads it: %v; the session ended: %v", early, session.ended.Load())
 	}
 }
 
@@ -385,20 +430,14 @@ func writeFakeDevice(t *testing.T, d *ringDevice, packets int) {
 }
 
 func TestDeviceWritesNoMoreThanHalfARingWindowsHolds(t *testing.T) {
-	d, sessions := newFakeDevice(t)
+	d, session := newFakeDevice(t)
+	session.holds = true
 	half := int64(ringCapacity / 2 / ringSize(1000))
-	for range 2 { // and as much again into a new ring
-		session := <-sessions
-		session.holds = true
-		began := time.Now()
-		writeFakeDevice(t, d, int(half)*3/2)
-		odd := int64(time.Since(began)/ringStuck) + 1 // go in to move the head
-		if got := session.written.Load(); got < half || got > half+odd {
-			t.Fatalf("%d packets written, half the ring is %d and %d", got, half, odd)
-		}
-		if err := d.renew(); err != nil {
-			t.Fatal(err)
-		}
+	began := time.Now()
+	writeFakeDevice(t, d, int(half)*3/2)
+	odd := int64(time.Since(began)/ringStuck) + 1 // go in to move the head
+	if got := session.written.Load(); got < half || got > half+odd {
+		t.Fatalf("%d packets written, half the ring is %d and %d", got, half, odd)
 	}
 }
 
@@ -408,8 +447,7 @@ func TestDeviceWithoutTheGuardWritesOnAndKeepsNothing(t *testing.T) {
 		"another ring":   func(_ *ringDevice, s *fakeSession) { s.memory[1] = 4 },
 	} {
 		t.Run(name, func(t *testing.T) {
-			d, sessions := newFakeDevice(t)
-			session := <-sessions
+			d, session := newFakeDevice(t)
 			session.holds = true
 			prepare(d, session)
 			packets := int(ringCapacity / ringSize(1000))
@@ -425,21 +463,22 @@ func TestDeviceWithoutTheGuardWritesOnAndKeepsNothing(t *testing.T) {
 }
 
 func TestPumpThinsTheRingWhileNobodyReads(t *testing.T) {
-	d, sessions := newFakeDevice(t)
-	session := <-sessions
+	d, session := newFakeDevice(t)
 	pump := newDevicePump(d)
 	reader := pump.newSession(1500)
 	defer func() { _ = reader.Close() }()
-	first := fakePacket("first")
-	*(*uint32)(unsafe.Add(unsafe.Pointer(&first[0]), -12)) = ringCapacity/2 + 2*ringSize(1000)
-	session.put(first)
+	session.put("first")
 	waitPacketPending(t, reader)
-	for range 3 {
-		session.in <- make([]byte, 1000)
+	packets := make([]string, ringCapacity/2/ringSize(1000)+100)
+	for i := range packets {
+		packets[i] = strings.Repeat("x", 1000)
 	}
-	for deadline := time.Now().Add(5 * time.Second); len(session.in) != 1; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%d packets wait behind the one nobody takes, 1 fits into half the ring", len(session.in))
+	session.put(packets...)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if waiting := (session.theirs.tail - atomic.LoadUint32(&session.theirs.head)) & (ringCapacity - 1); waiting <= ringCapacity/2 {
+			return
+		} else if time.Now().After(deadline) {
+			t.Fatalf("%d bytes wait behind the packet nobody takes, half the ring is %d", waiting, ringCapacity/2)
 		}
 	}
 }
