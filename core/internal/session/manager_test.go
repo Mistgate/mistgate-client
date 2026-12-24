@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1429,6 +1430,74 @@ func testWhitelistByRuleKeepsMarkOnError(t *testing.T) {
 	}
 }
 
+// "always" chosen while a person's connect still refreshes the subscription closes the network and begins the attempt again;
+// the refresh goes on to its end, and the attempt waits for it.
+func TestAlwaysKeepsTheRefreshOfAConnect(t *testing.T) {
+	fake := newDoorFake(0, false)
+	store := testSettings(t, "while")
+	manager := NewManager(fake, store.Get)
+	defer manager.Close()
+	begun, let := make(chan struct{}), make(chan struct{})
+	var refreshed atomic.Int32
+	manager.BeforeConnect = func(ctx context.Context, _ engine.Target) {
+		close(begun) // a second one would panic
+		select {
+		case <-let:
+			refreshed.Add(1)
+		case <-ctx.Done():
+		}
+	}
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	connectTo(t, manager, "p1")
+	<-begun
+	turnKillSwitch(t, manager, store, "always")
+	waitFor(t, "the network to close", fake.closed.Load)
+	staysPut(t, manager, fake.Fake, "connecting", 0)
+	close(let)
+	waitForStatus(t, subscription.C, connected)
+	if refreshed.Load() != 1 || fake.StartCount() != 1 {
+		t.Fatalf("%d refreshes came to their end before %d attempts; want one before the only one", refreshed.Load(), fake.StartCount())
+	}
+}
+
+func TestADisconnectEndsTheRefreshOfAnAttemptBegunAgain(t *testing.T) {
+	fake := newDoorFake(0, false)
+	store := testSettings(t, "while")
+	manager := NewManager(fake, store.Get)
+	defer manager.Close()
+	begun, ended, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(over)
+	manager.BeforeConnect = func(ctx context.Context, _ engine.Target) {
+		close(begun)
+		select {
+		case <-ctx.Done():
+			close(ended)
+		case <-over: // the test has failed: the manager waits for this one as it closes
+		}
+	}
+	connectTo(t, manager, "p1")
+	<-begun
+	turnKillSwitch(t, manager, store, "always")
+	waitFor(t, "the network to close", fake.closed.Load)
+	select {
+	case <-ended:
+		t.Fatal("the refresh was dropped")
+	default:
+	}
+	if _, err := manager.Disconnect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the refresh goes on after the disconnect")
+	}
+}
+
 func TestBeforeConnectOnlyFromOff(t *testing.T) {
 	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
 	manager := NewManager(fake, testSettings(t, "off").Get)
@@ -1450,5 +1519,128 @@ func TestBeforeConnectOnlyFromOff(t *testing.T) {
 	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" && status.Server == "server-b" })
 	if calls.Load() != 1 {
 		t.Fatalf("want one refresh, on the connect from off: %d", calls.Load())
+	}
+}
+
+// lagFake ends an attempt that was called off only when it is let, as an adapter that is being taken down does.
+type lagFake struct {
+	*doorFake
+	lag chan struct{}
+}
+
+func (f *lagFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	info, err := f.doorFake.Start(ctx, target, report)
+	if ctx.Err() != nil {
+		<-f.lag
+	}
+	return info, err
+}
+
+func TestAConnectClosesTheNetworkBeforeTheOldAttemptHasEnded(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	inner := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, Changed: changed})
+	fake := &lagFake{&doorFake{slowFake: &slowFake{inner, 2, make(chan struct{})}}, make(chan struct{})}
+	store := testSettings(t, "off")
+	timing := defaultManagerTiming()
+	timing.probeRetryInterval = 5 * time.Millisecond
+	manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{time.Millisecond})
+	defer manager.Close()
+	defer close(fake.lag)
+	connectTo(t, manager, "p1")
+	waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "connected" })
+	inner.SetProbeErr(errors.New("dead tunnel"))
+	changed <- struct{}{}
+	waitForStarts(t, inner, 2)
+	turnKillSwitch(t, manager, store, "while")
+	if fake.closed.Load() {
+		t.Fatal("the network is closed already, the test says nothing")
+	}
+	connectTo(t, manager, "p1")
+	if !fake.closed.Load() {
+		t.Error("the network is open while the attempt before ends")
+	}
+}
+
+// openFake leaves the network open at the last step of an attempt, whatever was chosen meanwhile.
+type openFake struct{ *doorFake }
+
+func (f *openFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	info, err := f.doorFake.Start(ctx, target, report)
+	f.set(false)
+	return info, err
+}
+
+func TestAnAttemptThatFailsWithAlwaysEndsClosed(t *testing.T) {
+	for _, code := range []string{"verify_failed", "auth_rejected"} { // tried again, and the end of the session
+		fake := &openFake{&doorFake{slowFake: newSlowFake(1, code)}}
+		store := testSettings(t, "always")
+		manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{time.Hour})
+		defer manager.Close()
+		connectTo(t, manager, "p1")
+		close(fake.let)
+		waitForManagerStatus(t, manager, func(s Status) bool { return s.Error == code })
+		if !fake.closed.Load() {
+			t.Errorf("%s: the network is open with always", code)
+		}
+	}
+}
+
+// aliveFake notes a Hold that finds the attempt before still going: such an attempt may set its rules after the Hold.
+type aliveFake struct {
+	*doorFake
+	mu    sync.Mutex
+	going context.Context
+	early atomic.Bool
+}
+
+func (f *aliveFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	f.note(ctx)
+	defer f.note(nil)
+	return f.doorFake.Start(ctx, target, report)
+}
+
+func (f *aliveFake) note(ctx context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.going = ctx
+}
+
+func (f *aliveFake) Hold() bool {
+	f.mu.Lock()
+	if f.going != nil && f.going.Err() == nil {
+		f.early.Store(true)
+	}
+	f.mu.Unlock()
+	return f.doorFake.Hold()
+}
+
+func TestAnAttemptIsCalledOffBeforeTheNetworkIsClosed(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, *Manager, *settings.Store){
+		"connect": func(t *testing.T, manager *Manager, _ *settings.Store) { connectTo(t, manager, "p2") },
+		"wake":    func(_ *testing.T, manager *Manager, _ *settings.Store) { manager.NetworkChanged("wake", time.Hour) },
+		"dns": func(t *testing.T, manager *Manager, store *settings.Store) {
+			if _, err := store.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+				t.Fatal(err)
+			}
+			manager.SettingsChanged()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &aliveFake{doorFake: newDoorFake(1, false)}
+			store := testSettings(t, "always")
+			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{time.Millisecond})
+			defer manager.Close()
+			connectTo(t, manager, "p1")
+			waitForStarts(t, fake.Fake, 1)
+			holds := fake.HoldCount()
+			change(t, manager, store)
+			waitForStarts(t, fake.Fake, 2)
+			if fake.HoldCount() == holds {
+				t.Fatal("the network was not closed, the test says nothing")
+			}
+			if fake.early.Load() {
+				t.Error("the network was closed before the attempt was called off")
+			}
+		})
 	}
 }

@@ -295,7 +295,9 @@ its session needs to come up. `error`: a code such as `no_server_answers`,
 that held it ended the session, or the `always` kill switch is holding it. An attempt that did not hold it ends in `error`
 with the same code, and the network is open. So a retry given up for good (`auth_rejected`, `unsupported_os`) is `blocked`
 with `while` and `error` with `off`, and a change of the server whose new one does not answer is `blocked` with `while`.
-Whether it was held is the attempt's own: a kill switch changed to `while` during it closes nothing, and a change of `dns`,
+Whether it was held is the attempt's own: a kill switch changed to `while` during it closes nothing until the
+tunnel is up or the next attempt begins (`always` closes the network at once, and an attempt that left it open begins again),
+and a change of `dns`,
 `mtu` or the route mode holds the network for the attempt that follows, with `off` and in a first `connect` too. Where the
 firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
 opens a `blocked` network: turning it off does (during an attempt that holds the network it opens it at once, and the

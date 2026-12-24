@@ -1012,14 +1012,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			return Info{}, context.Canceled
 		}
 		dns := tunnelDNS(customDNS, selected.PanelDNS, defaultTunnelDNS)
-		configured = r.settings()
-		if err := r.setFirewall(run, configured.KillSwitchNow() == "off", adapter.LUID(), dns, configured.LAN); err != nil {
+		if err := r.closeAround(run, adapter.LUID(), dns); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
 			}
-			if !consoleFirewallUnavailable(err) || configured.KillSwitchNow() == "always" {
-				return Info{}, failure("tunnel_failed", "enable firewall rules")
-			}
+			return Info{}, failure("tunnel_failed", "enable firewall rules")
 		}
 		if err := adapter.Configure(netcfg.Config{
 			MTU:       mtu,
@@ -1064,14 +1061,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			return Info{}, context.Canceled
 		}
 		dns := awgDNS
-		configured = r.settings()
-		if err := r.setFirewall(run, configured.KillSwitchNow() == "off", adapter.LUID(), dns, configured.LAN); err != nil {
+		if err := r.closeAround(run, adapter.LUID(), dns); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
 			}
-			if !consoleFirewallUnavailable(err) || configured.KillSwitchNow() == "always" {
-				return Info{}, failure("tunnel_failed", "enable firewall rules")
-			}
+			return Info{}, failure("tunnel_failed", "enable firewall rules")
 		}
 		if err := adapter.Configure(netcfg.Config{
 			MTU:       awgMTU,
@@ -1429,7 +1423,7 @@ func (r *Real) finish(run *realRun) {
 	current := r.current == run
 	r.mu.Unlock()
 	if current {
-		if !run.hold {
+		if !run.hold && run.ctx.Err() == nil { // whoever called it off has the last word: Hold, Stop or the next run
 			firewall.DisableFirewall()
 		}
 		r.mu.Lock()
@@ -1493,11 +1487,11 @@ func (r *Real) Hold() bool {
 func (r *Real) Reapply() {
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
-	configured := r.settings()
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	configured := r.settings()
 	run := r.current
 	if run == nil {
-		r.mu.Unlock()
 		return
 	}
 	adapter := run.tunnel.adapterSnapshot()
@@ -1505,25 +1499,41 @@ func (r *Real) Reapply() {
 	if adapter != nil {
 		luid = adapter.LUID()
 	}
-	dns := append([]netip.Addr(nil), run.dns...)
 	// the bypass keeps the DNS-only form whatever the kill switch says, as when it started (startBypass)
 	doNotRestrict := adapter != nil && (configured.KillSwitchNow() == "off" || run.bypass)
 	if adapter == nil && run.hold {
 		doNotRestrict = false
 	}
 	if adapter == nil && !run.hold {
-		r.mu.Unlock()
 		return
 	}
-	r.mu.Unlock()
-	if err := r.setFirewall(run, doNotRestrict, luid, dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
+	if err := r.setFirewallLocked(run, doNotRestrict, luid, run.dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
 		slog.Error("could not reapply firewall rules", "error", err)
 	}
+}
+
+// closeAround sets the rules for an attempt that has its adapter. The kill switch is read under the lock that the rules are
+// set with: a Reapply after a change of it comes before the reading or after the rules, never between the two.
+func (r *Real) closeAround(run *realRun, luid uint64, dns []netip.Addr) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	configured := r.settings()
+	err := r.setFirewallLocked(run, configured.KillSwitchNow() == "off", luid, dns, configured.LAN)
+	if consoleFirewallUnavailable(err) && configured.KillSwitchNow() != "always" {
+		return nil
+	}
+	return err
 }
 
 func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.setFirewallLocked(run, doNotRestrict, luid, dns, allowLAN)
+}
+
+var enableFirewall = firewall.EnableFirewall // a test looks at the rules in place of Windows
+
+func (r *Real) setFirewallLocked(run *realRun, doNotRestrict bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
 	if run != nil && r.current != run {
 		return context.Canceled
 	}
@@ -1531,7 +1541,7 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 		run.luid = luid
 		run.dns = append([]netip.Addr(nil), dns...)
 	}
-	err := firewall.EnableFirewall(luid, doNotRestrict, allowLAN, dns)
+	err := enableFirewall(luid, doNotRestrict, allowLAN, dns)
 	if run != nil {
 		run.firewallDown = err != nil
 	}

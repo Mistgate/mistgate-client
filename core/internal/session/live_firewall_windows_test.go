@@ -115,7 +115,13 @@ func (a liveAuth) Authenticate(net.Addr, string, uint64) (bool, string) { return
 
 type liveSink struct{}
 
+// liveDeaf: the server takes the key and answers no connection, so an attempt stays at its last step, with its adapter there.
+var liveDeaf atomic.Bool
+
 func (liveSink) TCP(string) (net.Conn, error) {
+	for liveDeaf.Load() {
+		time.Sleep(50 * time.Millisecond)
+	}
 	near, far := net.Pipe()
 	go func() { _, _ = io.Copy(io.Discard, far); _ = far.Close() }()
 	return near, nil
@@ -394,6 +400,75 @@ func TestLiveFirewall(t *testing.T) {
 	l.wait("came back", time.Minute, back)
 	l.disconnect()
 
+	// "always" turned on during a first connect: closed at once, not when the attempt ends
+	turnKillSwitch(t, l.manager, l.store, "while")
+	time.Sleep(time.Second)
+	srv.silent()
+	if _, err := l.manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	l.phase("7a while: a first connect without an answer", "some", time.Second)
+	turnKillSwitch(t, l.manager, l.store, "always")
+	time.Sleep(300 * time.Millisecond)
+	l.begin("7b always came during that attempt", "none")
+	time.Sleep(2 * time.Second)
+	if status, _ := l.manager.Status(context.Background()); status.State != "connecting" {
+		t.Errorf("the attempt is over, the phase says nothing: %#v", status)
+	}
+	srv.up(true)
+	l.wait("connected", time.Minute, connected)
+	l.disconnect()
+	l.wait("held", 10*time.Second, held)
+	l.end()
+	turnKillSwitch(t, l.manager, l.store, "while")
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+
+	// the same at the last step, when the tunnel has set the rules by the kill switch as it was: a first connect, then an
+	// attempt that another DNS began, held, and that "off" has opened
+	verifying := func(s Status) bool { return s.Step == string(engine.StepVerify) }
+	stays := func() {
+		if status, _ := l.manager.Status(context.Background()); !verifying(status) {
+			t.Errorf("the attempt is not at its last step, the phase says nothing: %#v", status)
+		}
+	}
+	liveDeaf.Store(true)
+	if _, err := l.manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	l.wait("its last step", 20*time.Second, verifying)
+	l.begin("8a while, at the last step, then always", "none")
+	time.Sleep(500 * time.Millisecond)
+	stays()
+	turnKillSwitch(t, l.manager, l.store, "always")
+	time.Sleep(2 * time.Second)
+	liveDeaf.Store(false)
+	l.wait("connected", time.Minute, connected)
+	l.disconnect()
+	l.wait("held", 10*time.Second, held)
+	l.end()
+	turnKillSwitch(t, l.manager, l.store, "off")
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+	l.connect()
+	liveDeaf.Store(true)
+	if _, err := l.store.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"1.1.1.1"`)}); err != nil {
+		t.Fatal(err)
+	}
+	l.manager.SettingsChanged()
+	l.wait("its last step", 20*time.Second, verifying)
+	l.phase("8b off: another DNS, at the last step", "", time.Second)
+	turnKillSwitch(t, l.manager, l.store, "always")
+	stays() // answered after the change: the network is closed from here on
+	l.begin("8c always came at that step", "none")
+	time.Sleep(time.Second)
+	liveDeaf.Store(false)
+	l.wait("connected", time.Minute, connected)
+	time.Sleep(2 * time.Second)
+	l.disconnect()
+	l.wait("held", 10*time.Second, held)
+	l.end()
+	turnKillSwitch(t, l.manager, l.store, "while")
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+
 	awg := newLiveAWG(t)
 	for _, mode := range []string{"plain", "stack"} {
 		l.awg(awg, &profiles, mode)
@@ -499,7 +574,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 8 || wants["some"] != 8 || wants[""] != 1 {
+	if wants["none"] != 11 || wants["some"] != 9 || wants[""] != 2 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))

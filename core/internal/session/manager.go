@@ -213,6 +213,9 @@ type actorState struct {
 	target             engine.Target
 	generation         uint64
 	runCancel          context.CancelFunc
+	runAgain           context.CancelFunc // runCancel for an attempt that begins again: a refresh of the subscription goes on to its end
+	runHolds           bool               // the attempt that runs closed the network when it began
+	runReapply         bool               // the kill switch changed during it, maybe after its tunnel had set the rules
 	probeCancel        context.CancelFunc
 	workerDone         <-chan struct{}
 	routeSettings      settings.Settings
@@ -728,13 +731,9 @@ func (m *Manager) run() {
 					}
 					code := engine.ErrorCode(request.err)
 					if pause, again := m.lateKey(&state, code, request.info.ServerID); again {
-						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as the attempt had it, but
-						// for an "always" that came during the attempt.
+						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as the attempt had it.
 						slog.Info("connect: the server does not know the new key yet, trying again")
 						state.connectAttempts--
-						if m.currentSettings().KillSwitchNow() == "always" {
-							m.engine.Hold()
-						}
 						if state.status.Error != "" { // of the old key
 							state.status.Error = ""
 							m.hub.Publish("status", state.status)
@@ -907,6 +906,9 @@ func (m *Manager) run() {
 					state.holdReconnect = false
 					state.bootConnect = false
 					state.runCancel = nil
+					if state.runReapply {
+						m.engine.Reapply()
+					}
 					m.hub.Publish("status", state.status)
 					resetTimer(&healthTimer, &healthC, m.probeInterval)
 					if m.autoLive(&state) && !m.currentSettings().Game {
@@ -1058,6 +1060,12 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.connectAttempts, state.connectStarted = 0, time.Now()
 	state.latePaths = nil
 
+	if target.Hold { // now: the end of the attempt before, the refresh and the pick of a server come before the engine's start
+		if state.runCancel != nil {
+			state.runCancel() // first: an attempt that is just beginning would open the network again
+		}
+		m.engine.Hold()
+	}
 	if reconnecting {
 		state.status.OtherVPN = otherVPN
 		state.status.Resync, state.status.ResyncUnix = "", 0
@@ -1093,9 +1101,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 			state.runCancel()
 			state.runCancel = nil
 		}
-		if target.Hold {
-			m.engine.Hold()
-		} else {
+		if !target.Hold {
 			m.engine.Stop()
 		}
 	}
@@ -1327,7 +1333,9 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	state.generation++
 	generation := state.generation
 	ctx, cancel := context.WithCancel(context.Background())
-	state.runCancel = cancel
+	refreshing, stopRefresh := context.WithCancel(context.Background())
+	state.runCancel = func() { cancel(); stopRefresh() }
+	state.runAgain, state.runHolds, state.runReapply = cancel, target.Hold, false
 	target.Avoid = append(avoidedPaths(state.roundFailures), state.latePaths...) // only Auto looks at it
 	target.Prefer, state.prefer = state.prefer, ""                               // set by a move of the session; the memory may name one in its place
 	// the memory may name a path to go to at once, but only before this round has failed once
@@ -1353,11 +1361,12 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	home.Server, home.Avoid = state.userServer, nil // Fastest leaves out Target.Avoid now: the pick of a named server never did
 	go func() {
 		defer close(done)
+		defer stopRefresh()
 		if previousDone != nil {
 			<-previousDone
 		}
 		if refreshFirst && m.BeforeConnect != nil {
-			m.BeforeConnect(ctx, target)
+			m.BeforeConnect(refreshing, target)
 		}
 		netKey, netKind := m.auto.consult(&target, known)
 		// the pick takes up to a few seconds of handshakes, which the actor must not wait for
@@ -1453,6 +1462,9 @@ func (m *Manager) retry(state *actorState) {
 	if state.status.State == "reconnecting" {
 		target.Hold = m.retryHold(state, m.currentSettings())
 	}
+	if target.Hold && m.engine != nil { // the kill switch may have changed in the pause
+		m.engine.Hold()
+	}
 	m.startAttempt(state, target)
 }
 
@@ -1463,12 +1475,12 @@ func (m *Manager) beginReconnect(state *actorState, hold bool) {
 	state.holdReconnect = state.holdReconnect || hold
 	target := state.target
 	target.Hold = m.retryHold(state, m.currentSettings())
-	if target.Hold && m.engine != nil {
-		m.engine.Hold()
-	}
 	if state.runCancel != nil {
 		state.runCancel()
 		state.runCancel = nil
+	}
+	if target.Hold && m.engine != nil {
+		m.engine.Hold()
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()
@@ -1588,6 +1600,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			}
 		}
 	case "connecting", "reconnecting":
+		switched := state.routeSettings.KillSwitchNow() != configured.KillSwitchNow()
 		path := m.routePath(configured, state.target, "")
 		if state.attemptPath != "" && path != state.attemptPath || adapterChanged {
 			m.reconnectRoute(state, configured)
@@ -1599,11 +1612,32 @@ func (m *Manager) settingsChanged(state *actorState) {
 		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
 		wasHeld := state.target.Hold
 		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
-		if configured.KillSwitchNow() == "always" && waits(state) && m.engine != nil {
-			m.engine.Hold() // no attempt runs that would close the network
+		wasRunning := state.runCancel != nil
+		state.runReapply = state.runReapply || wasRunning && switched
+		if configured.KillSwitchNow() == "always" && wasRunning && state.runHolds {
+			if switched && m.engine != nil {
+				m.engine.Reapply() // its tunnel may have opened the network by "off"
+			}
+		} else if configured.KillSwitchNow() == "always" {
+			// Closed now, not when the next attempt begins. Hold takes the place of an attempt that runs with the network open,
+			// so that one begins again.
+			before := state.runCancel
+			if wasRunning {
+				state.runAgain()
+				state.runCancel = nil
+			}
+			if m.engine != nil {
+				m.engine.Hold()
+			}
+			if wasRunning {
+				state.connectAttempts--
+				state.prefer = state.target.Prefer
+				m.startAttempt(state, state.target)
+				again := state.runCancel
+				state.runCancel = func() { before(); again() } // a disconnect ends the refresh that goes on as well
+			}
 		}
 		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
-			wasRunning := state.runCancel != nil
 			if wasRunning {
 				state.runCancel()
 				state.runCancel = nil
@@ -1674,12 +1708,12 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 	wasHeld := state.holdReconnect
 	state.holdReconnect = hold
 	state.routeSettings = configured
-	if m.engine != nil && hold && (wasConnected || !wasHeld) {
-		m.engine.Hold()
-	}
 	if state.runCancel != nil {
 		state.runCancel()
 		state.runCancel = nil
+	}
+	if m.engine != nil && hold && (wasConnected || !wasHeld) {
+		m.engine.Hold()
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()

@@ -262,21 +262,21 @@ func TestStaysQuietAndTalksToTheServerOnly(t *testing.T) {
 		mu.Unlock()
 		return nil
 	})
-	echoText := xraytest.TCPEcho(t)
-	echo := netip.MustParseAddrPort(echoText)
-	p := xraytest.Server(t, xraytest.RealityProfile("xhttp", "", "auto"), echoText)
-
-	// a name looked up on this machine would come through the default resolver
+	// a name looked up on this machine would come through the default resolver; the test's own server dials with it too, so it is
+	// changed before the server is there and changed back when it is gone
 	var lookups atomic.Int32
 	oldResolver := net.DefaultResolver
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		lookups.Add(1)
 		return nil, errors.New("no resolver in tests")
 	}}
-	defer func() { net.DefaultResolver = oldResolver }()
+	t.Cleanup(func() { net.DefaultResolver = oldResolver })
 	if _, _ = net.LookupHost("hook-check.invalid"); lookups.Swap(0) == 0 {
 		t.Fatal("the resolver hook does not see lookups")
 	}
+	echoText := xraytest.TCPEcho(t)
+	echo := netip.MustParseAddrPort(echoText)
+	p := xraytest.Server(t, xraytest.RealityProfile("xhttp", "", "auto"), echoText)
 
 	oldOut, oldErr := os.Stdout, os.Stderr
 	r, w, _ := os.Pipe()

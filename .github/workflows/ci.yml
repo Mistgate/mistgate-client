@@ -34,6 +34,21 @@ jobs:
       - run: go test ./...
         working-directory: tools/cla
 
+  # The same tests under the race detector: slower, so beside the job above.
+  service-race:
+    name: service (Go, race)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go test -race ./...
+
   # No macOS engine or service yet: this keeps the shared packages building and their tests passing there.
   # cmd/mistgate-clientd does not build for darwin; widen to ./... when it does.
   # On Avrea (Apple Silicon): GitHub's own macOS runners were often cancelled for want of capacity. An Avrea runner
