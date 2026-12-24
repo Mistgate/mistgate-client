@@ -546,7 +546,8 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		return result, nil, nil
 	case "subs.refresh":
 		var params struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Auto bool   `json:"auto"`
 		}
 		if !decodeParams(request.Params, &params) || params.ID == "" {
 			return nil, nil, badParams()
@@ -554,7 +555,11 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Subs == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "subscription store is unavailable"}
 		}
-		result, err := s.Subs.Refresh(ctx, params.ID)
+		refresh := s.Subs.Refresh
+		if params.Auto {
+			refresh = s.Subs.RefreshInBackground
+		}
+		result, err := refresh(ctx, params.ID)
 		if err != nil {
 			return nil, nil, subscriptionRPCError(err)
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,8 +26,12 @@ import (
 type debugPanel struct {
 	mu      sync.Mutex
 	syncs   int
-	status  int // answer for the debug calls; 0 = 200
+	mirrors string // the mirrors field of the sync answer, with its comma
+	down    bool   // the sync gets a page that is not the panel's
+	status  int    // answer for the debug calls; 0 = 200
 	retry   string
+	sealed  int // requests to the mirror
+	url     string
 	calls   []*http.Request
 	bodies  [][]byte
 	request string
@@ -40,7 +45,14 @@ func (p *debugPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"base":"https://%s/client"}`, r.Host)
 	case strings.HasSuffix(r.URL.Path, "/client/sync"):
 		p.syncs++
-		_, _ = fmt.Fprintf(w, `{"v":1,"status":"active","sync_every_s":3600,"servers":[],"debug":{"intake":true,"unasked":true,"request":{"id":"dbr_abc","level":"info","note":"please send","expires_unix":%d}}}`, time.Now().Add(time.Hour).Unix())
+		if p.down {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"v":1,"status":"active","sync_every_s":3600,"servers":[]%s,"debug":{"intake":true,"unasked":true,"request":{"id":"dbr_abc","level":"info","note":"please send","expires_unix":%d}}}`, p.mirrors, time.Now().Add(time.Hour).Unix())
+	case strings.HasSuffix(r.URL.Path, "/sealed"):
+		p.sealed++
+		w.WriteHeader(http.StatusNotFound)
 	case strings.Contains(r.URL.Path, "/client/debug"):
 		body, _ := io.ReadAll(r.Body)
 		p.calls, p.bodies = append(p.calls, r), append(p.bodies, body)
@@ -77,6 +89,7 @@ func debugServer(t *testing.T) (*Server, *debugPanel, string, string, func(metho
 	panel := &debugPanel{}
 	tls := httptest.NewTLSServer(panel)
 	t.Cleanup(tls.Close)
+	panel.url = tls.URL
 	old := http.DefaultTransport // the store's client uses it
 	http.DefaultTransport = tls.Client().Transport
 	t.Cleanup(func() { http.DefaultTransport = old })
@@ -117,6 +130,46 @@ func debugServer(t *testing.T) (*Server, *debugPanel, string, string, func(metho
 		}
 		out, _ := result.(map[string]any)
 		return out, nil
+	}
+}
+
+// The addresses of the mirrors hold a secret path: they are in the store and nowhere else, also when no mirror answers.
+func TestDebugBundleHasNoMirrors(t *testing.T) {
+	server, panel, sub, _, call := debugServer(t)
+	old := slog.Default()
+	slog.SetDefault(NewEventLogger(func(any) {}, server.Logs))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	panel.mu.Lock()
+	panel.mirrors = `,"mirrors":{"key":"` + base64.RawURLEncoding.EncodeToString(append(make([]byte, 31), 9)) + `","bases":["https://127.0.0.1:1/secret-path-mark/client","` + panel.url + `/secret-path-mark/client"]}`
+	panel.mu.Unlock()
+	refresh := func() {
+		request, err := ParseRequest([]byte(fmt.Sprintf(`{"id":1,"method":"subs.refresh","params":{"id":%q,"auto":true}}`, sub)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, _, rpcErr := server.dispatch(context.Background(), request, true); strings.Contains(fmt.Sprintf("%+v %+v", result, rpcErr), "secret-path-mark") {
+			t.Error("the answer of subs.refresh names a mirror")
+		}
+	}
+	refresh()
+	panel.mu.Lock()
+	panel.down = true
+	panel.mu.Unlock()
+	refresh()
+	panel.mu.Lock()
+	asked := panel.sealed
+	panel.down = false
+	panel.mu.Unlock()
+	if asked != 1 {
+		t.Fatalf("the mirror was asked %d times", asked)
+	}
+	result, rpcErr := call("debug.preview", fmt.Sprintf(`{"sub":%q,"parts":["system","checks","log"]}`, sub))
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	logged := server.Logs.Entries()
+	if all := fmt.Sprintf("%+v %+v %+v", result, logged, server.Subs.List()); strings.Contains(all, "secret-path-mark") {
+		t.Errorf("a mirror's address in %s", all)
 	}
 }
 

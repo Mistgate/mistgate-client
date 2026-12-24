@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/ipcsize"
+	"github.com/mistgate/mistgate-client/core/internal/mirrors"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
@@ -141,10 +142,12 @@ type diskState struct {
 }
 
 type Store struct {
-	dir     string
-	path    string
-	mu      sync.RWMutex
-	opMu    sync.Mutex
+	dir  string
+	path string
+	mu   sync.RWMutex
+	opMu sync.Mutex
+	// Online reports network availability; nil means online. Set before Run.
+	Online  func() bool
 	state   diskState
 	changes chan struct{}
 	client  *http.Client
@@ -158,7 +161,13 @@ type Store struct {
 	// IPv6 says that this device reaches IPv6 outside the tunnel. nil: it is taken to (no row is marked needs_ipv6).
 	IPv6 func() bool
 
-	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under opMu
+	backgroundMu         sync.Mutex                // guards cancellation and waiting; after opMu or alone
+	backgroundPersonOnly bool                      // a connect does not stop it: the plain fetch, which a connect has never waited for
+	backgroundCancel     context.CancelFunc        // stops the background sync that runs now; nil: none to stop
+	waiting              int                       // calls a person waits for that want opMu
+	routes               map[string]*mirrors.Route // guarded by opMu
+
+	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under mu
 
 	enrolled map[string]time.Time // id -> when a new device key was saved; under mu, in memory only
 
@@ -288,13 +297,32 @@ func (s *Store) Link(id string) (string, error) {
 }
 
 func (s *Store) Preview(ctx context.Context, text string) (Subscription, error) {
+	if link, ok := subscriptionURL(text); ok {
+		if sub, found := s.known(link); found {
+			// a plain fetch would make a second device through a mirror, and get the placeholder of an enrolled one directly;
+			// Add says what is wrong when there are no servers
+			sub.ID = ""
+			return sub, nil
+		}
+	}
 	stored, err := s.preview(ctx, text, "")
 	return stored.Subscription, err
 }
 
 func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
-	s.opMu.Lock()
+	// the wait for the lock is in it: the window does not know about the lock
+	ctx, cancel := context.WithTimeout(ctx, mirrors.TotalWait)
+	defer cancel()
+	if err := s.personLock(ctx); err != nil {
+		return Subscription{}, err
+	}
 	defer s.opMu.Unlock()
+
+	if link, ok := subscriptionURL(text); ok {
+		if sub, found := s.known(link); found {
+			return s.refresh(ctx, sub.ID, true)
+		}
+	}
 
 	var id string
 	var rotated *storedSubscription // a managed subscription of the same panel whose link the panel has rotated
@@ -306,10 +334,6 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 			}
 			if sub.URL == rawURL {
 				id, rotated = sub.ID, nil
-				if sub.Key != "" {
-					s.mu.RUnlock()
-					return s.refresh(ctx, id, true) // a managed subscription is never fetched plain again
-				}
 				break
 			}
 			if sub.Error == "link_changed" && sub.Key != "" && originOf(sub.URL) == originOf(rawURL) {
@@ -367,8 +391,9 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 }
 
 func (s *Store) Remove(id string) error {
-	s.opMu.Lock()
+	_ = s.personLock(context.Background())
 	defer s.opMu.Unlock()
+	delete(s.routes, id)
 	var base, key string
 	s.mu.RLock()
 	for _, sub := range s.state.Subscriptions {
@@ -403,7 +428,12 @@ func (s *Store) Remove(id string) error {
 }
 
 func (s *Store) Refresh(ctx context.Context, id string) (Subscription, error) {
-	s.opMu.Lock()
+	// the wait for the lock is in it: the window does not know about the lock
+	ctx, cancel := context.WithTimeout(ctx, mirrors.TotalWait)
+	defer cancel()
+	if err := s.personLock(ctx); err != nil {
+		return Subscription{}, err
+	}
 	defer s.opMu.Unlock()
 	return s.refresh(ctx, id, true)
 }
@@ -411,40 +441,25 @@ func (s *Store) Refresh(ctx context.Context, id string) (Subscription, error) {
 // RefreshQuietly is Refresh for a request nobody waits for: one that got no answer changes nothing and writes nothing (a
 // router keeps the store in flash memory). An answer that says what became of the device is kept as ever.
 func (s *Store) RefreshQuietly(ctx context.Context, id string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	return s.inBackground(ctx, id, false)
-}
-
-// RefreshInBackground is Refresh for the app itself, with no person who asked for it.
-func (s *Store) RefreshInBackground(ctx context.Context, id string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	return s.inBackground(ctx, id, true)
-}
-
-// inBackground is refresh, under opMu, for all that the app asks by itself. A device the owner removed is left alone:
-// without its key the refresh would enrol it anew, and that is for a person.
-func (s *Store) inBackground(ctx context.Context, id string, noteFailure bool) error {
-	if slices.ContainsFunc(s.List(), func(sub Subscription) bool { return sub.ID == id && sub.Error == "device_removed" }) {
-		return &Error{Code: "device_removed"}
-	}
-	_, err := s.refresh(ctx, id, noteFailure)
+	_, err := s.inBackground(ctx, id, false)
 	return err
+}
+
+// RefreshInBackground is Refresh for the app itself: it asks fewer mirrors and gives way to a person.
+func (s *Store) RefreshInBackground(ctx context.Context, id string) (Subscription, error) {
+	return s.inBackground(ctx, id, true)
 }
 
 // Resync is Refresh for a session that could reach no server, and says how it ended: "changed" when the panel gave other
 // paths (the ETag is not asked: it covers more of the answer than the paths), "same" for a 304 or the same paths, "failed"
 // when it gave nothing.
 func (s *Store) Resync(ctx context.Context, id string) string {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	raws := s.pathRaws(id)
-	if err := s.inBackground(ctx, id, true); err != nil {
-		return "failed"
-	}
-	if !slices.Equal(s.pathRaws(id), raws) {
+	raws := s.pathRaws(id) // before the wait for the lock: what a person's refresh brings meanwhile is new to the session too
+	_, err := s.inBackground(ctx, id, true)
+	if now, ok := s.stored(id); ok && !now.Halt && !slices.Equal(s.pathRaws(id), raws) {
 		return "changed"
+	} else if err != nil {
+		return "failed"
 	}
 	return "same"
 }
@@ -485,11 +500,20 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 	var next storedSubscription
 	var err error
 	if current.Key != "" {
-		next, err = s.syncNow(ctx, current)
+		syncCtx, done := s.interruptible(ctx, false)
+		next, err = s.syncNow(syncCtx, current)
+		stopped := err != nil && syncCtx.Err() == context.Canceled
+		done()
+		if stopped { // it got no answer because nobody waits for it any more: nothing is known, nothing is written
+			return publicCopy(current.Subscription), context.Canceled
+		}
 		if err != nil && !noteFailure && next.Halt == current.Halt && next.Key == current.Key {
 			return publicCopy(current.Subscription), err
 		}
 	} else if next, err = s.loadURL(ctx, current.URL, id); err != nil {
+		if err == context.Canceled { // stopped for a person: nothing is known, nothing is written
+			return publicCopy(current.Subscription), err
+		}
 		if !noteFailure && next.Halt == current.Halt {
 			return publicCopy(current.Subscription), err
 		}
@@ -598,34 +622,39 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 }
 
 // RefreshBeforeConnect is the quick refresh as a person connects, so the connect uses what the panel gives now. It
-// waits at most preConnectWait (a blocked panel must not hold the connect) and asks nothing when the subscription was
-// refreshed or asked within preConnectFresh (the panel limits how often a link is fetched), when the panel stopped it,
-// or when another refresh of the store runs now.
+// waits at most preConnectWait (a blocked panel must not hold the connect), asks no mirror, and asks nothing when the
+// subscription was refreshed or asked within preConnectFresh (the panel limits how often a link is fetched), when the
+// panel stopped it, or when a refresh runs now that is not to be interrupted.
 func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
-	if !s.opMu.TryLock() {
+	ctx, cancel := context.WithTimeout(ctx, preConnectWait)
+	defer cancel()
+	fresh := int64(preConnectFresh / time.Second)
+	stale := func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		now := s.now().Unix()
+		for _, sub := range s.state.Subscriptions {
+			if sub.ID == id {
+				return sub.Kind == "url" && !sub.Halt && now-sub.UpdatedUnix >= fresh && now-s.triedBeforeConnect[id] >= fresh
+			}
+		}
+		return false
+	}
+	// before the lock: a connect that has nothing to ask interrupts nothing
+	if !stale() || !s.connectLock(ctx) {
 		return
 	}
 	defer s.opMu.Unlock()
-	now := s.now().Unix()
-	fresh := int64(preConnectFresh / time.Second)
-	s.mu.RLock()
-	ask := false
-	for _, sub := range s.state.Subscriptions {
-		if sub.ID == id {
-			ask = sub.Kind == "url" && !sub.Halt && now-sub.UpdatedUnix >= fresh
-		}
-	}
-	s.mu.RUnlock()
-	if !ask || now-s.triedBeforeConnect[id] < fresh {
+	if !stale() { // the refresh it waited for has brought it
 		return
 	}
+	s.mu.Lock()
 	if s.triedBeforeConnect == nil {
 		s.triedBeforeConnect = make(map[string]int64)
 	}
-	s.triedBeforeConnect[id] = now
-	ctx, cancel := context.WithTimeout(ctx, preConnectWait)
-	defer cancel()
-	_, _ = s.refresh(ctx, id, true)
+	s.triedBeforeConnect[id] = s.now().Unix()
+	s.mu.Unlock()
+	_, _ = s.refresh(context.WithValue(ctx, askerKey{}, beforeConnect), id, true)
 }
 
 // Renewal is what tells a renewed subscription from an unchanged one: a digest of its paths with their keys ("" when it
@@ -696,7 +725,10 @@ func (s *Store) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			_ = s.RefreshInBackground(ctx, id)
+			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
+			if slices.Contains(s.due(time.Now().Unix()), id) {
+				_, _ = s.RefreshInBackground(ctx, id)
+			}
 		}
 	}
 	refreshDue()
@@ -769,7 +801,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" {
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	interruptCtx, done := s.interruptible(ctx, true) // the fetch only: an enrolment that has begun is finished
+	defer done()
+	requestCtx, cancel := context.WithTimeout(interruptCtx, 15*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -798,6 +832,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		if interruptCtx != ctx && interruptCtx.Err() == context.Canceled {
+			return storedSubscription{}, context.Canceled
+		}
 		return storedSubscription{}, &Error{Code: fetchErrorCode(err)}
 	}
 	defer response.Body.Close()
@@ -809,6 +846,10 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "fetch_failed"}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
+	stopped := interruptCtx != ctx && interruptCtx.Err() == context.Canceled // only a background fetch has its own
+	if stopped {
+		return storedSubscription{}, context.Canceled
+	}
 	if err != nil || len(body) > maxBodyBytes {
 		return storedSubscription{}, &Error{Code: "fetch_failed"}
 	}
