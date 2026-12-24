@@ -548,7 +548,6 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 		plain.Error = errorCode(err)
 		return plain
 	}
-	s.noteEnrolled(plain.ID)
 	return managed
 }
 
@@ -569,7 +568,6 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 		}
 		return st, err
 	}
-	s.noteEnrolled(st.ID)
 	st.URL, st.Base, st.Key, st.ETag, st.Halt, st.Error = link, base, key, "", false, ""
 	return s.syncNow(ctx, st)
 }

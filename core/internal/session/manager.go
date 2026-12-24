@@ -152,7 +152,8 @@ type SubState struct {
 	Plan   string // its end and its traffic limit
 	Valid  bool   // it has not ended, its traffic is not used up and the panel has not stopped it
 	Synced int64  // unix of the last successful refresh
-	// Enrolled is when the panel took this device in with a new key; zero when it has not since the service began.
+	// Enrolled is when this device got a new key from its panel, by the monotonic clock; zero when it has not since the
+	// service began.
 	Enrolled time.Time
 }
 
@@ -726,6 +727,21 @@ func (m *Manager) run() {
 						state.runCancel = nil
 					}
 					code := engine.ErrorCode(request.err)
+					if pause, again := m.lateKey(&state, code, request.info.ServerID); again {
+						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as the attempt had it, but
+						// for an "always" that came during the attempt.
+						slog.Info("connect: the server does not know the new key yet, trying again")
+						state.connectAttempts--
+						if m.currentSettings().KillSwitchNow() == "always" {
+							m.engine.Hold()
+						}
+						if state.status.Error != "" { // of the old key
+							state.status.Error = ""
+							m.hub.Publish("status", state.status)
+						}
+						resetTimer(&retryTimer, &retryC, pause)
+						continue
+					}
 					// A path that answered and carried nothing is marked, and so is the known one that did not answer. A race
 					// nobody answered names no culprit (it reports its first path): an outage of the network itself would
 					// put the best paths aside for hours.
@@ -755,11 +771,6 @@ func (m *Manager) run() {
 					// in the message itself: the log ring keeps the message only
 					slog.Warn("connect failed: " + code + " (" + state.status.Protocol + "; " + reason + ")")
 					if m.nextPath(&state, code, request.info.ServerID) {
-						continue
-					}
-					if pause, again := m.lateKey(&state, code, request.info.ServerID); again {
-						// the state stays as it is, and so does the network: nothing has gone wrong yet
-						resetTimer(&retryTimer, &retryC, pause)
 						continue
 					}
 					always := m.currentSettings().KillSwitchNow() == "always"
@@ -1191,8 +1202,9 @@ func (m *Manager) subscriptionsChanged(state *actorState) {
 	if m.comeBack(state) {
 		return
 	}
-	if state.status.State == "reconnecting" && waits(state) && m.enrolledAt(state).After(state.refused.at) {
-		m.retry(state) // the key that was refused is not the device's any more: no reason to wait the pause out
+	if state.status.State == "reconnecting" && waits(state) && m.enrolledAt(state, state.userServer).After(state.refused.at) {
+		state.status.Error = "" // the key that was refused is not the device's any more: no reason to wait the pause out
+		m.retry(state)
 		return
 	}
 	if state.status.State == "connected" && m.engine != nil && m.engine.Stale() {
@@ -1263,13 +1275,13 @@ func (m *Manager) worthAnother(state *actorState, target engine.Target) bool {
 	return now.Plan != last.Plan || !last.Valid || now.Synced > last.at.Unix() && time.Since(last.at) >= m.timing.refusalRetry
 }
 
-// enrolledAt is when the device of the session's subscription was enrolled (SubState.Enrolled).
-func (m *Manager) enrolledAt(state *actorState) time.Time {
+// enrolledAt is when the device was enrolled in the subscription of a server of the session (SubState.Enrolled).
+func (m *Manager) enrolledAt(state *actorState, server string) time.Time {
 	if m.SubState == nil {
 		return time.Time{}
 	}
 	target := state.target
-	target.Server = state.userServer
+	target.Server = server
 	return m.SubState(target).Enrolled
 }
 
@@ -1281,8 +1293,12 @@ func (m *Manager) lateKey(state *actorState, code, failed string) (time.Duration
 	if code != "auth_rejected" {
 		return 0, false
 	}
-	enrolled := m.enrolledAt(state)
-	if !enrolled.Equal(state.enrolled) {
+	server := failed // of the one that refused: Auto may go through more than one subscription
+	if server == "" {
+		server = state.userServer
+	}
+	enrolled := m.enrolledAt(state, server)
+	if enrolled.After(state.enrolled) {
 		state.enrolled, state.lateTries = enrolled, 0
 	}
 	if enrolled.IsZero() || state.lateTries >= len(m.timing.lateKeyPauses) {
@@ -1583,6 +1599,9 @@ func (m *Manager) settingsChanged(state *actorState) {
 		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
 		wasHeld := state.target.Hold
 		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
+		if configured.KillSwitchNow() == "always" && waits(state) && m.engine != nil {
+			m.engine.Hold() // no attempt runs that would close the network
+		}
 		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
 			wasRunning := state.runCancel != nil
 			if wasRunning {

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -19,7 +20,8 @@ type lateKeyRig struct {
 	settings *settings.Store
 	statuses <-chan Event
 	enrolled atomic.Pointer[time.Time]
-	keys     atomic.Int64 // every enrolment is another key
+	markOf   func(server string, at time.Time) time.Time // of more than one subscription; set before the first connect
+	keys     atomic.Int64                                // every enrolment is another key
 }
 
 func newLateKeyRig(t *testing.T, killSwitch string, pauses ...time.Duration) *lateKeyRig {
@@ -33,8 +35,12 @@ func newLateKeyRig(t *testing.T, killSwitch string, pauses ...time.Duration) *la
 	r.Manager = newManagerWithTimings(r.fake, r.settings.Get, timing, []time.Duration{time.Hour})
 	t.Cleanup(r.Close)
 	r.enrolled.Store(&time.Time{})
-	r.SubState = func(engine.Target) SubState {
-		return SubState{Paths: string(rune('a' + r.keys.Load())), Plan: "march", Valid: true, Synced: 1, Enrolled: *r.enrolled.Load()}
+	r.SubState = func(target engine.Target) SubState {
+		at := *r.enrolled.Load()
+		if r.markOf != nil {
+			at = r.markOf(target.Server, at)
+		}
+		return SubState{Paths: string(rune('a' + r.keys.Load())), Plan: "march", Valid: true, Synced: 1, Enrolled: at}
 	}
 	subscription, err := r.Events().Subscribe([]string{"status"})
 	if err != nil {
@@ -224,9 +230,43 @@ func TestThePauseOfANewKeyGivesWay(t *testing.T) {
 			t.Error("a first connect goes on with the network closed")
 		}
 	})
+	t.Run("a long sleep", func(t *testing.T) {
+		r := begin(t, "while")
+		r.fake.SetFailStartCode("")
+		r.NetworkChanged("resume", time.Hour)
+		waitForStatus(t, r.statuses, connected)
+		staysPut(t, r.Manager, r.fake.Fake, "connected", 2)
+	})
+	t.Run("another DNS", func(t *testing.T) {
+		r := begin(t, "while")
+		r.fake.SetFailStartCode("")
+		if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+			t.Fatal(err)
+		}
+		r.SettingsChanged()
+		waitForStatus(t, r.statuses, connected)
+		time.Sleep(200 * time.Millisecond)
+		staysPut(t, r.Manager, r.fake.Fake, "connected", 2)
+	})
+	t.Run("always during the attempt", func(t *testing.T) {
+		r := newLateKeyRig(t, "while", 20*time.Second)
+		r.fake.slow = 1
+		r.fake.SetFailStartCode("auth_rejected")
+		r.enrol(0)
+		r.connect(t, "p1")
+		r.attempts(t, 1)
+		turnKillSwitch(t, r.Manager, r.settings, "always")
+		r.fake.finish(t, r.Manager)
+		waitFor(t, "the network to close", r.fake.closed.Load)
+		staysPut(t, r.Manager, r.fake.Fake, "connecting", 1)
+	})
 	t.Run("the kill switch", func(t *testing.T) {
 		r := begin(t, "while")
 		turnKillSwitch(t, r.Manager, r.settings, "always")
+		staysPut(t, r.Manager, r.fake.Fake, "connecting", 1)
+		if !r.fake.closed.Load() {
+			t.Error("always leaves the network open until the next attempt")
+		}
 		r.fake.SetFailStartCode("")
 		waitForStatus(t, r.statuses, connected)
 		if targets := r.fake.Targets(); !targets[1].Hold {
@@ -258,8 +298,25 @@ func TestAutoTakesAServerThatKnowsTheNewKey(t *testing.T) {
 	one.fake.SetFailing("p1")
 	one.enrol(0)
 	one.connect(t, "auto")
-	if s := waitForStatus(t, one.statuses, connected); s.ServerID != "p2" {
-		t.Errorf("connected to %q", s.ServerID)
+	if s := waitForStatus(t, one.statuses, connected); s.ServerID != "p2" || s.Switched != nil {
+		t.Errorf("connected to %q, switched %+v: nothing is wrong with the first server", s.ServerID, s.Switched)
+	}
+}
+
+// The refusals of a new key do not use up the few paths a first connect goes through when servers do not answer.
+func TestLateRefusalsAreNotCountedAsFailedPaths(t *testing.T) {
+	r := newLateKeyRig(t, "while", short, short, short, short, 100*time.Millisecond)
+	r.fake.slow = 6
+	r.fake.SetFailStartCode("auth_rejected")
+	r.enrol(0)
+	r.connect(t, "auto")
+	r.attempts(t, 5) // the sixth is p3's turn: it does not answer, and then the servers know the key
+	r.fake.SetFailStartCode("no_server_answers")
+	r.attempts(t, 6)
+	r.fake.SetFailStartCode("")
+	r.fake.finish(t, r.Manager)
+	if s := waitForStatus(t, r.statuses, func(s Status) bool { return s.State != "connecting" }); s.State != "connected" {
+		t.Fatalf("ended in %s %q", s.State, s.Error)
 	}
 }
 
@@ -278,7 +335,12 @@ func TestAnEnrolmentEndsTheWaitOfAReconnect(t *testing.T) {
 	r.SubscriptionsChanged()
 	r.attempts(t, 3)
 	r.fake.SetFailStartCode("")
-	waitForStatus(t, r.statuses, connected)
+	for up := false; !up; {
+		s := waitForStatus(t, r.statuses, func(Status) bool { return true })
+		if up = s.State == "connected"; !up && s.Error != "" {
+			t.Errorf("the refusal of the old key is still shown: %s %q", s.State, s.Error)
+		}
+	}
 	if targets := r.fake.Targets(); !targets[len(targets)-1].Hold {
 		t.Error("the reconnect left the network open")
 	}
@@ -297,4 +359,38 @@ func TestAnEnrolmentDuringTheAttempt(t *testing.T) {
 	if s := waitForStatus(t, r.statuses, func(s Status) bool { return s.State != "connecting" }); s.State != "connected" {
 		t.Fatalf("ended in %s %q", s.State, s.Error)
 	}
+}
+
+// Two subscriptions, one of them enrolled a moment ago: a refusal of the other one's server is a refusal.
+func TestANewKeySaysNothingOfAnotherSubscription(t *testing.T) {
+	for _, server := range []string{"p1", "auto"} {
+		r := newLateKeyRig(t, "while", short, short)
+		r.markOf = func(asked string, at time.Time) time.Time {
+			if asked == "p1" {
+				return time.Time{}
+			}
+			return at
+		}
+		r.fake.SetFailStartCode("auth_rejected")
+		r.enrol(0)
+		r.connect(t, server)
+		waitForStatus(t, r.statuses, refused)
+		staysPut(t, r.Manager, r.fake.Fake, "error", 1)
+	}
+}
+
+// Both were enrolled, one after the other: Auto does not get the attempts of the newer one anew each time it passes the older.
+func TestTwoNewKeysShareTheAttempts(t *testing.T) {
+	r := newLateKeyRig(t, "while", short, short, short, short)
+	r.markOf = func(asked string, at time.Time) time.Time {
+		if asked == "p2" {
+			return at.Add(-time.Second)
+		}
+		return at
+	}
+	r.fake.SetFailStartCode("auth_rejected")
+	r.enrol(0)
+	r.connect(t, "auto")
+	waitForStatus(t, r.statuses, refused)
+	staysPut(t, r.Manager, r.fake.Fake, "error", 5)
 }
