@@ -152,6 +152,8 @@ type SubState struct {
 	Plan   string // its end and its traffic limit
 	Valid  bool   // it has not ended, its traffic is not used up and the panel has not stopped it
 	Synced int64  // unix of the last successful refresh
+	// Enrolled is when the panel took this device in with a new key; zero when it has not since the service began.
+	Enrolled time.Time
 }
 
 // refusal is the subscription as the last attempt found it, and when that attempt began.
@@ -222,6 +224,11 @@ type actorState struct {
 	probePending       bool
 	retryIndex         int
 	refusedSince       time.Time // the first refusal of the key in this run of reconnects; zero when there was none
+	// The quick attempts after an enrolment (lateKey): the one they are counted for, how many were made, and the paths of
+	// Auto that have refused its key in this round.
+	enrolled  time.Time
+	lateTries int
+	latePaths []string
 	// userServer is what the user asked for; for a named server state.target.Server moves off it when on_server_down is "next".
 	userServer string
 	// failures counts failed reconnect attempts in a row on state.target.Server.
@@ -298,6 +305,10 @@ type managerTiming struct {
 	longSleepThreshold time.Duration
 	refusalPatience    time.Duration
 	refusalRetry       time.Duration // see RefusalRetry
+	// lateKeyPauses come before the attempts that follow a refusal of a key the panel has just made, one each; none begins
+	// later than lateKeyWindow after the enrolment (see lateKey).
+	lateKeyPauses []time.Duration
+	lateKeyWindow time.Duration
 	// proofDelayMin and proofDelayMax: how long after a connection came up Auto checks that data goes through it.
 	proofDelayMin, proofDelayMax time.Duration
 	// trafficEvery is how often the connection's counters are read; stallFor is how long data may go out with none coming
@@ -338,6 +349,10 @@ func defaultManagerTiming() managerTiming {
 		// forgets a dead connection within about 15 minutes at the latest; a key that is really gone stays refused.
 		refusalPatience: 10 * time.Minute,
 		refusalRetry:    RefusalRetry,
+		// Measured on a real panel (2026-12): it tells the servers 0.2 s after the enrolment, and the app connects within
+		// 0.1 s. A server far away or busy gets some seconds more.
+		lateKeyPauses: []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 3 * time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second},
+		lateKeyWindow: 30 * time.Second,
 	}
 }
 
@@ -372,6 +387,12 @@ func newManagerWithTimings(eng engine.Engine, getSettings func() settings.Settin
 	}
 	if timing.refusalRetry <= 0 {
 		timing.refusalRetry = defaults.refusalRetry
+	}
+	if len(timing.lateKeyPauses) == 0 {
+		timing.lateKeyPauses = defaults.lateKeyPauses
+	}
+	if timing.lateKeyWindow <= 0 {
+		timing.lateKeyWindow = defaults.lateKeyWindow
 	}
 	if timing.networkEventGrace <= 0 {
 		timing.networkEventGrace = defaults.networkEventGrace
@@ -736,6 +757,11 @@ func (m *Manager) run() {
 					if m.nextPath(&state, code, request.info.ServerID) {
 						continue
 					}
+					if pause, again := m.lateKey(&state, code, request.info.ServerID); again {
+						// the state stays as it is, and so does the network: nothing has gone wrong yet
+						resetTimer(&retryTimer, &retryC, pause)
+						continue
+					}
 					always := m.currentSettings().KillSwitchNow() == "always"
 					retry := false
 					held := request.hold // the network is closed when this attempt has ended the session
@@ -864,6 +890,7 @@ func (m *Manager) run() {
 					resetProbeStreak(&state)
 					state.retryIndex = 0
 					state.refusedSince = time.Time{}
+					state.latePaths = nil
 					state.failures = 0
 					state.roundFailures = make(map[string]int)
 					state.holdReconnect = false
@@ -947,10 +974,8 @@ func (m *Manager) run() {
 			}
 		case <-retryC:
 			retryC = nil
-			if state.status.State == "reconnecting" && state.runCancel == nil {
-				target := state.target
-				target.Hold = m.retryHold(&state, m.currentSettings())
-				m.startAttempt(&state, target)
+			if waits(&state) {
+				m.retry(&state)
 			}
 		case <-sessionDone:
 			// A replacement or manual stop can also close the previous
@@ -1128,6 +1153,7 @@ func (m *Manager) setChoice(state *actorState, target engine.Target) {
 		}
 	}
 	state.roundFailures = make(map[string]int)
+	state.latePaths = nil
 	state.deadPath = ""
 	state.whitelistManual = target.Server != "" && target.Server != "auto" && state.selection.Home.Purpose == profile.PurposeWhitelist
 	state.status.Purpose = state.selection.Home.Purpose
@@ -1163,6 +1189,10 @@ func (m *Manager) subscriptionsChanged(state *actorState) {
 		go func() { m.auto.Paths.Keep(m.auto.PathIDs()) }()
 	}
 	if m.comeBack(state) {
+		return
+	}
+	if state.status.State == "reconnecting" && waits(state) && m.enrolledAt(state).After(state.refused.at) {
+		m.retry(state) // the key that was refused is not the device's any more: no reason to wait the pause out
 		return
 	}
 	if state.status.State == "connected" && m.engine != nil && m.engine.Stale() {
@@ -1233,6 +1263,45 @@ func (m *Manager) worthAnother(state *actorState, target engine.Target) bool {
 	return now.Plan != last.Plan || !last.Valid || now.Synced > last.at.Unix() && time.Since(last.at) >= m.timing.refusalRetry
 }
 
+// enrolledAt is when the device of the session's subscription was enrolled (SubState.Enrolled).
+func (m *Manager) enrolledAt(state *actorState) time.Time {
+	if m.SubState == nil {
+		return time.Time{}
+	}
+	target := state.target
+	target.Server = state.userServer
+	return m.SubState(target).Enrolled
+}
+
+// lateKey says whether a refusal may only mean that the server has not heard of the key yet, and how long to wait before
+// the next attempt: the panel has just enrolled this device, and it tells the app before the servers. The attempts are few
+// and counted for the enrolment, whoever began them; after them, and with any older key, a refusal is a refusal. Auto
+// takes another path meanwhile, whose server may know the key already.
+func (m *Manager) lateKey(state *actorState, code, failed string) (time.Duration, bool) {
+	if code != "auth_rejected" {
+		return 0, false
+	}
+	enrolled := m.enrolledAt(state)
+	if !enrolled.Equal(state.enrolled) {
+		state.enrolled, state.lateTries = enrolled, 0
+	}
+	if enrolled.IsZero() || state.lateTries >= len(m.timing.lateKeyPauses) {
+		return 0, false
+	}
+	pause := m.timing.lateKeyPauses[state.lateTries]
+	if time.Since(enrolled)+pause > m.timing.lateKeyWindow {
+		return 0, false
+	}
+	state.lateTries++
+	if isAuto(state.userServer) && failed != "" {
+		state.latePaths = append(state.latePaths, failed)
+		if !slices.ContainsFunc(state.selection.Order, func(path string) bool { return !slices.Contains(state.latePaths, path) }) {
+			state.latePaths = nil // all have refused it: from the quickest again
+		}
+	}
+	return pause, true
+}
+
 // subscriptionEnded says whether a session's last error is the subscription's own word: it names no path, or its key is
 // refused.
 func subscriptionEnded(code string) bool { return code == "no_subscription" || code == "auth_rejected" }
@@ -1243,8 +1312,8 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	generation := state.generation
 	ctx, cancel := context.WithCancel(context.Background())
 	state.runCancel = cancel
-	target.Avoid = avoidedPaths(state.roundFailures) // only Auto looks at it
-	target.Prefer, state.prefer = state.prefer, ""   // set by a move of the session; the memory may name one in its place
+	target.Avoid = append(avoidedPaths(state.roundFailures), state.latePaths...) // only Auto looks at it
+	target.Prefer, state.prefer = state.prefer, ""                               // set by a move of the session; the memory may name one in its place
 	// the memory may name a path to go to at once, but only before this round has failed once
 	var known []auto.Path
 	if m.auto.Paths != nil && len(state.roundFailures) == 0 {
@@ -1348,15 +1417,27 @@ func (m *Manager) networkChanged(state *actorState, _ string, asleep time.Durati
 		} else {
 			m.startProbe(state)
 		}
-	} else if state.status.State == "reconnecting" && state.runCancel == nil {
+	} else if waits(state) {
 		// The network is another one now: how long the old one was silent says nothing about it. Found live: the adapter
 		// came back after three minutes, the attempt made at once failed (no name service yet), and the next waited the
 		// 30 s that the dead network had earned.
 		state.retryIndex = 0
-		target := state.target
-		target.Hold = m.retryHold(state, m.currentSettings())
-		m.startAttempt(state, target)
+		m.retry(state)
 	}
+}
+
+// waits says whether the session is between two attempts: "reconnecting", or "connecting" after a refusal of lateKey.
+func waits(state *actorState) bool {
+	return state.runCancel == nil && (state.status.State == "reconnecting" || state.status.State == "connecting")
+}
+
+// retry makes the next attempt of a session that waits. A first connect goes on as open as it was.
+func (m *Manager) retry(state *actorState) {
+	target := state.target
+	if state.status.State == "reconnecting" {
+		target.Hold = m.retryHold(state, m.currentSettings())
+	}
+	m.startAttempt(state, target)
 }
 
 func (m *Manager) beginReconnect(state *actorState, hold bool) {

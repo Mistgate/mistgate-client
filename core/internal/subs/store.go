@@ -160,6 +160,8 @@ type Store struct {
 
 	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under opMu
 
+	enrolled map[string]time.Time // id -> when the panel took this device in with a new key; under mu, in memory only
+
 	reportMu sync.Mutex // after mu, never before it
 	reports  map[string]*reportState
 }
@@ -628,12 +630,7 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, synced int64) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, sub := range s.state.Subscriptions {
-		if serverID != "" && slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.ID == serverID }) {
-			id = sub.ID
-			break
-		}
-	}
+	id = s.owner(serverID, id)
 	digest, found := sha256.New(), false
 	for _, sub := range s.state.Subscriptions {
 		if id != "" && sub.ID != id {
@@ -657,6 +654,34 @@ func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, sy
 		paths = hex.EncodeToString(digest.Sum(nil))
 	}
 	return paths, plan, valid, synced
+}
+
+// owner is the subscription that has the server, else id. The caller holds mu.
+func (s *Store) owner(serverID, id string) string {
+	for _, sub := range s.state.Subscriptions {
+		if serverID != "" && slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.ID == serverID }) {
+			return sub.ID
+		}
+	}
+	return id
+}
+
+// Enrolled is when the panel took this device in with a new key for the subscription that has the server, else for id;
+// zero when it has not since the store was opened. The servers hear of the key from the panel, so they may refuse it for
+// a moment.
+func (s *Store) Enrolled(serverID, id string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.enrolled[s.owner(serverID, id)]
+}
+
+func (s *Store) noteEnrolled(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.enrolled == nil {
+		s.enrolled = make(map[string]time.Time)
+	}
+	s.enrolled[id] = time.Now()
 }
 
 func (s *Store) Run(ctx context.Context) {
