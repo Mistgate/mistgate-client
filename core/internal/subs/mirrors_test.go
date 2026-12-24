@@ -982,3 +982,58 @@ func TestMirrorSmallRules(t *testing.T) {
 		}
 	})
 }
+
+// keepsItsMirrors is an answer that names the mirrors the store has: without them the list would be forgotten.
+func keepsItsMirrors(t *testing.T, s *Store) string {
+	t.Helper()
+	list, err := json.Marshal(s.state.Subscriptions[0].Mirrors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `{"v":1,"status":"active","servers":[],"mirrors":` + string(list) + `}`
+}
+
+// The time of a new key, by which the session forgives its refusal, is the enrolment's whichever way the sync comes.
+func TestMirrorAndTheTimeOfANewKey(t *testing.T) {
+	ctx := context.Background()
+	closed := func(p *fakePanel, down bool) {
+		p.set(func() {
+			if p.syncStatus, p.errBody = 0, ""; down {
+				p.syncStatus, p.errBody = 502, "proxy"
+			}
+		})
+	}
+	t.Run("removed through a mirror, returned by a person", func(t *testing.T) {
+		p, m := newPanel(t, true), newMirrorTestServer(t)
+		s := mirrorTestStore(t, p, m)
+		m.body = keepsItsMirrors(t, s)
+		closed(p, true)
+		if _, err := s.Refresh(ctx, "test"); err != nil || m.count.Load() != 1 || !s.Enrolled("", "test").IsZero() {
+			t.Fatalf("a sync through the mirror: %v, %d requests, mark %v", err, m.count.Load(), s.Enrolled("", "test"))
+		}
+		m.status, m.body = 401, `{"error":"device_removed"}`
+		_, _ = s.Refresh(ctx, "test")
+		_, _ = s.RefreshInBackground(ctx, "test")
+		if got := s.List()[0]; got.Error != "device_removed" || len(p.enrolKeys) != 0 || !s.Enrolled("", "test").IsZero() {
+			t.Fatalf("removed: %q, %d enrolments, mark %v", got.Error, len(p.enrolKeys), s.Enrolled("", "test"))
+		}
+		closed(p, false)
+		if got, err := s.Refresh(ctx, "test"); err != nil || !got.Managed || len(p.enrolKeys) != 1 || s.Enrolled("", "test").IsZero() {
+			t.Fatalf("returned: %+v, %v, %d enrolments, mark %v", got, err, len(p.enrolKeys), s.Enrolled("", "test"))
+		}
+	})
+	t.Run("a new link, its first sync through a mirror", func(t *testing.T) {
+		p, m := newPanel(t, true), newMirrorTestServer(t)
+		s := mirrorTestStore(t, p, m)
+		m.body = keepsItsMirrors(t, s)
+		s.state.Subscriptions[0].Error, s.state.Subscriptions[0].Halt = "link_changed", true
+		closed(p, true)
+		if _, err := s.Add(ctx, p.link("new-token")); err != nil || len(p.enrolKeys) != 1 || m.count.Load() != 1 {
+			t.Fatalf("add: %v, %d enrolments, %d requests to the mirror", err, len(p.enrolKeys), m.count.Load())
+		}
+		mark := s.Enrolled("", "test")
+		if _, err := s.Refresh(ctx, "test"); err != nil || mark.IsZero() || !s.Enrolled("", "test").Equal(mark) {
+			t.Fatalf("the mark %v, after another sync %v, %v", mark, s.Enrolled("", "test"), err)
+		}
+	})
+}

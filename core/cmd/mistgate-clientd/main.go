@@ -145,6 +145,7 @@ func newSession(eng engine.Engine, store *subs.Store, configured func() settings
 	}
 	manager.SubState = func(target engine.Target) (state session.SubState) {
 		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(target.Server, lastSub(target))
+		state.Enrolled = store.Enrolled(target.Server, lastSub(target))
 		return state
 	}
 	return manager

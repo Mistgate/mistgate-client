@@ -67,17 +67,13 @@ func Create(mtu int) (*Adapter, error) {
 		}
 	}
 	if persistentDevice.pump == nil {
-		device, err := tun.CreateTUNWithRequestedGUID("Mistgate", &adapterGUID, mtu)
+		device, err := newRingDevice("Mistgate", &adapterGUID, mtu)
 		if err != nil {
+			slog.Error("netcfg: no Wintun adapter", "error", err)
 			return nil, errors.New("cannot create Wintun adapter")
 		}
-		native, ok := device.(*tun.NativeTun)
-		if !ok {
-			_ = device.Close()
-			return nil, errors.New("Wintun adapter has no interface identifier")
-		}
 		persistentDevice.pump = newDevicePump(device)
-		persistentDevice.luid = winipcfg.LUID(native.LUID())
+		persistentDevice.luid = winipcfg.LUID(device.LUID())
 	}
 	adapter := &Adapter{
 		device: persistentDevice.pump.newSession(mtu),
@@ -521,6 +517,7 @@ type devicePump struct {
 	buffers [][]byte
 	sizes   []int
 	size    int
+	slow    *time.Timer
 }
 
 func newDevicePump(native tun.Device) *devicePump {
@@ -529,6 +526,7 @@ func newDevicePump(native tun.Device) *devicePump {
 		buffer:  make([]byte, 65536),
 		buffers: make([][]byte, 1),
 		sizes:   make([]int, 1),
+		slow:    time.NewTimer(time.Hour),
 	}
 	p.buffers[0] = p.buffer
 	go p.run()
@@ -540,6 +538,9 @@ func (p *devicePump) run() {
 		p.sizes[0] = 0
 		n, err := p.native.Read(p.buffers, p.sizes, 0)
 		if err != nil {
+			if !errors.Is(err, os.ErrClosed) {
+				slog.Error("netcfg: the adapter gives no more packets", "error", err)
+			}
 			return
 		}
 		if n == 0 || p.sizes[0] <= 0 || p.sizes[0] > len(p.buffer) {
@@ -557,13 +558,27 @@ func (p *devicePump) run() {
 		case <-session.done:
 			continue
 		}
+		p.await(session)
+	}
+}
+
+// await waits until the packet is taken, and keeps the ring behind it from filling up.
+func (p *devicePump) await(session *sessionDevice) {
+	for {
+		p.slow.Reset(time.Millisecond)
 		select {
 		case <-session.ack:
+			return
 		case <-session.done:
 			select {
 			case <-session.packet:
 			default:
 				<-session.ack
+			}
+			return
+		case <-p.slow.C:
+			if ring, ok := p.native.(*ringDevice); ok {
+				ring.thin()
 			}
 		}
 	}
@@ -620,7 +635,7 @@ func (d *sessionDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error
 	default:
 	}
 	if offset > len(bufs[0]) || len(bufs[0])-offset < d.pump.size {
-		return 0, errors.New("Wintun read buffer is too small")
+		return 0, nil // no packet of Windows but a piece of a spoilt ring; an error would end the tunnel of amneziawg-go
 	}
 	size := copy(bufs[0][offset:], d.pump.buffer[:d.pump.size])
 	sizes[0] = size
