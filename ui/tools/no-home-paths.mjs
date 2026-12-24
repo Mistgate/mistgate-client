@@ -18,16 +18,17 @@ export function rustEnv() {
   return { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') };
 }
 
-// The first hidden path in a file, whatever its slashes and the case of its Latin letters, one byte or two to a letter;
-// without the drive. Only those letters are lowered: a byte of another alphabet must stay as it is.
+// The first hidden path in a file, whatever its slashes and the case of its Latin letters, one byte or two to a letter.
+// The drive is left off, but for a folder right on it: "/mistgate-client" alone is in the address of the updates as well.
 const lower = (text) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 export function homePath(bytes) {
   const text = lower(bytes.toString('latin1'));
   const forms = { utf8: text.replace(/\\+/g, '/'), utf16le: text.replace(/(?:\\\0)+/g, '/\0') };
   for (const [path] of hidden) {
-    const plain = lower(path.replace(/^[a-z]:/i, '').replaceAll('\\', '/'));
+    const slashed = path.replaceAll('\\', '/');
+    const plain = slashed.split('/').length > 2 ? slashed.replace(/^[a-z]:/i, '') : slashed;
     for (const [form, where] of Object.entries(forms)) {
-      const needle = Buffer.from(plain, form).toString('latin1');
+      const needle = lower(Buffer.from(plain, form).toString('latin1'));
       for (let at = where.indexOf(needle); at >= 0; at = where.indexOf(needle, at + 1)) {
         if (!/[a-z0-9_-]/.test(where[at + needle.length] ?? '')) return path; // not a longer name that begins the same
       }
@@ -40,7 +41,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const form of ['utf8', 'utf16le']) {
     if (!homePath(Buffer.from(`x${homedir()}/.cargo/registry`, form))) throw new Error('the check does not see a path it is given');
   }
-  // the installer is packed: the programs are looked at before they go into it
+  // the installer is packed: the programs that went into it are looked at
   const tauri = join(ui, 'src-tauri');
   const built = process.platform === 'win32'
     ? ['target/release/mistgate.exe', 'target/setup/release/mistgate.exe', 'bin/mistgate-clientd.exe']

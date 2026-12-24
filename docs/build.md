@@ -23,7 +23,8 @@ carries the installer above inside and runs it silently, with Windows' permissio
 is missing it shows that installer as it is.
 
 The last step (`ui/tools/no-home-paths.mjs`) stops the build when one of the programs names the home folder or the copy of the
-repository it was built in. Up to 0.1.15 the window and the setup program did: Rust writes the paths of its sources into them.
+repository it was built in; do not publish what is in `bundle` then. Up to 0.1.15 the window and the setup program did: Rust writes the
+paths of its sources into them.
 
 ## The service links Xray
 
