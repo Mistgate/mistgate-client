@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -289,9 +290,9 @@ func TestWalkBoundaries(t *testing.T) {
 	key, priv := testKeys(t)
 	for _, mode := range []string{"other request", "endless", "unpacked too large", "timeout"} {
 		t.Run(mode, func(t *testing.T) {
-			nextCalls := 0
+			var nextCalls atomic.Int32
 			second := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				nextCalls++
+				nextCalls.Add(1)
 				_, _, k := panelOpen(t, r, priv)
 				w.Write(panelAnswer(t, k, 200, nil, []byte(`{"v":1}`)))
 			}))
@@ -333,11 +334,11 @@ func TestWalkBoundaries(t *testing.T) {
 				t.Errorf("took %v", time.Since(start))
 			}
 			if mode == "unpacked too large" {
-				if !ok || !v.Panel || v.Accept || !reflect.DeepEqual(a, Answer{}) || nextCalls != 0 || route.next != 0 || !route.blocked {
-					t.Errorf("answer=%+v verdict=%+v ok=%v next=%d", a, v, ok, nextCalls)
+				if !ok || !v.Panel || v.Accept || !reflect.DeepEqual(a, Answer{}) || nextCalls.Load() != 0 || route.next != 0 || !route.blocked {
+					t.Errorf("answer=%+v verdict=%+v ok=%v next=%d", a, v, ok, nextCalls.Load())
 				}
-			} else if !ok || !v.Accept || nextCalls != 1 {
-				t.Errorf("verdict=%+v ok=%v next=%d", v, ok, nextCalls)
+			} else if !ok || !v.Accept || nextCalls.Load() != 1 {
+				t.Errorf("verdict=%+v ok=%v next=%d", v, ok, nextCalls.Load())
 			}
 		})
 	}
