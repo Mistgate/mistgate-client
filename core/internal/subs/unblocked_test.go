@@ -196,6 +196,58 @@ func TestADeviceBlockedBeforeItEnrolledAsksOnceADay(t *testing.T) {
 	}
 }
 
+// Unblocked before it had a key: the connect has no time for the enrolment, and the background finishes it at once, not a
+// day later.
+func TestAConnectWithoutTimeToEnrolIsFinishedAfterIt(t *testing.T) {
+	panel := newPanel(t, true)
+	store := panel.openStore(t)
+	now := time.Now()
+	store.SetClock(func() time.Time { return now })
+	panel.set(func() { panel.enrolCode = "device_blocked" })
+	sub, err := store.Add(context.Background(), panel.link("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	panel.set(func() { panel.enrolCode, panel.enrolFail = "", 1 })
+	store.RefreshBeforeConnect(context.Background(), sub.ID)
+	if got := store.List()[0]; got.Error != "device_blocked" {
+		t.Fatalf("after the connect: %+v", got)
+	}
+	if !asks(store, &now, 0) || !store.List()[0].Managed || store.List()[0].Error != "" {
+		t.Errorf("nobody finishes the return: %+v", store.List()[0])
+	}
+}
+
+// The new key is removed before its first sync: that is for a person, whatever the link gives.
+func TestADeviceUnblockedWithoutAKeyThatIsRemovedStops(t *testing.T) {
+	for _, link := range []string{"servers", "a placeholder"} {
+		panel := newPanel(t, true)
+		store := panel.openStore(t)
+		now := time.Now()
+		store.SetClock(func() time.Time { return now })
+		panel.set(func() { panel.enrolCode = "device_blocked" })
+		sub, err := store.Add(context.Background(), panel.link("tok"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, before, _ := panel.counts()
+		panel.set(func() {
+			panel.enrolCode, panel.syncStatus, panel.errBody = "", 401, `{"error":"device_removed"}`
+			if link == "a placeholder" {
+				panel.plain = ""
+			}
+		})
+		for range 3 {
+			asks(store, &now, 30)
+			store.RefreshBeforeConnect(context.Background(), sub.ID)
+		}
+		if _, enrols, _ := panel.counts(); enrols != before+1 || store.List()[0].Error != "device_removed" {
+			t.Errorf("%s: %d enrols after the unblock, want one; %+v", link, enrols-before, store.List()[0])
+		}
+	}
+}
+
 // An older build wrote no time beside the block.
 func TestABlockFromAnOlderBuildIsAskedAbout(t *testing.T) {
 	_, store, _, now := blockedStore(t)

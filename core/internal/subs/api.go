@@ -639,10 +639,13 @@ func (s *Store) afterBlock(ctx context.Context, blocked, next storedSubscription
 }
 
 // loadAgain is loadURL for a subscription without a key. Of a blocked device, an enrolment without an answer is no answer,
-// though the link gave something.
+// though the link gave something; and one that is removed at once is not made again, it is for a person.
 func (s *Store) loadAgain(ctx context.Context, current storedSubscription) (storedSubscription, error) {
 	next, err := s.loadURL(ctx, current.URL, current.ID)
-	if err == nil && current.Error == "device_blocked" && next.Key == "" && unanswered(next.Error) {
+	if current.Error == "device_blocked" && next.Error == "device_removed" {
+		applyDeviceCode(&next, next.Error)
+		err = nil
+	} else if err == nil && current.Error == "device_blocked" && next.Key == "" && unanswered(next.Error) {
 		err = &Error{Code: next.Error}
 	}
 	return next, err
