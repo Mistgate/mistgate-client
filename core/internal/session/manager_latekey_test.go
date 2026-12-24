@@ -407,3 +407,25 @@ func TestAChangeOfTheSubscriptionsKeepsWhoRefusedTheNewKey(t *testing.T) {
 		t.Fatalf("ended in %s %q on %q", s.State, s.Error, s.ServerID)
 	}
 }
+
+// A reconnect of Auto: one server does not know the new key yet, another is dead. The first is asked again right after.
+func TestADeadServerSendsAutoBackToTheOneThatRefused(t *testing.T) {
+	r := newLateKeyRig(t, "while", short)
+	r.backoff[0] = short
+	r.connect(t, "auto")
+	waitForStatus(t, r.statuses, connected)
+	r.fake.SetFailing("p1") // refuses
+	r.fake.slow = 3
+	r.enrol(0)
+	r.fake.SetStale(true)
+	r.SubscriptionsChanged()
+	r.attempts(t, 2)
+	r.fake.SetFailStartCode("no_server_answers")
+	r.attempts(t, 3)
+	r.fake.SetFailing()
+	r.fake.SetFailStartCode("")
+	r.fake.finish(t, r.Manager)
+	if s := waitForStatus(t, r.statuses, connected); s.ServerID != "p1" {
+		t.Errorf("came back to %q, avoiding %q", s.ServerID, avoidedBy(r.fake.Fake))
+	}
+}

@@ -1291,9 +1291,10 @@ func (m *Manager) enrolledAt(state *actorState, server string) time.Time {
 // takes another path meanwhile, whose server may know the key already.
 func (m *Manager) lateKey(state *actorState, code, failed string) (time.Duration, bool) {
 	if code != "auth_rejected" {
+		state.latePaths = nil // another server does not answer: those that refused may know the key by now
 		return 0, false
 	}
-	server := failed // of the one that refused: Auto may go through more than one subscription
+	server := failed // the subscription is that of the server that refused
 	if server == "" {
 		server = state.userServer
 	}
