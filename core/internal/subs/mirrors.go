@@ -3,6 +3,8 @@ package subs
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/mirrors"
@@ -50,7 +52,7 @@ func (s *Store) askMirrors(ctx context.Context, route *mirrors.Route, st storedS
 // as the window waits for its answer, so that one is stopped; everything else (an enrolment above all) is let finish.
 // An error: ctx was over before the lock was free, and the lock is not held.
 func (s *Store) personLock(ctx context.Context) error {
-	s.stopBackground()
+	s.stopBackground(false)
 	s.opMu.Lock()
 	s.doneWaiting()
 	if err := ctx.Err(); err != nil {
@@ -65,7 +67,7 @@ func (s *Store) connectLock(ctx context.Context) bool {
 	if s.opMu.TryLock() {
 		return true
 	}
-	stopped := s.stopBackground()
+	stopped := s.stopBackground(true)
 	defer s.doneWaiting()
 	for stopped && ctx.Err() == nil {
 		if s.opMu.TryLock() {
@@ -77,11 +79,11 @@ func (s *Store) connectLock(ctx context.Context) bool {
 }
 
 // stopBackground stops the background sync, if one runs, and keeps the next one from starting until doneWaiting.
-func (s *Store) stopBackground() bool {
+func (s *Store) stopBackground(connect bool) bool {
 	s.backgroundMu.Lock()
 	defer s.backgroundMu.Unlock()
 	s.waiting++
-	if s.backgroundCancel == nil {
+	if s.backgroundCancel == nil || connect && s.backgroundPersonOnly {
 		return false
 	}
 	s.backgroundCancel()
@@ -109,8 +111,8 @@ func (s *Store) inBackground(ctx context.Context, id string, noteFailure bool) (
 			case again && ok && now.UpdatedUnix != before.UpdatedUnix && !now.Halt:
 				return publicCopy(now.Subscription), nil
 			case now.Error == "device_removed", // without its key the refresh would enrol it anew, which is for a person
-				again && now.Halt,
-				again && now.NextUnix != before.NextUnix && now.NextUnix > s.now().Unix(): // the panel has said when
+				again && now.Halt && (now.RetryUnix == 0 || now.RetryUnix > s.now().Unix()), // a halt that is not due
+				again && now.NextUnix != before.NextUnix && now.NextUnix > s.now().Unix():   // the panel has said when
 				return publicCopy(now.Subscription), &Error{Code: now.Error}
 			}
 			ctx, cancel := context.WithTimeout(context.WithValue(ctx, askerKey{}, automatic), mirrors.TotalWait)
@@ -151,7 +153,7 @@ func (s *Store) stored(id string) (storedSubscription, bool) {
 }
 
 // interruptible is the context of one sync: a background one ends when a person comes to wait for opMu.
-func (s *Store) interruptible(ctx context.Context) (context.Context, func()) {
+func (s *Store) interruptible(ctx context.Context, personOnly bool) (context.Context, func()) {
 	if who, _ := ctx.Value(askerKey{}).(asker); who != automatic {
 		return ctx, func() {}
 	}
@@ -159,6 +161,7 @@ func (s *Store) interruptible(ctx context.Context) (context.Context, func()) {
 	s.backgroundMu.Lock()
 	defer s.backgroundMu.Unlock()
 	s.backgroundCancel = cancel
+	s.backgroundPersonOnly = personOnly
 	if s.waiting > 0 {
 		cancel()
 	}
@@ -168,4 +171,53 @@ func (s *Store) interruptible(ctx context.Context) (context.Context, func()) {
 		s.backgroundMu.Unlock()
 		cancel()
 	}
+}
+
+// known is the managed subscription a link belongs to: its own link, or the same one through a mirror of its panel. Any other link
+// through a mirror is a stranger's, since the list is only the panel's word. A link stored as a plain one goes before a mirror. The
+// fragment, a name some app has added, makes no difference: no server ever sees it.
+func (s *Store) known(link string) (Subscription, bool) {
+	parse := func(link string) (*url.URL, error) {
+		link, _, _ = strings.Cut(link, "#")
+		return url.Parse(link)
+	}
+	u, err := parse(link)
+	if err != nil {
+		return Subscription{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	plain := false
+	for _, sub := range s.state.Subscriptions {
+		original, err := parse(sub.URL)
+		if err == nil && original.String() == u.String() {
+			if sub.Key != "" {
+				return publicCopy(sub.Subscription), true
+			}
+			plain = true
+		}
+	}
+	if plain {
+		return Subscription{}, false
+	}
+	for _, sub := range s.state.Subscriptions {
+		if sub.Key == "" || sub.Mirrors == nil {
+			continue
+		}
+		original, err := parse(sub.URL)
+		if err != nil {
+			continue
+		}
+		for _, base := range sub.Mirrors.Bases {
+			if originOf(base) != originOf(link) {
+				continue
+			}
+			candidate := *u
+			candidate.Scheme, candidate.Host = original.Scheme, original.Host
+			if candidate.String() == original.String() {
+				return publicCopy(sub.Subscription), true
+			}
+		}
+	}
+	return Subscription{}, false
 }

@@ -438,7 +438,11 @@ func TestMirrorEnrolIsNotInterrupted(t *testing.T) {
 		waiting = s.waiting
 		s.backgroundMu.Unlock()
 	}
-	time.Sleep(50 * time.Millisecond) // a stopped request would end here
+	select {
+	case <-person:
+		t.Fatal("person passed a pending enrolment")
+	case <-time.After(time.Second):
+	}
 	close(p.enrolRelease)
 	select {
 	case <-done:
@@ -456,8 +460,9 @@ func TestMirrorEnrolIsNotInterrupted(t *testing.T) {
 	if n != 1 {
 		t.Errorf("enrol keys=%d", n)
 	}
-	if !s.List()[0].Managed {
-		t.Error("not managed")
+	saved, _ := s.stored(sub.ID)
+	if !s.List()[0].Managed || saved.Key == "" {
+		t.Error("managed subscription did not keep its key")
 	}
 }
 func TestMirrorConnectDuringPersonRefresh(t *testing.T) {
