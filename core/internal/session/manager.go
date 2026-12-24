@@ -1056,6 +1056,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	// whose retries leave the network open
 	state.bootConnect = atStart && !reconnecting
 	state.connectAttempts, state.connectStarted = 0, time.Now()
+	state.latePaths = nil
 
 	if reconnecting {
 		state.status.OtherVPN = otherVPN
@@ -1164,7 +1165,6 @@ func (m *Manager) setChoice(state *actorState, target engine.Target) {
 		}
 	}
 	state.roundFailures = make(map[string]int)
-	state.latePaths = nil
 	state.deadPath = ""
 	state.whitelistManual = target.Server != "" && target.Server != "auto" && state.selection.Home.Purpose == profile.PurposeWhitelist
 	state.status.Purpose = state.selection.Home.Purpose
@@ -1301,13 +1301,12 @@ func (m *Manager) lateKey(state *actorState, code, failed string) (time.Duration
 	if enrolled.After(state.enrolled) {
 		state.enrolled, state.lateTries = enrolled, 0
 	}
-	if enrolled.IsZero() || state.lateTries >= len(m.timing.lateKeyPauses) {
+	pauses := m.timing.lateKeyPauses
+	if enrolled.IsZero() || state.lateTries >= len(pauses) || time.Since(enrolled)+pauses[state.lateTries] > m.timing.lateKeyWindow {
+		state.latePaths = nil
 		return 0, false
 	}
-	pause := m.timing.lateKeyPauses[state.lateTries]
-	if time.Since(enrolled)+pause > m.timing.lateKeyWindow {
-		return 0, false
-	}
+	pause := pauses[state.lateTries]
 	state.lateTries++
 	if isAuto(state.userServer) && failed != "" {
 		state.latePaths = append(state.latePaths, failed)

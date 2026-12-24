@@ -394,3 +394,16 @@ func TestTwoNewKeysShareTheAttempts(t *testing.T) {
 	waitForStatus(t, r.statuses, refused)
 	staysPut(t, r.Manager, r.fake.Fake, "error", 5)
 }
+
+// A change of the subscriptions during the pause does not send Auto back to the server that has just refused the key.
+func TestAChangeOfTheSubscriptionsKeepsWhoRefusedTheNewKey(t *testing.T) {
+	r := newLateKeyRig(t, "while", 100*time.Millisecond)
+	r.fake.SetFailing("p1")
+	r.enrol(0)
+	r.connect(t, "auto")
+	r.pausing(t, "connecting", 1)
+	r.SubscriptionsChanged()
+	if s := waitForStatus(t, r.statuses, func(s Status) bool { return s.State != "connecting" }); s.State != "connected" || s.ServerID != "p2" {
+		t.Fatalf("ended in %s %q on %q", s.State, s.Error, s.ServerID)
+	}
+}
