@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1581,5 +1582,65 @@ func TestAnAttemptThatFailsWithAlwaysEndsClosed(t *testing.T) {
 		if !fake.closed.Load() {
 			t.Errorf("%s: the network is open with always", code)
 		}
+	}
+}
+
+// aliveFake notes a Hold that finds the attempt before still going: such an attempt may set its rules after the Hold.
+type aliveFake struct {
+	*doorFake
+	mu    sync.Mutex
+	going context.Context
+	early atomic.Bool
+}
+
+func (f *aliveFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	f.note(ctx)
+	defer f.note(nil)
+	return f.doorFake.Start(ctx, target, report)
+}
+
+func (f *aliveFake) note(ctx context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.going = ctx
+}
+
+func (f *aliveFake) Hold() bool {
+	f.mu.Lock()
+	if f.going != nil && f.going.Err() == nil {
+		f.early.Store(true)
+	}
+	f.mu.Unlock()
+	return f.doorFake.Hold()
+}
+
+func TestAnAttemptIsCalledOffBeforeTheNetworkIsClosed(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, *Manager, *settings.Store){
+		"connect": func(t *testing.T, manager *Manager, _ *settings.Store) { connectTo(t, manager, "p2") },
+		"wake":    func(_ *testing.T, manager *Manager, _ *settings.Store) { manager.NetworkChanged("wake", time.Hour) },
+		"dns": func(t *testing.T, manager *Manager, store *settings.Store) {
+			if _, err := store.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+				t.Fatal(err)
+			}
+			manager.SettingsChanged()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &aliveFake{doorFake: newDoorFake(1, false)}
+			store := testSettings(t, "always")
+			manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{time.Millisecond})
+			defer manager.Close()
+			connectTo(t, manager, "p1")
+			waitForStarts(t, fake.Fake, 1)
+			holds := fake.HoldCount()
+			change(t, manager, store)
+			waitForStarts(t, fake.Fake, 2)
+			if fake.HoldCount() == holds {
+				t.Fatal("the network was not closed, the test says nothing")
+			}
+			if fake.early.Load() {
+				t.Error("the network was closed before the attempt was called off")
+			}
+		})
 	}
 }
