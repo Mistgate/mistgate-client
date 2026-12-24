@@ -318,6 +318,7 @@ func (s *Store) fetchURL(ctx context.Context, rawURL string) ([]byte, error) {
 		if req.URL.Scheme != "https" || req.URL.User != nil || len(via) >= 5 {
 			return errors.New("invalid site redirect")
 		}
+		req.Header.Del("Referer") // Go puts the address there, and a person's own list may have a token in it
 		return nil
 	}
 	response, err := client.Do(request)
