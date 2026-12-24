@@ -1060,6 +1060,9 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.connectAttempts, state.connectStarted = 0, time.Now()
 	state.latePaths = nil
 
+	if target.Hold { // now: the end of the attempt before, the refresh and the pick of a server come before the engine's start
+		m.engine.Hold()
+	}
 	if reconnecting {
 		state.status.OtherVPN = otherVPN
 		state.status.Resync, state.status.ResyncUnix = "", 0
@@ -1098,9 +1101,6 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		if !target.Hold {
 			m.engine.Stop()
 		}
-	}
-	if target.Hold { // now: the refresh and the pick of a server come before the engine's start
-		m.engine.Hold()
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()

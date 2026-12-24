@@ -1516,3 +1516,42 @@ func TestBeforeConnectOnlyFromOff(t *testing.T) {
 		t.Fatalf("want one refresh, on the connect from off: %d", calls.Load())
 	}
 }
+
+// lagFake ends an attempt that was called off only when it is let, as an adapter that is being taken down does.
+type lagFake struct {
+	*doorFake
+	lag chan struct{}
+}
+
+func (f *lagFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	info, err := f.doorFake.Start(ctx, target, report)
+	if ctx.Err() != nil {
+		<-f.lag
+	}
+	return info, err
+}
+
+func TestAConnectClosesTheNetworkBeforeTheOldAttemptHasEnded(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	inner := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, Changed: changed})
+	fake := &lagFake{&doorFake{slowFake: &slowFake{inner, 2, make(chan struct{})}}, make(chan struct{})}
+	store := testSettings(t, "off")
+	timing := defaultManagerTiming()
+	timing.probeRetryInterval = 5 * time.Millisecond
+	manager := newManagerWithTimings(fake, store.Get, timing, []time.Duration{time.Millisecond})
+	defer manager.Close()
+	defer close(fake.lag)
+	connectTo(t, manager, "p1")
+	waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "connected" })
+	inner.SetProbeErr(errors.New("dead tunnel"))
+	changed <- struct{}{}
+	waitForStarts(t, inner, 2)
+	turnKillSwitch(t, manager, store, "while")
+	if fake.closed.Load() {
+		t.Fatal("the network is closed already, the test says nothing")
+	}
+	connectTo(t, manager, "p1")
+	if !fake.closed.Load() {
+		t.Error("the network is open while the attempt before ends")
+	}
+}

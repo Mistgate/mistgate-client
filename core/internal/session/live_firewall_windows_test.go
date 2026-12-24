@@ -457,8 +457,7 @@ func TestLiveFirewall(t *testing.T) {
 	l.wait("its last step", 20*time.Second, verifying)
 	l.phase("8b off: another DNS, at the last step", "", time.Second)
 	turnKillSwitch(t, l.manager, l.store, "always")
-	time.Sleep(300 * time.Millisecond)
-	stays()
+	stays() // answered after the change: the network is closed from here on
 	l.begin("8c always came at that step", "none")
 	time.Sleep(time.Second)
 	liveDeaf.Store(false)
