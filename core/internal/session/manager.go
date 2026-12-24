@@ -1061,6 +1061,9 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.latePaths = nil
 
 	if target.Hold { // now: the end of the attempt before, the refresh and the pick of a server come before the engine's start
+		if state.runCancel != nil {
+			state.runCancel() // first: an attempt that is just beginning would open the network again
+		}
 		m.engine.Hold()
 	}
 	if reconnecting {
@@ -1472,12 +1475,12 @@ func (m *Manager) beginReconnect(state *actorState, hold bool) {
 	state.holdReconnect = state.holdReconnect || hold
 	target := state.target
 	target.Hold = m.retryHold(state, m.currentSettings())
-	if target.Hold && m.engine != nil {
-		m.engine.Hold()
-	}
 	if state.runCancel != nil {
 		state.runCancel()
 		state.runCancel = nil
+	}
+	if target.Hold && m.engine != nil {
+		m.engine.Hold()
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()
@@ -1705,12 +1708,12 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 	wasHeld := state.holdReconnect
 	state.holdReconnect = hold
 	state.routeSettings = configured
-	if m.engine != nil && hold && (wasConnected || !wasHeld) {
-		m.engine.Hold()
-	}
 	if state.runCancel != nil {
 		state.runCancel()
 		state.runCancel = nil
+	}
+	if m.engine != nil && hold && (wasConnected || !wasHeld) {
+		m.engine.Hold()
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()

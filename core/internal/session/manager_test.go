@@ -1468,11 +1468,15 @@ func TestADisconnectEndsTheRefreshOfAnAttemptBegunAgain(t *testing.T) {
 	store := testSettings(t, "while")
 	manager := NewManager(fake, store.Get)
 	defer manager.Close()
-	begun, ended := make(chan struct{}), make(chan struct{})
+	begun, ended, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(over)
 	manager.BeforeConnect = func(ctx context.Context, _ engine.Target) {
 		close(begun)
-		<-ctx.Done()
-		close(ended)
+		select {
+		case <-ctx.Done():
+			close(ended)
+		case <-over: // the test has failed: the manager waits for this one as it closes
+		}
 	}
 	connectTo(t, manager, "p1")
 	<-begun
@@ -1553,5 +1557,29 @@ func TestAConnectClosesTheNetworkBeforeTheOldAttemptHasEnded(t *testing.T) {
 	connectTo(t, manager, "p1")
 	if !fake.closed.Load() {
 		t.Error("the network is open while the attempt before ends")
+	}
+}
+
+// openFake leaves the network open at the last step of an attempt, whatever was chosen meanwhile.
+type openFake struct{ *doorFake }
+
+func (f *openFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	info, err := f.doorFake.Start(ctx, target, report)
+	f.set(false)
+	return info, err
+}
+
+func TestAnAttemptThatFailsWithAlwaysEndsClosed(t *testing.T) {
+	for _, code := range []string{"verify_failed", "auth_rejected"} { // tried again, and the end of the session
+		fake := &openFake{&doorFake{slowFake: newSlowFake(1, code)}}
+		store := testSettings(t, "always")
+		manager := newManagerWithTimings(fake, store.Get, defaultManagerTiming(), []time.Duration{time.Hour})
+		defer manager.Close()
+		connectTo(t, manager, "p1")
+		close(fake.let)
+		waitForManagerStatus(t, manager, func(s Status) bool { return s.Error == code })
+		if !fake.closed.Load() {
+			t.Errorf("%s: the network is open with always", code)
+		}
 	}
 }
