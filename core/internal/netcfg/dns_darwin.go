@@ -124,6 +124,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"sync"
 	"unsafe"
 )
 
@@ -175,12 +176,15 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 		}
 		return nil, fmt.Errorf("publish supplemental DNS: %s (%d)", C.GoString(C.SCErrorString(status)), status)
 	}
+	var once sync.Once
 	return func() error {
-		// Remove our temporary key explicitly before closing the session so quick
-		// reconnects on the same utunN do not race with async configd cleanup.
-		C.SCDynamicStoreRemoveValue(store, key)
-		C.CFRelease(C.CFTypeRef(key))
-		C.CFRelease(C.CFTypeRef(store))
+		once.Do(func() {
+			// Remove our temporary key explicitly before closing the session so quick
+			// reconnects on the same utunN do not race with async configd cleanup.
+			C.SCDynamicStoreRemoveValue(store, key)
+			C.CFRelease(C.CFTypeRef(key))
+			C.CFRelease(C.CFTypeRef(store))
+		})
 		return nil
 	}, nil
 }

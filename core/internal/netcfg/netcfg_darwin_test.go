@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"strings"
+
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
@@ -431,6 +433,9 @@ func TestTunnelTransaction(t *testing.T) {
 				if (scenario == "alias" || scenario == "DNS" || scenario == "partial-add") && !errors.Is(err, fail) {
 					t.Fatal(err)
 				}
+				if (scenario == "verify-missing" || scenario == "verify-stolen") && !strings.Contains(err.Error(), "not installed on utun42") {
+					t.Fatalf("unexpected verifyOwner error: %v", err)
+				}
 				if scenario == "cancel" && !errors.Is(err, context.Canceled) {
 					t.Fatal(err)
 				}
@@ -489,5 +494,30 @@ func TestPhysicalDNS4(t *testing.T) {
 		if !addr.Is4() {
 			t.Fatalf("non-IPv4 address returned by PhysicalDNS4: %v", addr)
 		}
+	}
+}
+
+func TestFormatRouteAddrAndPrimary4(t *testing.T) {
+	if got := formatRouteAddr(nil); got != "" {
+		t.Fatalf("formatRouteAddr(nil) = %q, want empty", got)
+	}
+	if got := formatRouteAddr(&route.Inet4Addr{IP: [4]byte{192, 168, 68, 1}}); got != "192.168.68.1" {
+		t.Fatalf("formatRouteAddr(v4) = %q, want 192.168.68.1", got)
+	}
+	if got := formatRouteAddr(&route.Inet6Addr{IP: [16]byte{0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}}); got != "fe80::1" {
+		t.Fatalf("formatRouteAddr(v6) = %q, want fe80::1", got)
+	}
+	if got := formatRouteAddr(&route.LinkAddr{Index: 5, Name: "ppp0", Addr: []byte{0x01, 0x02}}); got != "link#5:ppp0:0102" {
+		t.Fatalf("formatRouteAddr(link) = %q, want link#5:ppp0:0102", got)
+	}
+	u := Uplink{
+		v4: uplinkFamily{index: 12, interfaceName: "en0", gateway: "192.168.68.1"},
+		v6: uplinkFamily{index: 14, interfaceName: "en1", addresses: "2001:db8::/64"},
+	}
+	if name, gw, ok := u.Primary4(); !ok || name != "en0" || gw != "192.168.68.1" {
+		t.Fatalf("Primary4 = (%q, %q, %v)", name, gw, ok)
+	}
+	if u.Index4() != 12 || u.Index6() != 14 {
+		t.Fatalf("Index4/Index6 = (%d, %d), want (12, 14)", u.Index4(), u.Index6())
 	}
 }

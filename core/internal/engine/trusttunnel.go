@@ -383,4 +383,3 @@ func (f ttPacketFlow) WriteTo(payload []byte, target netip.AddrPort) error {
 
 func (f ttPacketFlow) ReadFrom() ([]byte, netip.AddrPort, error) { return f.flow.ReadFrom() }
 func (f ttPacketFlow) Close() error                              { return f.flow.Close() }
-

@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +35,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	ttclient "github.com/mistgate/mistgate-client/core/internal/trusttunnel"
 	"github.com/mistgate/mistgate-client/core/internal/xray"
+	"golang.org/x/sys/unix"
 )
 
 type interfaceInfo struct {
@@ -491,7 +494,11 @@ func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, ph
 		return 0, err
 	}
 	gated := newGatedTun(tunDevice)
-	bind := conn.NewDefaultBind()
+	bind, err := newDiagAWGBind(physical.Uplink, endpoint.Addr())
+	if err != nil {
+		_ = gated.Close()
+		return 0, err
+	}
 	awgDevice := device.NewDevice(gated, bind, device.NewLogger(device.LogLevelSilent, ""))
 	if err := awgDevice.IpcSet(p.UAPI(endpoint)); err != nil {
 		gated.release()
@@ -504,17 +511,6 @@ func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, ph
 		return 0, err
 	}
 	defer awgDevice.Close()
-	interfaceBind, ok := bind.(conn.BindSocketToInterface)
-	if !ok {
-		return 0, errors.New("AmneziaWG bind cannot select an interface")
-	}
-	bindTo := interfaceBind.BindSocketToInterface4
-	if endpoint.Addr().Is6() {
-		bindTo = interfaceBind.BindSocketToInterface6
-	}
-	if err := bindTo(physical.Index, false); err != nil {
-		return 0, err
-	}
 	keyBytes, err := hex.DecodeString(p.ServerKey)
 	if err != nil || len(keyBytes) != 32 {
 		return 0, errors.New("AmneziaWG peer key is invalid")
@@ -611,11 +607,83 @@ func tlsProbe(ctx context.Context, host string, physical interfaceInfo, config C
 	if err != nil {
 		return false
 	}
-	conn, err := dialBound(ctx, "tcp4", net.JoinHostPort(ip.String(), strconv.Itoa(int(port))), physical)
+	conn, err := dialBound(ctx, networkFor(ip, "tcp"), net.JoinHostPort(ip.String(), strconv.Itoa(int(port))), physical)
 	if err != nil {
 		return false
 	}
 	defer conn.Close()
 	tlsConn := tls.Client(conn, &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12})
 	return tlsConn.HandshakeContext(ctx) == nil
+}
+
+type diagAWGBind struct {
+	conn.Bind
+	idx4 int
+	idx6 int
+}
+
+func newDiagAWGBind(uplink netcfg.Uplink, target netip.Addr) (conn.Bind, error) {
+	idx4, idx6 := uplink.Index4(), uplink.Index6()
+	if target.Unmap().Is6() {
+		if idx6 <= 0 {
+			return nil, errors.New("no physical IPv6 uplink for AmneziaWG")
+		}
+		return &diagAWGBind{Bind: conn.NewDefaultBind(), idx6: idx6}, nil
+	}
+	if idx4 <= 0 {
+		return nil, errors.New("no physical IPv4 uplink for AmneziaWG")
+	}
+	return &diagAWGBind{Bind: conn.NewDefaultBind(), idx4: idx4}, nil
+}
+
+func (b *diagAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
+	peek, ok := b.Bind.(conn.PeekLookAtSocketFd)
+	if !ok {
+		return nil, 0, errors.New("AmneziaWG bind does not support PeekLookAtSocketFd")
+	}
+	fns, actualPort, err := b.Bind.Open(port)
+	if err != nil {
+		return nil, 0, err
+	}
+	var has4, has6 bool
+	for _, fn := range fns {
+		name := runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name()
+		switch {
+		case strings.Contains(name, "IPv4"):
+			has4 = true
+		case strings.Contains(name, "IPv6"):
+			has6 = true
+		}
+	}
+	if has4 && b.idx4 > 0 {
+		fd, err := peek.PeekLookAtSocketFd4()
+		if err != nil {
+			_ = b.Bind.Close()
+			return nil, 0, err
+		}
+		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_BOUND_IF, b.idx4); err != nil {
+			_ = b.Bind.Close()
+			return nil, 0, err
+		}
+	}
+	if has6 && b.idx6 > 0 {
+		fd, err := peek.PeekLookAtSocketFd6()
+		if err != nil {
+			_ = b.Bind.Close()
+			return nil, 0, err
+		}
+		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF, b.idx6); err != nil {
+			_ = b.Bind.Close()
+			return nil, 0, err
+		}
+	}
+	return fns, actualPort, nil
+}
+
+func (b *diagAWGBind) Send(bufs [][]byte, ep conn.Endpoint) error {
+	ip := ep.DstIP().Unmap()
+	if (ip.Is4() && b.idx4 <= 0) || (ip.Is6() && b.idx6 <= 0) {
+		return errors.New("AmneziaWG send target family has no physical uplink")
+	}
+	return b.Bind.Send(bufs, ep)
 }

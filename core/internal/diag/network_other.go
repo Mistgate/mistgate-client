@@ -18,10 +18,10 @@ type interfaceInfo struct {
 	DNS   []netip.Addr
 }
 
-// ponytail: non-Windows checks return offline; upgrade = add the platform's physical-route socket binding.
+// ponytail: non-Windows/non-Darwin checks return offline; upgrade = add the platform's physical-route socket binding.
 func physicalNetwork() (interfaceInfo, error) { return interfaceInfo{}, errors.New("offline") }
 
-// NetworkKey: see network_windows.go. ponytail: no network key off Windows, so Auto remembers nothing there.
+// NetworkKey: see network_windows.go / network_darwin.go. ponytail: no network key on other OSes, so Auto remembers nothing there.
 func NetworkKey([]byte) (key, kind string) { return "", "" }
 
 func interfaceFor(_ netip.Addr, fallback interfaceInfo) interfaceInfo { return fallback }

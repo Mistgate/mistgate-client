@@ -337,9 +337,48 @@ func (u Uplink) Primary4() (name, gateway string, ok bool) {
 	return u.v4.interfaceName, u.v4.gateway, true
 }
 
+// Index4 returns the physical IPv4 uplink interface index, or 0 if unavailable.
+func (u Uplink) Index4() int { return u.v4.index }
+
+// Index6 returns the physical IPv6 uplink interface index, or 0 if unavailable.
+func (u Uplink) Index6() int { return u.v6.index }
+
 // HasIPv6 reports whether the physical uplink has a global IPv6 prefix.
 func (u Uplink) HasIPv6() bool {
 	return u.v6.index != 0 && u.v6.addresses != ""
+}
+
+var uplinkCache struct {
+	mu     sync.Mutex
+	uplink Uplink
+	at     time.Time
+}
+
+// CachedPhysicalUplink returns PhysicalUplink cached for up to 2 seconds.
+func CachedPhysicalUplink(ctx context.Context) (Uplink, error) {
+	uplinkCache.mu.Lock()
+	u := uplinkCache.uplink
+	at := uplinkCache.at
+	uplinkCache.mu.Unlock()
+	if !at.IsZero() && time.Since(at) < 2*time.Second {
+		return u, nil
+	}
+	u, err := PhysicalUplink(ctx)
+	if err != nil {
+		return Uplink{}, err
+	}
+	uplinkCache.mu.Lock()
+	uplinkCache.uplink = u
+	uplinkCache.at = time.Now()
+	uplinkCache.mu.Unlock()
+	return u, nil
+}
+
+// InvalidateUplinkCache clears the cached physical uplink.
+func InvalidateUplinkCache() {
+	uplinkCache.mu.Lock()
+	uplinkCache.at = time.Time{}
+	uplinkCache.mu.Unlock()
 }
 
 func PhysicalUplink(ctx context.Context) (Uplink, error) {
@@ -375,7 +414,7 @@ func physicalDefault(family int) (uplinkFamily, error) {
 		if err != nil {
 			return uplinkFamily{}, err
 		}
-		return uplinkFamily{iface.Index, iface.Name, fmt.Sprint(m.Addrs[unix.RTAX_GATEWAY]), uplinkAddresses(family, addrs)}, nil
+		return uplinkFamily{iface.Index, iface.Name, formatRouteAddr(m.Addrs[unix.RTAX_GATEWAY]), uplinkAddresses(family, addrs)}, nil
 	}
 	return uplinkFamily{}, fmt.Errorf("no physical default for address family %d", family)
 }
@@ -403,6 +442,23 @@ func uplinkAddresses(family int, addrs []net.Addr) string {
 	return strings.Join(ips, ",")
 }
 
+func formatRouteAddr(addr route.Addr) string {
+	switch a := addr.(type) {
+	case nil:
+		return ""
+	case *route.Inet4Addr:
+		return netip.AddrFrom4(a.IP).String()
+	case *route.Inet6Addr:
+		return netip.AddrFrom16(a.IP).String()
+	case *route.LinkAddr:
+		return fmt.Sprintf("link#%d:%s:%x", a.Index, a.Name, a.Addr)
+	default:
+		return fmt.Sprint(addr)
+	}
+}
+
+// isPhysicalInterface allows en* and ppp* (PPPoE; note macOS L2TP/IPsec also
+// uses pppN) while rejecting loopback, down interfaces, utun*, and other P2P.
 func isPhysicalInterface(iface *net.Interface) bool {
 	if iface == nil || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || strings.HasPrefix(iface.Name, "utun") {
 		return false

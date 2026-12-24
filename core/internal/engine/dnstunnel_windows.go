@@ -308,4 +308,3 @@ func (a dnstAsker) ask(ctx context.Context, query []byte) []byte {
 	copy(answer[:2], query[:2])
 	return answer
 }
-
