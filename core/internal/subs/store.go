@@ -824,6 +824,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if len(via) > 5 || request.URL.Scheme != "https" {
 			return errors.New("invalid subscription redirect")
 		}
+		request.Header.Del("Referer") // Go puts the address there, and the subscription's holds its token
 		// the device id of this panel is not for another host
 		if !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
 			request.Header.Del("x-hwid")
