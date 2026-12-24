@@ -23,10 +23,13 @@ import (
 // two events within one moment.
 
 // orderWorld is what is outside the session. The door is doorFake's; this adds a server that is up or not and takes the key
-// or not, and a tunnel, which closes or opens the door by the kill switch as it is then.
+// or not, and a tunnel. The door moves as Real's does: an attempt closes or opens it when it begins, by its hold, and again at
+// its tunnel, by the kill switch as it is then; one that fails without a hold opens it.
 type orderWorld struct {
 	*doorFake
 	m *Manager
+
+	run *orderRun // the attempt or the hold that has the door; nil after Stop
 
 	mu        sync.Mutex
 	set       settings.Settings
@@ -37,14 +40,26 @@ type orderWorld struct {
 	key, plan int
 	tunnel    bool
 
-	had     bool   // the VPN was up since the person's last word
-	through bool   // and the session has gone on since, or the network was held for it over a restart
-	open    bool   // the first connect began with the network open, and nothing has asked to close it since
-	late    uint64 // "while" came during this attempt, which leaves the network as it was: the next one closes it
-	changed bool   // another DNS or path holds the network whatever the kill switch says, until the session ends or is up
-	bad     []string
-	log     []string
-	began   time.Time
+	had       bool   // the VPN was up since the person's last word
+	through   bool   // and the session has gone on since, or the network was held for it over a restart
+	open      bool   // the first connect began with the network open, and nothing has asked to close it since
+	late      uint64 // "while" came during this attempt, which leaves the network as it was: the next one closes it
+	changed   bool   // another DNS or path holds the network whatever the kill switch says, until the session ends or is up
+	wasClosed bool   // at the check before
+	bad       []string
+	log       []string
+	began     time.Time
+}
+
+type orderRun struct{ hold, adapter bool }
+
+// door is asked with mu held.
+func (w *orderWorld) door(closed bool) {
+	if !closed && w.set.KillSwitchNow() == "always" {
+		w.bad = append(w.bad, "always never opens")
+		w.note("BROKEN: the network is opened with always")
+	}
+	w.doorFake.set(closed)
 }
 
 func (w *orderWorld) note(format string, a ...any) {
@@ -60,16 +75,24 @@ func (w *orderWorld) with(change func()) {
 func (w *orderWorld) settings() (s settings.Settings) { w.with(func() { s = w.set }); return s }
 
 func (w *orderWorld) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	run := &orderRun{hold: target.Hold}
 	w.with(func() {
 		if ctx.Err() == nil {
-			w.tunnel = false
+			w.tunnel, w.run = false, run
 			w.note("engine: start, hold %v", target.Hold)
+			w.door(target.Hold)
 		}
 	})
-	refused := false
-	info, err := w.doorFake.Start(ctx, target, func(step engine.Step) {
-		if step == engine.StepTunnel { // the server has taken the key or not; what comes later is for the next attempt
-			w.with(func() { refused = w.takes.IsZero() || time.Now().Before(w.takes) })
+	answers, refused := false, false
+	info, err := w.doorFake.slowFake.Start(ctx, target, func(step engine.Step) {
+		if step == engine.StepTunnel { // the server has answered and taken the key or not; what comes later is for the next attempt
+			w.with(func() {
+				answers, refused = w.up, w.takes.IsZero() || time.Now().Before(w.takes)
+				if w.run == run && answers && !refused {
+					run.adapter = true
+					w.door(w.set.KillSwitchNow() != "off")
+				}
+			})
 		}
 		report(step)
 	})
@@ -79,33 +102,49 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 		switch {
 		case ctx.Err() != nil:
 			err = ctx.Err()
-		case !w.up:
+		case !answers:
 			err = &engine.Failure{Code: "no_server_answers", Err: fmt.Errorf("down")}
 		case refused:
 			err = &engine.Failure{Code: "auth_rejected", Err: fmt.Errorf("refused")}
 		default:
 			w.tunnel, w.had, w.through, w.open = true, true, true, false
-			w.doorFake.set(w.set.KillSwitchNow() != "off")
 		}
 	}
 	w.note("engine: %v", err)
+	if err != nil && w.run == run {
+		w.run = nil
+		if !run.hold && ctx.Err() == nil {
+			w.door(false)
+		}
+	}
 	return info, err
 }
 
 func (w *orderWorld) Hold() bool {
-	w.with(func() { w.tunnel = false; w.note("engine: hold") })
-	return w.doorFake.Hold()
+	w.with(func() {
+		w.tunnel, w.run = false, &orderRun{hold: true}
+		w.note("engine: hold")
+		w.door(true)
+	})
+	return w.doorFake.slowFake.Hold()
 }
 
 func (w *orderWorld) Stop() {
-	w.with(func() { w.tunnel = false; w.note("engine: stop") })
-	w.doorFake.Stop()
+	w.with(func() {
+		w.tunnel, w.run = false, nil
+		w.note("engine: stop")
+		w.door(false)
+	})
+	w.doorFake.slowFake.Stop()
 }
 
 func (w *orderWorld) Reapply() {
 	w.with(func() {
-		if w.tunnel {
-			w.doorFake.set(w.set.KillSwitchNow() != "off")
+		if w.run != nil && w.run.adapter {
+			w.note("engine: reapply")
+			w.door(w.set.KillSwitchNow() != "off")
+		} else if w.run != nil && w.run.hold {
+			w.door(true)
 		}
 	})
 }
@@ -253,6 +292,8 @@ var orderEvents = []orderEvent{evConnect, evDisconnect, evDown, evUp, evEnds, ev
 	evOff, evWhile, evAlways, evDNS, evNetwork, evSleep, evRestart, evMoment, evMinute}
 
 // check holds the status and the door against docs/ipc.md.
+// An attempt whose tunnel is there has set the door by the kill switch as it was then: "off" chosen after that opens it only
+// at the attempt's end, a few seconds later.
 func (w *orderWorld) check(when string) {
 	synctest.Wait()
 	s, err := w.m.Status(context.Background())
@@ -264,6 +305,8 @@ func (w *orderWorld) check(when string) {
 	defer w.mu.Unlock()
 	closed, ks := w.closed.Load(), w.set.KillSwitchNow()
 	w.note("%s: %s %s, closed %v", when, s.State, s.Error, closed)
+	held := w.through && w.wasClosed
+	w.wasClosed = closed
 	switch s.State { // keepLastUp
 	case "connected":
 		w.had, w.through, w.set.LastUp = true, true, true
@@ -283,9 +326,12 @@ func (w *orderWorld) check(when string) {
 		{"off and error mean open", (s.State == "off" || s.State == "error") && closed},
 		{"connected means a tunnel", (s.State == "connected") != w.tunnel},
 		{"always means closed", ks == "always" && !closed},
+		{"while means closed once connected", ks == "while" && s.State == "connected" && !closed},
+		{"only always blocks a session that was left off", ks != "always" && s.State == "blocked" && (!w.set.LastOn || s.Error == "kill_switch")},
 		{"while holds a session that was up", ks == "while" && w.through && w.StartCount() > w.late && s.State == "reconnecting" && !closed},
-		{"while and off leave a first connect open", w.open && attempts && !w.through && closed},
-		{"off holds nothing", ks == "off" && closed && !(w.changed && (attempts || s.State == "blocked"))},
+		{"while ends a held session closed", ks == "while" && held && s.State == "error" && !closed},
+		{"while and off leave a first connect open", w.open && attempts && !w.through && closed && !(w.run != nil && w.run.adapter)},
+		{"off holds nothing", ks == "off" && closed && !(attempts && w.run != nil && w.run.adapter) && !(w.changed && (attempts || s.State == "blocked"))},
 	} {
 		if rule.broken {
 			w.bad = append(w.bad, rule.name)
@@ -376,6 +422,7 @@ func TestEveryOrderOfEvents(t *testing.T) {
 		{"idle", nil, 0},
 		{"connected", []orderEvent{evConnect, evMinute}, 1},
 		{"reconnecting", []orderEvent{evConnect, evMinute, evDown, evMinute}, 1},
+		{"changing the DNS", []orderEvent{evConnect, evMinute, evDNS, evMoment}, 1},
 		{"being refused", []orderEvent{evEnds, evConnect, evMoment}, 1},
 		{"ended", []orderEvent{evConnect, evMinute, evNoPaths}, 1},
 	}
@@ -405,4 +452,49 @@ func TestEveryOrderOfEvents(t *testing.T) {
 	for rule, n := range found {
 		t.Errorf("%q is broken in %d orders, one of the shortest:\n  %s", rule, n, first[rule])
 	}
+}
+
+// slowPick is an orderWorld whose pick of the fastest server takes nine seconds, all of them before the engine's start.
+type slowPick struct{ *orderWorld }
+
+func (s *slowPick) Fastest(ctx context.Context, _ engine.Target, _ string) (string, bool) {
+	select {
+	case <-time.After(9 * time.Second):
+	case <-ctx.Done():
+	}
+	return "", false
+}
+
+// An attempt that is to hold the network holds it from its beginning, not from the engine's start: with "while" chosen in the
+// pause before it, "always" would take it for closed.
+func TestAlwaysWhileAServerIsPicked(t *testing.T) {
+	old := detectOtherVPN
+	detectOtherVPN = func(context.Context) (diag.OtherVPN, error) { return diag.OtherVPN{}, nil }
+	t.Cleanup(func() { detectOtherVPN = old })
+	synctest.Test(t, func(t *testing.T) {
+		w := &orderWorld{doorFake: newDoorFake(0, false), up: true, began: time.Now(), key: 1}
+		w.doorFake.Fake = engine.NewFake(engine.FakeConfig{StepDelay: 750 * time.Millisecond})
+		w.SetProfiles(autoProfiles("p1", "p2")...)
+		w.takes, w.sub = w.began, SubState{Paths: "1", Plan: "0", Valid: true}
+		w.set = settings.Defaults()
+		w.set.KillSwitch, w.set.OnServerDown, w.set.LastOn = "off", "fastest", true
+		w.m = NewManager(&slowPick{w}, w.settings)
+		_, _ = w.m.Connect(context.Background(), engine.Target{Server: "p1"})
+		time.Sleep(10 * time.Second)
+		evDown.do(w)
+		for w.StartCount() < 3 { // two failures: the next attempt picks a server
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(3 * time.Second)
+		starts := w.StartCount()
+		evWhile.do(w)
+		time.Sleep(3 * time.Second)
+		w.check("the pick goes on")
+		evAlways.do(w)
+		w.check("always")
+		if w.StartCount() != starts || len(w.bad) > 0 {
+			t.Errorf("%d attempts reached the engine, want none; %v\n    %s", w.StartCount()-starts, w.bad, strings.Join(w.log, "\n    "))
+		}
+		w.m.Close()
+	})
 }

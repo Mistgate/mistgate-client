@@ -1429,7 +1429,7 @@ func (r *Real) finish(run *realRun) {
 	current := r.current == run
 	r.mu.Unlock()
 	if current {
-		if !run.hold {
+		if !run.hold && run.ctx.Err() == nil { // whoever called it off has the last word: Hold, Stop or the next run
 			firewall.DisableFirewall()
 		}
 		r.mu.Lock()

@@ -1429,6 +1429,40 @@ func testWhitelistByRuleKeepsMarkOnError(t *testing.T) {
 	}
 }
 
+// "always" chosen while a person's connect still refreshes the subscription closes the network and begins the attempt again;
+// the refresh goes on to its end, and the attempt waits for it.
+func TestAlwaysKeepsTheRefreshOfAConnect(t *testing.T) {
+	fake := newDoorFake(0, false)
+	store := testSettings(t, "while")
+	manager := NewManager(fake, store.Get)
+	defer manager.Close()
+	begun, let := make(chan struct{}), make(chan struct{})
+	var refreshed atomic.Int32
+	manager.BeforeConnect = func(ctx context.Context, _ engine.Target) {
+		close(begun) // a second one would panic
+		select {
+		case <-let:
+			refreshed.Add(1)
+		case <-ctx.Done():
+		}
+	}
+	subscription, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	connectTo(t, manager, "p1")
+	<-begun
+	turnKillSwitch(t, manager, store, "always")
+	waitFor(t, "the network to close", fake.closed.Load)
+	staysPut(t, manager, fake.Fake, "connecting", 0)
+	close(let)
+	waitForStatus(t, subscription.C, connected)
+	if refreshed.Load() != 1 || fake.StartCount() != 1 {
+		t.Fatalf("%d refreshes came to their end before %d attempts; want one before the only one", refreshed.Load(), fake.StartCount())
+	}
+}
+
 func TestBeforeConnectOnlyFromOff(t *testing.T) {
 	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
 	manager := NewManager(fake, testSettings(t, "off").Get)
