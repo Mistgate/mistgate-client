@@ -1463,6 +1463,36 @@ func TestAlwaysKeepsTheRefreshOfAConnect(t *testing.T) {
 	}
 }
 
+func TestADisconnectEndsTheRefreshOfAnAttemptBegunAgain(t *testing.T) {
+	fake := newDoorFake(0, false)
+	store := testSettings(t, "while")
+	manager := NewManager(fake, store.Get)
+	defer manager.Close()
+	begun, ended := make(chan struct{}), make(chan struct{})
+	manager.BeforeConnect = func(ctx context.Context, _ engine.Target) {
+		close(begun)
+		<-ctx.Done()
+		close(ended)
+	}
+	connectTo(t, manager, "p1")
+	<-begun
+	turnKillSwitch(t, manager, store, "always")
+	waitFor(t, "the network to close", fake.closed.Load)
+	select {
+	case <-ended:
+		t.Fatal("the refresh was dropped")
+	default:
+	}
+	if _, err := manager.Disconnect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the refresh goes on after the disconnect")
+	}
+}
+
 func TestBeforeConnectOnlyFromOff(t *testing.T) {
 	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
 	manager := NewManager(fake, testSettings(t, "off").Get)

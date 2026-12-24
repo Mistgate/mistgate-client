@@ -1618,6 +1618,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 		} else if configured.KillSwitchNow() == "always" {
 			// Closed now, not when the next attempt begins. Hold takes the place of an attempt that runs with the network open,
 			// so that one begins again.
+			before := state.runCancel
 			if wasRunning {
 				state.runAgain()
 				state.runCancel = nil
@@ -1629,6 +1630,8 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.connectAttempts--
 				state.prefer = state.target.Prefer
 				m.startAttempt(state, state.target)
+				again := state.runCancel
+				state.runCancel = func() { before(); again() } // a disconnect ends the refresh that goes on as well
 			}
 		}
 		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
