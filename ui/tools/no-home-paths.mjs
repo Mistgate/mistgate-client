@@ -1,0 +1,46 @@
+// Rust writes the full paths of the sources into the program (they are in the texts of its panics), and those name the
+// Windows account of whoever built it. rustEnv() is the environment for cargo that leaves them out; run as a program, this
+// looks into what was built: nothing that people get may name this home folder or this copy of the repository.
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ui = join(dirname(fileURLToPath(import.meta.url)), '..');
+const hidden = [[homedir(), '~'], [resolve(ui, '..'), 'mistgate']];
+
+export function rustEnv() {
+  // the encoded form takes paths with spaces; cargo reads it instead of RUSTFLAGS, so what is set there goes along
+  const own = process.env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f') ?? process.env.RUSTFLAGS?.split(/\s+/) ?? [];
+  const flags = [...own.filter(Boolean), ...hidden.map(([path, name]) => `--remap-path-prefix=${path}=${name}`)];
+  return { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') };
+}
+
+// The first hidden path in a file: written with \, \\ or /, one byte or two to a letter, in any case; without the drive.
+export function homePath(bytes) {
+  const text = bytes.toString('latin1').toLowerCase();
+  for (const [path] of hidden) {
+    const parts = path.replace(/^[a-z]:/i, '').split(/[\\/]/).filter(Boolean);
+    for (const slash of ['\\', '\\\\', '/']) {
+      const needle = (slash + parts.join(slash) + slash).toLowerCase();
+      for (const form of ['utf8', 'utf16le']) if (text.includes(Buffer.from(needle, form).toString('latin1'))) return needle;
+    }
+  }
+  return '';
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [sample] = hidden[0];
+  for (const form of ['utf8', 'utf16le']) {
+    if (!homePath(Buffer.from(`x${sample}\\.cargo\\registry`, form))) throw new Error('the check does not see a path it is given');
+  }
+  // the installer is packed: the programs are looked at before they go into it
+  const tauri = join(ui, 'src-tauri');
+  const built = process.platform === 'win32'
+    ? ['target/release/mistgate.exe', 'target/setup/release/mistgate.exe', 'bin/mistgate-clientd.exe']
+    : ['target/release/mistgate', 'bin/mistgate-clientd'];
+  const bad = built.map((file) => [file, homePath(readFileSync(join(tauri, file)))]).filter(([, path]) => path);
+  for (const [file, path] of bad) console.error(`${file} names a folder of this machine: ${path}`);
+  if (bad.length) process.exit(1);
+  console.log('no path of this machine in', built.map((file) => basename(file)).join(', '));
+}

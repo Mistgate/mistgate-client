@@ -22,6 +22,9 @@ the `setup` feature (`ui/src-tauri/src/setup.rs`, `ui/tools/setup-build.mjs`): i
 carries the installer above inside and runs it silently, with Windows' permission prompt. Where the WebView2 runtime
 is missing it shows that installer as it is.
 
+The last step (`ui/tools/no-home-paths.mjs`) stops the build when one of the programs names the home folder or the copy of the
+repository it was built in. Up to 0.1.15 the window and the setup program did: Rust writes the paths of its sources into them.
+
 ## The service links Xray
 
 VLESS runs on `github.com/xtls/xray-core` as a library, in the service's own process: no second executable. Only what
