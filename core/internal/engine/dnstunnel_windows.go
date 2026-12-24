@@ -40,7 +40,6 @@ const (
 // The words of these errors are the whole of what a failure says: nothing of the library's own errors, the key, the
 // zone or a resolver's address is passed on.
 var (
-	errDNSTNoUDP     = errors.New("the DNS tunnel carries no UDP")
 	errDNSTConfig    = errors.New("DNS tunnel configuration")
 	errDNSTResolvers = errors.New("no resolver for the DNS tunnel")
 	errDNSTSilent    = errors.New("no DNS tunnel session")
@@ -310,13 +309,3 @@ func (a dnstAsker) ask(ctx context.Context, query []byte) []byte {
 	return answer
 }
 
-// noUDPFlow stands where a VPN flow would be on a path that carries no UDP: what is written to it is dropped, and
-// nothing comes back. Only a DNS flow gets one, so that its questions still reach the bridge's resolver.
-type noUDPFlow struct{ ctx context.Context }
-
-func (noUDPFlow) WriteTo([]byte, netip.AddrPort) error { return nil }
-func (noUDPFlow) Close() error                         { return nil }
-func (f noUDPFlow) ReadFrom() ([]byte, netip.AddrPort, error) {
-	<-f.ctx.Done()
-	return nil, netip.AddrPort{}, f.ctx.Err()
-}

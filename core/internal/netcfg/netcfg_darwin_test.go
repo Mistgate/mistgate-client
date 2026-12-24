@@ -303,11 +303,14 @@ func TestIsPhysicalInterfaceAndConflictTarget(t *testing.T) {
 	if !isPhysicalInterface(&net.Interface{Name: "en0", Flags: net.FlagUp}) {
 		t.Fatal("en0 should be physical")
 	}
+	if !isPhysicalInterface(&net.Interface{Name: "ppp0", Flags: net.FlagUp | net.FlagPointToPoint}) {
+		t.Fatal("ppp0 should be physical")
+	}
 	for _, bad := range []*net.Interface{
 		nil,
 		{Name: "en0", Flags: 0},
 		{Name: "lo0", Flags: net.FlagUp | net.FlagLoopback},
-		{Name: "ppp0", Flags: net.FlagUp | net.FlagPointToPoint},
+		{Name: "ipsec0", Flags: net.FlagUp | net.FlagPointToPoint},
 		{Name: "utun4", Flags: net.FlagUp},
 	} {
 		if isPhysicalInterface(bad) {
@@ -324,7 +327,7 @@ func TestIsPhysicalInterfaceAndConflictTarget(t *testing.T) {
 
 func TestTunnelTransaction(t *testing.T) {
 	dns := []netip.Addr{netip.MustParseAddr("1.1.1.1")}
-	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "DNS", "cancel"} {
+	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "verify-missing", "verify-stolen", "DNS", "cancel"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -357,11 +360,25 @@ func TestTunnelTransaction(t *testing.T) {
 				if dst != captureRoutes[adds] {
 					t.Fatalf("wrong route add: %v", args)
 				}
+				wantFamily := "-inet"
+				if prefix.Addr().Is6() {
+					wantFamily = "-inet6"
+				}
+				if !slices.Equal(args, []string{"-n", "add", wantFamily, dst, "-interface", "utun42"}) {
+					t.Fatalf("wrong route add: %v", args)
+				}
 				if owners[prefix] != 0 {
 					t.Fatalf("touched existing route %s", prefix)
 				}
 				owners[prefix] = 42
 				adds++
+				if scenario == "verify-missing" && adds == len(captureRoutes) {
+					delete(owners, prefix)
+				}
+				if scenario == "verify-stolen" && adds == len(captureRoutes) {
+					owners[prefix] = 99
+					wantOwners[prefix] = 99
+				}
 				if scenario == "partial-add" && adds == 2 {
 					return fail
 				}

@@ -329,6 +329,19 @@ func (u Uplink) Interface(addr netip.Addr) (string, error) {
 	return family.interfaceName, nil
 }
 
+// Primary4 returns the physical IPv4 uplink's interface name and gateway, if any.
+func (u Uplink) Primary4() (name, gateway string, ok bool) {
+	if u.v4.index == 0 {
+		return "", "", false
+	}
+	return u.v4.interfaceName, u.v4.gateway, true
+}
+
+// HasIPv6 reports whether the physical uplink has a global IPv6 prefix.
+func (u Uplink) HasIPv6() bool {
+	return u.v6.index != 0 && u.v6.addresses != ""
+}
+
 func PhysicalUplink(ctx context.Context) (Uplink, error) {
 	v4, e4 := physicalDefault(unix.AF_INET)
 	v6, e6 := physicalDefault(unix.AF_INET6)
@@ -391,10 +404,13 @@ func uplinkAddresses(family int, addrs []net.Addr) string {
 }
 
 func isPhysicalInterface(iface *net.Interface) bool {
-	return iface != nil &&
-		iface.Flags&net.FlagUp != 0 &&
-		iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) == 0 &&
-		!strings.HasPrefix(iface.Name, "utun")
+	if iface == nil || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || strings.HasPrefix(iface.Name, "utun") {
+		return false
+	}
+	if iface.Flags&net.FlagPointToPoint != 0 {
+		return strings.HasPrefix(iface.Name, "ppp")
+	}
+	return true
 }
 
 func zeroRouteAddr(addr route.Addr, family int) bool {
