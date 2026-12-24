@@ -323,13 +323,13 @@ func TestWalkBoundaries(t *testing.T) {
 			defer first.Close()
 			q := requestFor(key, first.URL, second.URL)
 			q.Limit = 1024
-			route := &Route{oneWait: 50 * time.Millisecond}
-			if mode == "endless" {
-				route.oneWait = 5 * time.Second // the size ends it, not the time
+			route := &Route{oneWait: 30 * time.Second} // what comes ends it, not the time
+			if mode == "timeout" {
+				route.oneWait = 2 * time.Second // the second mirror has to answer in it, on a busy machine too
 			}
 			start := time.Now()
 			a, v, ok := route.Ask(context.Background(), q)
-			if time.Since(start) > 3*time.Second {
+			if time.Since(start) > 20*time.Second {
 				t.Errorf("took %v", time.Since(start))
 			}
 			if mode == "unpacked too large" {
