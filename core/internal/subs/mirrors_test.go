@@ -678,6 +678,9 @@ func TestMirrorInterruptedChangesNothing(t *testing.T) {
 			if !reflect.DeepEqual(*s.routes["test"], mirrors.Route{}) {
 				t.Error("the route changed")
 			}
+			if mark := s.Enrolled("", "test"); !mark.IsZero() {
+				t.Errorf("a new key is noted: %v", mark)
+			}
 			s.opMu.Unlock()
 			hangs(t, second)
 		})
@@ -1020,6 +1023,37 @@ func TestMirrorAndTheTimeOfANewKey(t *testing.T) {
 		closed(p, false)
 		if got, err := s.Refresh(ctx, "test"); err != nil || !got.Managed || len(p.enrolKeys) != 1 || s.Enrolled("", "test").IsZero() {
 			t.Fatalf("returned: %+v, %v, %d enrolments, mark %v", got, err, len(p.enrolKeys), s.Enrolled("", "test"))
+		}
+	})
+	t.Run("removed through a mirror, returned by a slow panel", func(t *testing.T) {
+		t.Parallel()
+		p, m := newPanel(t, true), newMirrorTestServer(t)
+		s := mirrorTestStore(t, p, m)
+		closed(p, true)
+		m.status, m.body = 401, `{"error":"device_removed"}`
+		_, _ = s.Refresh(ctx, "test")
+		closed(p, false)
+		p.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/client/sync") {
+				time.Sleep(mirrors.BaseWaitBlocked + 500*time.Millisecond) // there is no mirror to go to any more
+			}
+			p.ServeHTTP(w, r)
+		})
+		if got, err := s.Refresh(ctx, "test"); err != nil || !got.Managed || s.Enrolled("", "test").IsZero() {
+			t.Fatalf("returned: %+v, %v, mark %v", got, err, s.Enrolled("", "test"))
+		}
+	})
+	t.Run("a silent panel holds up the next sync for the short time only", func(t *testing.T) {
+		t.Parallel()
+		p, m := newPanel(t, true), newMirrorTestServer(t)
+		s := mirrorTestStore(t, p, m)
+		m.body = keepsItsMirrors(t, s)
+		closed(p, true)
+		_, _ = s.Refresh(ctx, "test")
+		p.server.Config.Handler = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+		start := time.Now()
+		if _, err := s.Refresh(ctx, "test"); err != nil || time.Since(start) >= mirrors.BaseWait {
+			t.Fatalf("%v after %v", err, time.Since(start))
 		}
 	})
 	t.Run("a new link, its first sync through a mirror", func(t *testing.T) {
