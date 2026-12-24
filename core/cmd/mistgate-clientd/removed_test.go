@@ -41,8 +41,8 @@ func (p *devicePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		p.enrols++
 		p.key = body.DeviceKey
-		if p.enrols > 1 {
-			p.open(true)
+		if p.enrols > 1 { // the node hears of the new key after the app does
+			time.AfterFunc(200*time.Millisecond, func() { p.open(true) })
 		}
 		_, _ = fmt.Fprintf(w, `{"device_id":"dev_1","base":"%s/client","sync_every_s":3600}`, p.url)
 	case strings.HasSuffix(r.URL.Path, "/client/sync"):
@@ -99,13 +99,17 @@ func TestOnlyAPersonReturnsARemovedDevice(t *testing.T) {
 			old := http.DefaultTransport // the store's client uses it
 			http.DefaultTransport = server.Client().Transport
 			defer func() { http.DefaultTransport = old }()
-			store, err := subs.Open(t.TempDir())
+			dir := t.TempDir()
+			store, err := subs.Open(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			sub, err := store.Add(ctx, server.URL+"/sub/tok")
 			if err != nil || !sub.Managed {
 				t.Fatalf("add = %#v, %v", sub, err)
+			}
+			if store, err = subs.Open(dir); err != nil { // another start of the service: the key is not new any more
+				t.Fatal(err)
 			}
 			load := func() {
 				profiles, _ := store.Profiles()

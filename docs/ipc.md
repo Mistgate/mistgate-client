@@ -180,6 +180,12 @@ not in `error`, so that the window has its "Unblock internet". One press opens t
 and, where `always` still holds the network after it (`blocked`, `kill_switch`), sets `kill_switch` to `while`. Where `always`
 alone holds it already (`blocked` with `kill_switch` or `no_subscription`) the window only does the second, which keeps the
 return after a renewal.
+Right after the panel enrolled this device anew (a removed device that the person returned with "Update" or by adding the
+link, a changed link, a new subscription) a server may refuse the key because the panel has not told it yet. Such a refusal
+is not shown: the state stays `connecting` (or `reconnecting`), the network as closed or open as it was (`always` turned on
+meanwhile closes it at once), and the service tries again after 0.5, 1, 2, 3, 5, 5 and 5 s, no pause ending later than 30 s
+after the enrolment; `auto` takes another path meanwhile. After that the refusal ends the attempt as any other. A key that is not
+new gets none of these attempts.
 `renewed_unix` in the status says when such a connection came up; it is absent after any other connect. A kill
 switch turned to `always` after the session makes the status `blocked`, `kill_switch`: the VPN comes back from it too, and
 when that hold is lifted first the status is the old `error` again, not `off`. At start, when `autoconnect`, `restore` or the kill switch
