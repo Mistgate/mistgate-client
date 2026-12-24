@@ -25,6 +25,7 @@ type devicePanel struct {
 	enrols  int
 	syncs   int
 	down    bool   // no answer of the panel's: a proxy's page
+	blocked bool   // the owner blocked it
 	refuse  string // the panel's own refusal of a sync, a code
 	expires int64
 	open    func(bool) // the node takes the device's key, or refuses it
@@ -52,6 +53,9 @@ func (p *devicePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else if p.refuse != "" {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = fmt.Fprintf(w, `{"error":%q}`, p.refuse)
+		} else if p.blocked {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"device_blocked"}`))
 		} else if r.Header.Get("Authorization") != "Bearer "+p.key {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":"device_removed"}`))
@@ -71,18 +75,20 @@ func (p *devicePanel) set(change func()) {
 }
 
 // The whole road of a refused key, wired as in run: the node refuses it, the panel is asked at once, and once more some
-// time after. A renewal brings the VPN back by itself; a device the owner removed comes back only when a person refreshes.
+// time after. A renewal or the end of a block brings the VPN back by itself; a device the owner removed comes back only when a person refreshes.
 func TestOnlyAPersonReturnsARemovedDevice(t *testing.T) {
 	const after = 200 * time.Millisecond
 	for name, c := range map[string]struct {
 		refused func(*devicePanel) // what is on the panel when the node refuses the key
 		later   func(*devicePanel) // and before the second request
 		removed bool
+		enrols  int
 	}{
-		"removed":                    {refused: func(p *devicePanel) { p.key = "" }, later: func(*devicePanel) {}, removed: true},
-		"expired, renewed later":     {refused: func(*devicePanel) {}, later: func(p *devicePanel) { p.expires += 86400 }},
-		"the panel refuses at first": {refused: func(p *devicePanel) { p.refuse = "client_api_off" }, later: func(p *devicePanel) { p.refuse = ""; p.expires += 86400 }},
-		"the panel is down at first": {refused: func(p *devicePanel) { p.down = true }, later: func(p *devicePanel) { p.down = false; p.expires += 86400 }},
+		"removed":                    {refused: func(p *devicePanel) { p.key = "" }, later: func(*devicePanel) {}, removed: true, enrols: 2},
+		"blocked, unblocked later":   {refused: func(p *devicePanel) { p.key, p.blocked = "", true }, later: func(p *devicePanel) { p.blocked = false }, enrols: 2},
+		"expired, renewed later":     {refused: func(*devicePanel) {}, later: func(p *devicePanel) { p.expires += 86400 }, enrols: 1},
+		"the panel refuses at first": {refused: func(p *devicePanel) { p.refuse = "client_api_off" }, later: func(p *devicePanel) { p.refuse = ""; p.expires += 86400 }, enrols: 1},
+		"the panel is down at first": {refused: func(p *devicePanel) { p.down = true }, later: func(p *devicePanel) { p.down = false; p.expires += 86400 }, enrols: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -193,8 +199,8 @@ func TestOnlyAPersonReturnsARemovedDevice(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			panel.set(func() {
-				if want := map[bool]int{false: 1, true: 2}[c.removed]; panel.enrols != want {
-					t.Errorf("%d enrols, want %d", panel.enrols, want)
+				if panel.enrols != c.enrols {
+					t.Errorf("%d enrols, want %d", panel.enrols, c.enrols)
 				}
 			})
 		})
