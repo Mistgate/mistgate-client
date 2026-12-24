@@ -140,5 +140,5 @@ func (s *Store) answered(id string) {
 	}
 	s.mu.Unlock()
 	s.changed()
-	go func() { _ = s.RefreshInBackground(context.Background(), id) }()
+	go func() { _, _ = s.RefreshInBackground(context.Background(), id) }()
 }
