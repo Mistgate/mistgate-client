@@ -7,7 +7,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), '..');
-const hidden = [[homedir(), '~'], [resolve(ui, '..'), 'mistgate']];
+// cargo and rustup may live outside the home folder; the last one that fits a path renames it
+const hidden = [[homedir(), '~'], [process.env.CARGO_HOME, 'cargo'], [process.env.RUSTUP_HOME, 'rustup'], [resolve(ui, '..'), 'mistgate']]
+  .filter(([path]) => path).map(([path, name]) => [resolve(path), name]);
 
 export function rustEnv() {
   // the encoded form takes paths with spaces; cargo reads it instead of RUSTFLAGS, so what is set there goes along
@@ -16,23 +18,27 @@ export function rustEnv() {
   return { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') };
 }
 
-// The first hidden path in a file: written with \, \\ or /, one byte or two to a letter, in any case; without the drive.
+// The first hidden path in a file, whatever its slashes and the case of its Latin letters, one byte or two to a letter;
+// without the drive. Only those letters are lowered: a byte of another alphabet must stay as it is.
+const lower = (text) => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 export function homePath(bytes) {
-  const text = bytes.toString('latin1').toLowerCase();
+  const text = lower(bytes.toString('latin1'));
+  const forms = { utf8: text.replace(/\\+/g, '/'), utf16le: text.replace(/(?:\\\0)+/g, '/\0') };
   for (const [path] of hidden) {
-    const parts = path.replace(/^[a-z]:/i, '').split(/[\\/]/).filter(Boolean);
-    for (const slash of ['\\', '\\\\', '/']) {
-      const needle = (slash + parts.join(slash) + slash).toLowerCase();
-      for (const form of ['utf8', 'utf16le']) if (text.includes(Buffer.from(needle, form).toString('latin1'))) return needle;
+    const plain = lower(path.replace(/^[a-z]:/i, '').replaceAll('\\', '/'));
+    for (const [form, where] of Object.entries(forms)) {
+      const needle = Buffer.from(plain, form).toString('latin1');
+      for (let at = where.indexOf(needle); at >= 0; at = where.indexOf(needle, at + 1)) {
+        if (!/[a-z0-9_-]/.test(where[at + needle.length] ?? '')) return path; // not a longer name that begins the same
+      }
     }
   }
   return '';
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [sample] = hidden[0];
   for (const form of ['utf8', 'utf16le']) {
-    if (!homePath(Buffer.from(`x${sample}\\.cargo\\registry`, form))) throw new Error('the check does not see a path it is given');
+    if (!homePath(Buffer.from(`x${homedir()}/.cargo/registry`, form))) throw new Error('the check does not see a path it is given');
   }
   // the installer is packed: the programs are looked at before they go into it
   const tauri = join(ui, 'src-tauri');
