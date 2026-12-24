@@ -169,6 +169,8 @@ type Store struct {
 
 	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under mu
 
+	enrolled map[string]time.Time // id -> when a new device key was saved; under mu, in memory only
+
 	reportMu sync.Mutex // after mu, never before it
 	reports  map[string]*reportState
 }
@@ -363,8 +365,10 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 
 	s.mu.Lock()
 	candidate := cloneState(s.state)
+	hadKey := ""
 	for i := range candidate.Subscriptions {
 		if candidate.Subscriptions[i].ID == id {
+			hadKey = candidate.Subscriptions[i].Key
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			break
 		}
@@ -376,6 +380,7 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 	saveErr := s.save(candidate)
 	if saveErr == nil {
 		s.state = candidate
+		s.noteKey(id, hadKey, stored.Key)
 	}
 	s.mu.Unlock()
 	if saveErr != nil {
@@ -411,6 +416,7 @@ func (s *Store) Remove(id string) error {
 				return err
 			}
 			s.state = candidate
+			delete(s.enrolled, id)
 			s.mu.Unlock()
 			s.forgetReport(id)
 			s.changed()
@@ -558,6 +564,7 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 		return publicCopy(current.Subscription), saveErr
 	}
 	s.state = candidate
+	s.noteKey(id, current.Key, next.Key)
 	s.mu.Unlock()
 	s.changed()
 	return publicCopy(next.Subscription), err
@@ -657,12 +664,7 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, synced int64) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, sub := range s.state.Subscriptions {
-		if serverID != "" && slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.ID == serverID }) {
-			id = sub.ID
-			break
-		}
-	}
+	id = s.owner(serverID, id)
 	digest, found := sha256.New(), false
 	for _, sub := range s.state.Subscriptions {
 		if id != "" && sub.ID != id {
@@ -686,6 +688,35 @@ func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, sy
 		paths = hex.EncodeToString(digest.Sum(nil))
 	}
 	return paths, plan, valid, synced
+}
+
+// owner is the subscription that has the server, else id. The caller holds mu.
+func (s *Store) owner(serverID, id string) string {
+	for _, sub := range s.state.Subscriptions {
+		if serverID != "" && slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.ID == serverID }) {
+			return sub.ID
+		}
+	}
+	return id
+}
+
+// Enrolled is when a new key of this device was saved for the subscription that has the server, else for id; zero when
+// none was since the store was opened. The servers hear of the key from the panel, so they may refuse it for a moment.
+func (s *Store) Enrolled(serverID, id string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.enrolled[s.owner(serverID, id)]
+}
+
+// noteKey is called under mu as a subscription is saved: a device key it did not have is a new enrolment.
+func (s *Store) noteKey(id, had, key string) {
+	if key == "" || key == had {
+		return
+	}
+	if s.enrolled == nil {
+		s.enrolled = make(map[string]time.Time)
+	}
+	s.enrolled[id] = time.Now() // not the store's clock: this one goes on when the PC's time is changed
 }
 
 func (s *Store) Run(ctx context.Context) {

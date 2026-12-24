@@ -595,6 +595,68 @@ func TestClientAPISyncAnswers(t *testing.T) {
 	})
 }
 
+// Only a key the panel has just taken moves the time of the enrolment: no refresh does, and no refusal.
+func TestEnrolledIsWhenTheKeyWasNew(t *testing.T) {
+	ctx := context.Background()
+	panel, store, sub := managedStore(t)
+	last := store.Enrolled("", sub.ID)
+	if !strings.Contains(last.String(), " m=") { // the PC's time may be changed meanwhile
+		t.Fatalf("the time has no monotonic reading: %v", last)
+	}
+	if last.IsZero() || !store.Enrolled(sub.Servers[0].ID, "another").Equal(last) || !store.Enrolled("", "another").IsZero() {
+		t.Fatalf("after the first enrolment: %v", last)
+	}
+	step := func(what string, moved bool, do func() error) {
+		t.Helper()
+		time.Sleep(2 * time.Millisecond)
+		err, now := do(), store.Enrolled("", sub.ID)
+		if now.After(last) != moved {
+			t.Fatalf("%s: moved %v, want %v (%v)", what, !moved, moved, err)
+		}
+		last = now
+	}
+	refresh := func() error { _, err := store.Refresh(ctx, sub.ID); return err }
+	answer := func(code string) {
+		panel.set(func() {
+			if panel.syncStatus, panel.errBody = 0, ""; code != "" {
+				panel.syncStatus, panel.errBody = 401, `{"error":"`+code+`"}`
+			}
+		})
+	}
+	step("a refresh", false, refresh)
+	answer("device_removed")
+	step("the device was removed", false, refresh)
+	step("the app by itself", false, func() error { _, err := store.RefreshInBackground(ctx, sub.ID); return err })
+	answer("")
+	step("the person returned it", true, refresh)
+	answer("link_changed")
+	step("the link was changed", false, refresh)
+	answer("")
+	step("the new link was added", true, func() error { _, err := store.Add(ctx, panel.link("new-token")); return err })
+
+	// the mark is of a key that is saved: the panel's answer is not enough
+	answer("device_removed")
+	step("removed again", false, refresh)
+	answer("")
+	protect, saves := store.protect, 0
+	store.protect = func(data []byte) ([]byte, error) {
+		if saves++; saves > 1 { // the first keeps the key before it is sent
+			return nil, &Error{Code: "the disk is full"}
+		}
+		return protect(data)
+	}
+	enrols := len(panel.enrolKeys)
+	step("a key that was not saved", false, refresh)
+	if len(panel.enrolKeys) != enrols+1 || saves < 2 {
+		t.Fatalf("the panel was asked %d times, %d saves", len(panel.enrolKeys)-enrols, saves)
+	}
+	store.protect = protect
+	step("and then was", true, refresh)
+	if err := store.Remove(sub.ID); err != nil || !store.Enrolled("", sub.ID).IsZero() {
+		t.Fatalf("a subscription that is gone keeps its mark: %v", err)
+	}
+}
+
 func TestClientAPIRemoveLeaves(t *testing.T) {
 	panel, store, sub := managedStore(t)
 	key := store.state.Subscriptions[0].Key
