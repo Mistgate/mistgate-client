@@ -121,6 +121,12 @@ The panel answers in this order:
    `304` all count): `429 too_many_requests` with `Retry-After`.
 3. `401 device_removed` (removed on the page, by the admin, or by `leave`) and `401 device_blocked`: the client stops
    and tells the user. Only `device_removed` means removed.
+   After `device_blocked` it asks again with the same key about every 6 hours (70 to 130 % of that, by chance) and when
+   the person connects, at most once in 5 minutes. An unblocked device stays revoked, so its old key then gets
+   `device_removed`: only in that order the client enrols again by itself, once, with a new key. A device blocked before
+   it had a key asks by its link once a day. Any other `device_removed` waits for the person.
+   The enrolment goes to the panel's own address, never to a mirror: while only a mirror answers, the block stays. An
+   enrolment without an answer is made again with the same `device_key`.
 4. `sync` only: `401 link_changed` (the person's link was rotated since enrolment). The way out:
    `POST <new link>/client/enrol` with the old key as Bearer and a NEW `device_key`; the device keeps its slot and
    credentials. `leave` still works under `link_changed`.

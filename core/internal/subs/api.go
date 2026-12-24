@@ -60,12 +60,16 @@ var noRetryCodes = map[string]bool{
 }
 
 // Of those, the ones that may pass without the person doing anything: the owner can switch the subscription or the app
-// back on. They are asked once a day (retryAfterRefusal) while the ordinary refresh stays stopped; the other refusals
-// wait for a refresh by hand, since asking again changes nothing (a device that is blocked or over the limit) or costs
-// a device slot.
-var retryCodes = map[string]bool{"user_inactive": true, "app_disabled": true, "client_api_off": true}
+// back on, or unblock the device. They are asked once a day (retryAfterRefusal) while the ordinary refresh stays stopped;
+// the other refusals wait for a refresh by hand, since asking again changes nothing (a device over the limit) or costs a
+// device slot.
+var retryCodes = map[string]bool{"user_inactive": true, "app_disabled": true, "client_api_off": true, "device_blocked": true}
 
-const retryAfterRefusal = 24 * time.Hour
+const (
+	retryAfterRefusal = 24 * time.Hour
+	// A blocked device that has a key asks with it whether it is unblocked: 70 to 130 % of this, by chance.
+	retryAfterBlock = 6 * time.Hour
+)
 
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
@@ -581,7 +585,7 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 
 // applyDeviceCode records an answer that says what became of this device.
 func applyDeviceCode(st *storedSubscription, code string) {
-	st.Error, st.Halt = code, true
+	st.Error, st.Halt, st.RetryUnix = code, true, 0
 	if code == "device_removed" || code == "device_blocked" {
 		st.Probe, st.ASN = nil, 0 // no panel to report to any more; the person's switch stays
 	}
@@ -594,6 +598,65 @@ func applyDeviceCode(st *storedSubscription, code string) {
 		st.ETag, st.Servers, st.Entries, st.Unsupported, st.UnsupportedKinds, st.Telegram = "", []Server{}, nil, 0, nil, nil
 	}
 	// link_changed keeps the servers: the tunnel works, only the sync is cut off.
+}
+
+// afterBlock is what to keep of a subscription whose device is or was blocked, after a sync with its key that brought err:
+// next, with the time to ask again while the block stands. An unblocked device stays revoked on the panel, which waits for
+// it to enrol again: its old key now says device_removed, and what a person's refresh does about that is done here, once.
+// The block in the store is the mark, so a restart loses nothing and any other device_removed stays for a person. The mark
+// goes when the panel has taken the new key or refused it; until then the key stays pending, and the same one is sent.
+func (s *Store) afterBlock(ctx context.Context, blocked, next storedSubscription, err error) (storedSubscription, error) {
+	if next.Error == "device_removed" {
+		joined, joinErr := s.loadURL(ctx, blocked.URL, blocked.ID)
+		if joinErr == context.Canceled {
+			return blocked, joinErr
+		}
+		code := joined.Error
+		if code == "" && joinErr != nil {
+			code = errorCode(joinErr)
+		}
+		switch {
+		case unanswered(code):
+			next, err = blocked, &Error{Code: code}
+			if ctx.Value(askerKey{}) == beforeConnect { // it waits a few seconds only: the background has the time
+				next.RetryUnix = s.now().Unix()
+			}
+		case code == "device_removed": // the new key as well: for a person
+			return next, err
+		case joinErr == nil:
+			return joined, nil
+		case noRetryCodes[code]: // refused anew; without a key the next request is by the link
+			next.Error, next.RetryUnix = code, joined.RetryUnix
+			return next, joinErr
+		default: // the link is no good any more: for a person
+			return next, err
+		}
+	}
+	if next.Error == "device_blocked" && (errorCode(err) == "device_blocked" || s.askedInEarnest(ctx)) {
+		next.RetryUnix = s.now().Add(retryAfterBlock * time.Duration(70+mrand.N(61)) / 100).Unix()
+	}
+	return next, err
+}
+
+// loadAgain is loadURL for a subscription without a key. Of a blocked device, an enrolment without an answer is no answer,
+// though the link gave something.
+func (s *Store) loadAgain(ctx context.Context, current storedSubscription) (storedSubscription, error) {
+	next, err := s.loadURL(ctx, current.URL, current.ID)
+	if err == nil && current.Error == "device_blocked" && next.Key == "" && unanswered(next.Error) {
+		err = &Error{Code: next.Error}
+	}
+	return next, err
+}
+
+// unanswered says whether a code means that the panel has said nothing.
+func unanswered(code string) bool {
+	return code == "fetch_failed" || code == "offline" || code == "service_error"
+}
+
+// askedInEarnest says whether a request that got no answer counts as the one that was due: not the short one of a connect,
+// nor one made with no network, or they would put off the one that can be answered.
+func (s *Store) askedInEarnest(ctx context.Context) bool {
+	return ctx.Value(askerKey{}) != beforeConnect && (s.Online == nil || s.Online())
 }
 
 // syncNow takes the subscription from the panel. The returned subscription is what to keep, error or not.

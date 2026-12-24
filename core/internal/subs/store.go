@@ -507,10 +507,15 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 		if stopped { // it got no answer because nobody waits for it any more: nothing is known, nothing is written
 			return publicCopy(current.Subscription), context.Canceled
 		}
+		if err != nil && (current.Error == "device_blocked" || next.Error == "device_blocked") {
+			if next, err = s.afterBlock(ctx, current, next, err); err == context.Canceled {
+				return publicCopy(current.Subscription), err
+			}
+		}
 		if err != nil && !noteFailure && next.Halt == current.Halt && next.Key == current.Key {
 			return publicCopy(current.Subscription), err
 		}
-	} else if next, err = s.loadURL(ctx, current.URL, id); err != nil {
+	} else if next, err = s.loadAgain(ctx, current); err != nil {
 		if err == context.Canceled { // stopped for a person: nothing is known, nothing is written
 			return publicCopy(current.Subscription), err
 		}
@@ -518,6 +523,12 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 		code := errorCode(err)
+		if current.Error == "device_blocked" && !next.Halt && code != "bad_link" { // no word on the device: the block stands, and so does the pause
+			code, next.Halt, next.RetryUnix = current.Error, true, current.RetryUnix
+			if s.askedInEarnest(ctx) {
+				next.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
+			}
+		}
 		changed := false
 		s.mu.Lock()
 		candidate := cloneState(s.state)
@@ -556,7 +567,7 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			break
 		}
 	}
-	if next.Key != "" {
+	if next.Key != "" && candidate.Pending[next.URL] == next.Key { // another one is of an enrolment without an answer yet
 		delete(candidate.Pending, next.URL)
 	}
 	if saveErr := s.save(candidate); saveErr != nil {
@@ -624,7 +635,7 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 // RefreshBeforeConnect is the quick refresh as a person connects, so the connect uses what the panel gives now. It
 // waits at most preConnectWait (a blocked panel must not hold the connect), asks no mirror, and asks nothing when the
 // subscription was refreshed or asked within preConnectFresh (the panel limits how often a link is fetched), when the
-// panel stopped it, or when a refresh runs now that is not to be interrupted.
+// panel stopped it (but for a block, which the owner may have lifted), or when a refresh runs now that is not to be interrupted.
 func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 	ctx, cancel := context.WithTimeout(ctx, preConnectWait)
 	defer cancel()
@@ -635,7 +646,7 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 		now := s.now().Unix()
 		for _, sub := range s.state.Subscriptions {
 			if sub.ID == id {
-				return sub.Kind == "url" && !sub.Halt && now-sub.UpdatedUnix >= fresh && now-s.triedBeforeConnect[id] >= fresh
+				return sub.Kind == "url" && (!sub.Halt || sub.Error == "device_blocked") && now-sub.UpdatedUnix >= fresh && now-s.triedBeforeConnect[id] >= fresh
 			}
 		}
 		return false
@@ -751,7 +762,11 @@ func (s *Store) due(now int64) []string {
 	defer s.mu.RUnlock()
 	var ids []string
 	for _, sub := range s.state.Subscriptions {
-		if sub.Kind != "url" || sub.Halt && (sub.RetryUnix == 0 || now < sub.RetryUnix) {
+		halted := sub.Halt && (sub.RetryUnix == 0 || now < sub.RetryUnix)
+		if sub.Error == "device_blocked" { // an older build wrote no time
+			halted = now < sub.RetryUnix
+		}
+		if sub.Kind != "url" || halted {
 			continue
 		}
 		hours := sub.IntervalHours
@@ -876,7 +891,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if managed.Key != "" || err == nil {
 			return managed, nil
 		}
-		plain.Halt, plain.RetryUnix = managed.Halt, managed.RetryUnix // the plain answer is a placeholder; enrol said not to try again
+		plain.Error, plain.Halt, plain.RetryUnix = managed.Error, managed.Halt, managed.RetryUnix // the plain answer is a placeholder; enrol said not to try again
 		if noRetryCodes[managed.Error] {
 			err = &Error{Code: managed.Error} // what the person needs to hear is the refusal, not how the placeholder reads
 		}

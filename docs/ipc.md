@@ -877,19 +877,19 @@ A managed subscription reports its state in `error`; `subs.refresh` also returns
 | `inactive` | true | none | goes on | The subscription is not active; `notice` is the panel's text or the status (`disabled`, `expired`, `limited`) |
 | `app_disabled` | true | none | goes on | The owner switched the app off for this person; the device stays, and the servers return by themselves when it is switched on |
 | `link_changed` | true | kept | stopped | The panel's link has changed; add the new link (same panel) to keep this one |
-| `device_blocked` | true | none | stopped | This device is blocked by the owner |
+| `device_blocked` | true | none | stopped, one request about every 6 hours and at a connect | This device is blocked by the owner; once unblocked it comes back by itself |
 | `device_removed` | false | none | stopped | This device was removed; refresh to enrol again |
-| `device_exists`, `device_limit`, `device_blocked` | false | the plain ones | stopped | The panel did not accept this device (the code says why); refresh by hand to try again |
-| `user_inactive`, `app_disabled`, `client_api_off` | false | the plain ones | stopped, one attempt a day | The panel did not accept this device, and the owner can undo it by switching the subscription or the app back on; the service asks again 24 hours after each refusal, and a refresh by hand works at any time |
+| `device_exists`, `device_limit` | false | the plain ones | stopped | The panel did not accept this device (the code says why); refresh by hand to try again |
+| `user_inactive`, `app_disabled`, `client_api_off`, `device_blocked` | false | the plain ones | stopped, one attempt a day | The panel did not accept this device, and the owner can undo it by switching the subscription or the app back on or unblocking the device; the service asks again 24 hours after each refusal, and a refresh by hand works at any time |
 
 The last two rows are an enrol that the panel refused: the subscription stays in basic mode with the servers of the plain
-answer. After `user_inactive`, `app_disabled` and `client_api_off` the ordinary schedule stays stopped, but one automatic
+answer. After `user_inactive`, `app_disabled`, `client_api_off` and `device_blocked` the ordinary schedule stays stopped, but one automatic
 attempt is made 24 hours after the refusal; if the panel refuses again the next one is 24 hours after that, and when it
 accepts the device the subscription is managed and on the usual schedule again (the attempt is kept in the service's
 store only, `Subscription` does not show it). The other refusals wait for the person: asking again would change nothing,
 or would use up a device slot. When the plain answer is a placeholder that cannot be read as servers (it would fail with
 `no_servers`, `bad_link` or `unsupported_format`), `subs.add` and `subs.refresh` answer with the refusal's code instead,
-and a refresh keeps it in `error` with the same stop; a first add saves nothing then. Any other enrol or first-sync failure also leaves basic mode with `fetch_failed` or `offline` in `error`, and
+and a refresh keeps it in `error` with the same stop; a first add saves nothing then. Any other enrol or first-sync failure also leaves basic mode with `fetch_failed` or `offline` in `error` (`device_blocked` stays when it was there: the service asks again at the time of the block), and
 is repeated with the same device key at the next refresh. Adding a link of the same panel while a subscription is in
 `link_changed` moves that subscription to the new link (one subscription, not two). Adding a link that is already
 managed refreshes it. `unreachable` in the contract is `offline` or `fetch_failed` here.

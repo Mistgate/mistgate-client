@@ -29,6 +29,7 @@ type fakePanel struct {
 
 	discover bool   // announce the Client API on the plain answer
 	plain    string // the plain subscription body
+	plainOut int    // the link gets this status instead
 
 	enrolEntered chan struct{}
 	enrolRelease chan struct{}
@@ -41,7 +42,8 @@ type fakePanel struct {
 	keyOnDisk    []bool // the key was in the store file when the request arrived
 	plainHwids   []string
 
-	syncStatus  int // 0 = 200
+	syncStatus  int               // 0 = 200
+	keyCodes    map[string]string // the code a sync with this key gets
 	syncBody    string
 	errBody     string // the body of a syncStatus answer
 	syncRetry   string
@@ -134,6 +136,11 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.syncAuth = append(p.syncAuth, r.Header.Get("Authorization"))
 		p.syncINM = append(p.syncINM, r.Header.Get("If-None-Match"))
 		p.syncDirect = append(p.syncDirect, r.Header.Get("X-Mistgate-Direct"))
+		if code := p.keyCodes[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]; code != "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = fmt.Fprintf(w, `{"error":%q}`, code)
+			return
+		}
 		if p.syncStatus != 0 {
 			if p.syncRetry != "" {
 				w.Header().Set("Retry-After", p.syncRetry)
@@ -192,6 +199,10 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	default:
 		p.plainHwids = append(p.plainHwids, r.Header.Get("X-HWID"))
+		if p.plainOut != 0 {
+			w.WriteHeader(p.plainOut)
+			return
+		}
 		if p.discover {
 			w.Header().Set("Mistgate-Client-Api", "1")
 		}
@@ -559,7 +570,7 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		key := store.state.Subscriptions[0].Key
 		panel.set(func() { panel.syncStatus, panel.errBody = 401, `{"error":"device_blocked"}` })
 		got, err := store.Refresh(ctx, sub.ID)
-		if errorCode(err) != "device_blocked" || got.Error != "device_blocked" || !got.Managed || len(got.Servers) != 0 || store.state.Subscriptions[0].Key != key || len(store.due(1<<40)) != 0 {
+		if errorCode(err) != "device_blocked" || got.Error != "device_blocked" || !got.Managed || len(got.Servers) != 0 || store.state.Subscriptions[0].Key != key || len(store.due(time.Now().Unix())) != 0 {
 			t.Fatalf("device_blocked = %#v, %v", got, err)
 		}
 	})
