@@ -26,11 +26,17 @@ panel branches, not released yet). The client implements enrol, sync, the block 
 
 ## Capabilities
 
-`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; dnstunnel=1; probe=1`
+`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2; dnstunnel=1; probe=1`
 
 A list of `name=version`. The panel does not hand out what is not listed (Gecko obfuscation only to clients that
 announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`, DNS tunnel paths only to `dnstunnel=1`, which only the Windows client announces: it alone has the engine), so a new protocol or feature appears without a new format
 version. `v` is this API's version. The Windows client also announces `mist=1`.
+
+## Mirrors
+
+An accepted sync may include a panel public key and mirror base URLs, which the client stores with the subscription. The client seals the sync request to the panel's public key and opens the panel's sealed answer; the mirror only forwards the encrypted bytes (see `core/internal/mirrors`).
+
+The client tries mirrors when the base fails to answer as the panel: for example, a network error, timeout, redirect, 404, or an unrecognizable response. Each mirror has 10 seconds, the whole operation has 40 seconds, and automatic sync tries at most three mirrors; a manual sync can try more within the total deadline. Mirror paths are secret and are not shown or logged. The quick refresh before a connect never asks mirrors; enrol, leave, debug and probe always go to the base.
 
 ## Discovery
 

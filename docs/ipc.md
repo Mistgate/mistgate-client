@@ -84,7 +84,7 @@ at home or on the same PC is a real case.
 | `subs.list` | — | `{"subs": [Subscription…]}` |
 | `subs.preview` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription, not saved (`id` is empty) |
 | `subs.add` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription |
-| `subs.refresh` | `{"id": "<subscription id>"}` | Subscription |
+| `subs.refresh` | `{"id": "<subscription id>", "auto": false}`; `auto`: the window asks by itself, nobody pressed Update, so the request gives way to what a person does | Subscription |
 | `subs.remove` | `{"id": "<subscription id>"}` | `{}` |
 | `subs.link` | `{"id": "<subscription id>"}` | `{"url": "<link the user pasted>"}`; `no_link` for a subscription that is not a `url` one |
 | `servers.ping` | `{"sub": "<subscription id>", "servers": ["<server id>", …]}` (both optional; empty `sub` selects the first subscription, empty `servers` means all of its servers) | `{"rtt": {"<server id>": <ms>, …}}` |

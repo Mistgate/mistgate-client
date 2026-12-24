@@ -137,7 +137,7 @@ func TestOnlyAPersonReturnsARemovedDevice(t *testing.T) {
 				t.Fatal(err)
 			}
 			go refreshOnRejection(first.C, subInUse, func(sub string, _ bool) {
-				go func() { _ = store.RefreshInBackground(ctx, sub); asked <- struct{}{} }()
+				go func() { _, _ = store.RefreshInBackground(ctx, sub); asked <- struct{}{} }()
 			}, time.Now)
 			second, err := manager.Events().Subscribe([]string{"status"})
 			if err != nil {
@@ -171,8 +171,8 @@ func TestOnlyAPersonReturnsARemovedDevice(t *testing.T) {
 			close(ready)
 			wait("some time after")
 			if c.removed {
-				_ = store.RefreshInBackground(ctx, sub.ID) // refused again, in another session
-				_ = store.Resync(ctx, sub.ID)              // no server answers
+				_, _ = store.RefreshInBackground(ctx, sub.ID) // refused again, in another session
+				_ = store.Resync(ctx, sub.ID)                 // no server answers
 				time.Sleep(200 * time.Millisecond)
 				panel.set(func() {
 					if panel.enrols != 1 {

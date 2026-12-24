@@ -73,7 +73,7 @@ export function startShell() {
       const ended = (s.route === 'bypass' || ['off', 'error', 'blocked'].includes(s.state)) // the bypass is no VPN
         && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
       if (!ended && (!u.managed || since < 10 * 60_000)) return;
-      await rpc('subs.refresh', { id: u.id });
+      await rpc('subs.refresh', { id: u.id, auto: true });
       asked = Date.now();
     } catch { failed = Date.now(); /* a look a minute later asks again */ } finally { looking = false; }
   };
