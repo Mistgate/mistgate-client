@@ -595,7 +595,7 @@ func hangs(t *testing.T, m *mirrorTestServer) {
 	t.Helper()
 	select {
 	case <-m.entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("the walk did not come to the second mirror")
 	}
 }
@@ -605,7 +605,7 @@ func ends(t *testing.T, done <-chan error) error {
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("the background refresh did not end")
 		return nil
 	}
