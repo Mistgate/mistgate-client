@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "licences": "node tools/licences.mjs",
-    "bundle": "node tools/prepare-bundle.mjs && node tools/tauri-bundle.mjs && node tools/setup-build.mjs"
+    "bundle": "node tools/prepare-bundle.mjs && node tools/tauri-bundle.mjs && node tools/setup-build.mjs && node tools/no-home-paths.mjs"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "^5.3.1",
