@@ -256,9 +256,12 @@ func TestThePauseOfANewKeyGivesWay(t *testing.T) {
 		r.connect(t, "p1")
 		r.attempts(t, 1)
 		turnKillSwitch(t, r.Manager, r.settings, "always")
-		r.fake.finish(t, r.Manager)
 		waitFor(t, "the network to close", r.fake.closed.Load)
-		staysPut(t, r.Manager, r.fake.Fake, "connecting", 1)
+		r.attempts(t, 2) // the same attempt again, with the network closed
+		staysPut(t, r.Manager, r.fake.Fake, "connecting", 2)
+		if !r.fake.closed.Load() {
+			t.Error("the refusal opened the network")
+		}
 	})
 	t.Run("the kill switch", func(t *testing.T) {
 		r := begin(t, "while")

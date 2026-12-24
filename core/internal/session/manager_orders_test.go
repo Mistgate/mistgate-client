@@ -1,0 +1,408 @@
+package session
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/diag"
+	"github.com/mistgate/mistgate-client/core/internal/engine"
+	"github.com/mistgate/mistgate-client/core/internal/settings"
+)
+
+// Every order of a few events against the real session, and after each of them the promises of docs/ipc.md. The errors that
+// were found one by one in 2026-12 were each an order of two or three events nobody had thought of.
+//
+// ORDERS_DEPTH=4 goes one event deeper (minutes). It does not see Windows, the adapter, the store of the subscriptions, or
+// two events within one moment.
+
+// orderWorld is what is outside the session. The door is doorFake's; this adds a server that is up or not and takes the key
+// or not, and a tunnel, which closes or opens the door by the kill switch as it is then.
+type orderWorld struct {
+	*doorFake
+	m *Manager
+
+	mu        sync.Mutex
+	set       settings.Settings
+	up        bool
+	takes     time.Time // the server takes the key from then on; zero: it refuses it
+	removed   bool      // the device was taken off: no renewal brings it back
+	sub       SubState
+	key, plan int
+	tunnel    bool
+
+	had     bool   // the VPN was up since the person's last word
+	through bool   // and the session has gone on since, or the network was held for it over a restart
+	open    bool   // the first connect began with the network open, and nothing has asked to close it since
+	late    uint64 // "while" came during this attempt, which leaves the network as it was: the next one closes it
+	changed bool   // another DNS or path holds the network whatever the kill switch says, until the session ends or is up
+	bad     []string
+	log     []string
+	began   time.Time
+}
+
+func (w *orderWorld) note(format string, a ...any) {
+	w.log = append(w.log, fmt.Sprintf("%7.2fs ", time.Since(w.began).Seconds())+fmt.Sprintf(format, a...))
+}
+
+func (w *orderWorld) with(change func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	change()
+}
+
+func (w *orderWorld) settings() (s settings.Settings) { w.with(func() { s = w.set }); return s }
+
+func (w *orderWorld) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	w.with(func() {
+		if ctx.Err() == nil {
+			w.tunnel = false
+			w.note("engine: start, hold %v", target.Hold)
+		}
+	})
+	refused := false
+	info, err := w.doorFake.Start(ctx, target, func(step engine.Step) {
+		if step == engine.StepTunnel { // the server has taken the key or not; what comes later is for the next attempt
+			w.with(func() { refused = w.takes.IsZero() || time.Now().Before(w.takes) })
+		}
+		report(step)
+	})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err == nil {
+		switch {
+		case ctx.Err() != nil:
+			err = ctx.Err()
+		case !w.up:
+			err = &engine.Failure{Code: "no_server_answers", Err: fmt.Errorf("down")}
+		case refused:
+			err = &engine.Failure{Code: "auth_rejected", Err: fmt.Errorf("refused")}
+		default:
+			w.tunnel, w.had, w.through, w.open = true, true, true, false
+			w.doorFake.set(w.set.KillSwitchNow() != "off")
+		}
+	}
+	w.note("engine: %v", err)
+	return info, err
+}
+
+func (w *orderWorld) Hold() bool {
+	w.with(func() { w.tunnel = false; w.note("engine: hold") })
+	return w.doorFake.Hold()
+}
+
+func (w *orderWorld) Stop() {
+	w.with(func() { w.tunnel = false; w.note("engine: stop") })
+	w.doorFake.Stop()
+}
+
+func (w *orderWorld) Reapply() {
+	w.with(func() {
+		if w.tunnel {
+			w.doorFake.set(w.set.KillSwitchNow() != "off")
+		}
+	})
+}
+
+func (w *orderWorld) Probe(context.Context) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.tunnel && w.up && !w.takes.IsZero() {
+		return nil
+	}
+	return fmt.Errorf("no answer")
+}
+
+// paths is a sync that brought the paths, with the key as it is now, or none.
+func (w *orderWorld) paths(there bool) {
+	w.with(func() {
+		w.plan++
+		w.sub.Plan, w.sub.Synced = strconv.Itoa(w.plan), time.Now().Unix()
+		paths := ""
+		if there {
+			paths = strconv.Itoa(w.key)
+		}
+		if paths != w.sub.Paths {
+			w.SetStale(true)
+		}
+		if w.Stale() {
+			w.changed, w.open = true, false
+		}
+		w.sub.Paths, w.sub.Valid = paths, there
+		w.SetProfiles()
+		if there {
+			w.SetProfiles(autoProfiles("p1", "p2")...)
+		}
+	})
+	w.m.SubscriptionsChanged()
+}
+
+// start is what the service does with the session when it starts (run and shouldResumeAtStart in cmd/mistgate-clientd).
+func (w *orderWorld) start() {
+	w.m = NewManager(w, w.settings)
+	w.m.SubState = func(engine.Target) (s SubState) { w.with(func() { s = w.sub }); return s }
+	s := w.settings()
+	target := engine.Target{Server: "auto", Protocol: "auto"}
+	if _, there := w.Select(target); !there { // nothing to hold the network for
+		w.with(func() { w.set.LastUp, w.through = false, false })
+		s.LastUp = false
+	}
+	switch {
+	case s.LastServer == "":
+	case s.LastUp && s.KillSwitch != "off":
+		_, _ = w.m.Resume(context.Background(), target)
+	case s.LastOn: // restore is on
+		w.with(func() { w.open = s.KillSwitch != "always" })
+		_, _ = w.m.ConnectAtStart(context.Background(), target)
+	}
+}
+
+type orderEvent struct {
+	name string
+	do   func(w *orderWorld)
+}
+
+func killSwitchTo(value string) orderEvent {
+	return orderEvent{"ks=" + value, func(w *orderWorld) {
+		w.with(func() {
+			w.set.KillSwitch, w.open = value, w.open && value != "always"
+			if !w.closed.Load() {
+				w.late = w.StartCount()
+			}
+		})
+		w.m.SettingsChanged()
+	}}
+}
+
+func passes(name string, d time.Duration) orderEvent {
+	return orderEvent{name, func(*orderWorld) { time.Sleep(d) }}
+}
+
+var (
+	evConnect = orderEvent{"connect", func(w *orderWorld) {
+		s, _ := w.m.Status(context.Background())
+		w.with(func() {
+			w.set.LastOn, w.set.LastServer = true, "auto"
+			if s.State != "reconnecting" || !w.through { // else the same session goes on
+				w.had, w.through, w.open = false, false, !w.closed.Load() && w.set.KillSwitch != "always"
+			}
+		})
+		_, _ = w.m.Connect(context.Background(), engine.Target{Server: "auto"})
+		w.m.SettingsChanged()
+	}}
+	evDisconnect = orderEvent{"disconnect", func(w *orderWorld) {
+		_, _ = w.m.Disconnect(context.Background())
+		w.with(func() { w.had, w.through, w.set.LastOn, w.set.LastUp = false, false, false, false })
+		w.check("before its settings")
+		w.m.SettingsChanged()
+	}}
+	evDown = orderEvent{"server down", func(w *orderWorld) { w.with(func() { w.up = false }) }}
+	evUp   = orderEvent{"server up", func(w *orderWorld) { w.with(func() { w.up = true }) }}
+	evEnds = orderEvent{"plan ends", func(w *orderWorld) { // the server knows first
+		w.with(func() { w.takes, w.sub.Valid = time.Time{}, false })
+	}}
+	evRenewed = orderEvent{"plan renewed", func(w *orderWorld) {
+		if !w.removed {
+			w.with(func() { w.takes = w.began })
+			w.paths(true)
+		}
+	}}
+	evNoPaths = orderEvent{"no paths", func(w *orderWorld) { w.with(func() { w.takes = time.Time{} }); w.paths(false) }}
+	evRemoved = orderEvent{"device removed", func(w *orderWorld) {
+		w.with(func() { w.removed, w.takes = true, time.Time{} })
+		w.paths(false)
+	}}
+	evReturned = orderEvent{"device returned", func(w *orderWorld) { // the panel tells the app before the server
+		w.with(func() {
+			w.key++
+			w.removed, w.takes, w.sub.Enrolled = false, time.Now().Add(5*time.Second), time.Now()
+		})
+		w.paths(true)
+	}}
+	evOff, evWhile, evAlways = killSwitchTo("off"), killSwitchTo("while"), killSwitchTo("always")
+	evDNS                    = orderEvent{"dns", func(w *orderWorld) {
+		w.with(func() {
+			w.changed, w.open = true, false
+			if w.set.DNS != "auto" {
+				w.set.DNS = "auto"
+			} else {
+				w.set.DNS = "9.9.9.9"
+			}
+		})
+		w.m.SettingsChanged()
+	}}
+	evNetwork = orderEvent{"network", func(w *orderWorld) { w.m.NetworkChanged("network", 0) }}
+	evSleep   = orderEvent{"sleep", func(w *orderWorld) { time.Sleep(time.Hour); w.m.NetworkChanged("wake", time.Hour) }}
+	evRestart = orderEvent{"service restart", func(w *orderWorld) {
+		w.m.Close()
+		w.doorFake.set(false) // its firewall rules went with it
+		w.with(func() { w.tunnel, w.changed, w.through = false, false, w.set.LastUp && w.set.KillSwitch != "off" })
+		w.start()
+	}}
+	evMoment = passes("+1.7s", 1700*time.Millisecond) // the middle of an attempt
+	evMinute = passes("+60s", time.Minute)
+)
+
+var orderEvents = []orderEvent{evConnect, evDisconnect, evDown, evUp, evEnds, evRenewed, evNoPaths, evRemoved, evReturned,
+	evOff, evWhile, evAlways, evDNS, evNetwork, evSleep, evRestart, evMoment, evMinute}
+
+// check holds the status and the door against docs/ipc.md.
+func (w *orderWorld) check(when string) {
+	synctest.Wait()
+	s, err := w.m.Status(context.Background())
+	if err != nil {
+		w.bad = append(w.bad, "status: "+err.Error())
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	closed, ks := w.closed.Load(), w.set.KillSwitchNow()
+	w.note("%s: %s %s, closed %v", when, s.State, s.Error, closed)
+	switch s.State { // keepLastUp
+	case "connected":
+		w.had, w.through, w.set.LastUp = true, true, true
+	case "error":
+		w.through, w.set.LastUp = false, false
+	}
+	if s.State == "connected" || s.State == "error" || s.State == "off" {
+		w.changed = false
+	}
+	attempts := s.State == "connecting" || s.State == "reconnecting"
+	for _, rule := range []struct {
+		name   string
+		broken bool
+	}{
+		{"off means off", !w.set.LastOn && (w.tunnel || s.State != "off" && s.State != "blocked")},
+		{"blocked means closed", s.State == "blocked" && !closed},
+		{"off and error mean open", (s.State == "off" || s.State == "error") && closed},
+		{"connected means a tunnel", (s.State == "connected") != w.tunnel},
+		{"always means closed", ks == "always" && !closed},
+		{"while holds a session that was up", ks == "while" && w.through && w.StartCount() > w.late && s.State == "reconnecting" && !closed},
+		{"while and off leave a first connect open", w.open && attempts && !w.through && closed},
+		{"off holds nothing", ks == "off" && closed && !(w.changed && (attempts || s.State == "blocked"))},
+	} {
+		if rule.broken {
+			w.bad = append(w.bad, rule.name)
+			w.note("BROKEN: %s", rule.name)
+		}
+	}
+}
+
+func runOrder(t *testing.T, killSwitch string, events []orderEvent) (bad, log []string) {
+	synctest.Test(t, func(t *testing.T) {
+		w := &orderWorld{doorFake: newDoorFake(0, false), up: true, began: time.Now(), key: 1}
+		w.doorFake.Fake = engine.NewFake(engine.FakeConfig{StepDelay: 750 * time.Millisecond})
+		w.SetProfiles(autoProfiles("p1", "p2")...)
+		w.takes, w.sub = w.began, SubState{Paths: "1", Plan: "0", Valid: true}
+		w.set = settings.Defaults()
+		w.set.KillSwitch, w.set.Restore = killSwitch, true
+		w.start()
+		for _, event := range events {
+			w.mu.Lock()
+			held := w.closed.Load() && !w.tunnel
+			w.note("> %s", event.name)
+			w.mu.Unlock()
+			event.do(w)
+			w.check(event.name)
+			if event.name == evOff.name && held && w.closed.Load() {
+				if s, _ := w.m.Status(context.Background()); s.State == "blocked" {
+					w.bad = append(w.bad, "off opens a blocked network")
+				}
+			}
+		}
+		time.Sleep(time.Minute)
+		w.check("left alone")
+		// All is well again, by what is still missing and no more: whoever left the VPN on has it back, and soon.
+		s, _ := w.m.Status(context.Background())
+		back := w.set.LastOn && (w.had || subscriptionEnded(s.Error))
+		w.note("> well again")
+		evUp.do(w)
+		if w.removed {
+			evReturned.do(w)
+		} else if w.takes.IsZero() || w.sub.Paths == "" {
+			evRenewed.do(w)
+		}
+		w.check("well again")
+		time.Sleep(time.Minute)
+		w.check("a minute later")
+		s, _ = w.m.Status(context.Background())
+		if back && !w.tunnel {
+			w.bad = append(w.bad, "comes back by itself")
+		} else if s.State == "connecting" {
+			w.bad = append(w.bad, "an attempt ends")
+		}
+		w.m.Close()
+		synctest.Wait()
+		bad, log = w.bad, w.log
+	})
+	return bad, log
+}
+
+func TestEveryOrderOfEvents(t *testing.T) {
+	old := detectOtherVPN
+	detectOtherVPN = func(context.Context) (diag.OtherVPN, error) { return diag.OtherVPN{}, nil }
+	t.Cleanup(func() { detectOtherVPN = old })
+	depth := 3
+	if v, err := strconv.Atoi(os.Getenv("ORDERS_DEPTH")); err == nil {
+		depth = v
+	}
+	var mu sync.Mutex
+	total, found, first := 0, map[string]int{}, map[string]string{}
+	try := func(t *testing.T, killSwitch string, events []orderEvent) {
+		bad, log := runOrder(t, killSwitch, events)
+		mu.Lock()
+		defer mu.Unlock()
+		total++
+		if len(bad) == 0 {
+			return
+		}
+		found[bad[0]]++
+		if text := "kill switch " + killSwitch + "\n    " + strings.Join(log, "\n    "); first[bad[0]] == "" || len(text) < len(first[bad[0]]) {
+			first[bad[0]] = text
+		}
+	}
+	// from an idle session, and one event less from the states that take a few to reach
+	starts := []struct {
+		name   string
+		before []orderEvent
+		less   int
+	}{
+		{"idle", nil, 0},
+		{"connected", []orderEvent{evConnect, evMinute}, 1},
+		{"reconnecting", []orderEvent{evConnect, evMinute, evDown, evMinute}, 1},
+		{"being refused", []orderEvent{evEnds, evConnect, evMoment}, 1},
+		{"ended", []orderEvent{evConnect, evMinute, evNoPaths}, 1},
+	}
+	t.Run("from", func(t *testing.T) {
+		for _, killSwitch := range []string{"off", "while", "always"} {
+			for _, start := range starts {
+				for _, event := range orderEvents {
+					t.Run(killSwitch+", "+start.name+", "+event.name, func(t *testing.T) {
+						t.Parallel()
+						var deeper func(events []orderEvent, left int)
+						deeper = func(events []orderEvent, left int) {
+							try(t, killSwitch, events)
+							if left == 0 {
+								return
+							}
+							for _, next := range orderEvents {
+								deeper(append(events[:len(events):len(events)], next), left-1)
+							}
+						}
+						deeper(append(start.before[:len(start.before):len(start.before)], event), depth-1-start.less)
+					})
+				}
+			}
+		}
+	})
+	t.Logf("%d orders", total)
+	for rule, n := range found {
+		t.Errorf("%q is broken in %d orders, one of the shortest:\n  %s", rule, n, first[rule])
+	}
+}

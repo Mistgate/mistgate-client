@@ -213,6 +213,7 @@ type actorState struct {
 	target             engine.Target
 	generation         uint64
 	runCancel          context.CancelFunc
+	runHolds           bool // the attempt that runs closed the network when it began
 	probeCancel        context.CancelFunc
 	workerDone         <-chan struct{}
 	routeSettings      settings.Settings
@@ -728,13 +729,9 @@ func (m *Manager) run() {
 					}
 					code := engine.ErrorCode(request.err)
 					if pause, again := m.lateKey(&state, code, request.info.ServerID); again {
-						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as the attempt had it, but
-						// for an "always" that came during the attempt.
+						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as the attempt had it.
 						slog.Info("connect: the server does not know the new key yet, trying again")
 						state.connectAttempts--
-						if m.currentSettings().KillSwitchNow() == "always" {
-							m.engine.Hold()
-						}
 						if state.status.Error != "" { // of the old key
 							state.status.Error = ""
 							m.hub.Publish("status", state.status)
@@ -1327,7 +1324,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 	state.generation++
 	generation := state.generation
 	ctx, cancel := context.WithCancel(context.Background())
-	state.runCancel = cancel
+	state.runCancel, state.runHolds = cancel, target.Hold
 	target.Avoid = append(avoidedPaths(state.roundFailures), state.latePaths...) // only Auto looks at it
 	target.Prefer, state.prefer = state.prefer, ""                               // set by a move of the session; the memory may name one in its place
 	// the memory may name a path to go to at once, but only before this round has failed once
@@ -1599,11 +1596,23 @@ func (m *Manager) settingsChanged(state *actorState) {
 		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
 		wasHeld := state.target.Hold
 		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
-		if configured.KillSwitchNow() == "always" && waits(state) && m.engine != nil {
-			m.engine.Hold() // no attempt runs that would close the network
+		wasRunning := state.runCancel != nil
+		if configured.KillSwitchNow() == "always" && !(wasRunning && state.runHolds) {
+			// Closed now, not when the next attempt begins. Hold takes the place of an attempt that runs with the network open,
+			// so that one begins again.
+			if wasRunning {
+				state.runCancel()
+				state.runCancel = nil
+			}
+			if m.engine != nil {
+				m.engine.Hold()
+			}
+			if wasRunning {
+				state.connectAttempts--
+				m.startAttempt(state, state.target)
+			}
 		}
 		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
-			wasRunning := state.runCancel != nil
 			if wasRunning {
 				state.runCancel()
 				state.runCancel = nil
