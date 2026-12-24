@@ -620,7 +620,11 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		headers = []string{"X-Mistgate-Direct", "1"}
 	}
 	route := s.mirrorRoute(st.ID)
-	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, route.BaseWait(), etag, headers...)
+	wait := mirrors.BaseWait
+	if st.Mirrors != nil { // the short wait after a mirror's answer is for one who can go on to a mirror
+		wait = route.BaseWait()
+	}
+	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, wait, etag, headers...)
 	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
 		baseCode = fetchErrorCode(err)
