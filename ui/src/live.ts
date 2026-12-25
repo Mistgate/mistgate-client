@@ -469,7 +469,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       else next.phase = 'off';
       if (!s.step) this.mine = false; // no attempt runs
       const card = portalCard(s, this.mine);
-      if (card) Object.assign(next, { cs: card, phase: card === 'cpc' ? 'ing' : 'off', cpLeft: secondsLeft(s) });
+      if (card) Object.assign(next, { cs: card, under: next.cs, phase: card === 'cpc' ? 'ing' : 'off', cpLeft: secondsLeft(s) });
       this.count(netOpen(s) && !this.gone);
       this.setState(next);
     }

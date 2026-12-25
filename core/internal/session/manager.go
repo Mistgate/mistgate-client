@@ -687,21 +687,28 @@ func (m *Manager) run() {
 			case disconnectRequest:
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
-				m.stop(&state)
+				m.stopLogin(&state)
+				m.syncLogin(&state)
 				request.reply <- state.status
 			case loginOpenRequest:
-				err := m.openLogin(&state)
+				err := m.openLogin(&state, request.key)
 				if err == nil {
 					clearTimer(&retryTimer, &retryC)
 				}
 				m.syncLogin(&state)
 				request.reply <- connectReply{status: state.status, err: err}
 			case loginCloseRequest:
-				m.closeLogin(&state, request.signedIn)
+				if state.login.closingStop && !request.signedIn { // the window went away after "Disconnect"
+					m.stopLogin(&state)
+				} else {
+					m.closeLogin(&state, request.signedIn)
+				}
 				m.syncLogin(&state)
 				request.reply <- connectReply{status: state.status}
 			case loginAnswer:
 				m.loginAnswered(&state, request)
+			case loginKey:
+				m.networkChecked(&state, request)
 			case settingsChangedRequest:
 				m.loginSettings(&state)
 				m.settingsChanged(&state)
@@ -1039,6 +1046,8 @@ func (m *Manager) run() {
 }
 
 func (m *Manager) connect(state *actorState, target engine.Target, atStart bool) (Status, error) {
+	// the person who connects from there has just seen the list: Auto is their choice
+	fromLogin := state.login.phase == loginOpen
 	if !m.leaveLogin(state) { // the network that was open for a sign-in could not be closed yet: this connect follows when it is
 		if target.Server != "" {
 			state.target, state.userServer = target, target.Server
@@ -1059,7 +1068,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	if reconnecting {
 		// not state.target.Server: that may be a server "next" moved to. A session that has ended is another matter: whoever
 		// picks Auto after a server that did not answer must get Auto.
-		if target.Server == "" || target.Server == "auto" && state.status.State == "reconnecting" {
+		if target.Server == "" || target.Server == "auto" && state.status.State == "reconnecting" && !fromLogin {
 			target.Server = state.userServer
 		}
 		if target.Protocol == "" || target.Protocol == "auto" {

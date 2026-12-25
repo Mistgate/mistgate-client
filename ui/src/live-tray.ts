@@ -154,7 +154,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3 });
     }
     sub() { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
-    connect() { this.mine = true; void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => {}); }
+    connect() { this.mine = true; void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => this.sync()); } // refused: show what is true
     switchTo(id: string) { this.pick(id); }
     pick(id: string) {
       pref.set('server', id);

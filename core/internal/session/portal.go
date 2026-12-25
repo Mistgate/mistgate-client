@@ -52,6 +52,7 @@ type login struct {
 	// asked: a look runs; its answer counts only with this number (seq moves on when the session does).
 	seq    uint64
 	asked  bool
+	keyed  bool      // the key of the network is being read, to see whether it is still the same one
 	looked time.Time // the last look after a failed attempt
 	next   time.Time // no such look before this
 	// While open:
@@ -60,17 +61,25 @@ type login struct {
 	ticker         *time.Ticker
 	state, code    string // what the session was before
 	kill           string // the kill switch as it was at the last look at the settings
-	closing        bool   // the network must be closed and could not be yet
-	closingConnect bool   // connect once it is
+	closing        bool   // the network must be closed and could not be yet; then:
+	closingConnect bool   // connect
+	closingStop    bool   // disconnect
 }
 
 type loginAnswer struct {
 	seq    uint64
 	answer diag.Login
-	key    string // "" also when the network changed during the look
-	same   bool
+	key    string // of the network it began in
+	same   bool   // that was still the network at the end
 }
-type loginOpenRequest struct{ reply chan connectReply }
+type loginKey struct {
+	seq uint64
+	key string
+}
+type loginOpenRequest struct {
+	key   string // the network the person's press is for
+	reply chan connectReply
+}
 type loginCloseRequest struct {
 	signedIn bool
 	reply    chan connectReply
@@ -86,8 +95,11 @@ func (m *Manager) loginTime() loginTiming {
 // OpenLogin lets everything out beside the VPN for some minutes, so that a browser can show the network's page. Only a
 // person's press leads here, and nothing else opens the network for a sign-in.
 func (m *Manager) OpenLogin(ctx context.Context) (Status, error) {
+	if m.Portal == nil {
+		return Status{}, &CodeError{Code: "no_portal"}
+	}
 	reply := make(chan connectReply, 1)
-	return m.askLogin(ctx, loginOpenRequest{reply}, reply)
+	return m.askLogin(ctx, loginOpenRequest{m.Portal.NetworkKey(), reply}, reply)
 }
 
 // CloseLogin closes it again; signedIn: the person says the sign-in is done, so a connect follows. Nothing happens when
@@ -123,7 +135,14 @@ func loginCode(code string) bool {
 // lookForLogin is called when an attempt has failed for good (the next one waits, or none comes).
 func (m *Manager) lookForLogin(state *actorState, code string) {
 	l := &state.login
-	if m.Portal == nil || !loginCode(code) || m.currentSettings().Mode == "bypass" || l.asked || l.phase == loginOpen {
+	if m.Portal == nil || l.phase == loginOpen {
+		return
+	}
+	if !loginCode(code) { // no network, a refused key, no subscription: that is what there is to say now
+		m.forgetLogin(state)
+		return
+	}
+	if m.currentSettings().Mode == "bypass" || l.asked {
 		return
 	}
 	if l.phase != loginPassed && time.Now().Before(l.next) {
@@ -151,6 +170,48 @@ func (m *Manager) ask(state *actorState) {
 	}()
 }
 
+// forgetLogin drops a finding that is over, and with it the names its network gave out.
+func (m *Manager) forgetLogin(state *actorState) {
+	if l := &state.login; l.phase != "" {
+		l.phase, l.key = "", ""
+		m.forgetNames()
+	}
+}
+
+// checkNetwork reads the key of the network, without a look: what was found, and what the person allowed, was for one
+// network. It takes no time to speak of, but it asks Windows, so not in the actor.
+func (m *Manager) checkNetwork(state *actorState) {
+	l := &state.login
+	if m.Portal == nil || l.phase == "" || l.keyed {
+		return
+	}
+	l.keyed = true
+	seq, portal := l.seq, m.Portal
+	go func() {
+		select {
+		case m.commands <- loginKey{seq, portal.NetworkKey()}:
+		case <-m.done:
+		}
+	}()
+}
+
+func (m *Manager) networkChecked(state *actorState, k loginKey) {
+	l := &state.login
+	l.keyed = false
+	if k.seq != l.seq || l.phase == "" || k.key == l.key {
+		return
+	}
+	if l.phase == loginOpen {
+		if l.closing {
+			return // the tick goes on with it
+		}
+		if m.closeLogin(state, false); l.phase == loginOpen {
+			return
+		}
+	}
+	m.forgetLogin(state)
+}
+
 // loginAnswered takes in what a look brought.
 func (m *Manager) loginAnswered(state *actorState, a loginAnswer) {
 	l := &state.login
@@ -166,17 +227,16 @@ func (m *Manager) loginAnswered(state *actorState, a loginAnswer) {
 				m.closeLogin(state, true)
 			}
 		default: // another network, or none: what the person allowed was for that one
-			m.closeLogin(state, false)
-			if l.phase != loginOpen {
-				l.phase, l.key = "", ""
+			if m.closeLogin(state, false); l.phase != loginOpen {
+				m.forgetLogin(state)
 			}
 		}
 		return
 	}
 	if !a.same { // it was asked of a network that is gone
 		l.next = l.looked.Add(m.loginTime().again)
-		if l.phase == loginPassed { // the one look after a sign-in is spent
-			l.phase, l.key = "", ""
+		if l.phase == loginPassed || a.key != l.key { // the one look after a sign-in is spent
+			m.forgetLogin(state)
 		}
 		return
 	}
@@ -191,22 +251,26 @@ func (m *Manager) loginAnswered(state *actorState, a loginAnswer) {
 		}
 		m.forgetNames() // the names it gave out for our servers may be its own address
 	case diag.LoginDone:
-		l.phase, l.key = "", ""
+		m.forgetLogin(state)
 		l.next = time.Now().Add(m.loginTime().afterDone)
 	default:
 		if l.key != a.key || l.phase == loginPassed {
-			l.phase, l.key = "", ""
+			m.forgetLogin(state)
 		}
 	}
 }
 
 // openLogin opens the network. The attempts stop meanwhile.
-func (m *Manager) openLogin(state *actorState) error {
+func (m *Manager) openLogin(state *actorState, key string) error {
 	l := &state.login
 	if l.phase == loginOpen {
 		return nil // the time is not made longer
 	}
 	if (l.phase != loginFound && l.phase != loginClosed) || !m.loginShown(state) || !m.loginHeld(state) || m.engine == nil {
+		return &CodeError{Code: "no_portal"}
+	}
+	if key != l.key { // the page was found in another network
+		m.forgetLogin(state)
 		return &CodeError{Code: "no_portal"}
 	}
 	if state.runCancel != nil {
@@ -215,7 +279,7 @@ func (m *Manager) openLogin(state *actorState) error {
 	}
 	state.generation++ // a late result of that attempt changes nothing
 	l.seq++
-	l.asked, l.closing, l.closingConnect = false, false, false
+	l.asked, l.keyed, l.closing, l.closingConnect, l.closingStop = false, false, false, false, false
 	l.phase, l.state, l.code = loginOpen, state.status.State, state.status.Error
 	l.kill = m.currentSettings().KillSwitchNow()
 	times := m.loginTime()
@@ -242,21 +306,38 @@ func (m *Manager) loginTicked(state *actorState) {
 	late := now.Round(0).Sub(l.last.Round(0)) >= m.loginTime().asleep || now.Round(0).Before(l.last.Round(0))
 	l.last = now
 	switch {
+	case l.closing && l.closingStop:
+		m.stopLogin(state)
 	case l.closing:
 		m.closeLogin(state, l.closingConnect)
 	case late || !now.Before(l.until) || !now.Round(0).Before(l.until.Round(0)):
 		m.closeLogin(state, false)
-	case !l.asked:
-		m.ask(state)
+	default:
+		m.checkNetwork(state) // a look may take longer than a tick
+		if !l.asked {
+			m.ask(state)
+		}
 	}
+}
+
+// stopLogin is a disconnect while the network is open: with "always" it ends closed, so not before it is. The
+// session does not come back meanwhile. false: not yet.
+func (m *Manager) stopLogin(state *actorState) bool {
+	if l := &state.login; l.phase == loginOpen && m.currentSettings().KillSwitchNow() == "always" && !m.shutLogin(state, false) {
+		l.closingStop = true
+		return false
+	}
+	m.stop(state)
+	return true
 }
 
 // shutLogin closes the network that was open for a sign-in and says whether it is closed. Until it is, the status stays
 // "sign_in" and the tick tries again: nothing may say "closed" before.
 func (m *Manager) shutLogin(state *actorState, connect bool) bool {
 	l := &state.login
-	if m.currentSettings().KillSwitchNow() != "off" && !m.engine.Hold() {
-		l.closing, l.closingConnect = true, connect
+	// the kill switch may have been "off" all the time, with the network held for a change of the DNS or the MTU
+	if (l.kill == "off" || m.currentSettings().KillSwitchNow() != "off") && !m.engine.Hold() {
+		l.closing, l.closingConnect, l.closingStop = true, connect, false
 		if state.status.Error != "cannot_close" {
 			state.status.Error = "cannot_close"
 			slog.Warn("the network could not be closed after the sign-in, trying again")
@@ -275,7 +356,7 @@ func (l *login) end() {
 		l.ticker = nil
 	}
 	l.seq++
-	l.asked, l.closing, l.closingConnect = false, false, false
+	l.asked, l.keyed, l.closing, l.closingConnect, l.closingStop = false, false, false, false, false
 }
 
 // closeLogin closes the network. Then the session goes on as it was before; with connect it goes to work at once, by the
@@ -334,6 +415,12 @@ func (m *Manager) loginSettings(state *actorState) {
 		return
 	}
 	configured := m.currentSettings()
+	if l := state.login; l.closingStop {
+		return // the tick goes on with it, by the setting as it is then
+	}
+	if configured.KillSwitchNow() == "off" && state.login.kill == "off" {
+		return
+	}
 	if configured.KillSwitchNow() == "off" {
 		m.closeLogin(state, false) // the count ends; the network is as the setting has it
 		state.login.phase = loginFound
@@ -354,6 +441,7 @@ func (m *Manager) loginMoved(state *actorState) {
 	if l := &state.login; !l.looked.IsZero() {
 		l.next = l.looked.Add(m.loginTime().again)
 	}
+	m.checkNetwork(state)
 }
 
 func (m *Manager) loginShown(state *actorState) bool {

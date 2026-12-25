@@ -1013,26 +1013,32 @@ or a 200 with another text: the network wants a sign-in. Anything else says noth
 |---|---|---|
 | `found` | `reconnecting`, `blocked`, `error` | A sign-in is wanted. `held`: the kill switch keeps the network closed, so the page needs `portal.open`; without it a browser reaches the page as things are |
 | `open` | `sign_in` | The network is open, no attempts are made. `until_unix`: when it closes by itself |
-| `closed` | as before `portal.open` | Closed again without a sign-in. `portal.open` works again while `held` |
+| `closed` | `reconnecting`, `blocked`, `error` | Closed again without a sign-in, or signed in and the page is there again. `portal.open` works again while `held` |
 | `passed` | `reconnecting` | Closed again after the sign-in, connecting |
 
 `found_unix` stays the same for as long as it is the same network, so the window can tell a finding the person has put aside.
+`portal` goes when the network is another one or none, and when an attempt fails for a reason of its own (`offline`,
+`auth_rejected`, `no_subscription`): that is what there is to say then.
 
 **`portal.open`** lets everything out beside the VPN for 5 minutes. Only this call does: no look, no change of the network or
-the settings and no start of the service opens it, whatever `kill_switch` is; the setting itself is not changed. A second call
+the settings and no start of the service opens it, whatever `kill_switch` is; the setting itself is not changed. In another network than the page was found in the answer is `no_portal`. A second call
 while it is open does not make the time longer. While it is open the service looks every 2 seconds. It closes the network:
 
 - when a look gets through, on `portal.close` with `signed_in: true` and on `connect`: then it connects at once, by the
   person's own choice. If that fails and the page is there again, `portal` is `closed`; the network is not opened again;
 - after the 5 minutes, on `portal.close`, when `kill_switch` becomes `always`, when the PC has slept, and when the connection that called
   `portal.open` ends (the window is gone): the session goes on as before;
-- when the network is another one: `portal` goes, and the attempts go on there.
+- when the network is another one (looked at every 2 seconds and whenever Windows tells of a change): `portal` goes, and the
+  attempts go on there.
 
-`disconnect` ends it as it ends any session. With `kill_switch` set to `off`, or in the bypass, the count ends and the network stays open by that setting.
+`disconnect` ends it as it ends any session; with `always` only when the network is closed. With `kill_switch` set to `off`, or in the bypass, the count ends and the network stays open by that setting.
 When the firewall refuses to close, the status stays `sign_in` with `error: "cannot_close"` and the service tries every 2 seconds.
 The addresses of the servers learnt before the sign-in are forgotten: the network may have given its own for them.
 
-Limits: a network that lets Microsoft's address through before the sign-in, and one with IPv6 only, are not found. A service that
+Limits: a network that lets Microsoft's address through before the sign-in, and one with IPv6 only, are not found. Networks are
+told apart by their kind and the gateway's address: a move between two that share both is not seen as one. If the second has the
+internet, the next look gets through and closes it, as after a sign-in; if it wants a sign-in too, or answers no look, it stays open
+to the end of the 5 minutes. A service that
 crashes while the network is open leaves it open until it runs again.
 
 ## Link guard, sleep, and adapter DNS

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -262,6 +263,30 @@ func TestTheNetworkIsClosedAgain(t *testing.T) {
 	}
 }
 
+// The PC moved to a network with the internet that cannot be told from the first: the same kind, the same gateway. The next
+// look gets through there, and that closes it; without such an answer only the time does.
+func TestALookThatGetsThroughClosesALookalikeNetwork(t *testing.T) {
+	short := quick
+	short.open = 300 * time.Millisecond
+	for answer, soon := range map[diag.Login]bool{diag.LoginDone: true, diag.LoginAsked: false, diag.LoginUnknown: false} {
+		times := quick
+		if !soon {
+			times = short
+		}
+		r := newLoginRig(t, "while", times)
+		r.open()
+		began := time.Now()
+		r.set(answer, "cafe")
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" })
+		if !r.fake.closed.Load() {
+			t.Errorf("%v: open", answer)
+		}
+		if took := time.Since(began); !soon && took < short.open-50*time.Millisecond {
+			t.Errorf("%v: closed after %v already", answer, took)
+		}
+	}
+}
+
 // What says the sign-in is done: closed first, then one connect by the person's own choice.
 func TestAfterTheSignInItConnects(t *testing.T) {
 	for name, test := range map[string]struct {
@@ -396,17 +421,184 @@ func TestItGoesOnClosingUntilItIsClosed(t *testing.T) {
 
 // An attempt that ends after the person opened the network changes nothing.
 func TestALateAttemptDoesNotTouchTheOpening(t *testing.T) {
-	r := newLoginRig(t, "while", still)
+	for range 50 {
+		r := newLoginRig(t, "while", still)
+		r.lose()
+		r.until("reconnecting", "found")
+		r.fake.SetFailing()
+		r.NetworkChanged("network", 0) // an attempt begins, and it would come up
+		if _, err := r.OpenLogin(context.Background()); err != nil {
+			continue // the attempt was quicker: connected, nothing to open
+		}
+		time.Sleep(20 * time.Millisecond)
+		if status, _ := r.Status(context.Background()); status.State != "sign_in" || r.fake.closed.Load() {
+			t.Errorf("%+v, closed %v", status, r.fake.closed.Load())
+		}
+		return
+	}
+	t.Error("the attempt was quicker every time")
+}
+
+// What is said of a sign-in ends with a failure that has nothing to do with it: the window must show that one.
+func TestAnotherFailureEndsTheFinding(t *testing.T) {
+	for _, code := range []string{"auth_rejected", "no_subscription", "offline"} {
+		for _, phase := range []string{"found", "closed", "passed"} {
+			r := newLoginRig(t, "always", still)
+			if phase == "found" {
+				r.lose()
+			} else {
+				r.open()
+			}
+			forgot := r.fake.forgot.Load()
+			switch phase {
+			case "found":
+				r.until("reconnecting", "found")
+				waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Step == "" })
+				r.fake.SetFailStartCode(code)
+				r.NetworkChanged("network", 0)
+			case "closed", "passed":
+				r.fake.SetFailStartCode(code)
+				if _, err := r.CloseLogin(context.Background(), phase == "passed"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			status := waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Error == code })
+			if status = waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Portal == nil }); status.Error != code {
+				t.Errorf("%s after %s: %+v", code, phase, status)
+			}
+			if r.fake.forgot.Load() == forgot {
+				t.Errorf("%s after %s: the names were kept", code, phase)
+			}
+		}
+	}
+}
+
+// The person left the cafe without a sign-in, for a network that lets a look through: the names the cafe gave go too.
+func TestTheNamesGoWithTheFinding(t *testing.T) {
+	once := still
+	once.again = 0 // a change of the network is what begins a look
+	r := newLoginRig(t, "always", once)
 	r.lose()
 	r.until("reconnecting", "found")
-	r.fake.SetFailing()
-	r.NetworkChanged("network", 0) // an attempt begins, and it would come up
-	if _, err := r.OpenLogin(context.Background()); err != nil {
-		t.Skip("the attempt was quicker") // connected: nothing to open
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Step == "" })
+	forgot := r.fake.forgot.Load()
+	r.set(diag.LoginDone, "cafe")
+	r.NetworkChanged("network", 0)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Portal == nil })
+	if r.fake.forgot.Load() == forgot {
+		t.Error("the names were kept")
 	}
-	time.Sleep(20 * time.Millisecond)
-	if status, _ := r.Status(context.Background()); status.State != "sign_in" || r.fake.closed.Load() {
-		t.Errorf("%+v, closed %v", status, r.fake.closed.Load())
+}
+
+// The kill switch is off, but the network is held: another DNS is being set. The closing is as sure as with it.
+func TestAHeldNetworkIsClosedWithTheKillSwitchOffToo(t *testing.T) {
+	r := newLoginRig(t, "off", still)
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.fake.SetFailing("p1", "p2")
+	if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+		t.Fatal(err)
+	}
+	r.SettingsChanged()
+	if status := r.until("reconnecting", "found"); !status.Portal.Held {
+		t.Fatalf("not held: %+v", *status.Portal)
+	}
+	if _, err := r.OpenLogin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.fake.SetHoldResult(false)
+	if status, err := r.CloseLogin(context.Background(), false); err != nil || status.State != "sign_in" || status.Error != "cannot_close" {
+		t.Errorf("%+v, %v", status, err)
+	}
+}
+
+// The finding was for one network: in another one the card goes, and a press on it opens nothing.
+func TestAFindingIsForItsNetwork(t *testing.T) {
+	for _, key := range []string{"beef", ""} {
+		r := newLoginRig(t, "always", still)
+		r.lose()
+		r.until("reconnecting", "found")
+		r.set(diag.LoginUnknown, key)
+		if status, err := r.OpenLogin(context.Background()); !noPortal(err) || status.Portal != nil || !r.fake.closed.Load() {
+			t.Errorf("%q: opened: %+v, %v", key, status, err)
+		}
+
+		r = newLoginRig(t, "always", still)
+		r.lose()
+		r.until("reconnecting", "found")
+		r.set(diag.LoginUnknown, key)
+		r.NetworkChanged("network", 0)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Portal == nil })
+	}
+}
+
+// The network that is open is left behind while a look still waits for its answer.
+func TestAnotherNetworkIsNotOpenForAsLongAsALookTakes(t *testing.T) {
+	ticks := still
+	ticks.tick = 5 * time.Millisecond
+	for name, test := range map[string]struct {
+		times loginTiming
+		do    func(r *loginRig)
+	}{
+		"told":     {still, func(r *loginRig) { r.NetworkChanged("network", 0) }},
+		"not told": {ticks, func(*loginRig) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLoginRig(t, "while", test.times)
+			r.open()
+			wait := make(chan struct{})
+			defer close(wait)
+			r.wait.Store(&wait)
+			r.set(diag.LoginUnknown, "beef")
+			test.do(r)
+			waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" && s.Portal == nil })
+			if !r.fake.closed.Load() {
+				t.Error("open")
+			}
+		})
+	}
+}
+
+// "Disconnect" with "always" while the firewall refuses: not a word of "off" with the network open.
+func TestDisconnectGoesOnClosing(t *testing.T) {
+	times := still
+	times.tick = 5 * time.Millisecond
+	for name, meanwhile := range map[string]func(r *loginRig){
+		"":                func(*loginRig) {},
+		"the window went": func(r *loginRig) { _, _ = r.CloseLogin(context.Background(), false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLoginRig(t, "always", times)
+			r.open()
+			r.fake.SetHoldResult(false)
+			r.fake.console = true // the door stays open too
+			status, err := r.Disconnect(context.Background())
+			if err != nil || status.State != "sign_in" || status.Error != "cannot_close" || portalOf(status) != "open" {
+				t.Fatalf("%+v, %v", status, err)
+			}
+			meanwhile(r)
+			holds, starts := r.fake.HoldCount(), r.fake.StartCount()
+			waitUntilTrue(t, func() bool { return r.fake.HoldCount() >= holds+2 })
+			r.fake.SetHoldResult(true)
+			waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" && s.Portal == nil })
+			time.Sleep(20 * time.Millisecond)
+			if n := r.fake.StartCount() - starts; n != 0 {
+				t.Errorf("%d attempts", n)
+			}
+		})
+	}
+}
+
+// The person picked Auto while the network was open: that is where the connect goes, not to the server before.
+func TestAutoPickedMeanwhileIsKept(t *testing.T) {
+	r := newLoginRig(t, "while", still)
+	r.open()
+	r.fake.SetFailing()
+	connectTo(t, r.Manager, "auto")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	targets := r.fake.Targets()
+	if last := targets[len(targets)-1]; last.Server != "auto" {
+		t.Errorf("%+v", last)
 	}
 }
 

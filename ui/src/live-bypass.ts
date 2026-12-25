@@ -9,6 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { words } from './live-i18n';
+import { withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { pref } from './live-settings';
 
@@ -23,7 +24,7 @@ export type BypassState = {
 };
 type Sel = { collections: string[]; sites: string[] };
 type Routes = { rules?: { bypass?: Sel; direct: Sel & { apps?: string[] } } };
-type Status = { state: string; route?: string };
+type Status = { state: string; error?: string; route?: string; portal?: Portal };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -153,12 +154,13 @@ function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
 
 // ---- what both screens have: the store, the states of the design from it, the power button, the check
 function withStore(Base: any) {
-  return class WithStore extends Base {
+  return class WithStore extends (withStrip(Base) as any) {
     tick = 0;
     componentDidMount() {
       super.componentDidMount?.();
       start();
       watchers.add(this.onStore);
+      this.status(S.down ? null : S.st);
       this.tick = window.setInterval(() => !document.hidden && this.forceUpdate(), 30_000); // "2 min ago" ages
     }
     componentWillUnmount() {
@@ -166,7 +168,7 @@ function withStore(Base: any) {
       watchers.delete(this.onStore);
       window.clearInterval(this.tick);
     }
-    onStore = () => { this.storeChanged(); this.forceUpdate(); };
+    onStore = () => { this.status(S.down ? null : S.st); this.storeChanged(); this.forceUpdate(); };
     storeChanged() {}
     sm() { return sampleOf(Base); }
     mode() { return phase(); }

@@ -9,7 +9,7 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
-import { closeNet, netOpen, once, portalCard, secondsLeft, ticker, type Portal } from './live-portal';
+import { withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
@@ -112,7 +112,7 @@ export async function connectVPN(params: { server: string; sub: string }) {
 
 // The chip in the title bar of every screen but Home: connected or not, where to, and a button for it.
 export function liveChip(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveChip extends (Base as any) {
+  return class LiveChip extends (withStrip(Base) as any) {
     off: Promise<UnlistenFn>[] = [];
     server = '';
     proto = '';
@@ -133,12 +133,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     componentWillUnmount() {
       super.componentWillUnmount?.();
       this.off.forEach((p) => void p.then((un) => un()));
-      this.count(false);
-      this.gone = true;
     }
-    gone = false;
-    // the strip while the network is open for a sign-in: the time goes on here too
-    count = ticker(() => this.setState({ netLeft: secondsLeft(this.last) }));
     mounted() {}
     status(s: Status) {
       if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
@@ -146,13 +141,11 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       this.server = s.state === 'connected' ? s.server : '';
       this.proto = s.state === 'connected' ? s.protocol ?? '' : '';
       this.serverId = s.state === 'connected' ? s.server_id ?? '' : '';
-      this.setState({ vp: s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing' : 'off',
-        net: !netOpen(s) ? 'closed' : portalCard(s) === 'cpf' ? 'bad' : 'open', netLeft: secondsLeft(s) });
-      this.count(netOpen(s) && !this.gone);
+      this.setState({ vp: s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing' : 'off' });
+      super.status(s);
     }
     renderVals() {
       const v = super.renderVals();
-      if (v.nb) v.nb.close = once(() => void closeNet<Status>().catch(() => rpc<Status>('status')).then((s) => this.status(s), () => {})); // refused: what is true
       if (v.rdDiag === '') v.rdDiag = diagDot(this.sub(), this.last); // Diagnostics itself has none
       if (v.tbs) {
         const off = (this.state?.vp ?? 'on') === 'off';

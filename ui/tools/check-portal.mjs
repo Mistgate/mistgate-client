@@ -1,7 +1,8 @@
-// What this checks: a network that asks to sign in (docs/ipc.md): every state the service can give has its card, "Not now"
-// lasts until the next finding, the count ends at zero, and the buttons open what they say: the browser only after the
-// network is open, once for two quick presses, and again by itself when it did not come. It runs the app's own code
-// (ui/src/live*.ts over the design's logic) against a stand-in of the service.
+// What this checks: a network that asks to sign in (docs/ipc.md): every state the service can give has its card, an open
+// network is shown over everything else, "Not now" lasts until the next finding, the count ends at zero, and every button,
+// found in the screen's markup by its words, does what they say: the browser opens only after the network, once for two
+// quick presses, and again by itself when it did not come. It runs the app's own code (ui/src/live*.ts over the design's
+// logic) against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-portal.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,9 +24,11 @@ const kept = {};
 globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
 // the service and the app's own commands: `answer` says what each gives, `calls` keeps what was asked
 let answer = {}, calls = [];
-globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, __TAURI_INTERNALS__: {
-  transformCallback: () => 0,
+const events = {}, handlers = [];
+globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, setInterval: none, clearInterval: none, clearTimeout, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
+  transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
+    if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
     const name = cmd === 'rpc' ? a.method : cmd, give = answer[name];
     calls.push(name);
     return typeof give === 'function' ? give() : give ?? { subs: [sub], mode: 'vpn' };
@@ -40,6 +43,9 @@ const { portalCard, secondsLeft, ticker, openNet, openPage, putAway } = await im
 const { liveHome } = await import('../src/live.ts');
 const { liveTray } = await import('../src/live-tray.ts');
 const { liveRoutes } = await import('../src/live-routes.ts');
+const { liveDiag } = await import('../src/live-diag.ts');
+const { liveSettings } = await import('../src/live-settings.ts');
+const { liveBypass, liveRoutesBypass } = await import('../src/live-bypass.ts');
 
 const now = Date.now() / 1000;
 const sub = { id: 'u1', kind: 'url', name: 'Mine', host: 'my.test', updated_unix: now, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0,
@@ -49,14 +55,16 @@ const OPEN = (left = 272) => status('sign_in', { state: 'open', until_unix: Date
 const refuse = (code) => () => { throw { code }; };
 
 // ---- every state of the contract, as its table has them -> the card: held by the kill switch, and not held
-const CARDS = { found: ['cpa', 'cpe'], open: ['cpb', 'cpb'], closed: ['cpd', 'cpe'], passed: ['cpc', 'cpc'] };
+const CARDS = { found: ['cpa', 'cpe'], open: ['cpb', 'cpb'], closed: ['cpd', 'cpe'], passed: ['cpc', 'cpc'] }, FAILED = ['reconnecting', 'blocked', 'error'];
 const part = readFileSync(new URL('../../docs/ipc.md', import.meta.url), 'utf8').split('\n## ').find((x) => x.startsWith('A network that asks to sign in'));
-const states = [...part.split('|---|\n')[1].matchAll(/^\| `(\w+)` \| ([^|]*) \|/gm)].map(([, state, of]) => [state, of.includes('as before') ? ['reconnecting', 'blocked', 'error'] : of.match(/\w+/g)]);
-assert.deepEqual(states.map(([state]) => state).sort(), Object.keys(CARDS).sort(), 'docs/ipc.md has other states than this check');
+const states = [...part.split('|---|\n')[1].matchAll(/^\| `(\w+)` \| ([^|]*) \|/gm)].map(([, state, of]) => [state, of.match(/\w+/g)]);
+assert.deepEqual(Object.fromEntries(states), { found: FAILED, open: ['sign_in'], closed: FAILED, passed: ['reconnecting'] }, 'docs/ipc.md has other states than this check');
 const ALL = states.flatMap(([state, of]) => of.flatMap((s) => [true, false].map((held, i) => [status(s, { state, held, until_unix: now + 272 }), CARDS[state][i]])));
 ALL.push([status('sign_in', { state: 'open', until_unix: now + 272 }, { error: 'cannot_close' }), 'cpf']);
+// the service drops `portal` when an attempt fails for a reason of its own: while it is there it is what there is to say
+for (const error of ['offline', 'auth_rejected']) for (const state of ['found', 'closed']) for (const of of FAILED) ALL.push([status(of, { state }, { error }), CARDS[state][0]]);
 for (const [s, want] of ALL) assert.equal(portalCard(s), want, `${s.portal.state} in ${s.state}, held: ${s.portal.held}`);
-for (const s of [null, status('reconnecting'), status('sign_in'), status('connected', { state: 'found' }), status('off', { state: 'found' }), status('reconnecting', { state: 'a_state_of_tomorrow' }), status('reconnecting', { state: 'found' }, { route: 'bypass' })])
+for (const s of [null, status('reconnecting'), status('sign_in'), status('connected', { state: 'found' }), status('off', { state: 'found' }), status('blocked', { state: 'passed' }), status('error', { state: 'passed' }), status('reconnecting', { state: 'a_state_of_tomorrow' }), status('reconnecting', { state: 'found' }, { route: 'bypass' })])
   assert.equal(portalCard(s), '', `a card where nothing asks for a sign-in: ${JSON.stringify(s)}`);
 assert.deepEqual(['found', 'closed'].map((state) => portalCard(status('reconnecting', { state }), true)), ['', ''], 'the card hides the connect the person has just pressed');
 
@@ -85,20 +93,48 @@ assert.deepEqual(calls, ['portal.open', 'open_sign_in'], 'two quick presses');
 calls = []; await openNet(); assert.equal(calls[0], 'portal.open', 'a later press does nothing');
 
 // ---- the windows: Home, the tray's panel and the strip of the other screens
-const BUTTONS = { cpa: 'signin skip', cpb: 'done shut', cpf: 'done shut', cpc: '', cpd: 'more', cpe: 'signin skip' };
+const BUTTONS = { cpa: 'signin skip', cpb: 'done shut', cpf: 'done shut', cpc: '', cpd: 'more skip', cpe: 'signin skip' };
+const SAY = { // the words a person looks for
+  en: { signin: 'Open sign-in page', skip: 'Not now', done: 'I’ve signed in', shut: 'Close now', more: 'Open for 5 more minutes', unblock: 'Unblock internet' },
+  ru: { signin: 'Открыть страницу входа', skip: 'Не сейчас', done: 'Я вошёл', shut: 'Закрыть сейчас', more: 'Открыть ещё на 5 минут', unblock: 'Снять блокировку' },
+  tr: { signin: 'Oturum açma sayfasını aç', skip: 'Şimdi değil', done: 'Oturum açtım', shut: 'Şimdi kapat', more: '5 dakika daha aç', unblock: 'İnternet engelini kaldır' },
+  zh: { signin: '打开登录页面', skip: '暂不', done: '我已登录', shut: '立即关闭', more: '再开放 5 分钟', unblock: '解除阻断' },
+  fa: { signin: 'باز کردن صفحهٔ ورود', skip: 'الان نه', done: 'وارد شدم', shut: 'اکنون بسته شود', more: '۵ دقیقهٔ دیگر باز شود', unblock: 'رفع مسدودی اینترنت' },
+};
+const at = (v, path) => path.split('.').reduce((x, key) => x?.[key], v);
+// what a person sees of a template: the parts whose condition holds, the holes filled; and its buttons, by their words
+const seen = (html, v) => {
+  for (let was; was !== html;) {
+    was = html;
+    html = html.replace(/<sc-if value="\{\{([^}]*)\}\}"[^>]*>((?:(?!<\/?sc-if)[\s\S])*)<\/sc-if>/g, (_, path, inside) => (at(v, path) ? inside : ''));
+  }
+  return html.replace(/<div class="acts \{\{([^}]*)\}\}">[\s\S]*?<\/div>/g, (part, path) => (at(v, path) === 'hide' ? '' : part));
+};
+const fill = (html, v) => html.replace(/<[^>]*>/g, '').replace(/\{\{([^}]*)\}\}/g, (_, path) => at(v, path) ?? '').trim();
+const buttons = (html, v) => [...seen(html, v).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([, a, inside]) => [fill(inside, v), at(v, a.match(/ onClick="\{\{([^}]*)\}\}"/)?.[1] ?? '')]);
 const click = { detail: 1 };
+const read = (lang, file) => readFileSync(new URL(`../src/screens/${lang}/${file}`, import.meta.url), 'utf8');
+const drawing = async (lang, name) => (await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read(lang, name + '.logic.js')
+  .replace(/^import .*$/m, 'class DCLogic { props = {}; state = {}; setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
 for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   document.documentElement.lang = lang;
-  const drawing = async (name) => (await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(readFileSync(new URL(`../src/screens/${lang}/${name}.logic.js`, import.meta.url), 'utf8')
-    .replace(/^import .*$/m, 'class DCLogic { props = {}; state = {}; setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
-  const Main = await drawing('Main'), Home = liveHome(Main), Tray = liveTray(await drawing('Tray')), Routes = liveRoutes(await drawing('Routes'));
-  const home = (s) => { const h = Object.assign(new Home(), { pingNodes: none }); Object.assign(h.state, { liveSub: 'u1', sel: 'auto' }); h.applySubs([sub]); h.apply(s); return h; };
+  const say = SAY[lang], Main = await drawing(lang, 'Main'), Home = liveHome(Main), Tray = liveTray(await drawing(lang, 'Tray')), MAIN = read(lang, 'Main.html'), TRAY = read(lang, 'Tray.html');
+  const home = (s, list = [sub]) => { const h = Object.assign(new Home(), { pingNodes: none }); Object.assign(h.state, { liveSub: 'u1', sel: 'auto' }); h.applySubs(list); h.apply(s); return h; };
   const see = (h) => { const v = h.renderVals(); return [h.cs, v]; };
+  // the one button that says so on what is drawn now, pressed as a person does
+  const press = async (x, html, word, how = click) => {
+    const all = buttons(html, x.renderVals()).filter(([text]) => text === say[word]);
+    assert.equal(all.length, 1, `${lang}: "${say[word]}" is there ${all.length} times`);
+    assert.equal(typeof all[0][1], 'function', `${lang}: "${say[word]}" does nothing`);
+    all[0][1](how); await settle();
+  };
+  const has = (h, word) => buttons(MAIN, h.renderVals()).some(([text]) => text === say[word]);
   const digits = (x) => (lang === 'fa' ? x.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) : x);
   delete kept['portal.away'];
 
   for (const [s, want] of ALL) {
-    const h = home(s), [cs, v] = see(h), like = Object.assign(new Main(), { props: { conn: want } }).renderVals(), where = `${lang}, ${s.portal.state} in ${s.state}, held: ${s.portal.held}`, net = s.portal.state === 'open', path = !net && want !== 'cpc'; // signed in: it only connects, no path is drawn
+    const h = home(s), [cs, v] = see(h), like = Object.assign(new Main(), { props: { conn: want } }).renderVals(), where = `${lang}, ${s.portal.state} in ${s.state} ${s.error}, held: ${s.portal.held}`;
+    const net = s.portal.state === 'open', path = !net && want !== 'cpc'; // signed in: it only connects, no path is drawn
     assert.deepEqual([cs, v.csT, v.csS], [want, like.csT, like.csS], `${where}: another card, or its words are not the design's`);
     assert.equal([v.csB.a, v.csB.a2].filter(Boolean).join(' '), BUTTONS[want], `${where}: the buttons`);
     assert.deepEqual([v.cpDial.on, v.cpPage.on, !!v.fl.map, v.fl.bar], [net, net, path, path], `${where}: the count and the page once more are for the open network, the path and the bar for the others`);
@@ -109,25 +145,52 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     assert.deepEqual(calls.filter((c) => /connect/.test(c)), [want === 'cpc' ? 'disconnect' : 'connect'], `${where}: the big button`);
     h.count(false);
   }
+  // no attempt runs after the sign-in, or the service has dropped the finding: the reason itself is shown
+  for (const [s, want] of [[status('blocked', { state: 'passed' }, { error: 'auth_rejected' }), 'kskey'], [status('error', { state: 'passed' }, { error: 'no_server_answers' }), 'error'],
+    [status('reconnecting', null, { error: 'offline' }), 'offline'], [status('error', null, { error: 'auth_rejected' }), 'key']]) assert.equal(see(home(s))[0], want, `${lang}, ${s.state} ${s.error}: the reason is hidden`);
 
-  // "Not now": the ordinary state, until the network is found to ask again. A sign-in that was not finished is told all the same
-  for (const held of [true, false]) {
-    const found = (more) => status('reconnecting', { state: 'found', held, ...more }), h = home(found());
-    see(h)[1].csB.go2(click);
-    assert.equal(see(h)[0], 'rec', `${lang}, held: ${held}: "Not now" leaves the card`);
-    h.apply(found()); assert.equal(see(h)[0], 'rec', `${lang}, held: ${held}: put aside, and back at the next status`);
-    h.apply(found({ state: 'closed', held: true })); assert.equal(see(h)[0], 'cpd', `${lang}: closed again after "Not now"`);
-    h.apply(found({ found_unix: now + 60 })); assert.equal(see(h)[0], held ? 'cpa' : 'cpe', `${lang}, held: ${held}: a new finding is not shown`);
-    putAway(null);
+  // ended, without servers, or no subscription at all: the open network is shown all the same, and can be closed
+  const ended = [{ ...sub, expire_unix: now - 60 }], LISTS = { ended, 'no servers': [{ ...sub, servers: [] }], none: [] };
+  for (const [what, list] of Object.entries(LISTS)) for (const error of ['', 'cannot_close']) {
+    const h = home({ ...OPEN(), error }, list), [cs, v] = see(h);
+    assert.deepEqual([cs, v.fl.on, v.cpDial.on, v.blk, v.isNone, v.offOk], [error ? 'cpf' : 'cpb', true, true, false, false, false], `${lang}, ${what}: the open network is not shown`);
+    answer = { 'portal.close': status('blocked', { state: 'closed' }) }; calls = []; await press(h, MAIN, 'shut'); assert.deepEqual(calls, ['portal.close'], `${lang}, ${what}: "Close now"`);
+    h.count(false);
+  }
+  // … any other state of the sign-in leaves that screen as it was, with "Unblock internet" while the network is closed
+  for (const [what, list] of Object.entries(LISTS)) for (const state of ['found', 'closed']) for (const [of, error] of [['blocked', 'no_server_answers'], ['blocked', 'auth_rejected'], ['reconnecting', 'no_server_answers']]) {
+    const h = home(status(of, { state }, { error }), list), [, v] = see(h), shut = of === 'blocked';
+    assert.deepEqual([v.fl.on, v.cpDial.on, v.blk, v.isNone, v.blkKs, v.blkOk], [false, false, true, what === 'none', shut, !shut], `${lang}, ${what}, ${state} in ${of}: the subscription's screen`);
+    assert.equal(has(h, 'unblock'), shut, `${lang}, ${what}, ${state} in ${of}: "Unblock internet"`);
+    if (shut) { answer = {}; calls = []; await press(h, MAIN, 'unblock'); assert.ok(calls.includes('disconnect'), `${lang}, ${what}: "Unblock internet" does nothing`); }
   }
 
+  // "Not now": the ordinary state, with its own way out, until the network is found to ask again
+  for (const [state, held] of [['found', true], ['found', false], ['closed', true]]) for (const [of, under, out] of [['reconnecting', 'rec', 'disconnect'], ['blocked', 'ks', 'connect'], ['error', 'error', 'connect']]) {
+    const s = (more) => status(of, { state, held, ...more }, { error: 'no_server_answers' }), h = home(s()), where = `${lang}, ${state} in ${of}, held: ${held}`;
+    assert.equal(see(h)[0], CARDS[state][held ? 0 : 1], where);
+    calls = []; await press(h, MAIN, 'skip'); assert.equal(has(h, 'unblock'), of === 'blocked', `${where}: the way to the ordinary internet after "Not now"`);
+    assert.deepEqual([see(h)[0], calls], [under, []], `${where}: "Not now" leaves the card, or asks the service`);
+    h.apply(s()); assert.equal(see(h)[0], under, `${where}: put aside, and back at the next status`);
+    h.apply(s({ state: 'closed', held: true })); assert.equal(see(h)[0], under, `${where}: put aside, and back when it is closed`);
+    const t = Object.assign(new Tray(), { subs: [sub] }); t.apply(s()); const { S } = t.renderVals();
+    assert.deepEqual([S.cpa, S.cpb], ['hide', 'hide'], `${where}: put aside on Home, and the tray asks for it`);
+    answer = { disconnect: status('off'), connect: status('connecting', null, { step: 'resolve' }) }; calls = []; h.toggle(); await settle();
+    assert.ok(calls.includes(out), `${where}: the big button after "Not now": ${calls}`);
+    // the same network opened by the person once more, and closed again: that is told
+    answer = { 'portal.open': OPEN() }; await openNet(); await settle();
+    h.apply(s({ state: 'closed', held: true })); assert.equal(see(h)[0], 'cpd', `${where}: opened again and closed, and nothing tells of it`);
+    await press(h, MAIN, 'skip'); h.apply(s({ found_unix: now + 60 })); assert.equal(see(h)[0], CARDS[state][held ? 0 : 1], `${where}: a new finding is not shown`);
+    putAway(null);
+  }
   // "Open sign-in page", and the browser does not come: the count stays, and the page is asked for again by itself
   answer = { 'portal.open': OPEN(), open_sign_in: refuse('no_browser') }; calls = [];
   const h = home(status('reconnecting', { state: 'found' }));
-  const { go } = see(h)[1].csB; go(click); go(click); await settle();
+  const { go } = see(h)[1].csB; go(click); await press(h, MAIN, 'signin');
   assert.deepEqual([calls, see(h)[0], see(h)[1].cpDial.t], [['portal.open', 'open_sign_in'], 'cpb', '4:32'], `${lang}: the sign-in page from Home`);
-  see(h)[1].csB.go({ detail: 2 }); await settle(); assert.equal(calls.length, 2, `${lang}: the second half of a double click pressed the button that took the place`);
-  calls = []; see(h)[1].cpPage.go(click); await settle();
+  await press(h, MAIN, 'done', { detail: 2 }); assert.equal(calls.length, 2, `${lang}: the second half of a double click pressed the button that took the place`);
+  calls = [];
+  if (MAIN.includes('{{cpPage.on}}')) await press(h, MAIN, 'signin'); else { see(h)[1].cpPage.go(click); await settle(); } // the design may go without this button
   assert.deepEqual([calls, see(h)[0], see(h)[1].cpDial.t, lost], [['open_sign_in'], 'cpb', '4:32', []], `${lang}: the page once more`);
   // the count, to its end; another screen is opened, and it stops
   mock.timers.tick(1000); assert.deepEqual([see(h)[1].cpDial.t, see(h)[1].cpDial.a.includes(digits('4:31'))], ['4:31', true], `${lang}: a second later`);
@@ -135,35 +198,57 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   h.apply(OPEN()); h.componentWillUnmount(); mock.timers.tick(5000); assert.equal(h.state.cpLeft, 272, `${lang}: Home was left, and it counts on`);
   // refused: the browser stays closed and the status is read again
   const no = home(status('reconnecting', { state: 'found' })); answer = { 'portal.open': refuse('no_portal'), status: status('connected') }; calls = [];
-  see(no)[1].csB.go(click); await settle(); assert.deepEqual([calls, see(no)[0]], [['portal.open', 'status'], ''], `${lang}: portal.open was refused`);
+  await press(no, MAIN, 'signin'); assert.deepEqual([calls, see(no)[0]], [['portal.open', 'status'], ''], `${lang}: portal.open was refused`);
   // not held: the browser reaches the page, the network is not touched. Open: "I've signed in" connects, "Close now" closes
-  for (const [s, button, want] of [[status('error', { state: 'found', held: false }), 'go', ['open_sign_in']], [OPEN(), 'go', ['connect']], [OPEN(), 'go2', ['portal.close']], [status('reconnecting', { state: 'closed' }), 'go', ['portal.open', 'open_sign_in']]]) {
+  const CANNOT = { ...OPEN(), error: 'cannot_close' };
+  for (const [s, word, want] of [[status('error', { state: 'found', held: false }), 'signin', ['open_sign_in']], [OPEN(), 'done', ['connect']], [OPEN(), 'shut', ['portal.close']], [CANNOT, 'done', ['connect']], [CANNOT, 'shut', ['portal.close']],
+    [status('reconnecting', { state: 'closed' }), 'more', ['portal.open', 'open_sign_in']]]) {
     answer = { connect: status('connecting', null, { step: 'resolve' }), 'portal.open': OPEN(), 'portal.close': status('reconnecting', { state: 'closed' }) }; calls = [];
-    const x = home(s); see(x)[1].csB[button](click); await settle(); x.count(false);
-    assert.deepEqual(calls.filter((c) => c !== 'settings.get'), want, `${lang}, ${s.portal.state}: the button ${button}`);
+    const x = home(s); await press(x, MAIN, word); x.count(false);
+    assert.deepEqual(calls.filter((c) => c !== 'settings.get'), want, `${lang}, ${s.portal.state}: "${say[word]}"`);
   }
 
   // the tray: the same, in its own words
   const t = Object.assign(new Tray(), { subs: [sub] });
-  answer = { 'portal.open': OPEN(), connect: status('connecting') }; calls = [];
-  t.apply(status('blocked', { state: 'found' })); const asks = t.renderVals(); asks.cpOpen(click); await settle();
+  answer = { 'portal.open': OPEN(), connect: refuse('no_subscription'), status: status('blocked', null, { error: 'auth_rejected' }) }; calls = [];
+  t.apply(status('blocked', { state: 'found' })); const asks = t.renderVals(); await press(t, TRAY, 'signin');
   assert.deepEqual([asks.S.cpa, asks.S.ks, calls, t.renderVals().H.t], ['', 'hide', ['portal.open', 'open_sign_in'], '4:32'], `${lang}: the tray opens the page`);
   mock.timers.tick(1000); assert.equal(t.renderVals().H.t, '4:31', `${lang}: the tray's count`);
-  const { cpDone } = t.renderVals(); calls = []; cpDone({ detail: 2 }); await settle(); assert.deepEqual(calls, [], `${lang}: a double click on "Open sign-in page" in the tray says "I've signed in" too`);
-  cpDone(click); await settle(); assert.ok(calls.includes('connect'), `${lang}: "I've signed in" in the tray`);
-  t.count(false);
+  calls = []; await press(t, TRAY, 'done', { detail: 2 }); assert.deepEqual(calls, [], `${lang}: a double click on "Open sign-in page" in the tray says "I've signed in" too`);
+  // the connect is refused: what is true is read and shown, not the count of a moment ago
+  await press(t, TRAY, 'done');
+  assert.deepEqual([calls.includes('connect'), calls.includes('status'), t.mine, t.renderVals().S.cpb, t.renderVals().S.ks], [true, true, false, 'hide', ''], `${lang}: "I've signed in" in the tray, refused`);
+  t.apply(status('error', { state: 'found', held: false })); calls = []; await press(t, TRAY, 'signin'); assert.deepEqual(calls, ['open_sign_in'], `${lang}: the tray, not held`);
 
-  // the strip: all of it is the name of the strip; the link's own name has no time, or a reader says it every second
-  const r = new Routes(), nb = () => r.renderVals().nb;
-  assert.equal(nb().on, false, `${lang}: the strip is there with the network closed`);
-  r.status(OPEN()); const at = nb();
-  assert.deepEqual([at.on, at.l, at.t], [true, digits(at.a + '4:32' + at.z), '4:32'], `${lang}: the strip`);
-  mock.timers.tick(1000); assert.deepEqual([nb().t, nb().w, /[\d۰-۹]/.test(at.w), at.a.startsWith(at.w)], ['4:31', at.w, false, true], `${lang}: the strip a second later, and the name of its link`);
-  r.status({ ...OPEN(), error: 'cannot_close' }); assert.deepEqual([nb().on, nb().t, nb().l, nb().w === at.w], [true, '', nb().w, false], `${lang}: the network does not close, the strip counts on`);
-  answer = { 'portal.close': status('reconnecting', { state: 'closed' }) }; calls = [];
-  nb().close(click); await settle(); assert.deepEqual([calls, nb().on], [['portal.close'], false], `${lang}: "Close now" on the strip`);
-  const html = readFileSync(new URL(`../src/screens/${lang}/Routes.html`, import.meta.url), 'utf8').match(/<div class="nb"[^>]*><a class="nb-m"[^>]*>/)?.[0] ?? '';
-  assert.ok(html.includes('aria-label="{{nb.l}}"') && html.includes('aria-label="{{nb.w}}"') && !html.includes('title='), `${lang}: the names of the strip and of its link: ${html}`);
+  // the strip on the other screens: all of it is its name; the link's own name has no time, or a reader says it every second
+  for (const [name, live] of Object.entries({ Routes: liveRoutes, Diag: liveDiag, Settings: liveSettings, Bypass: liveBypass, RoutesBypass: liveRoutesBypass })) {
+    const r = new (live(await drawing(lang, name)))(), html = read(lang, name + '.html'), nb = () => r.renderVals().nb, where = `${lang}, the strip on ${name}`;
+    const strip = html.slice(html.indexOf('<sc-if value="{{nb.on}}"'), html.indexOf('</sc-if>', html.indexOf('class="nb"')) + 8);
+    assert.equal(nb().on, false, `${where}: it is there with the network closed`); assert.equal(seen(strip, r.renderVals()).trim(), '', `${where}: drawn with the network closed`);
+    r.status(OPEN()); const one = nb();
+    assert.deepEqual([one.on, one.l, one.t, fill(seen(strip, r.renderVals()).replace(/<button[\s\S]*/, ''), r.renderVals())], [true, digits(one.a + '4:32' + one.z), '4:32', (one.a + '4:32' + one.z).trim()], where);
+    mock.timers.tick(1000); assert.deepEqual([nb().t, nb().w, /[\d۰-۹]/.test(one.w), one.a.startsWith(one.w)], ['4:31', one.w, false, true], `${where}: a second later, and the name of its link`);
+    r.status(CANNOT); assert.deepEqual([nb().on, nb().t, nb().l, nb().w === one.w], [true, '', nb().w, false], `${where}: the network does not close, and it counts on`);
+    answer = { 'portal.close': status('reconnecting', { state: 'closed' }) }; calls = [];
+    await press(r, strip, 'shut'); assert.deepEqual([calls, nb().on], [['portal.close'], false], `${where}: "Close now"`);
+    r.status(OPEN()); answer = { 'portal.close': refuse('timeout'), status: OPEN(60) }; calls = [];
+    await press(r, strip, 'shut'); assert.deepEqual([calls, nb().t], [['portal.close', 'status'], '1:00'], `${where}: "Close now", refused`);
+    r.status(OPEN()); r.componentWillUnmount(); mock.timers.tick(3000); assert.equal(r.state.netLeft, 272, `${where}: the screen was left, and it counts on`);
+    r.status(OPEN()); mock.timers.tick(3000); assert.equal(r.state.netLeft, 272, `${where}: the screen was left, and a late answer starts the count again`);
+    assert.match(strip, /<div class="nb" role="group" aria-label="\{\{nb\.l\}\}"><a class="nb-m" href="Main\.dc\.html" aria-label="\{\{nb\.w\}\}">/, `${where}: the names, or where a press on it leads`);
+    assert.ok(!strip.includes('title='), `${where}: a hint nobody agreed on`);
+  }
+}
+// the bypass screens hear of it from their own store
+{
+  document.documentElement.lang = 'en';
+  answer = { status: status('off'), 'bypass.get': refuse('unsupported'), 'routes.get': {} };
+  const Bypass = liveBypass(await drawing('en', 'Bypass'));
+  const b = new Bypass(); b.componentDidMount(); await settle();
+  const tell = (event, payload) => events[event].forEach((f) => f({ event, payload })), on = () => b.renderVals().nb.on;
+  assert.equal(on(), false); tell('mg://status', OPEN()); assert.equal(on(), true, 'the bypass screen does not hear that the network is open');
+  const later = new Bypass(); later.componentDidMount(); assert.equal(later.renderVals().nb.on, true, 'the bypass screen opened later does not know that the network is open'); later.componentWillUnmount();
+  tell('mg://service', { up: false }); assert.equal(on(), false, 'the service is gone, the strip counts on'); b.componentWillUnmount();
 }
 assert.deepEqual(lost, [], 'a failure nobody took');
-console.log('portal: every state has its card in 5 languages, the browser opens after the network and once more by itself, the count ends at zero');
+console.log('portal: every state has its card and every button its action in 5 languages, an open network is shown over everything, the browser opens after it and once more by itself');

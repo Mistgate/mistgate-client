@@ -10,17 +10,17 @@ type Status = { state: string; error?: string; route?: string; portal?: Portal }
 const AWAY = 'portal.away'; // the finding the person has put aside, by its found_unix
 
 // cpa: a sign-in is wanted and the network is held; cpe: wanted, and a browser gets to the page as things are; cpb: the
-// network is open; cpf: open, and it does not close; cpc: signed in, connecting; cpd: closed again. '': no card.
+// network is open; cpf: open, and it does not close; cpc: signed in, connecting; cpd: closed again. '': no card, the
+// status speaks for itself. Whether a reason of its own goes before the sign-in is the service's to say: it drops `portal`.
 // `mine`: the person's own connect runs, so its steps are shown and not the card.
 export function portalCard(s?: Status | null, mine = false): string {
   const p = s?.portal;
   if (!p || s!.route === 'bypass') return '';
   if (p.state === 'open') return s!.error === 'cannot_close' ? 'cpf' : 'cpb';
   if (!['reconnecting', 'blocked', 'error'].includes(s!.state)) return '';
-  if (p.state === 'passed') return 'cpc';
-  if (mine || !['found', 'closed'].includes(p.state)) return '';
-  if (p.state === 'closed' && p.held) return 'cpd'; // not held any more: portal.open would refuse, the page is there anyway
-  return pref.get(AWAY) === String(p.found_unix) ? '' : p.held ? 'cpa' : 'cpe';
+  if (p.state === 'passed') return s!.state === 'reconnecting' ? 'cpc' : ''; // blocked, failed: no attempt runs
+  if (mine || !['found', 'closed'].includes(p.state) || pref.get(AWAY) === String(p.found_unix)) return '';
+  return !p.held ? 'cpe' : p.state === 'closed' ? 'cpd' : 'cpa'; // not held: portal.open would refuse, the page is there anyway
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
 export const secondsLeft = (s?: Status | null) => Math.max(0, Math.ceil((s?.portal?.until_unix ?? 0) - Date.now() / 1000));
@@ -36,13 +36,39 @@ export function ticker(draw: () => void) {
 export const once = (press: () => void) => (e?: { detail?: number }) => { if ((e?.detail ?? 0) < 2) press(); };
 
 export const openPage = () => void invoke('open_sign_in').catch(() => {});
-// The network first, then the browser. A press while the answer is awaited is the same press: one page.
+// The network first, then the browser. A press while the answer is awaited is the same press: one page. It is about this
+// network again: when it closes, that is told, whatever was put aside before.
 let opening: Promise<unknown> | null = null;
 export const openNet = <T>() => (opening ??= invoke('rpc', { method: 'portal.open', params: {} })
-  .then((s) => { openPage(); return s; }).finally(() => { opening = null; })) as Promise<T>;
+  .then((s) => { openPage(); pref.set(AWAY, ''); return s; }).finally(() => { opening = null; })) as Promise<T>;
 // without a sign-in; after one the window connects, and the service closes the network first
 export const closeNet = <T>() => invoke<T>('rpc', { method: 'portal.close', params: {} });
 export function putAway(s?: Status | null) {
   pref.set(AWAY, String(s?.portal?.found_unix ?? ''));
   window.dispatchEvent(new Event('mg-portal')); // the tray's hint says the same
+}
+
+// The strip in the title bar of every screen but Home: there while the network is open, and the time goes on in it.
+export function withStrip(Base: any) {
+  return class WithStrip extends Base {
+    gone = false; // another screen is open: a late answer must not start the count again
+    netNow: Status | null = null;
+    count = ticker(() => this.setState({ netLeft: secondsLeft(this.netNow) }));
+    componentWillUnmount() {
+      super.componentWillUnmount?.();
+      this.count(false);
+      this.gone = true;
+    }
+    status(s: Status | null) {
+      this.netNow = s;
+      this.setState({ strip: !netOpen(s) ? 'closed' : portalCard(s) === 'cpf' ? 'bad' : 'open', netLeft: secondsLeft(s) });
+      this.count(netOpen(s) && !this.gone);
+    }
+    renderVals() {
+      const v = super.renderVals();
+      const read = () => invoke<Status>('rpc', { method: 'status', params: {} });
+      v.nb.close = once(() => void closeNet<Status>().catch(read).then((s) => this.status(s), () => {})); // refused: what is true
+      return v;
+    }
+  };
 }
