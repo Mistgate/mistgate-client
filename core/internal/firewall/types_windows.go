@@ -347,6 +347,7 @@ type wtFwpmSessionFlagsValue uint32
 
 const (
 	cFWPM_SESSION_FLAG_DYNAMIC wtFwpmSessionFlagsValue = 0x00000001 // FWPM_SESSION_FLAG_DYNAMIC defined in fwpmtypes.h
+	cFWPM_TXN_READ_ONLY        uint32                  = 0x00000001 // FWPM_TXN_READ_ONLY defined in fwpmu.h
 )
 
 // FWPM_SESSION0 defined in fwpmtypes.h

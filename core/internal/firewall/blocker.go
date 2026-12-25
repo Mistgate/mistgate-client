@@ -24,6 +24,7 @@ type baseObjects struct {
 }
 
 var wfpSession uintptr
+var wfpCloses bool // the rules of wfpSession close the network, and are not only for DNS
 var wfpSessionMu sync.Mutex
 
 func createWfpSession() (uintptr, error) {
@@ -190,11 +191,23 @@ func EnableFirewall(luid uint64, doNotRestrict, allowLAN bool, restrictToDNSServ
 	}
 
 	oldSession := wfpSession
-	wfpSession = session
+	wfpSession, wfpCloses = session, !doNotRestrict
 	if oldSession != 0 {
 		fwpmEngineClose0(oldSession)
 	}
 	return nil
+}
+
+// Closes says whether the network is closed by the rules as they are now, whatever came of the last change: one that is refused
+// leaves the rules before it. They go with their session, so Windows is asked whether it still has that.
+func Closes() bool {
+	wfpSessionMu.Lock()
+	defer wfpSessionMu.Unlock()
+	if wfpSession == 0 || !wfpCloses || fwpmTransactionBegin0(wfpSession, cFWPM_TXN_READ_ONLY) != nil {
+		return false
+	}
+	fwpmTransactionAbort0(wfpSession)
+	return true
 }
 
 func DisableFirewall() {
@@ -202,6 +215,6 @@ func DisableFirewall() {
 	defer wfpSessionMu.Unlock()
 	if wfpSession != 0 {
 		fwpmEngineClose0(wfpSession)
-		wfpSession = 0
+		wfpSession, wfpCloses = 0, false
 	}
 }

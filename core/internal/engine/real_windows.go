@@ -1410,7 +1410,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 		old.tunnel.Close()
 	}
 	if !hold {
-		firewall.DisableFirewall()
+		disableFirewall()
 	}
 	r.lifecycle.Unlock()
 	return runCtx, run, err
@@ -1424,7 +1424,7 @@ func (r *Real) finish(run *realRun) {
 	r.mu.Unlock()
 	if current {
 		if !run.hold && run.ctx.Err() == nil { // whoever called it off has the last word: Hold, Stop or the next run
-			firewall.DisableFirewall()
+			disableFirewall()
 		}
 		r.mu.Lock()
 		if r.current == run {
@@ -1448,7 +1448,7 @@ func (r *Real) Stop() {
 		run.cancel()
 		run.tunnel.Close()
 	}
-	firewall.DisableFirewall()
+	disableFirewall()
 	r.lifecycle.Unlock()
 }
 
@@ -1478,7 +1478,7 @@ func (r *Real) Hold() bool {
 		r.mu.Unlock()
 		cancel()
 		run.tunnel.Close()
-		firewall.DisableFirewall()
+		disableFirewall()
 		return false
 	}
 	return true
@@ -1507,9 +1507,14 @@ func (r *Real) Reapply() {
 	if adapter == nil && !run.hold {
 		return
 	}
-	if err := r.setFirewallLocked(run, doNotRestrict, luid, run.dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
+	if err := r.applyRules(run, doNotRestrict, luid, run.dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
 		slog.Error("could not reapply firewall rules", "error", err)
 	}
+}
+
+// applyRules sets the rules of a run anew, as the settings are now, with mu held.
+func (r *Real) applyRules(run *realRun, open bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
+	return r.setFirewallLocked(run, open, luid, dns, allowLAN)
 }
 
 // closeAround sets the rules for an attempt that has its adapter. The kill switch is read under the lock that the rules are
@@ -1531,7 +1536,12 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 	return r.setFirewallLocked(run, doNotRestrict, luid, dns, allowLAN)
 }
 
-var enableFirewall = firewall.EnableFirewall // a test looks at the rules in place of Windows
+// a test takes the place of Windows
+var (
+	enableFirewall  = firewall.EnableFirewall
+	disableFirewall = firewall.DisableFirewall
+	firewallCloses  = firewall.Closes
+)
 
 func (r *Real) setFirewallLocked(run *realRun, doNotRestrict bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
 	if run != nil && r.current != run {
