@@ -645,6 +645,10 @@ func (b *diagAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	if len(fns) == 0 {
+		_ = b.Bind.Close()
+		return nil, 0, errors.New("AmneziaWG bind returned no receive functions")
+	}
 	var has4, has6 bool
 	for _, fn := range fns {
 		name := runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name()
@@ -653,8 +657,12 @@ func (b *diagAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 			has4 = true
 		case strings.Contains(name, "IPv6"):
 			has6 = true
+		default:
+			_ = b.Bind.Close()
+			return nil, 0, errors.New("AmneziaWG bind returned unrecognized receive function")
 		}
 	}
+	bound := 0
 	if has4 && b.idx4 > 0 {
 		fd, err := peek.PeekLookAtSocketFd4()
 		if err != nil {
@@ -665,6 +673,7 @@ func (b *diagAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 			_ = b.Bind.Close()
 			return nil, 0, err
 		}
+		bound++
 	}
 	if has6 && b.idx6 > 0 {
 		fd, err := peek.PeekLookAtSocketFd6()
@@ -676,6 +685,11 @@ func (b *diagAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 			_ = b.Bind.Close()
 			return nil, 0, err
 		}
+		bound++
+	}
+	if bound == 0 {
+		_ = b.Bind.Close()
+		return nil, 0, errors.New("no physical uplink socket bound for AmneziaWG")
 	}
 	return fns, actualPort, nil
 }

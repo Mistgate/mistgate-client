@@ -52,7 +52,8 @@ var directIPv6 = func() bool {
 
 // scopedAWGBind wraps conn.Bind so every Open binds the underlying UDP
 // sockets via PeekLookAtSocketFd and IP_BOUND_IF / IPV6_BOUND_IF, failing
-// closed if binding fails or if Send targets a family without an uplink.
+// closed if binding fails, a receive function is unrecognized, or Send
+// targets a family without an uplink.
 type scopedAWGBind struct {
 	conn.Bind
 	idx4 int
@@ -75,12 +76,13 @@ func (b *scopedAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	has4, has6 := openedFamilies(fns)
-	if has4 {
-		if b.idx4 <= 0 {
-			_ = b.Bind.Close()
-			return nil, 0, errors.New("no physical IPv4 uplink for AmneziaWG")
-		}
+	has4, has6, known := openedFamilies(fns)
+	if !known {
+		_ = b.Bind.Close()
+		return nil, 0, errors.New("AmneziaWG bind returned unrecognized receive function")
+	}
+	bound := 0
+	if has4 && b.idx4 > 0 {
 		fd, err := peek.PeekLookAtSocketFd4()
 		if err != nil {
 			_ = b.Bind.Close()
@@ -90,25 +92,23 @@ func (b *scopedAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 			_ = b.Bind.Close()
 			return nil, 0, fmt.Errorf("bind AmneziaWG IPv4 socket to ifindex %d: %w", b.idx4, err)
 		}
+		bound++
 	}
-	if has6 {
-		if b.idx6 <= 0 {
-			// Close only if IPv4 is also absent; on IPv4-only hosts Send rejects v6.
-			if !has4 {
-				_ = b.Bind.Close()
-				return nil, 0, errors.New("no physical IPv6 uplink for AmneziaWG")
-			}
-		} else {
-			fd, err := peek.PeekLookAtSocketFd6()
-			if err != nil {
-				_ = b.Bind.Close()
-				return nil, 0, fmt.Errorf("peek AmneziaWG IPv6 fd: %w", err)
-			}
-			if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF, b.idx6); err != nil {
-				_ = b.Bind.Close()
-				return nil, 0, fmt.Errorf("bind AmneziaWG IPv6 socket to ifindex %d: %w", b.idx6, err)
-			}
+	if has6 && b.idx6 > 0 {
+		fd, err := peek.PeekLookAtSocketFd6()
+		if err != nil {
+			_ = b.Bind.Close()
+			return nil, 0, fmt.Errorf("peek AmneziaWG IPv6 fd: %w", err)
 		}
+		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF, b.idx6); err != nil {
+			_ = b.Bind.Close()
+			return nil, 0, fmt.Errorf("bind AmneziaWG IPv6 socket to ifindex %d: %w", b.idx6, err)
+		}
+		bound++
+	}
+	if bound == 0 {
+		_ = b.Bind.Close()
+		return nil, 0, errors.New("no physical uplink socket bound for AmneziaWG")
 	}
 	return fns, actualPort, nil
 }
@@ -124,7 +124,10 @@ func (b *scopedAWGBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 	return b.Bind.Send(bufs, ep)
 }
 
-func openedFamilies(fns []conn.ReceiveFunc) (has4, has6 bool) {
+func openedFamilies(fns []conn.ReceiveFunc) (has4, has6, known bool) {
+	if len(fns) == 0 {
+		return false, false, false
+	}
 	for _, fn := range fns {
 		name := runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name()
 		switch {
@@ -132,7 +135,9 @@ func openedFamilies(fns []conn.ReceiveFunc) (has4, has6 bool) {
 			has4 = true
 		case strings.Contains(name, "IPv6"):
 			has6 = true
+		default:
+			return false, false, false
 		}
 	}
-	return has4, has6
+	return has4, has6, true
 }

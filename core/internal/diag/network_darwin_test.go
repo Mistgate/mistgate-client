@@ -55,6 +55,31 @@ func TestDiagAWGBindSetsBoundIf(t *testing.T) {
 	}
 }
 
+type unknownDiagRecvBind struct {
+	conn.Bind
+	closed bool
+}
+
+func (u *unknownDiagRecvBind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
+	return []conn.ReceiveFunc{func([][]byte, []int, []conn.Endpoint) (int, error) { return 0, nil }}, 51820, nil
+}
+
+func (u *unknownDiagRecvBind) Close() error {
+	u.closed = true
+	return nil
+}
+
+func (u *unknownDiagRecvBind) PeekLookAtSocketFd4() (int, error) { return -1, nil }
+func (u *unknownDiagRecvBind) PeekLookAtSocketFd6() (int, error) { return -1, nil }
+
+func TestDiagAWGBindRejectsUnknownReceiveFunc(t *testing.T) {
+	inner := &unknownDiagRecvBind{Bind: conn.NewDefaultBind()}
+	b := &diagAWGBind{Bind: inner, idx4: 1, idx6: 1}
+	if _, _, err := b.Open(0); err == nil || !inner.closed {
+		t.Fatalf("Open with unknown ReceiveFunc = (%v, closed=%v), want error and closed=true", err, inner.closed)
+	}
+}
+
 func TestNetworkKeyDarwin(t *testing.T) {
 	key1, kind := NetworkKey([]byte("salt-a"))
 	if kind != "" && key1 == "" {
