@@ -1238,8 +1238,8 @@ interface.
 starts" is its own: it puts itself into the user's Run key.
 
 `settings.set {"restore": true}`: when the service starts it connects to the same target if the VPN was on when it
-stopped, that is, the last call to `connect` was not followed by `disconnect` (`last_on`). A service stop, a crash
-or a shutdown does not clear `last_on`. At start the service connects when `autoconnect`, or `restore` with `last_on`,
+stopped, that is, the last call to `connect` was not followed by `disconnect` (`last_on`). A connect that
+the service begins at its start sets it too. A service stop, a crash or a shutdown does not clear `last_on`. After a crash other rules hold ("After a crash of the service", below). At start the service connects when `autoconnect`, or `restore` with `last_on`,
 and there is a `last_server`. This connect, begun by the service itself, is retried while the failure is only that the
 network is not there yet (`offline`, `server_not_found`, `no_server_answers`): the status is `reconnecting` with the
 code, the attempts follow the usual backoff and start at once on a network change, and the network is not held. It goes
@@ -1254,6 +1254,29 @@ ends it and opens the network (`always` keeps it held and reports `blocked` with
 as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected`,
 `unsupported_os` and `no_subscription` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not
 resume (and clears `last_up`): there is nothing to connect to, and holding the network would be for nothing. With the kill switch `off` nothing is held and
-`autoconnect` and `restore` decide as above. `last_up` is the service's own: set when a session becomes `connected`, cleared by `disconnect` and
-when a session ends in `error` (the network is open then), kept through `blocked`, a service stop and a crash. So a
+`autoconnect` and `restore` decide as above. `last_up` is the service's own: set when a session becomes `connected`, cleared by `disconnect`
+(before the tunnel goes down, like `last_on`), when a session ends in `error` (the network is open then) and by a service start that
+brings nothing back or finds `last_server` gone; kept through `blocked`, a service stop and a crash. So a
 restart after a first `connect` that never came up holds nothing.
+
+### After a crash of the service
+
+A service that crashed or was killed brings back what was up (`last_up`), with any kill switch, `off` included, and whatever
+`autoconnect` and `restore` say. It is the resume described above: `reconnecting`, with the usual retries; with the kill
+switch `off` the network stays open meanwhile. The target is `last_server` and `last_sub`. The bypass comes back only if the
+bypass was up: a service that dies on its way from the VPN to the bypass (`mode` was changed) brings nothing back. Nothing
+comes back when
+
+- the person had disconnected, also when the service died while the tunnel was going down; `autoconnect` does not connect
+  then either (it does at an ordinary start);
+- `last_server` is in no subscription any more, as when the panel removed or blocked the device (with `autoconnect` or
+  `restore` the service begins the connect of an ordinary start, which ends at once with `no_subscription`);
+- the service has crashed more than 3 times within 10 minutes: it starts without the VPN, whatever `autoconnect` and
+  `restore` say, and a person can connect. With the kill switch on there is no such limit: the network is held at
+  every start, as it would be open otherwise. A stop of the service starts the count again.
+
+A crash is told from every other end by a mark that the service sets when it starts and takes away as soon as it is told to
+stop: by a person, by an update or removal of the app (the installer stops the service), or by Windows shutting down. A start
+that finds the mark follows a crash. The mark is in a volatile key of the registry (`HKLM\SOFTWARE\MistgateClientRun`),
+which Windows itself drops when it restarts, so a power cut or a crash of Windows is an ordinary start too. A program run
+from a console (development) sets no mark.

@@ -545,8 +545,8 @@ func (m *Manager) sendConnect(ctx context.Context, request connectRequest) (Stat
 
 // Resume is for the first moments of a service that started with the VPN left on (last_on): a crash, an update, a
 // reboot. The network was open while no service ran. The session takes the road of a tunnel that died: the network is
-// held at once and the status is reconnecting, with the usual retries. It does nothing when the kill switch is off
-// (nothing to hold, and a plain connect is the way back), or when a session is already there.
+// held at once, unless the kill switch is off, and the status is reconnecting, with the usual retries. It does nothing when a
+// session is already there.
 func (m *Manager) Resume(ctx context.Context, target engine.Target) (Status, error) {
 	reply := make(chan Status, 1)
 	if err := m.send(ctx, resumeRequest{target: target, reply: reply}); err != nil {
@@ -1134,7 +1134,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 func (m *Manager) resume(state *actorState, target engine.Target) {
 	// idle: nothing yet, or the held network of "always" at start
 	idle := state.status.State == "off" || state.status.State == "blocked" && state.status.Error == "kill_switch"
-	if m.engine == nil || !idle || !holdFor(m.currentSettings(), true) {
+	if m.engine == nil || !idle {
 		return
 	}
 	if target.Server == "" {
@@ -1144,8 +1144,9 @@ func (m *Manager) resume(state *actorState, target engine.Target) {
 		target.Protocol = "auto"
 	}
 	m.setChoice(state, target)
-	target.Hold = true
-	m.engine.Hold()
+	if target.Hold = holdFor(m.currentSettings(), true); target.Hold {
+		m.engine.Hold()
+	}
 	state.userServer = target.Server
 	state.holdReconnect = false
 	resetProbeStreak(state)
