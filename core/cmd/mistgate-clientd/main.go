@@ -465,6 +465,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	manager := newSession(eng, store, settingsStore.Get, routeState)
 	defer manager.Close()
+	manager.Portal = &session.Portal{Ask: diag.AskLogin, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }}
 	// a sync says it leaves outside the tunnel only with the VPN off: connecting, a held network and a tunnel that is up
 	// or coming back all send it through the tunnel or not at all
 	store.Direct = func() bool {

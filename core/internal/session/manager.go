@@ -48,6 +48,8 @@ type Status struct {
 	// OtherVPN: another VPN is on this PC while this session runs (looked for once, when connect begins). Only a warning:
 	// the connect goes on and the other VPN's routes are left alone.
 	OtherVPN *OtherVPN `json:"other_vpn,omitempty"`
+	// Portal: the network wants a sign-in on its page first (portal.go sets it, after every command).
+	Portal *PortalStatus `json:"portal,omitempty"`
 }
 
 // OtherVPN is what the window needs for its banner. State is "default_route" when that VPN owns the route that wins for
@@ -140,6 +142,9 @@ type Manager struct {
 	// memory: the actor waits for it. The attempts call it too, from their own goroutines. Set before Connect; without it
 	// every change of a subscription is worth an attempt.
 	SubState func(target engine.Target) SubState
+	// Portal looks for a network that wants a sign-in first; nil: nobody looks. Set before Connect.
+	Portal     *Portal
+	loginTimes *loginTiming // for the tests; nil is defaultLoginTiming
 }
 
 // RefusalRetry is the least time between two attempts of comeBack with a refused key and nothing new. The service counts
@@ -297,6 +302,7 @@ type actorState struct {
 	// failure sends back to it (see returnNow).
 	liveSince, whitelistSince time.Time
 	returned                  bool
+	login                     login // portal.go
 }
 
 func (s *actorState) noFailures() { s.failures, s.fastest = 0, false }
@@ -660,7 +666,10 @@ func (m *Manager) run() {
 		if state.status.State != "connected" {
 			sessionDone = nil
 		}
+		m.syncLogin(&state)
 		select {
+		case <-state.login.loginTick():
+			m.loginTicked(&state)
 		case raw := <-m.commands:
 			switch request := raw.(type) {
 			case statusRequest:
@@ -669,6 +678,8 @@ func (m *Manager) run() {
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
 				status, err := m.connect(&state, request.target, request.atStart)
+				m.syncLogin(&state)
+				status.Portal = state.status.Portal
 				request.reply <- connectReply{status: status, err: err}
 			case resumeRequest:
 				m.resume(&state, request.target)
@@ -678,7 +689,21 @@ func (m *Manager) run() {
 				clearTimer(&retryTimer, &retryC)
 				m.stop(&state)
 				request.reply <- state.status
+			case loginOpenRequest:
+				err := m.openLogin(&state)
+				if err == nil {
+					clearTimer(&retryTimer, &retryC)
+				}
+				m.syncLogin(&state)
+				request.reply <- connectReply{status: state.status, err: err}
+			case loginCloseRequest:
+				m.closeLogin(&state, request.signedIn)
+				m.syncLogin(&state)
+				request.reply <- connectReply{status: state.status}
+			case loginAnswer:
+				m.loginAnswered(&state, request)
 			case settingsChangedRequest:
+				m.loginSettings(&state)
 				m.settingsChanged(&state)
 			case subscriptionsChangedRequest:
 				m.subscriptionsChanged(&state)
@@ -874,6 +899,7 @@ func (m *Manager) run() {
 						}
 					}
 					m.hub.Publish("status", state.status)
+					m.lookForLogin(&state, code)
 					m.missedChange(&state)
 				} else {
 					state.status.State = "connected"
@@ -1013,6 +1039,12 @@ func (m *Manager) run() {
 }
 
 func (m *Manager) connect(state *actorState, target engine.Target, atStart bool) (Status, error) {
+	if !m.leaveLogin(state) { // the network that was open for a sign-in could not be closed yet: this connect follows when it is
+		if target.Server != "" {
+			state.target, state.userServer = target, target.Server
+		}
+		return state.status, nil
+	}
 	// a boot connect waiting for the network is a first connect still: a person's connect over it starts afresh
 	// Where "always" alone holds the network (kill_switch, no_subscription) there is no session to bring back: a connect
 	// from there is a new one, with the subscription refreshed first, and a person who picks Auto after a named server must
@@ -1425,6 +1457,7 @@ func (m *Manager) startProbe(state *actorState) {
 }
 
 func (m *Manager) networkChanged(state *actorState, _ string, asleep time.Duration, now time.Time) {
+	m.loginMoved(state)
 	active := state.status.State == "connected" || state.status.State == "connecting" || state.status.State == "reconnecting"
 	if !active {
 		return
@@ -1548,6 +1581,7 @@ func (m *Manager) stop(state *actorState) {
 		state.probeCancel()
 		state.probeCancel = nil
 	}
+	state.login.dropLogin()
 	held := m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold()
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
