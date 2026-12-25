@@ -273,16 +273,12 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
 		}
-		// Before the tunnel goes down: a service that dies on the way must find the VPN switched off when it is back.
 		if s.Settings != nil {
-			_, _ = s.Settings.Set(map[string]json.RawMessage{"last_on": json.RawMessage(`false`), "last_up": json.RawMessage(`false`)})
+			s.Settings.SwitchedOff()
 		}
 		status, err := s.Manager.Disconnect(ctx)
 		if err != nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "connection could not be stopped"}
-		}
-		if s.Settings != nil { // the tunnel may have come up in between, which set it again
-			_, _ = s.Settings.Set(map[string]json.RawMessage{"last_up": json.RawMessage(`false`)})
 		}
 		return status, nil, nil
 	case "settings.get":

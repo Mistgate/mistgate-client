@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/session"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
@@ -29,16 +30,18 @@ func TestWhatConnectsAfterACrash(t *testing.T) {
 		want   string
 		forget bool
 	}{
-		{"kill switch off", on, died, "connect", false},
+		{"kill switch off", on, died, "resume", false},
 		{"kill switch while", with(func(s *settings.Settings) { s.KillSwitch = "while" }), died, "resume", false},
 		{"kill switch always", with(func(s *settings.Settings) { s.KillSwitch = "always" }), died, "resume", false},
-		{"brought up by Auto-connect", with(func(s *settings.Settings) { s.LastOn, s.Autoconnect = false, true }), died, "connect", false},
+		{"brought up by Auto-connect", with(func(s *settings.Settings) { s.LastOn, s.Autoconnect = false, true }), died, "resume", false},
 
 		{"switched off", with(func(s *settings.Settings) { s.LastOn, s.LastUp = false, false }), died, "", false},
 		{"switched off, Auto-connect", with(func(s *settings.Settings) { s.LastOn, s.LastUp, s.Autoconnect = false, false, true }), died, "", false},
 		{"never came up", with(func(s *settings.Settings) { s.LastUp = false }), died, "", false},
 		{"never came up, restore", with(func(s *settings.Settings) { s.LastUp, s.Restore = false, true }), died, "connect", false},
 		{"the device was removed: no servers", with(func(s *settings.Settings) { s.LastSub = "gone" }), died, "", true},
+
+		{"the device was removed, Auto-connect", with(func(s *settings.Settings) { s.LastSub, s.Autoconnect = "gone", true }), died, "connect", true},
 
 		{"stopped or restarted, kill switch off", on, stopped, "", true},
 		{"stopped or restarted, restore", with(func(s *settings.Settings) { s.Restore = true }), stopped, "connect", false},
@@ -49,11 +52,12 @@ func TestWhatConnectsAfterACrash(t *testing.T) {
 		{"again and again, restore", with(func(s *settings.Settings) { s.Restore = true }), crash{crashed: true, often: true}, "", true},
 		{"again and again, but the network is held", with(func(s *settings.Settings) { s.KillSwitch = "while" }), crash{crashed: true, often: true}, "resume", false},
 
-		{"the bypass was on", with(func(s *settings.Settings) { s.Mode = "bypass" }), crash{crashed: true, bypass: true}, "connect", false},
-		{"the bypass was on, the server is gone", with(func(s *settings.Settings) { s.Mode, s.LastSub = "bypass", "gone" }), crash{crashed: true, bypass: true}, "connect", false},
-		{"the bypass was on, no server ever", settings.Settings{Mode: "bypass", LastUp: true}, crash{crashed: true, bypass: true}, "connect", false},
-		{"the bypass was chosen, the VPN was on", with(func(s *settings.Settings) { s.Mode = "bypass" }), died, "", true},
-		{"the VPN was chosen, the bypass was on", on, crash{crashed: true, bypass: true}, "", true},
+		{"the bypass was on", with(func(s *settings.Settings) { s.Mode = "bypass" }), crash{crashed: true, bypass: true}, "resume", false},
+		{"the bypass was on, the server is gone", with(func(s *settings.Settings) { s.Mode, s.LastSub = "bypass", "gone" }), crash{crashed: true, bypass: true}, "resume", false},
+		{"the bypass was on, no server ever", settings.Settings{Mode: "bypass", LastUp: true}, crash{crashed: true, bypass: true}, "resume", false},
+		{"on the way from the VPN to the bypass", with(func(s *settings.Settings) { s.Mode = "bypass" }), died, "", true},
+		{"on the way from the bypass to the VPN", on, crash{crashed: true, bypass: true}, "resume", false},
+		{"on the way from the bypass to the VPN, kill switch while", with(func(s *settings.Settings) { s.KillSwitch = "while" }), crash{crashed: true, bypass: true}, "resume", false},
 	} {
 		if got, forget := whatConnectsAtStart(c.s, c.last, list); got != c.want || forget != c.forget {
 			t.Errorf("%s: %q, forget %v; want %q, %v", c.name, got, forget, c.want, c.forget)
@@ -140,15 +144,104 @@ func TestALateConnectedDoesNotUndoADisconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, is := range []session.Status{{State: "off"}, {State: "blocked", Error: "kill_switch"}} {
+	connected := func() bool {
 		events := make(chan session.Event, 1)
 		events <- session.Event{Name: "status", Data: session.Status{State: "connected", Route: "bypass"}}
 		close(events)
 		var bypass bool
-		keepLastUp(events, store, func() (session.Status, error) { return is, nil }, func(b bool) { bypass = b })
-		if store.Get().LastUp || !bypass {
-			t.Errorf("%s: last_up %v, bypass %v", is.State, store.Get().LastUp, bypass)
+		keepLastUp(events, store, func(b bool) { bypass = b })
+		if !bypass {
+			t.Error("what came up is not noted")
 		}
-		_, _ = store.Set(map[string]json.RawMessage{"last_up": json.RawMessage("false")})
+		return store.Get().LastUp
+	}
+	if !connected() { // by Auto-connect: nobody called connect
+		t.Fatal("last_up is not set")
+	}
+	store.SwitchedOff()
+	if connected() {
+		t.Fatal("a late event switched the VPN on again")
+	}
+	if _, err := store.Set(map[string]json.RawMessage{"last_on": json.RawMessage("true")}); err != nil || !connected() {
+		t.Fatal("last_up is not set after a new connect")
+	}
+}
+
+type begun struct{ how, server string }
+
+func (b *begun) Resume(_ context.Context, target engine.Target) (session.Status, error) {
+	b.how, b.server = "resume", target.Server
+	return session.Status{}, nil
+}
+
+func (b *begun) ConnectAtStart(_ context.Context, target engine.Target) (session.Status, error) {
+	b.how, b.server = "connect", target.Server
+	return session.Status{}, nil
+}
+
+// The service dies again before what it began at its start is up.
+func TestACrashDuringTheConnectAtStart(t *testing.T) {
+	list := func() ([]profile.Profile, error) {
+		return []profile.Profile{{ID: "a", Sub: "s", Protocol: "awg"}}, nil
+	}
+	for name, patch := range map[string]string{
+		"Auto-connect after a disconnect of yesterday": `{"last_server":"a","last_sub":"s","autoconnect":true,"kill_switch":"off"}`,
+		"the bypass was on when Windows restarted":     `{"last_server":"a","last_sub":"s","restore":true,"last_on":true,"last_up":true,"mode":"bypass"}`,
+	} {
+		store, err := settings.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var values map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(patch), &values); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Set(values); err != nil {
+			t.Fatal(err)
+		}
+		var mark runMark
+		for i := range 2 {
+			run, last := beginRun(mark, time.Hour, func(m runMark) { mark = m })
+			manager := &begun{}
+			begin, forget := whatConnectsAtStart(store.Get(), last, list)
+			beginAtStart(context.Background(), manager, begin, forget, store, run)
+			if last.crashed != (i == 1) || manager.how == "" || manager.server != "a" {
+				t.Errorf("%s, start %d: %+v", name, i+1, manager)
+			}
+		}
+		store.SwitchedOff()
+		_, last := beginRun(mark, time.Hour, func(runMark) {})
+		if begin, _ := whatConnectsAtStart(store.Get(), last, list); begin != "" {
+			t.Errorf("%s: %q after a disconnect", name, begin)
+		}
+	}
+}
+
+// Nothing to come back to: one attempt that ends at once, and nothing goes round.
+func TestACrashWithTheDeviceRemovedTriesOnce(t *testing.T) {
+	store, err := settings.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Set(map[string]json.RawMessage{"last_server": json.RawMessage(`"a"`), "last_on": json.RawMessage("true"), "last_up": json.RawMessage("true"),
+		"autoconnect": json.RawMessage("true"), "kill_switch": json.RawMessage(`"off"`)}); err != nil {
+		t.Fatal(err)
+	}
+	fake := engine.NewFake(engine.FakeConfig{FailStartCode: "no_subscription"})
+	manager := session.NewManager(fake, store.Get)
+	defer manager.Close()
+	run, last := beginRun(runMark{Alive: true}, time.Hour, func(runMark) {})
+	begin, forget := whatConnectsAtStart(store.Get(), last, func() ([]profile.Profile, error) { return nil, nil })
+	beginAtStart(context.Background(), manager, begin, forget, store, run)
+	var status session.Status
+	for range 200 {
+		if status, err = manager.Status(context.Background()); err != nil || status.State == "error" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(1200 * time.Millisecond) // the first pause between two attempts is a second
+	if status.Error != "no_subscription" || fake.StartCount() > 1 || store.Get().LastUp {
+		t.Fatalf("%+v after %d attempts, last_up %v", status, fake.StartCount(), store.Get().LastUp)
 	}
 }
