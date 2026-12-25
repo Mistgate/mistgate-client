@@ -616,6 +616,16 @@ site matches `rules.vpn` **or** its program is in `rules.vpn.apps`; everything e
 `direct.apps` and `selected` only `vpn.apps` (the other list is kept and used when the mode changes). Rules apply to
 new connections at once; connections already open keep their path.
 
+A rule outlives an update that moves the program to a new folder: the version is left out of the comparison in the folder
+`app-<version>` that holds the exe (`...\discord\app-1.0.9200\discord.exe`) and in the package folder of a Store app
+(`c:\program files\windowsapps\<name>_<version>_<architecture>_<resource>_<publisher>`). All the rest of the path must be the same.
+So a rule for `c:\tools\app-1.0\client.exe` holds for `c:\tools\app-2.0\client.exe` too, even if these are two programs: by
+the path they cannot be told from an update, and asking for the updater's files next to them would break the rule during one.
+The stored path stays as it was given; of two versions of one program in a selection the first is kept,
+and `vpn` takes the path that `direct` has. In a `routes.json` from an older version the two lists may name different versions;
+the program is then dropped from `direct`, whose path may be the stale one, so that it does not leave the VPN by itself.
+It stays where `direct` names every version that `vpn` does: those went direct before too, by the person's choice.
+
 A path is checked when it comes in (`routes.set`, and `routes.json` on load): an absolute Windows path on a drive letter
 (`C:\dir\app.exe`, `/` is taken for `\`), ending in `.exe`, at most 512 bytes, no control characters, none of
 `<>"|?*`, no `:` after the drive, no empty, `.` or `..` parts and no part that ends in a space (a directory also not
@@ -650,7 +660,8 @@ forwarder. A program's own DNS questions (port 53) are decided like anyone's.
 `apps.list` gives the window the programs to choose from, at most 300: those running in any user's session, not only the caller's (not the
 services of session 0, not the Windows directory, not the client's own folder) and, even when they are not running,
 the ones already named in `rules.direct.apps` and `rules.vpn.apps` (`running: false`). Each `path` is lower case in the
-form the rules store; `name` is the file description of the exe, or the file name without the extension. Running
+form the rules store; when an update has moved a chosen program, `path` stays the one in the rules and `file` is the exe that is
+there now. Several versions that run at once are one row. `name` is the file description of the exe, or the file name without the extension. Running
 programs come first, then by name; past 300 the unchosen ones are dropped first. A scan is reused for 2 seconds. The
 answer is not logged. Programs that are installed but not running are not listed: the window adds one by its path in
 `routes.set`.

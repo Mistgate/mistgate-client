@@ -5,12 +5,14 @@ package engine
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"golang.org/x/sys/windows"
 )
 
@@ -32,7 +34,63 @@ var scanned struct {
 // ponytail: installed but not running programs (Start menu shortcuts) are not listed; the user starts the program or adds
 // its exe by hand. Upgrade = read the Start menu folders and the App Paths registry key.
 func ListApps(named []string) []AppInfo {
-	return mergeApps(runningApps(), named, appName)
+	rows := mergeApps(runningApps(), named, appName)
+	for i := range rows {
+		if rows[i].Running {
+			continue
+		}
+		if file := updatedAppFile(rows[i].Path); file != "" {
+			rows[i].File = file
+			rows[i].Name = appName(file)
+		}
+	}
+	return rows
+}
+
+// updatedAppFile is the exe of the version that is there now, the newest one, for a program whose stored exe is gone.
+func updatedAppFile(path string) string {
+	if _, err := os.Stat(path); err == nil || !os.IsNotExist(err) {
+		return ""
+	}
+	key := geo.AppKey(path)
+	if key == path {
+		return ""
+	}
+	parts, keys := strings.Split(path, `\`), strings.Split(key, `\`)
+	i := 0
+	for i < len(parts) && parts[i] == keys[i] {
+		i++
+	}
+	if i == len(parts) {
+		return ""
+	}
+	parent := strings.Join(parts[:i], `\`)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return ""
+	}
+	var newest time.Time
+	result := ""
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		candidate := filepath.Join(append([]string{parent, entry.Name()}, parts[i+1:]...)...)
+		candidate = strings.ToLower(candidate)
+		if geo.AppKey(candidate) != key {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || result != "" && !info.ModTime().After(newest) {
+			continue
+		}
+		file, err := os.Stat(candidate)
+		if err != nil || file.IsDir() {
+			continue
+		}
+		result, newest = candidate, info.ModTime()
+	}
+	return result
 }
 
 func runningApps() []AppInfo {
