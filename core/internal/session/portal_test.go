@@ -183,6 +183,7 @@ func TestNothingElseOpensTheNetwork(t *testing.T) {
 	stops := r.fake.StopCount()
 	for _, key := range []string{"cafe", "beef", "cafe"} {
 		r.set(diag.LoginAsked, key)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Step == "" }) // between two attempts: a change begins the next
 		starts := r.fake.StartCount()
 		r.NetworkChanged("network", 0)
 		waitForStarts(t, r.fake.Fake, starts+1)
