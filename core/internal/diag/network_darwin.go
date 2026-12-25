@@ -16,8 +16,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,7 +33,6 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	ttclient "github.com/mistgate/mistgate-client/core/internal/trusttunnel"
 	"github.com/mistgate/mistgate-client/core/internal/xray"
-	"golang.org/x/sys/unix"
 )
 
 type interfaceInfo struct {
@@ -616,88 +613,15 @@ func tlsProbe(ctx context.Context, host string, physical interfaceInfo, config C
 	return tlsConn.HandshakeContext(ctx) == nil
 }
 
-type diagAWGBind struct {
-	conn.Bind
-	idx4 int
-	idx6 int
-}
-
 func newDiagAWGBind(uplink netcfg.Uplink, target netip.Addr) (conn.Bind, error) {
-	idx4, idx6 := uplink.Index4(), uplink.Index6()
 	if target.Unmap().Is6() {
-		if idx6 <= 0 {
-			return nil, errors.New("no physical IPv6 uplink for AmneziaWG")
+		if idx6 := uplink.Index6(); idx6 > 0 {
+			return netcfg.NewScopedAWGBind(0, idx6), nil
 		}
-		return &diagAWGBind{Bind: conn.NewDefaultBind(), idx6: idx6}, nil
+		return nil, errors.New("no physical IPv6 uplink for AmneziaWG")
 	}
-	if idx4 <= 0 {
-		return nil, errors.New("no physical IPv4 uplink for AmneziaWG")
+	if idx4 := uplink.Index4(); idx4 > 0 {
+		return netcfg.NewScopedAWGBind(idx4, 0), nil
 	}
-	return &diagAWGBind{Bind: conn.NewDefaultBind(), idx4: idx4}, nil
-}
-
-func (b *diagAWGBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
-	peek, ok := b.Bind.(conn.PeekLookAtSocketFd)
-	if !ok {
-		return nil, 0, errors.New("AmneziaWG bind does not support PeekLookAtSocketFd")
-	}
-	fns, actualPort, err := b.Bind.Open(port)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(fns) == 0 {
-		_ = b.Bind.Close()
-		return nil, 0, errors.New("AmneziaWG bind returned no receive functions")
-	}
-	var has4, has6 bool
-	for _, fn := range fns {
-		name := runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name()
-		switch {
-		case strings.Contains(name, "IPv4"):
-			has4 = true
-		case strings.Contains(name, "IPv6"):
-			has6 = true
-		default:
-			_ = b.Bind.Close()
-			return nil, 0, errors.New("AmneziaWG bind returned unrecognized receive function")
-		}
-	}
-	bound := 0
-	if has4 && b.idx4 > 0 {
-		fd, err := peek.PeekLookAtSocketFd4()
-		if err != nil {
-			_ = b.Bind.Close()
-			return nil, 0, err
-		}
-		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_BOUND_IF, b.idx4); err != nil {
-			_ = b.Bind.Close()
-			return nil, 0, err
-		}
-		bound++
-	}
-	if has6 && b.idx6 > 0 {
-		fd, err := peek.PeekLookAtSocketFd6()
-		if err != nil {
-			_ = b.Bind.Close()
-			return nil, 0, err
-		}
-		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF, b.idx6); err != nil {
-			_ = b.Bind.Close()
-			return nil, 0, err
-		}
-		bound++
-	}
-	if bound == 0 {
-		_ = b.Bind.Close()
-		return nil, 0, errors.New("no physical uplink socket bound for AmneziaWG")
-	}
-	return fns, actualPort, nil
-}
-
-func (b *diagAWGBind) Send(bufs [][]byte, ep conn.Endpoint) error {
-	ip := ep.DstIP().Unmap()
-	if (ip.Is4() && b.idx4 <= 0) || (ip.Is6() && b.idx6 <= 0) {
-		return errors.New("AmneziaWG send target family has no physical uplink")
-	}
-	return b.Bind.Send(bufs, ep)
+	return nil, errors.New("no physical IPv4 uplink for AmneziaWG")
 }
