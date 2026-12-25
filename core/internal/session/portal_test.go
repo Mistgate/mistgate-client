@@ -238,6 +238,14 @@ func TestTheNetworkIsClosedAgain(t *testing.T) {
 			r.open()
 			starts := r.fake.StartCount()
 			test.do(r)
+			defer func() { // the attempt that follows fails, and PRIVACY.md allows no look so soon
+				waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "reconnecting" && s.Error == "no_server_answers" })
+				asked := r.asked.Load()
+				time.Sleep(10 * time.Millisecond)
+				if r.asked.Load() != asked {
+					t.Error("looked again at once")
+				}
+			}()
 			status := r.until("reconnecting", "closed")
 			if !r.fake.closed.Load() {
 				t.Error("open")

@@ -175,6 +175,9 @@ func (m *Manager) loginAnswered(state *actorState, a loginAnswer) {
 	}
 	if !a.same { // it was asked of a network that is gone
 		l.next = l.looked.Add(m.loginTime().again)
+		if l.phase == loginPassed { // the one look after a sign-in is spent
+			l.phase, l.key = "", ""
+		}
 		return
 	}
 	switch a.answer {
@@ -289,6 +292,8 @@ func (m *Manager) closeLogin(state *actorState, connect bool) {
 		slog.Info("the network is closed again, connecting")
 	} else {
 		slog.Info("the network is closed again, no sign-in")
+		l.looked = time.Now()
+		l.next = l.looked.Add(m.loginTime().again) // the looks of the open network were the last for a while
 		if l.state == "blocked" {
 			state.status.State, state.status.Error = l.state, l.code
 			return
