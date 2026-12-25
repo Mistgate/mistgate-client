@@ -41,12 +41,16 @@ class Component extends DCLogic {
     const nodeT = node[1] + node[2];
     const step = s0.step || 0;
     const STEPS = ['正在检查订阅', '正在尝试 Hysteria2 连接 %s'.replace('%s', node[1]), 'UDP 被封锁 — 正在尝试 VLESS · TCP', '正在启动隧道'];
+    // причина неудачи словами главного окна; ks и error — причина не названа
+    const WHY = { error: '没有服务器响应', key: '服务器未接受密钥', addr: '找不到服务器地址', nodata: '通过 VPN 无法打开任何内容', start: 'VPN 未能在这台电脑上启动', cert: '无法验证服务器', ipv6: '此服务器需要 IPv6', kskey: '网络已阻断：服务器未接受密钥', offline: '无网络', svc: '服务无响应' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: '已连接', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: '已连接', menuS: nodeT + ' · 0:42', menuAct: '断开', tip: 'Mistgate · 已连接到 %s'.replace('%s', node[1]), orb: '断开' },
       off: { k: '未连接', t: 'VPN 已关闭', tC: '', s: '点击按钮连接', menuT: 'VPN 已关闭', menuS: '上次服务器：' + node[1], menuAct: '连接', tip: 'Mistgate · VPN 已关闭', orb: '连接' },
       ing: { k: sw ? '正在切换服务器' : '正在连接', t: sw ? '正在切换…' : '正在连接…', tC: '', s: '连接到 %s'.replace('%s', nodeT), menuT: '正在连接…', menuS: nodeT, menuAct: '取消', tip: 'Mistgate · 正在连接…', orb: '取消' },
-      error: { k: '无法连接', t: '没有服务器响应', tC: '', s: '已在 8 台服务器上尝试 12 种方式', menuT: '没有服务器响应', menuS: '仍在后台重试', menuAct: '重试', tip: 'Mistgate · 没有服务器响应', orb: '重试' },
+      error: { k: '无法连接', t: WHY[why], tC: '', s: '已在 8 台服务器上尝试 12 种方式', menuT: WHY[why], menuS: '网络可能不允许 VPN 通过', menuAct: '重试', tip: 'Mistgate · ' + WHY[why], orb: '重试' },
       ks: { k: 'Kill Switch', t: '网络已阻断', tC: '', s: '这台电脑没有任何数据外发', menuT: '网络已阻断', menuS: 'Kill Switch 已开启', menuAct: '连接', tip: 'Mistgate · VPN 开启前网络已阻断', orb: '连接' } };
+    if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
+    if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: '打开 Mistgate 进行修复', menuT: WHY.svc, menuS: '打开 Mistgate 进行修复', menuAct: '打开 Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: '打开 Mistgate' });
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = '白名单专用 · 经由 DNS，较慢'; }

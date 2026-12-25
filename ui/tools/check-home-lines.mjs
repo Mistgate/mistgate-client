@@ -15,7 +15,7 @@ for (const [lang, auto] of Object.entries(AUTO)) {
   assert.notEqual(card('s1'), auto, `${lang}: a server is chosen, the card says Auto`);
 
   const html = read('html'), from = html.indexOf('<sc-if value="{{isNoSrv}}"');
-  const words = html.slice(from, html.indexOf('<sc-if value="{{csAct}}"', from)).replace(/<[^>]*>/g, '');
+  const words = html.slice(from, html.indexOf('<sc-if value="{{showBar}}"', from)).replace(/<[^>]*>/g, '');
   assert.ok(from > 0 && words.includes('{{updT}}') && !/\d/.test(words), `${lang}: "No servers yet" has a time of its own: ${words.trim()}`);
 }
 // without the time from the service the line is the drawing's sample

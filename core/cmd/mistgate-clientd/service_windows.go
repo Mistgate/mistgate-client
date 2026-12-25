@@ -190,7 +190,7 @@ func install(args []string) error {
 			_ = service.Close()
 			return configErr
 		}
-		if err := service.UpdateConfig(withServiceDependencies(configured)); err != nil {
+		if err := service.UpdateConfig(startable(configured)); err != nil {
 			_ = service.Close()
 			return err
 		}
@@ -225,6 +225,15 @@ func serviceConfiguration() mgr.Config {
 func withServiceDependencies(config mgr.Config) mgr.Config {
 	config.Dependencies = []string{"BFE", "Tcpip"}
 	return config
+}
+
+// startable is the configuration of a service that is there already, so that it can be started: whoever runs "install"
+// (the installer, or the window's "Fix it") wants it to run, also where something has disabled it.
+func startable(config mgr.Config) mgr.Config {
+	if config.StartType == mgr.StartDisabled {
+		config.StartType = mgr.StartAutomatic
+	}
+	return withServiceDependencies(config)
 }
 
 func uninstall() error {

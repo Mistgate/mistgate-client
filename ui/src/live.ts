@@ -5,10 +5,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
+import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
+import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
@@ -57,9 +59,9 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
 // The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
-// failure that Home sends to Diagnostics with (no internet and no subscription are not that).
+// failure that Home sends to "Check network" with (no internet, no subscription, a refused key are not that).
 export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string } | null) =>
-  askOf(u) || (s?.state === 'error' && !['offline', 'no_subscription'].includes(s.error ?? '')) ? '' : 'hide';
+  askOf(u) || (s?.state === 'error' && !['offline', 'no_subscription'].includes(s.error ?? '') && ['error', 'addr', 'nodata'].includes(whyOf(s.error))) ? '' : 'hide';
 // the message about it (its markup is in screens/index.ts): support's own words when there are some
 export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
 
@@ -287,16 +289,17 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     componentDidMount() {
       super.componentDidMount();
       this.off = [
-        listen<Status>('mg://status', (e) => this.apply(e.payload)),
+        listen<Status>('mg://status', (e) => { serviceUp(); this.apply(e.payload); }),
         // a window hidden to the tray draws nothing: the numbers are there when it is shown again
         listen<Traffic>('mg://traffic', (e) => { this.traffic = e.payload; if (!document.hidden) this.forceUpdate(); }),
         listen<{ subs: Sub[] }>('mg://subs', (e) => this.applySubs(e.payload.subs)),
-        listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? this.sync() : this.setState({ cs: 'svc', wave: false }))),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { serviceUp(); this.sync(); } else this.setState({ cs: 'svc', wave: false }); }),
         listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = seen.route = e.payload; this.paint(); }),
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
         listen('mg://add', () => this.takeLink()),
         listen<{ whitelist_auto?: boolean }>('mg://settings', (e) => this.setState({ wlAuto: !!e.payload.whitelist_auto })),
       ];
+      onFixStep(() => this.forceUpdate());
       rpc<{ whitelist_auto?: boolean }>('settings.get').then((r) => this.setState({ wlAuto: !!r.whitelist_auto }), () => {});
       this.takeLink();
       document.addEventListener('paste', this.onPaste, true);
@@ -315,8 +318,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (seen.subs?.some((u) => u.id === liveSub && (sel === 'auto' || !u.servers.length || u.servers.some((x) => x.id === sel)))) this.applySubs(seen.subs);
       if (seen.status) this.apply(seen.status);
     }
+    gone = false; // another screen is open: this Home hears nothing any more, and an answer it still gets must do nothing
     componentWillUnmount() {
       super.componentWillUnmount();
+      this.gone = true;
+      onFixStep(() => {});
       document.removeEventListener('paste', this.onPaste, true);
       document.removeEventListener('click', this.onWhere, true);
       document.removeEventListener('keydown', this.onKeyDown, true);
@@ -427,9 +433,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
     }
     ask(method: string, params?: object) {
-      (method === 'connect' ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params)).then((s) => this.apply(s), (err) => {
+      (method === 'connect' ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params)).then((s) => { serviceUp(); this.apply(s); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (err?.code === 'service_down' || err?.code === 'timeout') this.setState({ cs: 'svc', wave: false });
+        if (downOf(err)) this.setState({ cs: 'svc', wave: false });
         else if (method !== 'status') this.ask('status'); // a refused call sends no event: show what is true
       });
     }
@@ -448,7 +454,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         if (next.wave) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }
       } else if (s.state === 'connecting') Object.assign(next, { phase: 'ing', cstep: STEP[s.step] ?? 0, ...(s.resync === 'changed' ? { cs: 'rfnew' } : {}) }); // the attempt the new settings started
       else if (s.state === 'reconnecting') Object.assign(next, { phase: 'ing', cs: s.error === 'offline' ? 'offline' : RESYNC[s.resync ?? ''] ?? 'rec' });
-      else if (s.state === 'blocked') Object.assign(next, { phase: 'off', cs: 'ks' });
+      else if (s.state === 'blocked') Object.assign(next, { phase: 'off', cs: holdOf(s.error) });
       else if (s.state === 'error' && s.error === 'no_subscription') next.phase = 'off';
       else if (s.state === 'error') Object.assign(next, { phase: 'off', cs: s.error === 'offline' ? 'offline' : this.failed(s) });
       else next.phase = 'off';
@@ -457,7 +463,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
 
     // How a session that ended in an error is shown. "New settings: connecting again" is said while that one new
     // attempt runs (connecting); here it has ended too.
-    failed(s: Status): string { return s.resync === 'running' ? 'rf' : s.resync === 'same' ? 'rfsame' : 'error'; }
+    failed(s: Status): string { const why = whyOf(s.error); return s.resync === 'running' ? 'rf' : s.resync === 'same' && why === 'error' ? 'rfsame' : why; }
 
     // ---- subscriptions
     sub(): Sub | null {
@@ -485,6 +491,16 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         pingedAtStart = true;
         this.pingNodes(sub.servers);
       }
+    }
+    // Whether the panel gave it. A refusal is said on the subscription's card.
+    async refresh(): Promise<boolean> {
+      const sub = this.sub();
+      if (!sub || this.st().ref) return false;
+      this.setState({ ref: true });
+      // the button turns for a moment even when the panel answers at once
+      const [ok] = await Promise.all([rpc<Sub>('subs.refresh', { id: sub.id }).then((u) => !u.error, () => false), new Promise((done) => setTimeout(done, 800))]);
+      this.setState({ ref: false });
+      return ok;
     }
     connect() {
       const sel = this.st().sel;
@@ -630,7 +646,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     switchTo(id: string) { this.choose(id); }
     setPhase(p: string) { if (p === 'off') this.ask('disconnect'); else this.connect(); }
     toggle() {
-      if (this.blk || this.cs === 'svc') return;
+      if (this.blk || this.cs?.startsWith('svc')) return;
       // off, failed, or held closed after a retry that cannot succeed: the button connects; otherwise it stops
       const idle = !this.live || ['off', 'error', 'blocked'].includes(this.live.state);
       if (!idle) return this.ask('disconnect');
@@ -651,7 +667,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
       // before the first status the design's own default is "connected"
-      this.state = { ...real, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : {}) };
+      this.state = { ...real, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
       const q = askOf(this.sub());
@@ -679,18 +695,36 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const back = renewedNow(s?.renewed_unix) && s!.renewed_unix! >= (s?.switched?.unix ?? 0); // the newer of the two; good news leads nowhere: no arrow
       const note = back ? words().renewed[0] : s?.switched ? switchNote(s.switched) : '';
       v.det = on && note && !wlSel ? { on: true, c: back ? 'said' : '', t: note, a: '' } : { on: false };
-      if (this.cs === 'error') v.csS = ''; // the design's line counts tried servers; the service does not report that yet
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (!s) v.offOk = false; // nothing is known yet: neither "connected" nor "off" is said
       v.rdDiag = diagDot(this.sub(), s);
-      // "Fix it" when the service does not answer: ask again (the design's sample only hides the notice)
-      v.csFix = () => { this.setState({ fix: true }); this.sync(); setTimeout(() => this.setState({ fix: false }), 1400); };
       const sample: string = v.cur.title;
       if (this.subsList || this.st().si === 5) this.subsVals(v, on ? s : null); else this.noVals(v);
       // "Connecting to …": the server of this attempt; while Auto has not chosen one, no name
       if (!wlSel && this.st().cstep === 2) v.stepTxt = this.goal() ? v.stepTxt.replace(sample, v.cur.title) : v.connT;
       if (wlSel) v.msTxt.cur = v.cur.ms = '—'; // the channel has no latency number
+      if (v.fl.on) this.failVals(v);
       return v;
+    }
+    // The card of a failure is the design's; its buttons act on the service, and its path names the server that failed.
+    failVals(v: any) {
+      const again = () => this.toggle(), show = v.csB.go, asked = this.sub()?.id;
+      // whatever Windows said, the service may answer by now
+      const fix = () => void fixService().then(() => { if (!this.gone) this.sync(); });
+      const go: Record<string, () => void> = {
+        again, connect: again, unblock: v.csUnblock, fix, retry: fix,
+        // the list lights up; for the keyboard the focus goes there too
+        other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },
+        // the new key is tried at once, unless the person or the service has moved on meanwhile
+        refresh: () => void this.refresh().then((ok) => { if (ok && !this.gone && this.sub()?.id === asked && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
+      };
+      v.csB = { ...v.csB, go: go[v.csB.a] ?? v.csB.go, go2: go[v.csB.a2] ?? v.csB.go2 };
+      const s: Status | null = this.live, servers = this.sub()?.servers ?? [];
+      const id = s && s.server !== 'auto' ? s.server : '';
+      const nodes = nodesOf(servers), hit = ['error', 'blocked'].includes(s?.state ?? '') && nodes.find((n) => n.entries.some((e) => e.s.id === id));
+      // Auto names nobody: the server a press would connect to, as in the bar. No list: no name (the design's is a sample)
+      const { country = '', flag = '' } = v.cur.isWl ? v.cur : hit ? { country: hit.name, flag: hit.flag } : nodes.length ? v.cur : {};
+      v.fl = { ...v.fl, ...(v.fl.named ? { svT: country } : {}), flag, sv: flag ? v.fl.sv : v.fl.sv + ' many', bar: v.fl.bar && !!country };
     }
 
     // the channel a press on the card connects to: the one in use, the one chosen, the one chosen last time, the first
@@ -737,7 +771,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       Object.assign(v, {
         subs: [], subsOpen: false, toggleSubs: none, rows: [], rowsBad: [], badLbl: 'hide', srvN: '', tgN: '', noTg: false, hasTg: false,
         cur: {}, profs: [], showBar: false, tip: { pl: [] }, tipC: '', updT: '', refreshSub: none, pingAll: none,
-        svCls: this.cs === 'svc' ? 'dim' : '', // no list to come while the service is not there
+        svCls: this.cs?.startsWith('svc') ? 'dim' : '', // no list to come while the service is not there
       });
     }
 
@@ -801,12 +835,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       v.addFile = () => this.addFromFile();
       v.updT = sub?.updated_unix ? w.synced(w.time(sub.updated_unix)) : ''; // under "No servers yet": when the list was last taken
       v.refCls = this.st().ref ? 'busy' : '';
-      v.refreshSub = () => {
-        if (!sub || this.st().ref) return;
-        this.setState({ ref: true });
-        // the button turns for a moment even when the panel answers at once
-        void Promise.all([rpc('subs.refresh', { id: sub.id }).catch(() => {}), new Promise((done) => setTimeout(done, 800))]).then(() => this.setState({ ref: false }));
-      };
+      v.refreshSub = () => void this.refresh();
       // Telegram proxies come from a Mistgate panel only; their rows are plain markup, filled in paintTg
       const tgN = sub?.telegram?.length ?? 0;
       Object.assign(v, { tgN, noTg: tgN === 0, hasTg: tgN > 0, tgOpen: () => {} });

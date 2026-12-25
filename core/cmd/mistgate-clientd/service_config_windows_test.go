@@ -30,3 +30,14 @@ func TestUpdatingServiceDependenciesPreservesExistingConfig(t *testing.T) {
 		t.Fatalf("updated dependencies = %#v, want %#v", configured.Dependencies, want)
 	}
 }
+
+// "Fix it" in the window runs "install" over the service that is there.
+func TestInstallMakesADisabledServiceStartable(t *testing.T) {
+	for given, want := range map[uint32]uint32{
+		mgr.StartDisabled: mgr.StartAutomatic, mgr.StartManual: mgr.StartManual, mgr.StartAutomatic: mgr.StartAutomatic,
+	} {
+		if got := startable(mgr.Config{StartType: given}); got.StartType != want || len(got.Dependencies) == 0 {
+			t.Errorf("start type %d became %d, want %d; dependencies %v", given, got.StartType, want, got.Dependencies)
+		}
+	}
+}

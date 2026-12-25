@@ -71,12 +71,16 @@ class Component extends DCLogic {
     const nodeT = node[1] + node[2];
     const step = s0.step || 0;
     const STEPS = ['در حال بررسی اشتراک', 'امتحان Hysteria2 به %s'.replace('%s', node[1]), '‏UDP مسدود است — VLESS · TCP را امتحان می‌کنیم', 'در حال راه‌اندازی تونل'];
+    // причина неудачи словами главного окна; ks и error — причина не названа
+    const WHY = { error: 'هیچ سروری پاسخ نمی‌دهد', key: 'سرور کلید را نپذیرفت', addr: 'نشانی سرور پیدا نشد', nodata: 'از طریق VPN چیزی باز نمی‌شود', start: '‏VPN روی این رایانه اجرا نشد', cert: 'سرور تأیید نشد', ipv6: 'این سرور به IPv6 نیاز دارد', kskey: 'اینترنت مسدود است: سرور کلید را نپذیرفت', offline: 'اینترنت نیست', svc: 'سرویس پاسخ نمی‌دهد' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'متصل', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'متصل', menuS: nodeT + ' · 0:42', menuAct: 'قطع اتصال', tip: '‏Mistgate · متصل به %s'.replace('%s', node[1]), orb: 'قطع اتصال' },
       off: { k: 'متصل نیست', t: '‏VPN خاموش است', tC: '', s: 'برای اتصال دکمه را بزنید', menuT: '‏VPN خاموش است', menuS: 'آخرین سرور: ' + node[1], menuAct: 'اتصال', tip: '‏Mistgate · VPN خاموش است', orb: 'اتصال' },
       ing: { k: sw ? 'تغییر سرور' : 'در حال اتصال', t: sw ? 'در حال تغییر…' : 'در حال اتصال…', tC: '', s: 'به %s'.replace('%s', nodeT), menuT: 'در حال اتصال…', menuS: nodeT, menuAct: 'لغو', tip: '‏Mistgate · در حال اتصال…', orb: 'لغو' },
-      error: { k: 'اتصال ممکن نیست', t: 'هیچ سروری پاسخ نمی‌دهد', tC: '', s: '12 راه روی 8 سرور امتحان شد', menuT: 'هیچ سروری پاسخ نمی‌دهد', menuS: 'همچنان در پس‌زمینه تلاش می‌شود', menuAct: 'تلاش دوباره', tip: '‏Mistgate · هیچ سروری پاسخ نمی‌دهد', orb: 'تلاش دوباره' },
+      error: { k: 'اتصال ممکن نیست', t: WHY[why], tC: '', s: '12 راه روی 8 سرور امتحان شد', menuT: WHY[why], menuS: 'شاید شبکه جلوی VPN را می‌گیرد', menuAct: 'تلاش دوباره', tip: '‏Mistgate · ' + WHY[why], orb: 'تلاش دوباره' },
       ks: { k: 'کلید قطع اضطراری', t: 'اینترنت مسدود است', tC: '', s: 'چیزی از این رایانه خارج نمی‌شود', menuT: 'اینترنت مسدود است', menuS: 'کلید قطع اضطراری روشن است', menuAct: 'اتصال', tip: '‏Mistgate · تا روشن‌شدن VPN اینترنت مسدود است', orb: 'اتصال' } };
+    if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: '‏Mistgate · ' + WHY.kskey });
+    if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'برای رفع مشکل، Mistgate را باز کنید', menuT: WHY.svc, menuS: 'برای رفع مشکل، Mistgate را باز کنید', menuAct: 'بازکردن Mistgate', tip: '‏Mistgate · ' + WHY.svc, orb: 'بازکردن Mistgate' });
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'برای لیست‌های سفید · از طریق DNS، کند'; }

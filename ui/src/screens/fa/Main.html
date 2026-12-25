@@ -43,7 +43,55 @@
             <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="onb-ks rise d3"><p role="status">{{ksT}}</p><button class="cta ghost" onClick="{{csUnblock}}">رفع مسدودی اینترنت</button></div></sc-if>
           </div>
         </sc-if>
-        <sc-if value="{{notNone}}" hint-placeholder-val="{{true}}">
+        <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+        <div class="fw {{fl.c}}">
+          <div class="fw-v">
+            <div class="fw-map" role="img" aria-label="{{fl.alt}}">
+              <span class="fw-n {{fl.pc}}"><i class="fw-t"><span class="gl g-laptop" aria-hidden="true"></span><em class="gl g-{{fl.pcI}}"></em></i><small>این رایانه</small></span>
+              <span class="fw-l {{fl.l1}}"><i></i><em><b class="gl g-{{fl.l1I}}"></b>{{fl.l1T}}</em></span>
+              <span class="fw-n sv {{fl.sv}}"><i class="fw-t"><img src="{{fl.flag}}" alt=""><u class="gl g-server"></u><em class="gl g-{{fl.svI}}"></em></i><small>{{fl.svT}}</small></span>
+              <span class="fw-l {{fl.l2}}"><i></i><em><b class="gl g-{{fl.l2I}}"></b></em></span>
+              <span class="fw-n {{fl.web}}"><i class="fw-t"><span class="gl g-globe" aria-hidden="true"></span></i><small>سایت‌ها</small></span>
+            </div>
+          </div>
+          <div class="fw-tx" role="status"><h2>{{csT}}</h2><p>{{csS}}</p></div>
+          <div class="fw-b {{csB.c}}">
+            <sc-if value="{{csB.diag}}" hint-placeholder-val="{{false}}"><a class="cta" href="Diag.dc.html">{{csB.t}}</a></sc-if>
+            <sc-if value="{{csB.get}}" hint-placeholder-val="{{false}}"><a class="cta" href="https://github.com/Mistgate/mistgate-client/releases/latest" target="_blank" rel="noopener">{{csB.t}}</a></sc-if>
+            <sc-if value="{{csB.btn}}" hint-placeholder-val="{{false}}"><button class="cta {{csB.busy}}" aria-busy="{{csB.busyA}}" onClick="{{csB.go}}"><span class="gl i g-refresh" aria-hidden="true"></span>{{csB.t}}</button></sc-if>
+            <sc-if value="{{csB.diag2}}" hint-placeholder-val="{{false}}"><a class="cta ghost" href="Diag.dc.html">{{csB.t2}}</a></sc-if>
+            <sc-if value="{{csB.btn2}}" hint-placeholder-val="{{false}}"><button class="cta ghost" onClick="{{csB.go2}}">{{csB.t2}}</button></sc-if>
+          </div>
+          <p class="fw-note">{{fl.note}}</p>
+        </div>
+        <sc-if value="{{fl.bar}}" hint-placeholder-val="{{true}}">
+          <div class="fw-bar"><div class="cwrap">
+            <div class="cbar">
+              <button class="fw-pw" onClick="{{toggle}}" aria-label="{{pwLabel}}" title="{{pwLabel}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
+              <button class="cb-srv" onClick="{{tabVpn}}" aria-label="سرور {{cur.title}}. سرور دیگری از فهرست انتخاب کنید">
+                <span class="fl"><img src="{{cur.flag}}" alt="{{cur.flagLabel}}"></span>
+                <span class="tx"><b>{{cur.country}}<span>{{cur.suf}}</span></b><span>{{cur.srvSub}}</span></span>
+              </button>
+              <span class="cb-div" aria-hidden="true"></span>
+              <button class="cb-pr {{cur.fam}}" onClick="{{togglePop}}" aria-expanded="{{popOpen}}" aria-haspopup="listbox" aria-label="پروتکل {{cur.label}}. تغییر">
+                <span class="pic"><sc-if value="{{cur.isWl}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h6"/><path d="m18 14 3 3-3 3"/></svg></sc-if><sc-if value="{{cur.isH2}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></sc-if><sc-if value="{{cur.isVless}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></sc-if><sc-if value="{{cur.isAwg}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></sc-if><sc-if value="{{cur.isTt}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></sc-if></span>
+                <span class="tx"><b>{{cur.label}}</b><span>{{cur.prSub}}</span></span>
+                <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <sc-if value="{{popOpen}}" hint-placeholder-val="{{false}}">
+              <div class="pop" role="listbox" aria-label="پروتکل">
+                <p class="pop-h">پروتکل روی {{cur.title}}</p>
+                <button class="po {{poAutoCls}}" role="option" aria-selected="{{profAuto}}" onClick="{{pickProfAuto}}"><span class="poi a"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.9 9 19.5 11 13.9 13 12 18.5 10.1 13 4.5 11 10.1 9z"/><path d="M18.5 15.5v4M16.5 17.5h4"/></svg></span><span class="pot"><b>خودکار</b><span>آنچه در شبکه شما کار می‌کند را انتخاب می‌کند</span></span></button>
+                <sc-for list="{{profs}}" as="o" hint-placeholder-count="5">
+                  <button class="po {{o.cls}}" role="option" aria-selected="{{o.on}}" onClick="{{o.pick}}"><span class="poi {{o.fam}}"><sc-if value="{{o.isH2}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></sc-if><sc-if value="{{o.isVless}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></sc-if><sc-if value="{{o.isAwg}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></sc-if><sc-if value="{{o.isTt}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></sc-if></span><span class="pot"><b>{{o.label}}</b><span>{{o.full}}</span></span></button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div></div>
+        </sc-if>
+        </sc-if>
+        <sc-if value="{{fl.off}}" hint-placeholder-val="{{true}}">
         <div class="top">
           <sc-if value="{{isOn}}" hint-placeholder-val="{{true}}">
             <div class="chips2 rise"><p class="chip" role="status"><span class="dot live"></span>متصل</p><a class="rchip" href="Routes.dc.html" title="Open routes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>همه به‌جز سایت‌های RU<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
@@ -97,31 +145,15 @@
               </sc-if>
             </div>
           </sc-if>
-          <sc-if value="{{csAct}}" hint-placeholder-val="{{false}}">
-            <div class="blk-b rise">
-              <sc-if value="{{isErr}}" hint-placeholder-val="{{false}}">
-                <div class="cta-row"><a class="cta" href="Diag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg>بررسی شبکه</a><a class="cta ghost" href="Diag.dc.html">درخواست کمک از مدیر</a></div>
-                <p class="cta-sub">در پس‌زمینه به تلاش ادامه می‌دهیم</p>
-              </sc-if>
-              <sc-if value="{{isKs}}" hint-placeholder-val="{{false}}">
-                <div class="cta-row"><button class="cta" onClick="{{csConnect}}">اتصال VPN</button><button class="cta ghost" onClick="{{csUnblock}}">رفع مسدودی اینترنت</button></div>
-                <p class="cta-sub">کلید قطع اضطراری در تنظیمات قابل تغییر است</p>
-              </sc-if>
-              <sc-if value="{{isSvc}}" hint-placeholder-val="{{false}}">
-                <button class="cta {{fixCls}}" onClick="{{csFix}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.4 3 8.2 7 9.5 4-1.3 7-5.1 7-9.5V6z"/><path d="m9.5 12 2 2 3.5-4"/></svg>{{fixTxt}}</button>
-                <p class="cta-sub">ویندوز مجوز مدیر می‌خواهد</p>
-              </sc-if>
-            </div>
-          </sc-if>
           <sc-if value="{{showBar}}" hint-placeholder-val="{{true}}">
           <div class="cwrap">
             <div class="cbar rise">
-              <button class="cb-srv" onClick="{{tabVpn}}" aria-label="Server {{cur.title}}. Pick another in the list">
+              <button class="cb-srv" onClick="{{tabVpn}}" aria-label="سرور {{cur.title}}. سرور دیگری از فهرست انتخاب کنید">
                 <span class="fl"><img src="{{cur.flag}}" alt="{{cur.flagLabel}}"></span>
                 <span class="tx"><b>{{cur.country}}<span>{{cur.suf}}</span></b><span>{{cur.srvSub}}</span></span>
               </button>
               <span class="cb-div" aria-hidden="true"></span>
-              <button class="cb-pr {{cur.fam}}" onClick="{{togglePop}}" aria-expanded="{{popOpen}}" aria-haspopup="listbox" aria-label="Protocol {{cur.label}}. Change">
+              <button class="cb-pr {{cur.fam}}" onClick="{{togglePop}}" aria-expanded="{{popOpen}}" aria-haspopup="listbox" aria-label="پروتکل {{cur.label}}. تغییر">
                 <span class="pic"><sc-if value="{{cur.isWl}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h6"/><path d="m18 14 3 3-3 3"/></svg></sc-if><sc-if value="{{cur.isH2}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></sc-if><sc-if value="{{cur.isVless}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></sc-if><sc-if value="{{cur.isAwg}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></sc-if><sc-if value="{{cur.isTt}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></sc-if></span>
                 <span class="tx"><b>{{cur.label}}</b><span>{{cur.prSub}}</span></span>
                 <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -185,7 +217,7 @@
       <sc-if value="{{tip.notWl}}" hint-placeholder-val="{{true}}"><div class="stip-l"><span>بار</span><span class="bar" aria-hidden="true"><i class="{{tip.loadC}}" style="width:{{tip.load}}%"></i></span><b>{{tip.load}}%</b></div></sc-if>
       <sc-if value="{{tip.isWl}}" hint-placeholder-val="{{false}}"><div class="stip-w"><p><span class="gl g-dashboard-speed" aria-hidden="true"></span>کانال اضطراری از طریق DNS. در «خودکار» شرکت نمی‌کند</p><sc-if value="{{tip.noUdp}}" hint-placeholder-val="{{false}}"><p class="no"><span class="gl g-gamepad" aria-hidden="true"></span>تماس‌ها و بازی‌ها کار نمی‌کنند</p></sc-if></div></sc-if>
     </div>
-    <section class="servers {{svCls}}" aria-label="سرورها">
+    <section class="servers {{svCls}} {{svHi}}" aria-label="سرورها">
       <div class="sv-h">
         <div class="subwrap">
           <button class="subsel" onClick="{{toggleSubs}}" aria-expanded="{{subsOpen}}" aria-haspopup="listbox" aria-label="Subscription: {{sub.name}}. Switch">

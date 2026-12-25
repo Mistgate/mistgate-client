@@ -932,7 +932,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			case ttclient.IsRefusal(err):
 				return Info{}, failure("auth_rejected", "TrustTunnel endpoint refused the handshake")
 			case errors.Is(err, ttclient.ErrCertificate):
-				return Info{}, failure("tunnel_failed", "TrustTunnel certificate verification")
+				return Info{}, failure("cert_rejected", "TrustTunnel certificate verification")
 			case errors.Is(err, ttclient.ErrALPN):
 				return Info{}, failure("no_server_answers", "TrustTunnel endpoint does not support HTTP/2")
 			default:
