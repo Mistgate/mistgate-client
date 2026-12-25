@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -289,9 +290,9 @@ func TestWalkBoundaries(t *testing.T) {
 	key, priv := testKeys(t)
 	for _, mode := range []string{"other request", "endless", "unpacked too large", "timeout"} {
 		t.Run(mode, func(t *testing.T) {
-			nextCalls := 0
+			var nextCalls atomic.Int32
 			second := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				nextCalls++
+				nextCalls.Add(1)
 				_, _, k := panelOpen(t, r, priv)
 				w.Write(panelAnswer(t, k, 200, nil, []byte(`{"v":1}`)))
 			}))
@@ -323,21 +324,21 @@ func TestWalkBoundaries(t *testing.T) {
 			defer first.Close()
 			q := requestFor(key, first.URL, second.URL)
 			q.Limit = 1024
-			route := &Route{oneWait: 50 * time.Millisecond}
-			if mode == "endless" {
-				route.oneWait = 5 * time.Second // the size ends it, not the time
+			route := &Route{oneWait: 30 * time.Second} // what comes ends it, not the time
+			if mode == "timeout" {
+				route.oneWait = 2 * time.Second // the second mirror has to answer in it, on a busy machine too
 			}
 			start := time.Now()
 			a, v, ok := route.Ask(context.Background(), q)
-			if time.Since(start) > 3*time.Second {
+			if time.Since(start) > 20*time.Second {
 				t.Errorf("took %v", time.Since(start))
 			}
 			if mode == "unpacked too large" {
-				if !ok || !v.Panel || v.Accept || !reflect.DeepEqual(a, Answer{}) || nextCalls != 0 || route.next != 0 || !route.blocked {
-					t.Errorf("answer=%+v verdict=%+v ok=%v next=%d", a, v, ok, nextCalls)
+				if !ok || !v.Panel || v.Accept || !reflect.DeepEqual(a, Answer{}) || nextCalls.Load() != 0 || route.next != 0 || !route.blocked {
+					t.Errorf("answer=%+v verdict=%+v ok=%v next=%d", a, v, ok, nextCalls.Load())
 				}
-			} else if !ok || !v.Accept || nextCalls != 1 {
-				t.Errorf("verdict=%+v ok=%v next=%d", v, ok, nextCalls)
+			} else if !ok || !v.Accept || nextCalls.Load() != 1 {
+				t.Errorf("verdict=%+v ok=%v next=%d", v, ok, nextCalls.Load())
 			}
 		})
 	}

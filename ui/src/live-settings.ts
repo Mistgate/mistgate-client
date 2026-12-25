@@ -88,8 +88,14 @@ export function startShell() {
 }
 
 // What a press on "connect" does on the VPN's screens. The service takes its mode from the setting, and the setting stays
-// `bypass` after the bypass was switched off, so the VPN's own button puts it back first.
-export async function connectVPN(params: object) {
+// `bypass` after the bypass was switched off, so the VPN's own button puts it back first. A chosen server that the
+// subscription has no more is Auto here too: only Home corrects the kept choice, and it may not be open.
+export async function connectVPN(params: { server: string; sub: string }) {
+  if (params.server !== 'auto') {
+    const list = await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]);
+    const servers = list.find((u) => u.id === params.sub)?.servers ?? [];
+    if (servers.length && !servers.some((x) => x.id === params.server)) params = { ...params, server: 'auto' };
+  }
   const s = await rpc<{ mode?: string }>('settings.get').catch(() => null);
   if (s?.mode === 'bypass') await rpc('settings.set', { mode: 'vpn' });
   return rpc('connect', params);

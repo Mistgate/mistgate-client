@@ -22,6 +22,7 @@ type lateKeyRig struct {
 	enrolled atomic.Pointer[time.Time]
 	markOf   func(server string, at time.Time) time.Time // of more than one subscription; set before the first connect
 	keys     atomic.Int64                                // every enrolment is another key
+	judged   atomic.Bool                                 // the session has looked at the key since the first attempt began
 }
 
 func newLateKeyRig(t *testing.T, killSwitch string, pauses ...time.Duration) *lateKeyRig {
@@ -36,6 +37,9 @@ func newLateKeyRig(t *testing.T, killSwitch string, pauses ...time.Duration) *la
 	t.Cleanup(r.Close)
 	r.enrolled.Store(&time.Time{})
 	r.SubState = func(target engine.Target) SubState {
+		if fake.StartCount() != 0 {
+			r.judged.Store(true)
+		}
 		at := *r.enrolled.Load()
 		if r.markOf != nil {
 			at = r.markOf(target.Server, at)
@@ -76,12 +80,52 @@ func (r *lateKeyRig) attempts(t *testing.T, n uint64) {
 	waitFor(t, "the attempt", func() bool { return r.fake.StartCount() >= n })
 }
 
-// pausing waits until attempt n was refused and the session waits to make another, still in the given state.
-func (r *lateKeyRig) pausing(t *testing.T, state string, n uint64) {
+// pausing waits until the first attempt was refused and the session waits to make another.
+func (r *lateKeyRig) pausing(t *testing.T) (Status, uint64) {
 	t.Helper()
-	r.attempts(t, n)
-	staysPut(t, r.Manager, r.fake.Fake, state, n)
+	waitFor(t, "the refusal", r.judged.Load)
+	time.Sleep(30 * time.Millisecond)             // an attempt that did not wait would have begun
+	status, err := r.Status(context.Background()) // answered after the refusal has been dealt with
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, r.fake.StartCount()
 }
+
+// inThePause does act in the pause that follows the first refusal of a new key. What a busy machine did too late, it does
+// again in a longer pause: act must assert nothing itself. It returns what the session was after act, still in the pause.
+func inThePause(t *testing.T, killSwitch, server string, refuse, act func(*lateKeyRig)) (r *lateKeyRig, after Status, closed bool) {
+	t.Helper()
+	for pause := 150 * time.Millisecond; pause < 2*time.Second; pause *= 2 {
+		r = newLateKeyRig(t, killSwitch, pause)
+		refuse(r)
+		r.enrol(0)
+		began := time.Now() // the pause cannot end before this and its length
+		r.connect(t, server)
+		before, starts := r.pausing(t)
+		act(r)
+		var err error
+		if after, err = r.Status(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		closed = r.fake.closed.Load()
+		if time.Since(began) >= pause {
+			r.Close()
+			continue
+		}
+		if before.State != "connecting" || starts != 1 {
+			t.Fatalf("in the pause: %#v, %d attempts", before, starts)
+		}
+		return r, after, closed
+	}
+	t.Fatal("this machine is too slow to act within a second")
+	return nil, Status{}, false
+}
+
+// pauseEnds sleeps past the end of the pause: what was left of it would begin an attempt now.
+func (r *lateKeyRig) pauseEnds() { time.Sleep(r.timing.lateKeyPauses[0] + 50*time.Millisecond) }
+
+func refuseAll(r *lateKeyRig) { r.fake.SetFailStartCode("auth_rejected") }
 
 func refused(s Status) bool {
 	return s.Error == "auth_rejected" && (s.State == "error" || s.State == "blocked")
@@ -185,36 +229,33 @@ func TestANewKeyIsNotTriedForEver(t *testing.T) {
 
 // The person does not have to wait for the pause to end, and nothing of it is left behind.
 func TestThePauseOfANewKeyGivesWay(t *testing.T) {
-	begin := func(t *testing.T, killSwitch string) *lateKeyRig {
-		r := newLateKeyRig(t, killSwitch, 150*time.Millisecond)
-		r.fake.SetFailStartCode("auth_rejected")
-		r.enrol(0)
-		r.connect(t, "p1")
-		r.pausing(t, "connecting", 1)
-		return r
-	}
 	t.Run("disconnect", func(t *testing.T) {
 		for killSwitch, want := range map[string]Status{"while": {State: "off"}, "always": {State: "blocked", Error: "kill_switch"}} {
-			r := begin(t, killSwitch)
-			status, err := r.Disconnect(context.Background())
-			if err != nil || status.State != want.State || status.Error != want.Error {
-				t.Fatalf("%s: %#v, %v", killSwitch, status, err)
+			var said Status
+			var err error
+			r, status, closed := inThePause(t, killSwitch, "p1", refuseAll, func(r *lateKeyRig) { said, err = r.Disconnect(context.Background()) })
+			if err != nil || said.State != want.State || said.Error != want.Error {
+				t.Fatalf("%s: disconnect answers %#v, %v", killSwitch, said, err)
 			}
-			if r.fake.closed.Load() != (killSwitch == "always") {
-				t.Errorf("%s: the network is closed: %v", killSwitch, r.fake.closed.Load())
+			if status.State != want.State || status.Error != want.Error {
+				t.Fatalf("%s: %#v", killSwitch, status)
 			}
-			time.Sleep(200 * time.Millisecond) // past the end of the pause
+			if closed != (killSwitch == "always") {
+				t.Errorf("%s: the network is closed: %v", killSwitch, closed)
+			}
+			r.pauseEnds()
 			staysPut(t, r.Manager, r.fake.Fake, want.State, 1)
 		}
 	})
 	t.Run("another server", func(t *testing.T) {
-		r := begin(t, "while")
-		r.fake.SetFailStartCode("")
-		r.connect(t, "p2")
+		r, _, _ := inThePause(t, "while", "p1", refuseAll, func(r *lateKeyRig) {
+			r.fake.SetFailStartCode("")
+			r.connect(t, "p2")
+		})
 		if s := waitForStatus(t, r.statuses, connected); s.ServerID != "p2" {
 			t.Fatalf("connected to %q", s.ServerID)
 		}
-		time.Sleep(200 * time.Millisecond)
+		r.pauseEnds()
 		staysPut(t, r.Manager, r.fake.Fake, "connected", 2)
 	})
 	t.Run("the network changed", func(t *testing.T) {
@@ -222,7 +263,9 @@ func TestThePauseOfANewKeyGivesWay(t *testing.T) {
 		r.fake.SetFailStartCode("auth_rejected")
 		r.enrol(0)
 		r.connect(t, "p1")
-		r.pausing(t, "connecting", 1)
+		if status, starts := r.pausing(t); status.State != "connecting" || starts != 1 {
+			t.Fatalf("in the pause: %#v, %d attempts", status, starts)
+		}
 		r.fake.SetFailStartCode("")
 		r.NetworkChanged("network", 0)
 		waitForStatus(t, r.statuses, connected)
@@ -231,21 +274,23 @@ func TestThePauseOfANewKeyGivesWay(t *testing.T) {
 		}
 	})
 	t.Run("a long sleep", func(t *testing.T) {
-		r := begin(t, "while")
-		r.fake.SetFailStartCode("")
-		r.NetworkChanged("resume", time.Hour)
+		r, _, _ := inThePause(t, "while", "p1", refuseAll, func(r *lateKeyRig) {
+			r.fake.SetFailStartCode("")
+			r.NetworkChanged("resume", time.Hour)
+		})
 		waitForStatus(t, r.statuses, connected)
 		staysPut(t, r.Manager, r.fake.Fake, "connected", 2)
 	})
 	t.Run("another DNS", func(t *testing.T) {
-		r := begin(t, "while")
-		r.fake.SetFailStartCode("")
-		if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
-			t.Fatal(err)
-		}
-		r.SettingsChanged()
+		r, _, _ := inThePause(t, "while", "p1", refuseAll, func(r *lateKeyRig) {
+			r.fake.SetFailStartCode("")
+			if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+				t.Fatal(err)
+			}
+			r.SettingsChanged()
+		})
 		waitForStatus(t, r.statuses, connected)
-		time.Sleep(200 * time.Millisecond)
+		r.pauseEnds()
 		staysPut(t, r.Manager, r.fake.Fake, "connected", 2)
 	})
 	t.Run("always during the attempt", func(t *testing.T) {
@@ -264,21 +309,29 @@ func TestThePauseOfANewKeyGivesWay(t *testing.T) {
 		}
 	})
 	t.Run("the kill switch", func(t *testing.T) {
-		r := begin(t, "while")
-		turnKillSwitch(t, r.Manager, r.settings, "always")
-		staysPut(t, r.Manager, r.fake.Fake, "connecting", 1)
-		if !r.fake.closed.Load() {
+		var starts uint64
+		r, status, closed := inThePause(t, "while", "p1", refuseAll, func(r *lateKeyRig) {
+			turnKillSwitch(t, r.Manager, r.settings, "always")
+			_, starts = r.pausing(t) // after the change
+			r.fake.SetFailStartCode("")
+		})
+		if status.State != "connecting" || starts != 1 {
+			t.Fatalf("always in the pause: %#v, %d attempts", status, starts)
+		}
+		if !closed {
 			t.Error("always leaves the network open until the next attempt")
 		}
-		r.fake.SetFailStartCode("")
 		waitForStatus(t, r.statuses, connected)
 		if targets := r.fake.Targets(); !targets[1].Hold {
 			t.Error("the next attempt left the network open")
 		}
-		r = begin(t, "always")
-		turnKillSwitch(t, r.Manager, r.settings, "off")
-		waitFor(t, "the network to open", func() bool { return !r.fake.closed.Load() })
-		r.fake.SetFailStartCode("")
+		r, _, closed = inThePause(t, "always", "p1", refuseAll, func(r *lateKeyRig) {
+			turnKillSwitch(t, r.Manager, r.settings, "off")
+			r.fake.SetFailStartCode("")
+		})
+		if closed {
+			t.Error("off leaves the network closed until the next attempt")
+		}
 		waitForStatus(t, r.statuses, connected)
 		if targets := r.fake.Targets(); targets[1].Hold {
 			t.Error("the next attempt closed the network")
@@ -400,12 +453,7 @@ func TestTwoNewKeysShareTheAttempts(t *testing.T) {
 
 // A change of the subscriptions during the pause does not send Auto back to the server that has just refused the key.
 func TestAChangeOfTheSubscriptionsKeepsWhoRefusedTheNewKey(t *testing.T) {
-	r := newLateKeyRig(t, "while", 100*time.Millisecond)
-	r.fake.SetFailing("p1")
-	r.enrol(0)
-	r.connect(t, "auto")
-	r.pausing(t, "connecting", 1)
-	r.SubscriptionsChanged()
+	r, _, _ := inThePause(t, "while", "auto", func(r *lateKeyRig) { r.fake.SetFailing("p1") }, func(r *lateKeyRig) { r.SubscriptionsChanged() })
 	if s := waitForStatus(t, r.statuses, func(s Status) bool { return s.State != "connecting" }); s.State != "connected" || s.ServerID != "p2" {
 		t.Fatalf("ended in %s %q on %q", s.State, s.Error, s.ServerID)
 	}

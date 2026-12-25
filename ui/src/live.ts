@@ -311,7 +311,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     recall() {
       // only while it has what is chosen now: applySubs drops a choice that its list does not know (made on another screen)
       const { liveSub, sel } = this.st();
-      if (seen.subs?.some((u) => u.id === liveSub && (sel === 'auto' || u.servers.some((x) => x.id === sel)))) this.applySubs(seen.subs);
+      if (seen.subs?.some((u) => u.id === liveSub && (sel === 'auto' || !u.servers.length || u.servers.some((x) => x.id === sel)))) this.applySubs(seen.subs);
       if (seen.status) this.apply(seen.status);
     }
     componentWillUnmount() {
@@ -426,7 +426,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
     }
     ask(method: string, params?: object) {
-      (method === 'connect' ? (connectVPN(params ?? {}) as Promise<Status>) : rpc(method, params)).then((s) => this.apply(s), (err) => {
+      (method === 'connect' ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params)).then((s) => this.apply(s), (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
         if (err?.code === 'service_down' || err?.code === 'timeout') this.setState({ cs: 'svc', wave: false });
         else if (method !== 'status') this.ask('status'); // a refused call sends no event: show what is true
@@ -468,7 +468,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sub = this.sub();
       // the design's own switches: which sample plan it thinks is shown (5 none, 4 expired) and whether it has servers
       const expired = !!sub && sub.expire_unix > 0 && sub.expire_unix * 1000 < Date.now();
-      const sel = sub?.servers.some((s) => s.id === this.st().sel) ? this.st().sel : 'auto';
+      // the server chosen, or Auto when the list has it no more. While the same subscription has no servers (ended,
+      // blocked) nothing says it is gone: the choice stays for when they are back
+      const keep = sub && (sub.servers.length ? sub.servers.some((s) => s.id === this.st().sel) : sub.id === pref.get('sub'));
+      const sel = keep ? this.st().sel : 'auto';
       pref.set('sub', sub?.id ?? '');
       pref.set('server', sel);
       this.setState({ si: !sub || this.adding ? 5 : expired ? 4 : 0, svN: sub?.servers.length ? 8 : 0, subst: 'ok', liveSub: sub?.id, sel });
@@ -522,7 +525,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const list = this.subsList ?? (await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]));
         for (const u of list) {
           const have = await rpc<{ url: string }>('subs.link', { id: u.id }).then((r) => r.url, () => '');
-          if (have && have.trim() === url.trim()) { this.adding = false; pref.set('sub', u.id); return this.setState({ liveSub: u.id, add: 'none', subsPop: false }, () => this.applySubs(this.subsList ?? [])); }
+          if (have && have.trim() === url.trim()) { this.adding = false; return this.setState({ liveSub: u.id, add: 'none', subsPop: false }, () => this.applySubs(this.subsList ?? list)); }
         }
         // Nothing is fetched for a link that came from outside: it is put into the form, and the user's own press on
         // the button sends it. (A page could otherwise make the service call any address by getting one click.)
