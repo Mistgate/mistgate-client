@@ -108,6 +108,14 @@ var still = loginTiming{open: time.Hour, tick: time.Hour, asleep: 3 * time.Hour,
 // quick looks all the time.
 var quick = loginTiming{open: time.Hour, tick: 2 * time.Millisecond, asleep: time.Hour, again: time.Millisecond, afterDone: time.Hour}
 
+// PRIVACY.md tells the person these numbers: change them there too.
+func TestTheTimesArePromised(t *testing.T) {
+	promised := loginTiming{open: 300 * time.Second, tick: 2 * time.Second, asleep: 10 * time.Second, again: 30 * time.Second, afterDone: 300 * time.Second}
+	if defaultLoginTiming != promised {
+		t.Errorf("%+v", defaultLoginTiming)
+	}
+}
+
 func TestALoginPageIsFoundAfterAFailure(t *testing.T) {
 	for kill, held := range map[string]bool{"while": true, "always": true, "off": false} {
 		r := newLoginRig(t, kill, still)
