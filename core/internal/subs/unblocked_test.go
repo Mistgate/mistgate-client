@@ -413,6 +413,13 @@ func TestABlockedDeviceWithoutAKeyWhoseLinkIsDead(t *testing.T) {
 	if asks(store, now, 30); store.List()[0].Error != "bad_link" {
 		t.Errorf("%+v", store.List()[0])
 	}
+	if asks(store, now, 0.2) || asks(store, now, 30) {
+		t.Error("a dead link is asked again and again")
+	}
+	panel.set(func() { panel.plainOut = 0 }) // the link works again: a refresh by hand brings the servers
+	if sub, err := store.Refresh(context.Background(), store.List()[0].ID); err != nil || sub.Error != "" {
+		t.Errorf("a refresh by hand: %+v, %v", sub, err)
+	}
 }
 
 // The connection breaks between the answer to the old key and the link.

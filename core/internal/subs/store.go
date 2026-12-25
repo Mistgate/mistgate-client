@@ -529,6 +529,9 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 		code := errorCode(err)
+		if current.Error == "device_blocked" && code == "bad_link" { // for a person, as it is with a key; or it would be asked at every tick
+			next.Halt = true
+		}
 		if current.Error == "device_blocked" && !next.Halt && code != "bad_link" { // no word on the device: the block stands, and so does the pause
 			code, next.Halt, next.RetryUnix = current.Error, true, current.RetryUnix
 			if s.askedInEarnest(ctx) {
