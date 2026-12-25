@@ -529,6 +529,11 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 		code := errorCode(err)
+		// A dead link waits for a person, as it does with a key; or it would be asked at every tick. A refresh by hand that finds
+		// it dead still, or gets no answer, changes nothing in that.
+		if (current.Halt || current.Error == "device_blocked") && code == "bad_link" || current.Halt && current.Error == "bad_link" && unanswered(code) {
+			code, next.Halt = "bad_link", true
+		}
 		if current.Error == "device_blocked" && !next.Halt && code != "bad_link" { // no word on the device: the block stands, and so does the pause
 			code, next.Halt, next.RetryUnix = current.Error, true, current.RetryUnix
 			if s.askedInEarnest(ctx) {
