@@ -623,6 +623,7 @@ the path they cannot be told from an update, and asking for the updater's files 
 The stored path stays as it was given; of two versions of one program in a selection the first is kept,
 and `vpn` takes the path that `direct` has. In a `routes.json` from an older version the two lists may name different versions;
 the program is then dropped from `direct`, whose path may be the stale one, so that it does not leave the VPN by itself.
+It stays where `direct` names every version that `vpn` does: those went direct before too, by the person's choice.
 
 A path is checked when it comes in (`routes.set`, and `routes.json` on load): an absolute Windows path on a drive letter
 (`C:\dir\app.exe`, `/` is taken for `\`), ending in `.exe`, at most 512 bytes, no control characters, none of
