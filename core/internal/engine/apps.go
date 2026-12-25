@@ -25,12 +25,11 @@ const maxAppRows = 300
 func mergeApps(running []AppInfo, named []string, nameOf func(string) string) []AppInfo {
 	rows := make([]AppInfo, 0, len(running)+len(named))
 	chosen := make(map[string]struct{}, len(named))
-	stored := make(map[string][]string, len(named)) // by key; two when the two lists name different versions
+	stored := make(map[string]string, len(named)) // by key
 	for _, p := range named {
-		if _, dup := chosen[p]; !dup {
-			chosen[p] = struct{}{}
-			key := geo.AppKey(p)
-			stored[key] = append(stored[key], p)
+		chosen[p] = struct{}{}
+		if key := geo.AppKey(p); stored[key] == "" {
+			stored[key] = p
 		}
 	}
 	seen := make(map[string]struct{}, len(running)+len(named))
@@ -40,22 +39,14 @@ func mergeApps(running []AppInfo, named []string, nameOf func(string) string) []
 			continue
 		}
 		seen[key] = struct{}{}
-		if len(stored[key]) == 0 {
-			rows = append(rows, app)
+		if p := stored[key]; p != "" && p != app.Path { // under the path the rule has, so that the window finds it chosen
+			app.Path, app.File = p, app.Path
 		}
-		for _, p := range stored[key] { // under the path the rule has, so that the window finds it chosen
-			row := app
-			if row.Path = p; p != app.Path {
-				row.File = app.Path
-			}
-			rows = append(rows, row)
-		}
+		rows = append(rows, app)
 	}
-	for key, paths := range stored {
+	for key, p := range stored {
 		if _, dup := seen[key]; !dup {
-			for _, p := range paths {
-				rows = append(rows, AppInfo{Path: p, Name: nameOf(p)})
-			}
+			rows = append(rows, AppInfo{Path: p, Name: nameOf(p)})
 		}
 	}
 	slices.SortFunc(rows, func(a, b AppInfo) int {

@@ -9,11 +9,13 @@ func TestAppKey(t *testing.T) {
 		path  string
 		equal bool
 	}{
-		{`c:\users\me\discord\app-1.0.9300-beta1\discord.exe`, true},
+		{`c:\users\me\discord\app-1.0.9300\discord.exe`, true},
 		{`c:\users\other\discord\app-1.0.9300\discord.exe`, false},
 		{`c:\users\me\discord\app-1.0.9300\other.exe`, false},
 		{`c:\users\me\discord\app-evil\discord.exe`, false},
 		{`c:\users\me\discord\app-\discord.exe`, false},
+		{`c:\users\me\discord\app-2\discord.exe`, false},
+		{`c:\users\me\discord\app-1.0-test\discord.exe`, false},
 		{`c:\users\me\discord\app-1.0\sub\discord.exe`, false},
 		{`c:\users\me\discord\myapp-1.0\discord.exe`, false},
 	} {
@@ -56,8 +58,13 @@ func TestRulesAreComparedWithoutTheVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := Selection{Apps: []string{`c:\discord\app-1.0\discord.exe`}}
-	if _, _, err := store.SetRules(Rules{Direct: app, VPN: app}); err != nil {
+	newer := Selection{Apps: []string{`c:\discord\app-1.5\discord.exe`}}
+	rules, _, err := store.SetRules(Rules{Direct: app, VPN: newer})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(rules.VPN.Apps) != 1 || rules.VPN.Apps[0] != app.Apps[0] {
+		t.Errorf("one program has two paths: %v, %v", rules.Direct.Apps, rules.VPN.Apps)
 	}
 	active, updated := store.ActiveSiteRules(), AppKey(`c:\discord\app-2.0\discord.exe`)
 	_, direct := active.DirectApps[updated]

@@ -73,11 +73,6 @@ func TestMergeAppsUpdated(t *testing.T) {
 	if len(rows) != 1 || rows[0].Path != old || rows[0].File != current || rows[0].Name != "Discord" || !rows[0].Running {
 		t.Fatalf("rows = %+v", rows)
 	}
-	// the two lists name different versions: each finds its own row
-	rows = mergeApps([]AppInfo{{Path: current, Name: "Discord", Running: true}}, []string{old, current, old}, baseName)
-	if len(rows) != 2 || rows[0].Path != old || rows[0].File != current || rows[1].Path != current || rows[1].File != "" {
-		t.Fatalf("rows = %+v", rows)
-	}
 }
 
 func TestAppRuleUpdated(t *testing.T) {

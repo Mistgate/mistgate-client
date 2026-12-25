@@ -247,17 +247,8 @@ func (s *Store) rebuildSiteRules() {
 func AppKey(path string) string {
 	parts := strings.Split(path, `\`)
 	if len(parts) >= 2 {
-		i := len(parts) - 2
-		folder := parts[i]
-		if strings.HasPrefix(folder, "app-") && len(folder) > 4 && folder[4] >= '0' && folder[4] <= '9' {
-			version := folder[4:]
-			n := 0
-			for n < len(version) && (version[n] >= '0' && version[n] <= '9' || version[n] == '.') {
-				n++
-			}
-			if n == len(version) || n+1 < len(version) && version[n] == '-' && !strings.ContainsAny(version[n+1:], `\/`) {
-				parts[i] = "app-*"
-			}
+		if i := len(parts) - 2; strings.HasPrefix(parts[i], "app-") && dottedVersion(parts[i][len("app-"):]) {
+			parts[i] = "app-*"
 		}
 	}
 	if len(parts) >= 4 && len(parts[0]) == 2 && parts[0][1] == ':' {
@@ -267,14 +258,8 @@ func AppKey(path string) string {
 		}
 		if i+2 < len(parts) && parts[i] == "windowsapps" {
 			pkg := strings.Split(parts[i+1], "_")
-			if len(pkg) == 5 && pkg[0] != "" && pkg[1] != "" && pkg[2] != "" && pkg[4] != "" {
-				valid := pkg[1][0] >= '0' && pkg[1][0] <= '9'
-				for _, c := range pkg[1] {
-					if (c < '0' || c > '9') && c != '.' {
-						valid = false
-					}
-				}
-				if valid {
+			if len(pkg) == 5 && pkg[0] != "" && pkg[2] != "" && pkg[4] != "" {
+				if dottedVersion(pkg[1]) {
 					pkg[1] = "*"
 					parts[i+1] = strings.Join(pkg, "_")
 					return strings.Join(parts, `\`)
@@ -283,6 +268,11 @@ func AppKey(path string) string {
 		}
 	}
 	return strings.Join(parts, `\`)
+}
+
+// dottedVersion: 1.0.9200, and not the 1 or 1-test that a person may have put into the name of a folder.
+func dottedVersion(s string) bool {
+	return strings.Contains(s, ".") && s[0] >= '0' && s[0] <= '9' && strings.Trim(s, "0123456789.") == ""
 }
 
 func appSet(paths []string) map[string]struct{} {
@@ -309,6 +299,15 @@ func normalizeRules(rules Rules) (Rules, error) {
 	if err != nil {
 		return Rules{}, err
 	}
+	// one program is one path in both lists, whichever versions they were given: the window shows it as one tile
+	for i, app := range vpn.Apps {
+		for _, same := range direct.Apps {
+			if AppKey(same) == AppKey(app) {
+				vpn.Apps[i] = same
+			}
+		}
+	}
+	slices.Sort(vpn.Apps)
 	block, err := normalizeSelection(rules.Block, false)
 	if err != nil {
 		return Rules{}, err
