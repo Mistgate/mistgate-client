@@ -46,6 +46,7 @@
         <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
         <div class="fw {{fl.c}}">
           <div class="fw-v">
+            <sc-if value="{{fl.map}}" hint-placeholder-val="{{true}}">
             <div class="fw-map" role="img" aria-label="{{fl.alt}}">
               <span class="fw-n {{fl.pc}}"><i class="fw-t"><span class="gl g-laptop" aria-hidden="true"></span><em class="gl g-{{fl.pcI}}"></em></i><small>这台电脑</small></span>
               <span class="fw-l {{fl.l1}}"><i></i><em><b class="gl g-{{fl.l1I}}"></b>{{fl.l1T}}</em></span>
@@ -53,6 +54,10 @@
               <span class="fw-l {{fl.l2}}"><i></i><em><b class="gl g-{{fl.l2I}}"></b></em></span>
               <span class="fw-n {{fl.web}}"><i class="fw-t"><span class="gl g-globe" aria-hidden="true"></span></i><small>网站</small></span>
             </div>
+            </sc-if>
+            <sc-if value="{{cpDial.on}}" hint-placeholder-val="{{false}}">
+            <div class="cp-dial" role="timer" aria-live="off" aria-label="{{cpDial.a}}"><svg viewBox="0 0 168 168" aria-hidden="true"><circle class="tr" cx="84" cy="84" r="81"/><circle class="pr" cx="84" cy="84" r="81" pathLength="100" stroke-dasharray="{{cpDial.p}} 100" transform="rotate(-90 84 84)"/></svg><span aria-hidden="true">将关闭于</span><b aria-hidden="true">{{cpDial.t}}</b></div>
+            </sc-if>
           </div>
           <div class="fw-tx" role="status"><h2>{{csT}}</h2><p>{{csS}}</p></div>
           <div class="fw-b {{csB.c}}">

@@ -2,6 +2,11 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'Ağ kapatılamadı. Yeniden deneniyor', t: '', z: '' } : { a: 'İnternet şu anda VPN’siz. ', t: t, z: ' sonra kapanacak' });
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -172,7 +177,7 @@ class Component extends DCLogic {
       pxSub: pxOn ? (pxLan ? 'Açık · Wi-Fi’nızdaki cihazlara parolayla açık' : 'Açık · yalnızca bu bilgisayardaki uygulamalar kullanabilir') : 'Kapalı · bu bilgisayarda hiçbir şey dinlemiyor',
       pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? 'Bu Wi-Fi’da parolayı bilen herkes aboneliğinizi kullanabilir' : 'Kapalı · yalnızca bu bilgisayar', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Kopyalandı' : 'Sürüm bilgisini kopyala', copyVer: () => this.setState({ verCopied: true })
     };
   }

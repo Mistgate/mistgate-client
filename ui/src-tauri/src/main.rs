@@ -109,6 +109,16 @@ fn quit_app(app: &AppHandle) {
     });
 }
 
+/// An address opened by the program Windows has for it. False: nothing took it.
+#[cfg(windows)]
+fn shell_open(address: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (verb, address) = (wide("open"), wide(address));
+    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), address.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as usize > 32 }
+}
+
 // The subscription page, in the user's browser, and a Telegram proxy link. Only an https address: the window passes
 // what the service keeps.
 #[tauri::command]
@@ -117,22 +127,25 @@ fn open_url(url: String) -> Result<(), String> {
         return Err("not an https address".into());
     }
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let verb = wide("open");
-        let open = |address: &str| ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), wide(address).as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as usize > 32;
+    {
         // A Telegram proxy link goes to Telegram itself, which then offers to connect; as a web address it is only a
         // page with a button. No Telegram on this PC: the page, as before.
         if let Some(proxy) = url.strip_prefix("https://t.me/proxy?") {
-            if open(&format!("tg://proxy?{proxy}")) {
+            if shell_open(&format!("tg://proxy?{proxy}")) {
                 return Ok(());
             }
         }
-        open(&url);
+        shell_open(&url);
     }
     Ok(())
+}
+
+// The page of a network that asks to sign in (docs/ipc.md): the address Windows itself opens for it, which such a network
+// answers with its own page. Not https on purpose, so it is a constant here and the window passes nothing.
+#[tauri::command]
+fn open_sign_in() {
+    #[cfg(windows)]
+    shell_open("http://www.msftconnecttest.com/redirect");
 }
 
 #[tauri::command]
@@ -469,7 +482,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, quit_now, clipboard_text, open_url, pick_exe, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, quit_now, clipboard_text, open_url, open_sign_in, pick_exe, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

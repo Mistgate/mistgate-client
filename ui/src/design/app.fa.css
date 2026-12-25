@@ -3522,3 +3522,28 @@ a.det{text-decoration:none}
 @media (prefers-reduced-motion:reduce){.servers::after{transition:none}}
 /* панель трея: длинная причина занимает три строки */
 .fy-st b.long{font-size:17px;-webkit-line-clamp:3}
+/* сеть открыта для входа: отсчёт. Без мятного */
+.stage.cp-open{--st:var(--warning)}
+.cp-dial{position:relative;width:160px;height:160px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:50%;background:var(--surface-2)}
+.t-light .cp-dial{background:#fff}
+.cp-dial svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:4;stroke-linecap:round}
+.cp-dial .tr{stroke:color-mix(in oklab,var(--warning) 18%,transparent)}
+.cp-dial .pr{stroke:var(--warning);transition:stroke-dasharray 1s linear}
+.cp-dial span{font-size:12.5px;color:var(--muted)}
+.cp-dial b{min-width:4ch;text-align:center;font-size:48px;line-height:1;font-weight:600;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--warning-text)}
+.ts-off.cp-b{--st:var(--warning)}
+.ts-off.cp-b .fy-st .k{color:var(--warning-text)}
+.ts-off.cp-b .fy-st .k i{background:var(--warning);box-shadow:0 0 0 3px color-mix(in oklab,var(--warning) 22%,transparent)}
+.ts-off.cp-b .fy-st b.tm{color:var(--warning-text)}
+.ts-off.cp-b .fy-ring{box-shadow:inset 0 0 0 2px var(--warning);-webkit-mask:conic-gradient(#000 0 var(--cp),rgba(0,0,0,.22) var(--cp));mask:conic-gradient(#000 0 var(--cp),rgba(0,0,0,.22) var(--cp))}
+/* полоска в шапке, пока сеть открыта; углы и черта сами встают по направлению письма */
+.nb{display:flex;align-items:center;height:32px;margin:0;margin-inline:20px auto;border-radius:10px;background:color-mix(in oklab,var(--warning) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--warning) 26%,transparent);font-size:12.5px;line-height:1;white-space:nowrap;animation:mg-fade .35s ease both}
+.bp-mode~.nb{margin-inline-start:12px}
+.nb-m{display:flex;align-items:center;gap:8px;height:100%;padding:0 12px;border-start-start-radius:10px;border-end-start-radius:10px;color:var(--text);font-weight:500;transition:background .2s ease}
+.nb-m .gl{width:16px;height:16px;flex:none;color:var(--warning-text)}
+.nb-m b{display:inline-block;min-width:4ch;font-weight:600;font-variant-numeric:tabular-nums;color:var(--warning-text)}
+.nb-m b:empty{display:none}
+.nb-x{height:100%;padding:0 12px;border:0;border-inline-start:1px solid color-mix(in oklab,var(--warning) 26%,transparent);border-start-end-radius:10px;border-end-end-radius:10px;background:none;color:var(--warning-text);font:600 12.5px/1 var(--sans);transition:background .2s ease}
+.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transparent)}
+.tb:has(.nb) .tbs,.tb:has(.nb) .bn{display:none}
+@media (prefers-reduced-motion:reduce){.cp-dial .pr{transition:none}.nb{animation:none}}

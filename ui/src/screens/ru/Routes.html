@@ -20,6 +20,9 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Скрыть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb"><a class="nb-m" href="Main.dc.html"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><button class="nb-x" onClick="{{nb.close}}">Закрыть сейчас</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
       <a class="tbs-s" href="Main.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>

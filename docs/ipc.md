@@ -285,7 +285,7 @@ the application as a connection that closes right after it opens.
 {"state": "off", "step": "", "since_unix": 0, "server": "", "server_id": "", "protocol": "", "route": "", "error": ""}
 ```
 
-`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked`.
+`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked` · `sign_in` (the network is open for a sign-in page, see "A network that asks to sign in").
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
 (absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
 its session needs to come up. `error`: a code such as `no_server_answers`,
@@ -1013,7 +1013,7 @@ or a 200 with another text: the network wants a sign-in. Anything else says noth
 |---|---|---|
 | `found` | `reconnecting`, `blocked`, `error` | A sign-in is wanted. `held`: the kill switch keeps the network closed, so the page needs `portal.open`; without it a browser reaches the page as things are |
 | `open` | `sign_in` | The network is open, no attempts are made. `until_unix`: when it closes by itself |
-| `closed` | as before `portal.open` | Closed again without a sign-in. `portal.open` works again |
+| `closed` | as before `portal.open` | Closed again without a sign-in. `portal.open` works again while `held` |
 | `passed` | `reconnecting` | Closed again after the sign-in, connecting |
 
 `found_unix` stays the same for as long as it is the same network, so the window can tell a finding the person has put aside.

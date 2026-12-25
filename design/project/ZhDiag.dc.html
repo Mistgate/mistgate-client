@@ -33,6 +33,9 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="隐藏"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb"><a class="nb-m" href="ZhMain.dc.html"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><button class="nb-x" onClick="{{nb.close}}">立即关闭</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
       <a class="tbs-s" href="ZhMain.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
@@ -248,7 +251,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log"],"default":"res","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log"],"default":"res","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   dnsScroll() {
     const k = ((this.state || {}).dns || this.props.dns || 'auto') + ((this.state || {}).ck || this.props.check || '');
@@ -261,6 +264,11 @@ class Component extends DCLogic {
   componentDidMount() { this.dnsScroll(); }
   componentDidUpdate() { this.dnsScroll(); }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: '无法关闭网络，正在重试', t: '', z: '' } : { a: '当前互联网未经过 VPN，', t: t, z: ' 后关闭' });
+  }
   start() {
     clearTimeout(this.tk);
     this.setState({ ck: 'run', step: 0, t0: 0 });
@@ -389,7 +397,7 @@ class Component extends DCLogic {
       anonTxt: ANON[anonK] || ANON.off,
       copyTxt2: s0.sumCopied ? '已复制' : '复制摘要', sumCls: s0.sumCopied ? 'done' : '', copySum: () => this.setState({ sumCopied: true }),
       openRep: () => this.setState({ rep: 'open' }), closeRep: () => this.setState({ rep: 'closed' }), sendRep: () => this.setState({ rep: 'sent', copied: false }),
-      tbs: tbs, rdDiag: 'hide', rdSet: 'hide',
+      tbs: tbs, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
       parts: parts, repSize: '约 ' + size + ' KB',
       copyCls: s0.copied ? 'done' : '', copyTxt: s0.copied ? '已复制' : '复制', copy: () => this.setState({ copied: true })
     };

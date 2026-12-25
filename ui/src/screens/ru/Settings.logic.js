@@ -2,6 +2,11 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'Не удалось закрыть сеть. Пробуем ещё раз', t: '', z: '' } : { a: 'Интернет сейчас без VPN. Закроется через ', t: t, z: '' });
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -172,7 +177,7 @@ class Component extends DCLogic {
       pxSub: pxOn ? (pxLan ? 'Вкл · открыт устройствам в вашей сети Wi-Fi по паролю' : 'Вкл · доступен только приложениям на этом ПК') : 'Выкл · на этом ПК ничего не слушает порт',
       pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? 'Любой в этой сети Wi-Fi, кто знает пароль, сможет пользоваться вашей подпиской' : 'Выкл · только этот ПК', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Скопировано' : 'Скопировать сведения о версии', copyVer: () => this.setState({ verCopied: true })
     };
   }

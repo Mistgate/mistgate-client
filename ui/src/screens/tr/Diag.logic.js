@@ -12,6 +12,11 @@ class Component extends DCLogic {
   componentDidMount() { this.dnsScroll(); }
   componentDidUpdate() { this.dnsScroll(); }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'Ağ kapatılamadı. Yeniden deneniyor', t: '', z: '' } : { a: 'İnternet şu anda VPN’siz. ', t: t, z: ' sonra kapanacak' });
+  }
   start() {
     clearTimeout(this.tk);
     this.setState({ ck: 'run', step: 0, t0: 0 });
@@ -140,7 +145,7 @@ class Component extends DCLogic {
       anonTxt: ANON[anonK] || ANON.off,
       copyTxt2: s0.sumCopied ? 'Kopyalandı' : 'Özeti kopyala', sumCls: s0.sumCopied ? 'done' : '', copySum: () => this.setState({ sumCopied: true }),
       openRep: () => this.setState({ rep: 'open' }), closeRep: () => this.setState({ rep: 'closed' }), sendRep: () => this.setState({ rep: 'sent', copied: false }),
-      tbs: tbs, rdDiag: 'hide', rdSet: 'hide',
+      tbs: tbs, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
       parts: parts, repSize: 'Yaklaşık ' + size + ' KB',
       copyCls: s0.copied ? 'done' : '', copyTxt: s0.copied ? 'Kopyalandı' : 'Kopyala', copy: () => this.setState({ copied: true })
     };

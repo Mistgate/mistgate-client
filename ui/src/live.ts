@@ -8,6 +8,7 @@ import type { DCLogic } from './dc';
 import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
+import { closeNet, netOpen, once, openNet, openPage, portalCard, putAway, secondsLeft, ticker, type Portal } from './live-portal';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
@@ -16,6 +17,7 @@ type Status = { state: string; step: string; since_unix: number; server: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
   resync?: string; resync_unix?: number; route?: string; other_vpn?: { engine: string; state: string };
   renewed_unix?: number; // the VPN came back by itself: the subscription was renewed
+  portal?: Portal; // the network asks to sign in on its page
   switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The path Auto left on its own in this session, and why (the service's code)
 export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
@@ -59,9 +61,9 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
 // The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
-// failure that Home sends to "Check network" with (no internet, no subscription, a refused key are not that).
-export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string } | null) =>
-  askOf(u) || (s?.state === 'error' && !['offline', 'no_subscription'].includes(s.error ?? '') && ['error', 'addr', 'nodata'].includes(whyOf(s.error))) ? '' : 'hide';
+// failure that Home sends to "Check network" with (no internet, no subscription, a refused key, a sign-in are not that).
+export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; portal?: Portal } | null) =>
+  askOf(u) || (s?.state === 'error' && !portalCard(s) && !['offline', 'no_subscription'].includes(s.error ?? '') && ['error', 'addr', 'nodata'].includes(whyOf(s.error))) ? '' : 'hide';
 // the message about it (its markup is in screens/index.ts): support's own words when there are some
 export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
 
@@ -322,6 +324,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     componentWillUnmount() {
       super.componentWillUnmount();
       this.gone = true;
+      this.count(false);
       onFixStep(() => {});
       document.removeEventListener('paste', this.onPaste, true);
       document.removeEventListener('click', this.onWhere, true);
@@ -433,12 +436,18 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
     }
     ask(method: string, params?: object) {
-      (method === 'connect' ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params)).then((s) => { serviceUp(); this.apply(s); }, (err) => {
+      const own = method === 'connect';
+      this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params), method !== 'status', own);
+    }
+    take(answer: Promise<Status>, look = true, own = false) {
+      answer.then((s) => { serviceUp(); if (own) this.mine = true; this.apply(s); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
         if (downOf(err)) this.setState({ cs: 'svc', wave: false });
-        else if (method !== 'status') this.ask('status'); // a refused call sends no event: show what is true
+        else if (look) this.ask('status'); // a refused call sends no event: show what is true
       });
     }
+    mine = false; // the person's own connect runs: it is shown, though the network asks to sign in all the same
+    count = ticker(() => this.setState({ cpLeft: secondsLeft(this.live) }));
     apply(s: Status) {
       // the bypass has its own screens: here the VPN is off, and its errors are not this card's
       if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false, other_vpn: undefined };
@@ -458,6 +467,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       else if (s.state === 'error' && s.error === 'no_subscription') next.phase = 'off';
       else if (s.state === 'error') Object.assign(next, { phase: 'off', cs: s.error === 'offline' ? 'offline' : this.failed(s) });
       else next.phase = 'off';
+      if (!s.step) this.mine = false; // no attempt runs
+      const card = portalCard(s, this.mine);
+      if (card) Object.assign(next, { cs: card, phase: card === 'cpc' ? 'ing' : 'off', cpLeft: secondsLeft(s) });
+      this.count(netOpen(s) && !this.gone);
       this.setState(next);
     }
 
@@ -504,6 +517,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     connect() {
       const sel = this.st().sel;
+      this.mine = true;
       this.ask('connect', { server: sel && sel !== 'auto' ? sel : 'auto', sub: this.sub()?.id ?? '' });
     }
     // picked: the protocol was chosen in the protocol menu (the design words that "Picked by you"; its own switch
@@ -647,8 +661,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     setPhase(p: string) { if (p === 'off') this.ask('disconnect'); else this.connect(); }
     toggle() {
       if (this.blk || this.cs?.startsWith('svc')) return;
-      // off, failed, or held closed after a retry that cannot succeed: the button connects; otherwise it stops
-      const idle = !this.live || ['off', 'error', 'blocked'].includes(this.live.state);
+      // off, failed, held closed after a retry that cannot succeed, or a sign-in is wanted: the button connects; otherwise it stops
+      const idle = !this.live || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
       if (!idle) return this.ask('disconnect');
       this.setState({ phase: 'ing', cs: '', cstep: 0, wave: false }); // the button answers at once; the service confirms
       this.connect();
@@ -717,6 +731,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },
         // the new key is tried at once, unless the person or the service has moved on meanwhile
         refresh: () => void this.refresh().then((ok) => { if (ok && !this.gone && this.sub()?.id === asked && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
+        signin: once(() => (this.cs === 'cpe' ? openPage() : this.take(openNet()))), more: once(() => this.take(openNet())),
+        done: once(() => this.connect()), // closes the network first, and goes to the server picked meanwhile
+        shut: once(() => this.take(closeNet())),
+        skip: once(() => { putAway(this.live); if (this.live) this.apply(this.live); }),
       };
       v.csB = { ...v.csB, go: go[v.csB.a] ?? v.csB.go, go2: go[v.csB.a2] ?? v.csB.go2 };
       const s: Status | null = this.live, servers = this.sub()?.servers ?? [];

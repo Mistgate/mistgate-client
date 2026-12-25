@@ -32,6 +32,11 @@ class Component extends DCLogic {
   componentDidMount() { this.faDigits(); }
 
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'شبکه بسته نشد. دوباره تلاش می‌کنیم', t: '', z: '' } : { a: 'اینترنت اکنون بدون VPN است. ', t: t, z: ' دیگر بسته می‌شود' });
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -202,7 +207,7 @@ class Component extends DCLogic {
       pxSub: pxOn ? (pxLan ? 'روشن · برای دستگاه‌های Wi-Fi شما با رمز باز است' : 'روشن · فقط برنامه‌های این رایانه می‌توانند استفاده کنند') : 'خاموش · چیزی روی این رایانه گوش نمی‌دهد',
       pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? 'هر کسی در این Wi-Fi که رمز را بداند می‌تواند از اشتراک شما استفاده کند' : 'خاموش · فقط این رایانه', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'کپی شد' : 'کپی اطلاعات نسخه', copyVer: () => this.setState({ verCopied: true })
     };
   }

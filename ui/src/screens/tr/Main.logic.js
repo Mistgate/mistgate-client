@@ -96,7 +96,7 @@ class Component extends DCLogic {
   toggle() {
     if (this.blk) return;
     if (this.cs === 'offline' || (this.cs || '').indexOf('svc') === 0) return;
-    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew' || this.cs === 'cpc') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
     if (this.cs) { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
@@ -218,17 +218,22 @@ class Component extends DCLogic {
     const CSX = {"rec": ["Yeniden bağlanıyor…", "", ""], "offline": ["İnternet yok", "Geri gelir gelmez bağlanacağız", ""], "error": ["Hiçbir sunucu yanıt vermiyor", "Bu ağ VPN’e izin vermiyor olabilir", "warn"], "ks": ["İnternet engellendi", "VPN kapalı, bu yüzden bu bilgisayardan hiçbir şey çıkmıyor", ""], "svc": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "rf": ["Abonelik yenileniyor…", "Sunucular yanıt vermedi", ""], "rfnew": ["Yeni ayarlar", "Bunlarla yeniden bağlanıyoruz", ""], "rfsame": ["Ayarlar aynı", "Sorun ağ tarafında", "warn"], "wlerr": ["Kanal kurulamadı", "Hiçbir DNS sunucusu yanıt vermiyor", "warn"],
       "key": ["Sunucu anahtarı kabul etmedi", "Aboneliğiniz değişmiş olabilir. Güncelleyin", "warn"], "addr": ["Sunucunun adresi bulunamadı", "Başka bir sunucu veya başka bir ağ deneyin", "warn"], "nodata": ["VPN üzerinden hiçbir şey açılmıyor", "Sunucu yanıt verdi ama siteler onun üzerinden yüklenmiyor", "warn"], "start": ["VPN bu bilgisayarda başlamadı", "Başka bir VPN veya antivirüs engellemiş olabilir", "warn"], "cert": ["Sunucu doğrulanamadı", "Sertifikası uymadı, bu yüzden bağlanmak güvenli değil", "warn"], "ipv6": ["Bu sunucuya IPv6 gerekiyor", "Ağınızda IPv6 yok", "warn"],
       "kskey": ["İnternet engellendi: sunucu anahtarı kabul etmedi", "Aboneliği güncelleyin veya engeli kaldırın", ""], "svcask": ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var", "warn"], "svcdeny": ["Hizmet yanıt vermiyor", "Yönetici izni olmadan hizmet başlatılamaz", "warn"], "svcfail": ["Hizmet başlamadı", "Mistgate’i yeniden yükleyin, aboneliğiniz ve ayarlarınız korunur", "warn"]};
+    // сеть просит войти: a нашли, b открыта, c вошли, d снова закрыта, e нашли, но браузер и так дойдёт, f открыта и не закрывается
+    Object.assign(CSX, { "cpa": ["Bu ağ oturum açmanızı istiyor gibi", "Oturum açma sayfasını açın. İnternet 5\u00a0dakika VPN olmadan çalışacak", ""], "cpb": ["Ağda oturum açın", "İnternet şu anda VPN’siz", "warn"], "cpc": ["Tamam, bağlanıyor", "", ""], "cpd": ["Ağ yeniden kapatıldı", "Oturum açma tamamlanmadı. Yeniden açabilirsiniz", "warn"], "cpe": ["Bu ağ oturum açmanızı istiyor gibi", "Oturum açma sayfasını açın, ardından VPN’e bağlanın", ""], "cpf": ["Ağda oturum açın", "Ağ kapatılamadı. Yeniden deneniyor", "warn"] });
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey';
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = cs === 'cpb' || cs === 'cpf';
     // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
+    const net = () => this.setState({ cs: 'cpb', cpLeft: 300 });
     const ACT = { check: ['Ağı denetle'], help: ['Yöneticiden yardım iste'], again: ['Tekrar dene', again], connect: ['VPN’e bağlan', again], unblock: ['İnternet engelini kaldır', open], fix: ['Düzelt', fix], retry: ['Yeniden dene', fix], ask: ['Windows penceresinde onaylayın', () => {}], get: ['Mistgate’i indir'],
       other: ['Başka sunucu seç', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
-      refresh: [this.st().ref ? 'Güncelleniyor…' : 'Aboneliği güncelle', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }] };
+      refresh: [this.st().ref ? 'Güncelleniyor…' : 'Aboneliği güncelle', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
+      signin: ['Oturum açma sayfasını aç', net], more: ['5 dakika daha aç', net], skip: ['Şimdi değil', open], done: ['Oturum açtım', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], shut: ['Şimdi kapat', () => this.setState({ cs: 'cpd' })] };
     const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
-      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'] }[cs] || [];
+      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
+      cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'] }[cs] || [];
     const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
     const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
       busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
@@ -239,10 +244,15 @@ class Component extends DCLogic {
       key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: 'Adres?' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
       start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
       ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
-      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim') }[cs];
+      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
+      cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {} }[cs];
     // named: под средней плиткой имя сервера, а не общие слова
-    const fl = MAP ? Object.assign({ on: true, off: false, c: isSvcX ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX, note: cs === 'svc' ? 'Windows yönetici izni isteyecek' : cs === 'ks' ? 'Kill switch Ayarlar’dan değiştirilebilir' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
-    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
+    const fl = MAP ? Object.assign({ on: true, off: false, map: !isNet, c: isSvcX || isNet ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX && !isNet, note: cs === 'svc' ? 'Windows yönetici izni isteyecek' : cs === 'ks' ? 'Kill switch Ayarlar’dan değiştirilebilir' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
+    // сеть открыта: вместо пути отсчёт. На доске он стоит, в приложении идёт
+    const cpL = this.st().cpLeft === undefined ? 272 : this.st().cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpDial = { on: isNet, t: cpT, p: (cpL / 3).toFixed(2), a: 'Ağ ' + cpT + ' sonra kapanacak' };
+    const ph = blk ? 'off' : (cs === 'rec' || cs === 'cpc' || rfIng ? 'ing' : (cs ? 'off' : phase)),
+      pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
     const BLK = { none: ['Abonelik ekleyin', 'Sunucuları almak için VPN sağlayıcınızın bağlantısını yapıştırın', ''], expired: ['Aboneliğin süresi doldu', 'Yeniden bağlanmak için yenileyin', 'bad'], nosrv: ['Henüz sunucu yok', 'Aboneliğinizde şu anda sunucu yok', ''], removed: ['Bu bilgisayar kaldırıldı', 'Artık abonelikte değil, bu yüzden VPN bağlanamıyor', 'bad'] };
@@ -320,8 +330,8 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
-      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial,
+      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !blk && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Bir şey yapmanız gerekmiyor' : cs === 'rec' || cs === 'rf' ? 'Genellikle birkaç saniye sürer' : 'Bağlantı birkaç saniyede bir denetleniyor',
       csUnblock: open,
       blk: !!blk, notBlk: !blk, blkKs: !!blk && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
@@ -337,7 +347,7 @@ class Component extends DCLogic {
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',
       toggle: () => this.toggle(),
       pressed: phase === 'off' ? 'false' : 'true',
-      pwLabel: rfErr || isKsX ? 'Tekrar dene' : (phase === 'on' ? 'VPN’i kapat' : (phase === 'ing' ? 'Bağlanmayı iptal et' : 'VPN’e bağlan')),
+      pwLabel: rfErr || isKsX ? 'Tekrar dene' : (pwP === 'on' ? 'VPN’i kapat' : (pwP === 'ing' ? 'Bağlanmayı iptal et' : 'VPN’e bağlan')),
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1).replace('.', ','), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1).replace('.', ','),
       cur: cur, notOn: phase !== 'on',

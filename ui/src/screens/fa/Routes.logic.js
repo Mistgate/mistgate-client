@@ -30,6 +30,11 @@ class Component extends DCLogic {
   componentWillUnmount() { if (this.faMo) this.faMo.disconnect(); }
 
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'شبکه بسته نشد. دوباره تلاش می‌کنیم', t: '', z: '' } : { a: 'اینترنت اکنون بدون VPN است. ', t: t, z: ' دیگر بسته می‌شود' });
+  }
   componentDidMount() { this.faDigits(); this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.faDigits(); this.catPill(); }
   // плашка активной категории: ширина по тексту, поэтому положение меряем, а не считаем по номеру
@@ -168,7 +173,7 @@ class Component extends DCLogic {
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'فقط انتخابی‌ها' : 'حالت هوشمند',
-      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, rdDiag: '', rdSet: 'hide', updT: '',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),

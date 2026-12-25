@@ -60,6 +60,7 @@
         <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
         <div class="fw {{fl.c}}">
           <div class="fw-v">
+            <sc-if value="{{fl.map}}" hint-placeholder-val="{{true}}">
             <div class="fw-map" role="img" aria-label="{{fl.alt}}">
               <span class="fw-n {{fl.pc}}"><i class="fw-t"><span class="gl g-laptop" aria-hidden="true"></span><em class="gl g-{{fl.pcI}}"></em></i><small>这台电脑</small></span>
               <span class="fw-l {{fl.l1}}"><i></i><em><b class="gl g-{{fl.l1I}}"></b>{{fl.l1T}}</em></span>
@@ -67,6 +68,10 @@
               <span class="fw-l {{fl.l2}}"><i></i><em><b class="gl g-{{fl.l2I}}"></b></em></span>
               <span class="fw-n {{fl.web}}"><i class="fw-t"><span class="gl g-globe" aria-hidden="true"></span></i><small>网站</small></span>
             </div>
+            </sc-if>
+            <sc-if value="{{cpDial.on}}" hint-placeholder-val="{{false}}">
+            <div class="cp-dial" role="timer" aria-live="off" aria-label="{{cpDial.a}}"><svg viewBox="0 0 168 168" aria-hidden="true"><circle class="tr" cx="84" cy="84" r="81"/><circle class="pr" cx="84" cy="84" r="81" pathLength="100" stroke-dasharray="{{cpDial.p}} 100" transform="rotate(-90 84 84)"/></svg><span aria-hidden="true">将关闭于</span><b aria-hidden="true">{{cpDial.t}}</b></div>
+            </sc-if>
           </div>
           <div class="fw-tx" role="status"><h2>{{csT}}</h2><p>{{csS}}</p></div>
           <div class="fw-b {{csB.c}}">
@@ -467,7 +472,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["on","off","ing","sw"],"default":"on","section":"State"},"wl":{"editor":"enum","options":["none","yes","down"],"default":"none","section":"State"},"wln":{"editor":"enum","options":["1","3","5"],"default":"1","section":"State"},"wltip":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"udp":{"editor":"enum","options":["no","yes"],"default":"no","section":"State"},"prof":{"editor":"enum","options":["auto","h2","vt","awg","tt"],"default":"auto","section":"State"},"sel":{"editor":"enum","options":["auto","de","nl","ru","wl"],"default":"auto","section":"State"},"list":{"editor":"enum","options":["top","end"],"default":"top","section":"State"},"tab":{"editor":"enum","options":["vpn","telegram"],"default":"vpn","section":"State"},"pop":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"subs":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"sub":{"editor":"enum","options":["mine","work","family","test","expired","none"],"default":"mine","section":"State"},"srv":{"editor":"enum","options":["0","2","8","24"],"default":"8","section":"State"},"telegram":{"editor":"enum","options":["ok","missing"],"default":"ok","section":"State"},"add":{"editor":"enum","options":["none","check","confirm","consent","badlink","limit","expired","offline","drop","basic"],"default":"none","section":"State"},"banner":{"editor":"enum","options":["none","news","debug","update","newver"],"default":"none","section":"State"},"det":{"editor":"enum","options":["udp","dpi","none"],"default":"udp","section":"State"},"subst":{"editor":"enum","options":["ok","removed","stale"],"default":"ok","section":"State"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"conn":{"editor":"enum","options":["none","rec","offline","error","ks","svc","rf","rfnew","rfsame","wlerr","key","addr","nodata","start","cert","ipv6","kskey","svcask","svcdeny","svcfail"],"default":"none","section":"State"},"why":{"editor":"enum","options":["net","sleep"],"default":"net","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["on","off","ing","sw"],"default":"on","section":"State"},"wl":{"editor":"enum","options":["none","yes","down"],"default":"none","section":"State"},"wln":{"editor":"enum","options":["1","3","5"],"default":"1","section":"State"},"wltip":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"udp":{"editor":"enum","options":["no","yes"],"default":"no","section":"State"},"prof":{"editor":"enum","options":["auto","h2","vt","awg","tt"],"default":"auto","section":"State"},"sel":{"editor":"enum","options":["auto","de","nl","ru","wl"],"default":"auto","section":"State"},"list":{"editor":"enum","options":["top","end"],"default":"top","section":"State"},"tab":{"editor":"enum","options":["vpn","telegram"],"default":"vpn","section":"State"},"pop":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"subs":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"sub":{"editor":"enum","options":["mine","work","family","test","expired","none"],"default":"mine","section":"State"},"srv":{"editor":"enum","options":["0","2","8","24"],"default":"8","section":"State"},"telegram":{"editor":"enum","options":["ok","missing"],"default":"ok","section":"State"},"add":{"editor":"enum","options":["none","check","confirm","consent","badlink","limit","expired","offline","drop","basic"],"default":"none","section":"State"},"banner":{"editor":"enum","options":["none","news","debug","update","newver"],"default":"none","section":"State"},"det":{"editor":"enum","options":["udp","dpi","none"],"default":"udp","section":"State"},"subst":{"editor":"enum","options":["ok","removed","stale"],"default":"ok","section":"State"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"conn":{"editor":"enum","options":["none","rec","offline","error","ks","svc","rf","rfnew","rfsame","wlerr","key","addr","nodata","start","cert","ipv6","kskey","svcask","svcdeny","svcfail","cpa","cpb","cpc","cpd","cpe","cpf"],"default":"none","section":"State"},"why":{"editor":"enum","options":["net","sleep"],"default":"net","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   componentDidMount() { this.mxBoot();
     if (this.props.list === 'end') setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 700);
@@ -564,7 +569,7 @@ class Component extends DCLogic {
   toggle() {
     if (this.blk) return;
     if (this.cs === 'offline' || (this.cs || '').indexOf('svc') === 0) return;
-    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew' || this.cs === 'cpc') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
     if (this.cs) { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
@@ -686,17 +691,22 @@ class Component extends DCLogic {
     const CSX = {"rec": ["正在重新连接…", "", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "此网络可能不允许 VPN 通过", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"],
       "key": ["服务器未接受密钥", "订阅可能已变更，请更新订阅", "warn"], "addr": ["找不到服务器地址", "请尝试其他服务器或其他网络", "warn"], "nodata": ["通过 VPN 无法打开任何内容", "服务器有响应，但网站无法通过它加载", "warn"], "start": ["VPN 未能在这台电脑上启动", "可能受到其他 VPN 或杀毒软件的影响", "warn"], "cert": ["无法验证服务器", "证书不匹配，因此连接不安全", "warn"], "ipv6": ["此服务器需要 IPv6", "您的网络没有 IPv6", "warn"],
       "kskey": ["网络已阻断：服务器未接受密钥", "请更新订阅或解除阻断", ""], "svcask": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "svcdeny": ["服务无响应", "没有管理员权限，无法启动服务", "warn"], "svcfail": ["服务未能启动", "请重新安装 Mistgate，订阅和设置会保留", "warn"]};
+    // сеть просит войти: a нашли, b открыта, c вошли, d снова закрыта, e нашли, но браузер и так дойдёт, f открыта и не закрывается
+    Object.assign(CSX, { "cpa": ["此网络似乎需要登录", "打开它的登录页面。互联网将在不经过 VPN 的情况下开放 5 分钟", ""], "cpb": ["请登录网络", "当前互联网未经过 VPN", "warn"], "cpc": ["完成，正在连接", "", ""], "cpd": ["网络已重新关闭", "登录未完成，可以再次打开", "warn"], "cpe": ["此网络似乎需要登录", "打开它的登录页面，然后连接 VPN", ""], "cpf": ["请登录网络", "无法关闭网络，正在重试", "warn"] });
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey';
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = cs === 'cpb' || cs === 'cpf';
     // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
+    const net = () => this.setState({ cs: 'cpb', cpLeft: 300 });
     const ACT = { check: ['检查网络'], help: ['向管理员求助'], again: ['重试', again], connect: ['连接 VPN', again], unblock: ['解除阻断', open], fix: ['修复', fix], retry: ['再试一次', fix], ask: ['请在 Windows 窗口中确认', () => {}], get: ['下载 Mistgate'],
       other: ['选择其他服务器', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
-      refresh: [this.st().ref ? '正在更新…' : '更新订阅', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }] };
+      refresh: [this.st().ref ? '正在更新…' : '更新订阅', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
+      signin: ['打开登录页面', net], more: ['再开放 5 分钟', net], skip: ['暂不', open], done: ['我已登录', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], shut: ['立即关闭', () => this.setState({ cs: 'cpd' })] };
     const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
-      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'] }[cs] || [];
+      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
+      cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'] }[cs] || [];
     const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
     const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
       busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
@@ -707,10 +717,15 @@ class Component extends DCLogic {
       key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: '地址？' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
       start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
       ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
-      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim') }[cs];
+      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
+      cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {} }[cs];
     // named: под средней плиткой имя сервера, а не общие слова
-    const fl = MAP ? Object.assign({ on: true, off: false, c: isSvcX ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX, note: cs === 'svc' ? 'Windows 将请求管理员权限' : cs === 'ks' ? '可在设置中更改 Kill Switch' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
-    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
+    const fl = MAP ? Object.assign({ on: true, off: false, map: !isNet, c: isSvcX || isNet ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX && !isNet, note: cs === 'svc' ? 'Windows 将请求管理员权限' : cs === 'ks' ? '可在设置中更改 Kill Switch' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
+    // сеть открыта: вместо пути отсчёт. На доске он стоит, в приложении идёт
+    const cpL = this.st().cpLeft === undefined ? 272 : this.st().cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpDial = { on: isNet, t: cpT, p: (cpL / 3).toFixed(2), a: '网络将在 ' + cpT + ' 后关闭' };
+    const ph = blk ? 'off' : (cs === 'rec' || cs === 'cpc' || rfIng ? 'ing' : (cs ? 'off' : phase)),
+      pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
     const BLK = { none: ['添加订阅', '粘贴 VPN 服务商提供的链接以获取服务器', ''], expired: ['订阅已到期', '续订后可再次连接', 'bad'], nosrv: ['暂无服务器', '您的订阅目前没有服务器', ''], removed: ['这台电脑已被移除', '它已不在订阅中，因此 VPN 无法连接', 'bad'] };
@@ -788,8 +803,8 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
-      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial,
+      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !blk && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
       csUnblock: open,
       blk: !!blk, notBlk: !blk, blkKs: !!blk && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
@@ -805,7 +820,7 @@ class Component extends DCLogic {
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',
       toggle: () => this.toggle(),
       pressed: phase === 'off' ? 'false' : 'true',
-      pwLabel: rfErr || isKsX ? '重试' : (phase === 'on' ? '断开 VPN' : (phase === 'ing' ? '取消连接' : '连接 VPN')),
+      pwLabel: rfErr || isKsX ? '重试' : (pwP === 'on' ? '断开 VPN' : (pwP === 'ing' ? '取消连接' : '连接 VPN')),
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1),
       cur: cur, notOn: phase !== 'on',

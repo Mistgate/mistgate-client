@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { askMark, askOf, askSeen, PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
+import type { Portal } from './live-portal';
 import { version } from '../package.json';
 
 // "Update installed": the design's words, with the version this build is
@@ -15,7 +16,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched; renewed_unix?: number };
+type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -26,6 +27,14 @@ export const setNotify = (key: NotifyKey, on: boolean) => set(key, on ? '1' : '0
 
 function show(key: NotifyKey, title: string, body: string) {
   if (notifyOn('nt') && notifyOn(key)) void invoke('notify', { title, body }).catch(() => {});
+}
+
+// The network asks to sign in: once for each finding, and only when the window is not on the screen (Home says it there).
+// A press opens the window and nothing else. No switch of its own in Settings: the main one only.
+function signIn({ portal }: Status) {
+  if (portal?.state !== 'found' || get('ntf.portal') === String(portal.found_unix)) return;
+  set('ntf.portal', String(portal.found_unix));
+  if (document.hidden) show('nt', ...words().notify.portal);
 }
 
 const LOST_AFTER = 30_000;
@@ -40,6 +49,7 @@ export function startNotify() {
   let was: Status | null = null; // the last connected state
   let lostTimer = 0;
   const status = (s: Status) => {
+    signIn(s);
     if (s.state === 'connected') {
       window.clearTimeout(lostTimer);
       lostTimer = 0;
@@ -65,7 +75,7 @@ export function startNotify() {
     }
   };
   void listen<Status>('mg://status', (e) => status(e.payload));
-  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { if (s.state === 'connected') was = s; }, () => {});
+  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { signIn(s); if (s.state === 'connected') was = s; }, () => {});
 
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();

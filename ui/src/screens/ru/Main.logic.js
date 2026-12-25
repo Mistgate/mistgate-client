@@ -96,7 +96,7 @@ class Component extends DCLogic {
   toggle() {
     if (this.blk) return;
     if (this.cs === 'offline' || (this.cs || '').indexOf('svc') === 0) return;
-    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew' || this.cs === 'cpc') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
     if (this.cs) { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
@@ -218,17 +218,22 @@ class Component extends DCLogic {
     const CSX = {"rec": ["Переподключаемся…", "", ""], "offline": ["Нет интернета", "Подключимся, как только он вернётся", ""], "error": ["Ни один сервер не отвечает", "Возможно, эта сеть не пропускает VPN", "warn"], "ks": ["Интернет заблокирован", "VPN выключен, поэтому с этого ПК ничего не уходит", ""], "svc": ["Служба не отвечает", "Для подключения Mistgate нужна фоновая служба", "warn"], "rf": ["Обновляем подписку…", "Серверы не ответили", ""], "rfnew": ["Новые настройки", "Подключаемся по ним заново", ""], "rfsame": ["Настройки те же", "Проблема на стороне сети", "warn"], "wlerr": ["Канал не поднялся", "Ни один DNS-сервер не отвечает", "warn"],
       "key": ["Сервер не принял ключ", "Подписка могла измениться. Обновите её", "warn"], "addr": ["Не нашли адрес сервера", "Попробуйте другой сервер или другую сеть", "warn"], "nodata": ["Через VPN ничего не открывается", "Сервер ответил, но сайты через него не загружаются", "warn"], "start": ["VPN не запустился на этом компьютере", "Мог помешать другой VPN или антивирус", "warn"], "cert": ["Не удалось проверить сервер", "Сертификат не подошёл, поэтому подключаться небезопасно", "warn"], "ipv6": ["Этому серверу нужен IPv6", "В вашей сети его нет", "warn"],
       "kskey": ["Интернет закрыт: сервер не принял ключ", "Обновите подписку или снимите блокировку", ""], "svcask": ["Служба не отвечает", "Для подключения Mistgate нужна фоновая служба", "warn"], "svcdeny": ["Служба не отвечает", "Без прав администратора службу не запустить", "warn"], "svcfail": ["Служба не запустилась", "Переустановите Mistgate, подписка и настройки сохранятся", "warn"]};
+    // сеть просит войти: a нашли, b открыта, c вошли, d снова закрыта, e нашли, но браузер и так дойдёт, f открыта и не закрывается
+    Object.assign(CSX, { "cpa": ["Похоже, эта сеть просит войти", "Откройте её страницу входа. На\u00a05\u00a0минут интернет заработает без VPN", ""], "cpb": ["Войдите в сеть", "Интернет сейчас без VPN", "warn"], "cpc": ["Готово, подключаемся", "", ""], "cpd": ["Сеть снова закрыта", "Вход не завершён. Можно открыть её ещё раз", "warn"], "cpe": ["Похоже, эта сеть просит войти", "Откройте её страницу входа, потом подключите VPN", ""], "cpf": ["Войдите в сеть", "Не удалось закрыть сеть. Пробуем ещё раз", "warn"] });
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey';
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = cs === 'cpb' || cs === 'cpf';
     // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
+    const net = () => this.setState({ cs: 'cpb', cpLeft: 300 });
     const ACT = { check: ['Проверить сеть'], help: ['Помощь админа'], again: ['Повторить', again], connect: ['Подключить VPN', again], unblock: ['Снять блокировку', open], fix: ['Исправить', fix], retry: ['Попробовать ещё раз', fix], ask: ['Подтвердите в окне Windows', () => {}], get: ['Скачать Mistgate'],
       other: ['Выбрать другой сервер', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
-      refresh: [this.st().ref ? 'Обновляем…' : 'Обновить подписку', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }] };
+      refresh: [this.st().ref ? 'Обновляем…' : 'Обновить подписку', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
+      signin: ['Открыть страницу входа', net], more: ['Открыть ещё на 5 минут', net], skip: ['Не сейчас', open], done: ['Я вошёл', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], shut: ['Закрыть сейчас', () => this.setState({ cs: 'cpd' })] };
     const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
-      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'] }[cs] || [];
+      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
+      cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'] }[cs] || [];
     const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
     const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
       busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
@@ -239,10 +244,15 @@ class Component extends DCLogic {
       key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: 'Адрес?' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
       start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
       ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
-      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim') }[cs];
+      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
+      cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {} }[cs];
     // named: под средней плиткой имя сервера, а не общие слова
-    const fl = MAP ? Object.assign({ on: true, off: false, c: isSvcX ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX, note: cs === 'svc' ? 'Windows запросит права администратора' : cs === 'ks' ? 'Kill switch настраивается в Настройках' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
-    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
+    const fl = MAP ? Object.assign({ on: true, off: false, map: !isNet, c: isSvcX || isNet ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX && !isNet, note: cs === 'svc' ? 'Windows запросит права администратора' : cs === 'ks' ? 'Kill switch настраивается в Настройках' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
+    // сеть открыта: вместо пути отсчёт. На доске он стоит, в приложении идёт
+    const cpL = this.st().cpLeft === undefined ? 272 : this.st().cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpDial = { on: isNet, t: cpT, p: (cpL / 3).toFixed(2), a: 'Сеть закроется через ' + cpT };
+    const ph = blk ? 'off' : (cs === 'rec' || cs === 'cpc' || rfIng ? 'ing' : (cs ? 'off' : phase)),
+      pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
     const BLK = { none: ['Добавьте подписку', 'Вставьте ссылку от VPN-провайдера, чтобы получить серверы', ''], expired: ['Подписка истекла', 'Продлите её, чтобы снова подключаться', 'bad'], nosrv: ['Серверов пока нет', 'Сейчас в вашей подписке нет серверов', ''], removed: ['Этот ПК удалён', 'Его больше нет в подписке, поэтому VPN не подключается', 'bad'] };
@@ -320,8 +330,8 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
-      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial,
+      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !blk && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Ничего делать не нужно' : cs === 'rec' || cs === 'rf' ? 'Обычно занимает несколько секунд' : 'Проверяем связь каждые несколько секунд',
       csUnblock: open,
       blk: !!blk, notBlk: !blk, blkKs: !!blk && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
@@ -337,7 +347,7 @@ class Component extends DCLogic {
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',
       toggle: () => this.toggle(),
       pressed: phase === 'off' ? 'false' : 'true',
-      pwLabel: rfErr || isKsX ? 'Повторить' : (phase === 'on' ? 'Отключить VPN' : (phase === 'ing' ? 'Отменить подключение' : 'Подключить VPN')),
+      pwLabel: rfErr || isKsX ? 'Повторить' : (pwP === 'on' ? 'Отключить VPN' : (pwP === 'ing' ? 'Отменить подключение' : 'Подключить VPN')),
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1).replace('.', ','), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1).replace('.', ','),
       cur: cur, notOn: phase !== 'on',
