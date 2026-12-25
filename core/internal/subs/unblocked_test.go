@@ -416,6 +416,15 @@ func TestABlockedDeviceWithoutAKeyWhoseLinkIsDead(t *testing.T) {
 	if asks(store, now, 0.2) || asks(store, now, 30) {
 		t.Error("a dead link is asked again and again")
 	}
+	id := store.List()[0].ID
+	for _, answer := range []int{404, 502, 404} { // a person, then the window, ask in vain: the service still does not
+		panel.set(func() { panel.plainOut = answer })
+		_, _ = store.Refresh(context.Background(), id)
+		_, _ = store.RefreshInBackground(context.Background(), id)
+		if asks(store, now, 0.2) || asks(store, now, 30) || store.List()[0].Error != "bad_link" {
+			t.Errorf("after a refresh by hand answered with %d a dead link is asked again and again: %+v", answer, store.List()[0])
+		}
+	}
 	panel.set(func() { panel.plainOut = 0 }) // the link works again: a refresh by hand brings the servers
 	if sub, err := store.Refresh(context.Background(), store.List()[0].ID); err != nil || sub.Error != "" {
 		t.Errorf("a refresh by hand: %+v, %v", sub, err)
