@@ -1,7 +1,7 @@
 // Rust writes the full paths of the sources into the program (they are in the texts of its panics), and those name the
 // Windows account of whoever built it. rustEnv() is the environment for cargo that leaves them out; run as a program, this
 // looks into what was built: nothing that people get may name this home folder or this copy of the repository.
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,8 @@ const hidden = [[homedir(), '~'], [process.env.CARGO_HOME, 'cargo'], [process.en
   .filter(([path]) => path).map(([path, name]) => [resolve(path), name]);
 
 export function rustEnv() {
-  // the encoded form takes paths with spaces; cargo reads it instead of RUSTFLAGS, so what is set there goes along
+  // the encoded form takes paths with spaces; cargo reads it instead of RUSTFLAGS, so what is set there goes along;
+  // the rustflags of a cargo config.toml do not, the repository has none
   const own = process.env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f') ?? process.env.RUSTFLAGS?.split(/\s+/) ?? [];
   const flags = [...own.filter(Boolean), ...hidden.map(([path, name]) => `--remap-path-prefix=${path}=${name}`)];
   return { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') };
@@ -37,7 +38,7 @@ export function homePath(bytes) {
   return '';
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) { // the real paths: it may be run through a link
   for (const form of ['utf8', 'utf16le']) {
     if (!homePath(Buffer.from(`x${homedir()}/.cargo/registry`, form))) throw new Error('the check does not see a path it is given');
   }

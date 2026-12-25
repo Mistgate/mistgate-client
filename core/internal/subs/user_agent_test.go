@@ -39,6 +39,9 @@ func TestARedirectedFetchSaysNothingOfTheFirst(t *testing.T) {
 	}
 	store.client = &http.Client{Transport: transport}
 	_, _ = store.loadURL(context.Background(), server.URL+"/moved", "")
+	if len(requests) != 2 {
+		t.Fatalf("%d requests, want the subscription's own host and the other one", len(requests))
+	}
 	if (<-requests).Header.Get("x-hwid") == "" {
 		t.Error("the subscription's own host was not told the device")
 	}

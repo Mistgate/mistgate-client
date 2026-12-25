@@ -309,12 +309,15 @@ func TestWalkBoundaries(t *testing.T) {
 					k = otherKey
 					w.Write(panelAnswer(t, k, 200, nil, []byte(`{"v":1}`)))
 				case "endless":
-					chunk := bytes.Repeat([]byte{1}, 8192)
-					for {
+					// far over the limit and never finished, but not without end: a reader with no limit is not to fill the memory
+					chunk := bytes.Repeat([]byte{1}, 1<<20)
+					for range 16 {
 						if _, err := w.Write(chunk); err != nil {
 							return
 						}
 					}
+					w.(http.Flusher).Flush()
+					<-r.Context().Done()
 				case "unpacked too large":
 					w.Write(panelAnswer(t, k, 200, nil, bytes.Repeat([]byte("x"), 2048)))
 				case "timeout":
@@ -324,13 +327,14 @@ func TestWalkBoundaries(t *testing.T) {
 			defer first.Close()
 			q := requestFor(key, first.URL, second.URL)
 			q.Limit = 1024
-			route := &Route{oneWait: 30 * time.Second} // what comes ends it, not the time
+			route, most := &Route{oneWait: 30 * time.Second}, 20*time.Second // what comes ends it, not the time
 			if mode == "timeout" {
-				route.oneWait = 2 * time.Second // the second mirror has to answer in it, on a busy machine too
+				// the second mirror has to answer in it, on a busy machine too; and it ends sooner than a mirror's usual wait
+				route.oneWait, most = 2*time.Second, 8*time.Second
 			}
 			start := time.Now()
 			a, v, ok := route.Ask(context.Background(), q)
-			if time.Since(start) > 20*time.Second {
+			if time.Since(start) > most {
 				t.Errorf("took %v", time.Since(start))
 			}
 			if mode == "unpacked too large" {

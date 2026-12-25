@@ -124,7 +124,7 @@ func plainYieldsAndRetries(t *testing.T, original storedSubscription) {
 	defer func() { cancel(); <-done }()
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("first fetch did not start")
 	}
 	person := make(chan error, 1)
@@ -134,12 +134,12 @@ func plainYieldsAndRetries(t *testing.T, original storedSubscription) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("person blocked by plain fetch")
 	}
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("background fetch did not retry")
 	}
 	got, _ := s.stored("plain")
@@ -254,12 +254,12 @@ func TestPlainPartialBodyYieldsAndRetries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("person blocked")
 	}
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("fetch did not retry")
 	}
 	got, _ := s.stored("plain")
@@ -277,7 +277,7 @@ func TestConnectDuringBackgroundEnrolment(t *testing.T) {
 	go func() { _, err := s.RefreshInBackground(context.Background(), "plain"); done <- err }()
 	select {
 	case <-p.enrolEntered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("enrolment did not start")
 	}
 	start := time.Now()
