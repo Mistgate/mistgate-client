@@ -529,12 +529,21 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 		code := errorCode(err)
-		// A dead link waits for a person, as it does with a key; or it would be asked at every tick. A refresh by hand that finds
-		// it dead still, or gets no answer, changes nothing in that.
-		if (current.Halt || current.Error == "device_blocked") && code == "bad_link" || current.Halt && current.Error == "bad_link" && unanswered(code) {
-			code, next.Halt = "bad_link", true
+		// no answer, or a placeholder of a panel that gave none to the enrolment: nothing is known of the link or the device
+		silent := unanswered(code) || unanswered(next.Error)
+		switch {
+		case silent && (current.Halt && current.Error != "device_blocked" || current.Dead > 0): // what it said last stands, and so does the wait
+			code, next.Halt, next.RetryUnix, next.Dead, next.NextUnix = current.Error, current.Halt, current.RetryUnix, current.Dead, current.NextUnix
+		case !silent && code == "bad_link" && (current.Halt || current.Error == "device_blocked"): // for a person, as it is with a key
+			next.Halt = true
+		case !silent && code == "bad_link":
+			next.Dead, next.NextUnix = current.Dead, current.NextUnix
+			if now := s.now(); !deadLinkWaits(current, now.Unix()) { // asked sooner, by a person or a connect, it is the same answer
+				next.Dead++
+				next.NextUnix = now.Add(min(deadLinkFirst<<min(current.Dead, 10), deadLinkMost)).Unix()
+			}
 		}
-		if current.Error == "device_blocked" && !next.Halt && code != "bad_link" { // no word on the device: the block stands, and so does the pause
+		if current.Error == "device_blocked" && !next.Halt { // no word on the device: the block stands, and so does the pause
 			code, next.Halt, next.RetryUnix = current.Error, true, current.RetryUnix
 			if s.askedInEarnest(ctx) {
 				next.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
@@ -547,9 +556,10 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 		candidate := cloneState(s.state)
 		for i := range candidate.Subscriptions {
 			if candidate.Subscriptions[i].ID == id {
-				if candidate.Subscriptions[i].Error != code || next.Notice != "" && candidate.Subscriptions[i].Notice != next.Notice || candidate.Subscriptions[i].Halt != next.Halt || candidate.Subscriptions[i].RetryUnix != next.RetryUnix {
+				if candidate.Subscriptions[i].Error != code || next.Notice != "" && candidate.Subscriptions[i].Notice != next.Notice || candidate.Subscriptions[i].Halt != next.Halt || candidate.Subscriptions[i].RetryUnix != next.RetryUnix || candidate.Subscriptions[i].Dead != next.Dead || candidate.Subscriptions[i].NextUnix != next.NextUnix {
 					candidate.Subscriptions[i].Error = code
 					candidate.Subscriptions[i].Halt, candidate.Subscriptions[i].RetryUnix = next.Halt, next.RetryUnix
+					candidate.Subscriptions[i].Dead, candidate.Subscriptions[i].NextUnix = next.Dead, next.NextUnix
 					if next.Notice != "" {
 						candidate.Subscriptions[i].Notice = next.Notice
 					}
@@ -779,7 +789,7 @@ func (s *Store) due(now int64) []string {
 		if sub.Error == "device_blocked" { // an older build wrote no time
 			halted = now < sub.RetryUnix
 		}
-		if sub.Kind != "url" || halted {
+		if sub.Kind != "url" || halted || deadLinkWaits(sub, now) {
 			continue
 		}
 		hours := sub.IntervalHours
@@ -792,6 +802,12 @@ func (s *Store) due(now int64) []string {
 		}
 	}
 	return ids
+}
+
+// deadLinkWaits says whether the service leaves a dead link alone for now. A time further away than any wait is of a clock
+// that was wrong.
+func deadLinkWaits(sub storedSubscription, now int64) bool {
+	return sub.Dead > 0 && now < sub.NextUnix && sub.NextUnix-now <= int64(deadLinkMost/time.Second)
 }
 
 func (s *Store) preview(ctx context.Context, text, id string) (storedSubscription, error) {
