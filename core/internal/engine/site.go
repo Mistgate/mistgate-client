@@ -485,6 +485,7 @@ func appRule(mode string, rules *geo.SiteRules, path string) appVerdict {
 	if rules == nil || path == "" {
 		return appNone
 	}
+	path = geo.AppKey(path)
 	switch mode {
 	case "smart":
 		if _, ok := rules.DirectApps[path]; ok {

@@ -241,10 +241,54 @@ func (s *Store) rebuildSiteRules() {
 	})
 }
 
+// AppKey is what a program's rule is compared by: its path without the version that an update changes, so that the rule
+// outlives the update. That is the folder app-1.2.3 right above the exe (Discord, Figma and others with the same updater)
+// and the package folder of a Store app. All the rest of the path must be the same, or another program would get the rule.
+func AppKey(path string) string {
+	parts := strings.Split(path, `\`)
+	if len(parts) >= 2 {
+		i := len(parts) - 2
+		folder := parts[i]
+		if strings.HasPrefix(folder, "app-") && len(folder) > 4 && folder[4] >= '0' && folder[4] <= '9' {
+			version := folder[4:]
+			n := 0
+			for n < len(version) && (version[n] >= '0' && version[n] <= '9' || version[n] == '.') {
+				n++
+			}
+			if n == len(version) || n+1 < len(version) && version[n] == '-' && !strings.ContainsAny(version[n+1:], `\/`) {
+				parts[i] = "app-*"
+			}
+		}
+	}
+	if len(parts) >= 4 && len(parts[0]) == 2 && parts[0][1] == ':' {
+		i := 1
+		if parts[i] == "program files" {
+			i++
+		}
+		if i+2 < len(parts) && parts[i] == "windowsapps" {
+			pkg := strings.Split(parts[i+1], "_")
+			if len(pkg) == 5 && pkg[0] != "" && pkg[1] != "" && pkg[2] != "" && pkg[4] != "" {
+				valid := pkg[1][0] >= '0' && pkg[1][0] <= '9'
+				for _, c := range pkg[1] {
+					if (c < '0' || c > '9') && c != '.' {
+						valid = false
+					}
+				}
+				if valid {
+					pkg[1] = "*"
+					parts[i+1] = strings.Join(pkg, "_")
+					return strings.Join(parts, `\`)
+				}
+			}
+		}
+	}
+	return strings.Join(parts, `\`)
+}
+
 func appSet(paths []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
-		set[path] = struct{}{}
+		set[AppKey(path)] = struct{}{}
 	}
 	return set
 }
@@ -310,8 +354,9 @@ func normalizeSelection(selection Selection, allowApps bool) (Selection, error) 
 		if !ok {
 			return Selection{}, ErrBadRules
 		}
-		if _, ok := seen[path]; !ok {
-			seen[path] = struct{}{}
+		key := AppKey(path)
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			apps = append(apps, path)
 		}
 	}
