@@ -15,7 +15,7 @@ import { liveChip } from './live-settings';
 
 type Selection = { collections: string[]; sites: string[]; apps?: string[] }; // apps: full paths of programs
 // a program the service has seen running, or one the rules name
-type App = { path: string; name: string; running: boolean };
+type App = { path: string; file?: string; name: string; running: boolean };
 type Routes = {
   mode: 'all' | 'smart' | 'selected'; region: string; effective: string; available: boolean; entries: number; updated_unix: number;
   rules?: { direct: Selection; vpn: Selection; block?: Selection };
@@ -357,7 +357,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const onTile = sample.find((a) => a.way) ?? {}, runTile = sample.find((a) => a.mcls === 'run') ?? {}, idleTile = sample.find((a) => a.mcls !== 'run') ?? {};
       const chosen = new Set<string>((this.state?.xapps?.[m] ?? []) as string[]);
       const q: string = this.state?.appQ ?? '';
-      v.apps = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q)).map((a, i) => {
+      v.apps = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q) || a.file?.includes(q)).map((a, i) => {
         const on = chosen.has(a.path);
         return {
           name: a.name, g: 'app-window', tone: TONES[i % TONES.length], meta: a.running ? runTile.meta ?? '' : idleTile.meta ?? '', mcls: a.running ? 'run' : '',
@@ -365,7 +365,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
           flip: () => this.flipApp(a.path, !on),
         };
       });
-      this.shown = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q)).map((a) => a.path);
+      this.shown = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q) || a.file?.includes(q)).map((a) => a.file ?? a.path);
       // the design scrolls its own sample list by its own count; here the count is the real one
       Object.assign(v, { appCnt: chosen.size, appTotal: this.apps.length, hasApps: this.apps.length > 0, noApps: this.apps.length === 0, appScroll: v.apps.length > 15 ? 'scroll' : '' });
       const openApps = v.vPick.apps;

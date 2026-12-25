@@ -80,7 +80,7 @@ func (s *Store) loadRules() {
 	for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
 		selection.Sites = slices.DeleteFunc(selection.Sites, func(site string) bool { _, ok := normalizeUserSite(site); return !ok })
 	}
-	if rules, err = normalizeRules(rules); err == nil {
+	if rules, err = normalizeRules(settleVersions(rules)); err == nil {
 		s.rules = rules
 	}
 }
@@ -241,10 +241,44 @@ func (s *Store) rebuildSiteRules() {
 	})
 }
 
+// AppKey is what a program's rule is compared by: its path without the version that an update changes, so that the rule
+// outlives the update. That is the folder app-1.2.3 right above the exe (Discord, Figma and others with the same updater)
+// and the package folder of a Store app. All the rest of the path must be the same, or another program would get the rule.
+func AppKey(path string) string {
+	parts := strings.Split(path, `\`)
+	if len(parts) >= 2 {
+		if i := len(parts) - 2; strings.HasPrefix(parts[i], "app-") && dottedVersion(parts[i][len("app-"):]) {
+			parts[i] = "app-*"
+		}
+	}
+	if len(parts) >= 4 && len(parts[0]) == 2 && parts[0][1] == ':' {
+		i := 1
+		if parts[i] == "program files" {
+			i++
+		}
+		if i+2 < len(parts) && parts[i] == "windowsapps" {
+			pkg := strings.Split(parts[i+1], "_")
+			if len(pkg) == 5 && pkg[0] != "" && pkg[2] != "" && pkg[4] != "" {
+				if dottedVersion(pkg[1]) {
+					pkg[1] = "*"
+					parts[i+1] = strings.Join(pkg, "_")
+					return strings.Join(parts, `\`)
+				}
+			}
+		}
+	}
+	return strings.Join(parts, `\`)
+}
+
+// dottedVersion: 1.0.9200, and not the 1 or 1-test that a person may have put into the name of a folder.
+func dottedVersion(s string) bool {
+	return strings.Contains(s, ".") && s[0] >= '0' && s[0] <= '9' && strings.Trim(s, "0123456789.") == ""
+}
+
 func appSet(paths []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
-		set[path] = struct{}{}
+		set[AppKey(path)] = struct{}{}
 	}
 	return set
 }
@@ -256,6 +290,28 @@ func (s *Store) signalChange() {
 	}
 }
 
+// settleVersions is for a routes.json from before one rule spoke for every version of a program. Where its lists name
+// different versions, the direct rule may be the stale one that did nothing any more: it is dropped, so that the program
+// does not leave the VPN by itself. The same path in both lists is a choice for each mode and stays.
+func settleVersions(rules Rules) Rules {
+	direct := make(map[string]bool)
+	for _, app := range rules.Direct.Apps {
+		path, _ := normalizeAppPath(app)
+		direct[path] = true
+	}
+	stale := make(map[string]bool)
+	for _, app := range rules.VPN.Apps {
+		if path, ok := normalizeAppPath(app); ok && !direct[path] {
+			stale[AppKey(path)] = true
+		}
+	}
+	rules.Direct.Apps = slices.DeleteFunc(slices.Clone(rules.Direct.Apps), func(app string) bool {
+		path, ok := normalizeAppPath(app)
+		return ok && stale[AppKey(path)]
+	})
+	return rules
+}
+
 func normalizeRules(rules Rules) (Rules, error) {
 	direct, err := normalizeSelection(rules.Direct, true)
 	if err != nil {
@@ -265,6 +321,15 @@ func normalizeRules(rules Rules) (Rules, error) {
 	if err != nil {
 		return Rules{}, err
 	}
+	// one program is one path in both lists, whichever versions they were given: the window shows it as one tile
+	for i, app := range vpn.Apps {
+		for _, same := range direct.Apps {
+			if AppKey(same) == AppKey(app) {
+				vpn.Apps[i] = same
+			}
+		}
+	}
+	slices.Sort(vpn.Apps)
 	block, err := normalizeSelection(rules.Block, false)
 	if err != nil {
 		return Rules{}, err
@@ -310,8 +375,9 @@ func normalizeSelection(selection Selection, allowApps bool) (Selection, error) 
 		if !ok {
 			return Selection{}, ErrBadRules
 		}
-		if _, ok := seen[path]; !ok {
-			seen[path] = struct{}{}
+		key := AppKey(path)
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			apps = append(apps, path)
 		}
 	}
