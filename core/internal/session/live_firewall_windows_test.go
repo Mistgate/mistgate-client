@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/apernet/hysteria/core/v2/server"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
@@ -286,6 +287,57 @@ func (l *liveRun) renew() {
 	l.manager.SubscriptionsChanged()
 }
 
+// signIn is a network with a sign-in page: closed, opened by the person, closed by the time (while) or by the person (always),
+// opened again and closed by the sign-in. The packets of a flow that began while it was open must stop too (udp-old).
+func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
+	l.t.Helper()
+	ctx := context.Background()
+	turnKillSwitch(l.t, l.manager, l.store, kill)
+	srv.up(true)
+	l.connect()
+	srv.silent()
+	login.Store(int64(diag.LoginAsked))
+	l.wait("the page is found", time.Minute, func(s Status) bool { return s.Portal != nil && s.Portal.State == "found" })
+	open := func(name string) {
+		if status, err := l.manager.OpenLogin(ctx); err != nil || status.State != "sign_in" {
+			l.t.Fatalf("not opened: %#v, %v", status, err)
+		}
+		l.phase(name, "some", 3*time.Second)
+	}
+	l.begin("9a "+kill+": a sign-in page is found", "none")
+	time.Sleep(2 * time.Second)
+	// the real question gets out of the closed network: the machine of the check has the internet without a page
+	if answer := diag.AskLogin(ctx); answer != diag.LoginDone {
+		l.t.Errorf("the real look through the closed network: %d", answer)
+	}
+	l.end()
+	open("9b " + kill + ": opened for the sign-in")
+	how := "by the time"
+	if kill == "always" {
+		how = "by the person"
+		if _, err := l.manager.CloseLogin(ctx, false); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	l.wait("closed "+how, 15*time.Second, func(s Status) bool { return s.State != "sign_in" && s.Portal != nil && s.Portal.State == "closed" })
+	l.phase("9c "+kill+": closed "+how, "none", 3*time.Second)
+	open("9d " + kill + ": opened again")
+	srv.up(true)
+	login.Store(int64(diag.LoginDone))
+	l.wait("closed by the sign-in", 5*time.Second, func(s Status) bool { return s.State != "sign_in" })
+	l.begin("9e "+kill+": signed in, connecting, up", "none")
+	l.wait("connected", time.Minute, connected)
+	time.Sleep(2 * time.Second)
+	if kill == "always" { // disconnect keeps it closed
+		l.disconnect()
+	}
+	l.end()
+	login.Store(int64(diag.LoginUnknown))
+	l.disconnect()
+	turnKillSwitch(l.t, l.manager, l.store, "while")
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+}
+
 func TestLiveFirewall(t *testing.T) {
 	if *liveDir == "" {
 		t.Skip("only by .github/workflows/live-firewall.yml")
@@ -310,6 +362,9 @@ func TestLiveFirewall(t *testing.T) {
 	defer l.manager.Close()
 	l.sub.Store(&SubState{Paths: "key", Plan: "0", Valid: true, Synced: 1})
 	l.manager.SubState = func(engine.Target) SubState { return *l.sub.Load() }
+	var login atomic.Int64 // what the network says when it is asked: nothing at first
+	l.manager.Portal = &Portal{NetworkKey: func() string { return "live" }, Ask: func(context.Context) diag.Login { return diag.Login(login.Load()) }}
+	l.manager.loginTimes = &loginTiming{open: 8 * time.Second, tick: 500 * time.Millisecond, asleep: 5 * time.Second, again: time.Second, afterDone: time.Minute}
 	refused := func(s Status) bool { return s.State == "blocked" && s.Error == "auth_rejected" }
 	held := func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" }
 	back := func(s Status) bool { return s.State == "connected" && s.RenewedUnix != 0 }
@@ -469,6 +524,10 @@ func TestLiveFirewall(t *testing.T) {
 	turnKillSwitch(t, l.manager, l.store, "while")
 	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
 
+	for _, kill := range []string{"while", "always"} {
+		l.signIn(srv, &login, kill)
+	}
+
 	awg := newLiveAWG(t)
 	for _, mode := range []string{"plain", "stack"} {
 		l.awg(awg, &profiles, mode)
@@ -574,7 +633,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 11 || wants["some"] != 9 || wants[""] != 2 {
+	if wants["none"] != 17 || wants["some"] != 13 || wants[""] != 2 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))
