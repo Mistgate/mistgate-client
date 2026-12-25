@@ -134,7 +134,7 @@ func plainYieldsAndRetries(t *testing.T, original storedSubscription) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(15 * time.Second):
+	case <-time.After(10 * time.Second): // sooner than the fetch gives up by itself, 15 s
 		t.Fatal("person blocked by plain fetch")
 	}
 	select {
@@ -254,7 +254,7 @@ func TestPlainPartialBodyYieldsAndRetries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(15 * time.Second):
+	case <-time.After(10 * time.Second): // sooner than the fetch gives up by itself, 15 s
 		t.Fatal("person blocked")
 	}
 	select {

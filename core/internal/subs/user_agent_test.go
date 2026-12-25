@@ -22,7 +22,7 @@ func TestSubscriptionUserAgentsUseServiceVersion(t *testing.T) {
 
 // Another host, where a redirect leads, is told neither the device nor the address that led there.
 func TestARedirectedFetchSaysNothingOfTheFirst(t *testing.T) {
-	requests := make(chan *http.Request, 2)
+	requests := make(chan *http.Request, 10) // more than a client follows
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Clone(context.Background())
 		if r.URL.Path == "/moved" {

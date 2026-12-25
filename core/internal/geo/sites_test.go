@@ -86,7 +86,7 @@ func TestSiteFetchFallbackAndCaps(t *testing.T) {
 
 // A person's own list may have a token in its address: the host a redirect leads to is not told it.
 func TestARedirectedListSaysNothingOfTheFirst(t *testing.T) {
-	requests := make(chan *http.Request, 2)
+	requests := make(chan *http.Request, 10) // more than a client follows
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Clone(context.Background())
 		if r.URL.Path == "/moved" {

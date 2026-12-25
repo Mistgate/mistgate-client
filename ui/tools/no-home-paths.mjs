@@ -1,7 +1,7 @@
 // Rust writes the full paths of the sources into the program (they are in the texts of its panics), and those name the
 // Windows account of whoever built it. rustEnv() is the environment for cargo that leaves them out; run as a program, this
 // looks into what was built: nothing that people get may name this home folder or this copy of the repository.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,8 @@ export function homePath(bytes) {
   return '';
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) { // the real paths: it may be run through a link
+const run = process.argv[1]; // not always a file: node -e
+if (run && existsSync(run) && realpathSync(run) === realpathSync(fileURLToPath(import.meta.url))) { // it may be run through a link
   for (const form of ['utf8', 'utf16le']) {
     if (!homePath(Buffer.from(`x${homedir()}/.cargo/registry`, form))) throw new Error('the check does not see a path it is given');
   }
