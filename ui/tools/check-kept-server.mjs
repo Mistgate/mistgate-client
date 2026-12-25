@@ -1,5 +1,5 @@
 // What this checks: the server a person chose outlives a time without servers (the subscription ended and was renewed,
-// the device was blocked and came back). A server that is not in the list that came back gives Auto.
+// the device was blocked and came back), and a mistgate:// link that comes before the service has answered. A server that is not in the list that came back gives Auto.
 // Run: node --experimental-strip-types tools/check-kept-server.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,19 +18,24 @@ registerHooks({
 globalThis.document = { documentElement: { lang: 'en' } };
 const kept = {};
 globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
-let service; // what it answers, by method
-globalThis.window = { __TAURI_INTERNALS__: { invoke: async (_, { method, params }) => service?.(method, params) ?? { hosts: {} } } };
+let service, link; // what the service answers, by method, and the mistgate:// link the window was opened by
+globalThis.window = { __TAURI_INTERNALS__: { invoke: async (command, { method, params } = {}) => command === 'take_link' ? link : service?.(method, params) ?? { hosts: {} } } };
 const { liveHome } = await import('../src/live.ts');
 const { connectVPN } = await import('../src/live-settings.ts');
 
 const now = Math.floor(Date.now() / 1000), server = (id) => ({ id, name: id, protocol: 'hysteria2' });
 const mine = (id, servers, more) => ({ id, kind: 'url', name: id, host: 'my.test', updated_unix: now, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers: servers.map(server), ...more });
-// the window with s2 chosen, and the lists the service sends it one after another: what is chosen in the end
-function after(...lists) {
+// the window with s2 chosen
+function opened() {
   Object.assign(kept, { server: 's2', sub: 'u1' });
-  const home = new (liveHome(class { props = {}; state = {}; st() { return this.state; } setState(next) { Object.assign(this.state, next); } forceUpdate() {} }))();
+  const home = new (liveHome(class { props = {}; state = {}; st() { return this.state; } setState(next, then) { Object.assign(this.state, next); then?.(); } forceUpdate() {} }))();
   Object.assign(home.state, { sel: 's2', liveSub: 'u1' });
   home.pingNodes = () => {};
+  return home;
+}
+// the lists the service sends it one after another: what is chosen in the end
+function after(...lists) {
+  const home = opened();
   for (const list of lists) home.applySubs(list);
   assert.equal(kept.server, home.state.sel, 'the window and what it keeps for the next start differ');
   return home.state.sel;
@@ -45,6 +50,28 @@ assert.equal(after(both, ended, [mine('u1', ['s1', 's3'])]), 'auto', 'the server
 assert.equal(after(both, [mine('u1', ['s1'])]), 'auto', 'the server left the list: not Auto');
 assert.equal(after(both, []), 'auto', 'the subscription was deleted: not Auto');
 assert.equal(after(both, [mine('u2', [])]), 'auto', 'another subscription without servers took the choice over');
+
+const twice = [mine('u1', ['s1', 's2']), mine('u2', ['s3'])];
+// opened by a link while the service does not answer yet: the form is shown, and the choice is there when the list comes
+async function byLink(url, stored) {
+  link = url;
+  service = (method, params) => { if (method === 'subs.link' && stored) return { url: stored[params.id] }; throw { code: 'timeout' }; };
+  const home = opened();
+  if (stored) home.subsList = twice;
+  home.takeLink();
+  await new Promise((done) => setTimeout(done));
+  return home;
+}
+const cold = await byLink('https://new.test/sub');
+assert.deepEqual([cold.adding, cold.state.si, cold.subsList], [true, 5, null], 'the form for the link is not shown');
+assert.deepEqual([kept.server, kept.sub], ['s2', 'u1'], 'a link before the first list: the choice is forgotten');
+cold.addMode(false);
+cold.applySubs(both);
+assert.equal(cold.state.sel, 's2', 'the list came after the link: another server is chosen');
+const have = { u1: 'https://my.test/sub#PC', u2: 'https://my.test/sub#Phone' };
+const known = await byLink('https://my.test/sub#TV', have);
+assert.deepEqual([known.adding, known.state.liveSub], [false, 'u1'], 'the same link with another name is offered as a new one');
+assert.equal((await byLink('https://my.test/sub#Phone', have)).state.liveSub, 'u2', 'of two with one link, not the one with this name is chosen');
 
 // what a press on "connect" sends, from any screen and the tray
 async function sent(list) {

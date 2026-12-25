@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/mirrors"
@@ -178,8 +177,7 @@ func (s *Store) interruptible(ctx context.Context, personOnly bool) (context.Con
 // fragment, a name some app has added, makes no difference: no server ever sees it.
 func (s *Store) known(link string) (Subscription, bool) {
 	parse := func(link string) (*url.URL, error) {
-		link, _, _ = strings.Cut(link, "#")
-		return url.Parse(link)
+		return url.Parse(bareLink(link))
 	}
 	u, err := parse(link)
 	if err != nil {

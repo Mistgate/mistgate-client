@@ -1612,7 +1612,10 @@ func (m *Manager) settingsChanged(state *actorState) {
 		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
 		wasHeld := state.target.Hold
 		state.target.Hold = state.holdReconnect || holdFor(configured, state.target.Hold || state.status.State == "reconnecting" && !state.bootConnect)
-		wasRunning := state.runCancel != nil
+		before := state.runCancel
+		wasRunning := before != nil
+		// An attempt that begins again leaves the refresh of the subscription to go on; a disconnect ends that one as well.
+		both := func(first, second context.CancelFunc) context.CancelFunc { return func() { first(); second() } }
 		state.runReapply = state.runReapply || wasRunning && switched
 		if configured.KillSwitchNow() == "always" && wasRunning && state.runHolds {
 			if switched && m.engine != nil {
@@ -1621,7 +1624,6 @@ func (m *Manager) settingsChanged(state *actorState) {
 		} else if configured.KillSwitchNow() == "always" {
 			// Closed now, not when the next attempt begins. Hold takes the place of an attempt that runs with the network open,
 			// so that one begins again.
-			before := state.runCancel
 			if wasRunning {
 				state.runAgain()
 				state.runCancel = nil
@@ -1633,13 +1635,12 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.connectAttempts--
 				state.prefer = state.target.Prefer
 				m.startAttempt(state, state.target)
-				again := state.runCancel
-				state.runCancel = func() { before(); again() } // a disconnect ends the refresh that goes on as well
+				state.runCancel = both(before, state.runCancel)
 			}
 		}
 		if configured.KillSwitchNow() == "off" && !state.holdReconnect && (state.status.State == "reconnecting" || wasHeld) {
 			if wasRunning {
-				state.runCancel()
+				state.runAgain()
 				state.runCancel = nil
 			}
 			if m.engine != nil {
@@ -1647,6 +1648,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			}
 			if wasRunning {
 				m.startAttempt(state, state.target)
+				state.runCancel = both(before, state.runCancel)
 			}
 		}
 	case "off", "error":

@@ -234,6 +234,31 @@ func TestAConnectWithoutTimeToEnrolIsFinishedAfterIt(t *testing.T) {
 	}
 }
 
+// The person disconnects while the connect brings an unblocked device back: the background does it then, not hours later.
+func TestADisconnectLeavesTheReturnToTheBackground(t *testing.T) {
+	panel, store, sub, now := blockedStore(t)
+	panel.set(func() { panel.keyCodes[keyOf(store)] = "device_removed" })
+	*now = now.Add(time.Hour)
+	ctx, disconnect := context.WithCancel(context.Background())
+	defer disconnect()
+	client := store.client
+	store.client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() == panel.link("tok") {
+			disconnect()
+			return nil, context.Canceled
+		}
+		return client.Transport.RoundTrip(r)
+	})}
+	store.RefreshBeforeConnect(ctx, sub.ID)
+	store.client = client
+	if got := store.List()[0]; ctx.Err() == nil || got.Error != "device_blocked" {
+		t.Fatalf("after the disconnect: %+v", got)
+	}
+	if !asks(store, now, 1) || store.List()[0].Error != "" {
+		t.Errorf("nobody finishes the return: %+v", store.List()[0])
+	}
+}
+
 // The new key is removed before its first sync: that is for a person, whatever the link gives.
 func TestADeviceUnblockedWithoutAKeyThatIsRemovedStops(t *testing.T) {
 	for _, link := range []string{"servers", "a placeholder"} {

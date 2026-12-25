@@ -215,6 +215,7 @@ const UNREAD: Record<string, (n: number, kinds: string) => string> = {
   tr: (n, kinds) => `${n} tane daha eklenmedi: uygulama ${kinds} kullanamıyor`,
 };
 const KIND: Record<string, string> = { trojan: 'Trojan', ss: 'Shadowsocks', ssr: 'ShadowsocksR', vmess: 'VMess', tuic: 'TUIC', wireguard: 'WireGuard', hysteria: 'Hysteria 1', socks5: 'SOCKS5', http: 'HTTP', other: '…' };
+const bare = (link: string) => link.trim().split('#')[0]; // without the name some app has added
 const kindList = (kinds?: Record<string, number>) => Object.keys(kinds ?? {}).map((k) => KIND[k] ?? k.replace(/^vless/, 'VLESS')).join(', ');
 const BACK: Record<string, string> = { en: 'Cancel', ru: 'Отмена', zh: '取消', fa: 'لغو', tr: 'İptal' };
 const PINGS: Record<string, number> = {};
@@ -523,10 +524,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         if (!url) return;
         // on a cold start the list may not be here yet
         const list = this.subsList ?? (await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]));
+        let known = '';
         for (const u of list) {
           const have = await rpc<{ url: string }>('subs.link', { id: u.id }).then((r) => r.url, () => '');
-          if (have && have.trim() === url.trim()) { this.adding = false; return this.setState({ liveSub: u.id, add: 'none', subsPop: false }, () => this.applySubs(this.subsList ?? list)); }
+          if (have && have.trim() === url.trim()) { known = u.id; break; } // the very same goes before one with another name
+          if (have && bare(have) === bare(url)) known ||= u.id;
         }
+        if (known) { this.adding = false; return this.setState({ liveSub: known, add: 'none', subsPop: false }, () => this.applySubs(this.subsList ?? list)); }
         // Nothing is fetched for a link that came from outside: it is put into the form, and the user's own press on
         // the button sends it. (A page could otherwise make the service call any address by getting one click.)
         this.offered = url;
@@ -566,7 +570,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     adding = false;
     addMode(on: boolean) {
       this.adding = on;
-      this.setState({ subsPop: false, add: 'none' }, () => this.applySubs(this.subsList ?? []));
+      // before the service has answered there is no list, which is not an empty one: that would forget the choice
+      this.setState({ subsPop: false, add: 'none', ...(this.subsList ? {} : { si: 5 }) }, () => { if (this.subsList) this.applySubs(this.subsList); });
     }
     // a press on "Where do I get a link?" shows the answer under the form, a second press takes it away. Drawn again
     // after every update: the form is redrawn from the design's markup, which has no such line.
@@ -681,7 +686,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // "Fix it" when the service does not answer: ask again (the design's sample only hides the notice)
       v.csFix = () => { this.setState({ fix: true }); this.sync(); setTimeout(() => this.setState({ fix: false }), 1400); };
       const sample: string = v.cur.title;
-      if (this.subsList) this.subsVals(v, on ? s : null); else this.noVals(v);
+      if (this.subsList || this.st().si === 5) this.subsVals(v, on ? s : null); else this.noVals(v);
       // "Connecting to …": the server of this attempt; while Auto has not chosen one, no name
       if (!wlSel && this.st().cstep === 2) v.stepTxt = this.goal() ? v.stepTxt.replace(sample, v.cur.title) : v.connT;
       if (wlSel) v.msTxt.cur = v.cur.ms = '—'; // the channel has no latency number
@@ -738,7 +743,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
 
     subsVals(v: any, on: Status | null) {
       const w = words();
-      const list = this.subsList!;
+      const list = this.subsList ?? []; // none yet: the form for a link that came before the service answered
       const sub = this.sub();
       const sel: string = this.st().sel || 'auto';
       const now = Date.now() / 1000;
