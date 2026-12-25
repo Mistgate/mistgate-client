@@ -1019,7 +1019,7 @@ or a 200 with another text: the network wants a sign-in. Anything else says noth
 
 | `state` | Status `state` | Meaning |
 |---|---|---|
-| `found` | `reconnecting`, `blocked`, `error` | A sign-in is wanted. `held`: the kill switch keeps the network closed, so the page needs `portal.open`; without it a browser reaches the page as things are |
+| `found` | `reconnecting`, `blocked`, `error` | A sign-in is wanted. `held`: the kill switch keeps the network closed, so the page needs `portal.open`; without it (with `cannot_close` too) a browser reaches the page as things are |
 | `open` | `sign_in` | The network is open, no attempts are made. `until_unix`: when it closes by itself |
 | `closed` | `reconnecting`, `blocked`, `error` | Closed again without a sign-in, or signed in and the page is there again. `portal.open` works again while `held` |
 | `passed` | `reconnecting` | Closed again after the sign-in, connecting |

@@ -53,10 +53,11 @@ class Component extends DCLogic {
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Düzeltmek için Mistgate’i açın', menuT: WHY.svc, menuS: 'Düzeltmek için Mistgate’i açın', menuAct: 'Mistgate’i aç', tip: 'Mistgate · ' + WHY.svc, orb: 'Mistgate’i aç' });
     // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
     const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
-    const cpW = 'Bu ağ oturum açmanızı istiyor gibi', cpP = 'Oturum açma sayfasını açın', cpN = why === 'cpf' ? 'Ağ kapatılamadı. Yeniden deneniyor' : 'İnternet şu anda VPN’siz';
+    const cpW = 'Bu ağ oturum açmanızı istiyor gibi', cpP = 'Oturum açma sayfasını açın', cpX = 'Ağ kapatılamadı. Yeniden deneniyor', cpN = why === 'cpf' ? cpX : 'İnternet şu anda VPN’siz';
     HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '5 dakika VPN’siz internet', menuT: 'Ağ oturum açmanızı istiyor', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · Ağ oturum açmanızı istiyor', orb: HX.ks.orb };
     HX.cpb = { k: 'Ağda oturum açın', t: cpT, tC: 'tm', s: cpN, menuT: 'Ağda oturum açın', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
-    const H = HX[state];
+    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом
+    const H = (s0.net || pr.net) === 'stuck' ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: 'Mistgate · ' + cpX }) : HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'Beyaz listeler için · DNS üzerinden, yavaş'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };

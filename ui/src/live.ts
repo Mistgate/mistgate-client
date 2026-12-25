@@ -8,7 +8,7 @@ import type { DCLogic } from './dc';
 import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
-import { closeNet, netOpen, once, openNet, openPage, portalCard, putAway, secondsLeft, ticker, type Portal } from './live-portal';
+import { closeNet, netOpen, once, openNet, openPage, portalCard, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
@@ -454,7 +454,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const was = this.live?.state;
       this.live = seen.status = s;
       if (s.state !== 'connected') this.traffic = null;
-      const next: Record<string, unknown> = { sw: false, cs: '', wave: false };
+      const next: Record<string, unknown> = { sw: false, cs: '', wave: false, strip: stripOf(s) };
       if (s.state !== 'connecting') next.wlTry = false; // "Try" on the hint shows busy until the connect ends either way
       if (!s.whitelist_hint) next.wlHintOff = false; // "Not now" lasts as long as this hint does
       if (!s.other_vpn || (s.state === 'connecting' && was !== 'connecting')) next.ovOff = false; // the banner's close lasts until the next connect

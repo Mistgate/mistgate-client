@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { pref } from './live-settings';
 
 export type Portal = { state: string; held: boolean; found_unix: number; until_unix?: number };
-type Status = { state: string; error?: string; route?: string; portal?: Portal };
+type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean };
 
 const AWAY = 'portal.away'; // the finding the person has put aside, by its found_unix
 
@@ -23,6 +23,12 @@ export function portalCard(s?: Status | null, mine = false): string {
   return !p.held ? 'cpe' : p.state === 'closed' ? 'cpd' : 'cpa'; // not held: portal.open would refuse, the page is there anyway
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
+// The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
+// switch wants it closed. Then there is nothing to press: portal.close is for a sign-in, and the service goes on trying.
+export function stripOf(s?: Status | null): string {
+  const card = portalCard(s);
+  return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : s?.cannot_close ? 'stuck' : 'closed';
+}
 export const secondsLeft = (s?: Status | null) => Math.max(0, Math.ceil((s?.portal?.until_unix ?? 0) - Date.now() / 1000));
 
 // Draws on every full second while it is switched on: the count skips no number and stands on none.
@@ -48,8 +54,8 @@ export function putAway(s?: Status | null) {
   window.dispatchEvent(new Event('mg-portal')); // the tray's hint says the same
 }
 
-// The strip in the title bar of every screen but Home (which has the card, and its own strip over the subscription form):
-// there while the network is open, and the time goes on in it.
+// The strip on every screen but Home (which has the card, and its own strip where there is none): there while the network
+// is open, and the time goes on in it.
 export function withStrip(Base: any) {
   return class WithStrip extends Base {
     gone = false; // another screen is open: a late answer must not start the count again
@@ -62,7 +68,7 @@ export function withStrip(Base: any) {
     }
     status(s: Status | null) {
       this.netNow = s;
-      this.setState({ strip: !netOpen(s) ? 'closed' : portalCard(s) === 'cpf' ? 'bad' : 'open', netLeft: secondsLeft(s) });
+      this.setState({ strip: stripOf(s), netLeft: secondsLeft(s) });
       this.count(netOpen(s) && !this.gone);
     }
     renderVals() {

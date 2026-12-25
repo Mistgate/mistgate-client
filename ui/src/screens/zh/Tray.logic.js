@@ -53,10 +53,11 @@ class Component extends DCLogic {
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: '打开 Mistgate 进行修复', menuT: WHY.svc, menuS: '打开 Mistgate 进行修复', menuAct: '打开 Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: '打开 Mistgate' });
     // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
     const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
-    const cpW = '此网络似乎需要登录', cpP = '打开它的登录页面', cpN = why === 'cpf' ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN';
+    const cpW = '此网络似乎需要登录', cpP = '打开它的登录页面', cpX = '无法关闭网络，正在重试', cpN = why === 'cpf' ? cpX : '当前互联网未经过 VPN';
     HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '互联网将有 5 分钟不经过 VPN', menuT: '网络需要登录', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · 网络需要登录', orb: HX.ks.orb };
     HX.cpb = { k: '请登录网络', t: cpT, tC: 'tm', s: cpN, menuT: '请登录网络', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
-    const H = HX[state];
+    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом
+    const H = (s0.net || pr.net) === 'stuck' ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: 'Mistgate · ' + cpX }) : HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = '白名单专用 · 经由 DNS，较慢'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };

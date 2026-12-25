@@ -113,6 +113,7 @@ func (w *orderWorld) checkWifi(s Status) {
 		{"the bypass holds nothing", w.set.Mode == "bypass" && w.closed.Load()},
 		{"the card says open when it is", (portalOf(s) == "open") != signIn},
 		{"the card is about this network", s.Portal != nil && !stuck && !f.cards[orderCard{s.Portal.FoundUnix, f.key}]},
+		{"the card does not say held of an open network", s.Portal != nil && s.Portal.Held && s.CannotClose},
 		{"the card does not hide a reason of its own", s.Portal != nil && reason},
 		{"an end has a reason", (s.State == "error" || s.State == "blocked") && s.Error == ""},
 	} {

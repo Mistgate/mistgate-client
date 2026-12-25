@@ -97,6 +97,7 @@ type realRun struct {
 	// firewallDown: the last time the rules were set, it failed; the run may go on without them (a reapply that failed,
 	// a console run), and then nothing keeps Windows from asking other adapters' DNS servers.
 	firewallDown bool
+	again        bool // refused rules wait to be tried again
 	bypass       bool // the run of the bypass: no server, nothing to probe
 
 	lastRX      uint64
@@ -1504,8 +1505,13 @@ func (r *Real) holdRules(run *realRun, allowLAN bool) error {
 
 // applyAgain tries refused rules once more in a while, for as long as the run is there. With mu held.
 func (r *Real) applyAgain(run *realRun) {
+	if run.again {
+		return
+	}
+	run.again = true
 	time.AfterFunc(firewallAgain, func() {
 		r.mu.Lock()
+		run.again = false
 		still := r.current == run && run.firewallDown
 		r.mu.Unlock()
 		if still {

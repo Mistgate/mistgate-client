@@ -467,6 +467,9 @@ func (m *Manager) loginShown(state *actorState) bool {
 }
 
 func (m *Manager) loginHeld(state *actorState) bool {
+	if state.unclosed { // it was to be, and the firewall refused: a browser gets to the page as things are
+		return false
+	}
 	return state.status.State == "blocked" || state.status.State == "reconnecting" && m.retryHold(state, m.currentSettings())
 }
 

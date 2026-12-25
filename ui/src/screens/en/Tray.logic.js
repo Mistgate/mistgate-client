@@ -53,10 +53,11 @@ class Component extends DCLogic {
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Open Mistgate to fix it', menuT: WHY.svc, menuS: 'Open Mistgate to fix it', menuAct: 'Open Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: 'Open Mistgate' });
     // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
     const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
-    const cpW = 'This network seems to want you to sign in', cpP = 'Open its sign-in page', cpN = why === 'cpf' ? 'Couldn’t close the network. Trying again' : 'You’re online without the VPN';
+    const cpW = 'This network seems to want you to sign in', cpP = 'Open its sign-in page', cpX = 'Couldn’t close the network. Trying again', cpN = why === 'cpf' ? cpX : 'You’re online without the VPN';
     HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '5 minutes of internet without the VPN', menuT: 'The network wants you to sign in', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · The network wants you to sign in', orb: HX.ks.orb };
     HX.cpb = { k: 'Sign in to the network', t: cpT, tC: 'tm', s: cpN, menuT: 'Sign in to the network', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
-    const H = HX[state];
+    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом
+    const H = (s0.net || pr.net) === 'stuck' ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: 'Mistgate · ' + cpX }) : HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'For allowlists · over DNS, slow'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
