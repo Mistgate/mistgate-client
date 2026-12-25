@@ -215,6 +215,7 @@ const UNREAD: Record<string, (n: number, kinds: string) => string> = {
   tr: (n, kinds) => `${n} tane daha eklenmedi: uygulama ${kinds} kullanamıyor`,
 };
 const KIND: Record<string, string> = { trojan: 'Trojan', ss: 'Shadowsocks', ssr: 'ShadowsocksR', vmess: 'VMess', tuic: 'TUIC', wireguard: 'WireGuard', hysteria: 'Hysteria 1', socks5: 'SOCKS5', http: 'HTTP', other: '…' };
+const bare = (link: string) => link.trim().split('#')[0]; // without the name some app has added
 const kindList = (kinds?: Record<string, number>) => Object.keys(kinds ?? {}).map((k) => KIND[k] ?? k.replace(/^vless/, 'VLESS')).join(', ');
 const BACK: Record<string, string> = { en: 'Cancel', ru: 'Отмена', zh: '取消', fa: 'لغو', tr: 'İptal' };
 const PINGS: Record<string, number> = {};
@@ -525,7 +526,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const list = this.subsList ?? (await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]));
         for (const u of list) {
           const have = await rpc<{ url: string }>('subs.link', { id: u.id }).then((r) => r.url, () => '');
-          if (have && have.trim() === url.trim()) { this.adding = false; return this.setState({ liveSub: u.id, add: 'none', subsPop: false }, () => this.applySubs(this.subsList ?? list)); }
+          if (have && bare(have) === bare(url)) { this.adding = false; return this.setState({ liveSub: u.id, add: 'none', subsPop: false }, () => this.applySubs(this.subsList ?? list)); }
         }
         // Nothing is fetched for a link that came from outside: it is put into the form, and the user's own press on
         // the button sends it. (A page could otherwise make the service call any address by getting one click.)
@@ -566,7 +567,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     adding = false;
     addMode(on: boolean) {
       this.adding = on;
-      this.setState({ subsPop: false, add: 'none' }, () => this.applySubs(this.subsList ?? []));
+      // before the service has answered there is no list, which is not an empty one: that would forget the choice
+      this.setState({ subsPop: false, add: 'none', ...(this.subsList ? {} : { si: 5 }) }, () => { if (this.subsList) this.applySubs(this.subsList); });
     }
     // a press on "Where do I get a link?" shows the answer under the form, a second press takes it away. Drawn again
     // after every update: the form is redrawn from the design's markup, which has no such line.

@@ -324,7 +324,7 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 		}
 	}
 
-	var id string
+	var id, sameLink string
 	var rotated *storedSubscription // a managed subscription of the same panel whose link the panel has rotated
 	if rawURL, ok := subscriptionURL(text); ok {
 		s.mu.RLock()
@@ -333,8 +333,11 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 				continue
 			}
 			if sub.URL == rawURL {
-				id, rotated = sub.ID, nil
+				id, sameLink, rotated = sub.ID, "", nil
 				break
+			}
+			if sameLink == "" && bareLink(sub.URL) == bareLink(rawURL) {
+				id, sameLink = sub.ID, sub.URL
 			}
 			if sub.Error == "link_changed" && sub.Key != "" && originOf(sub.URL) == originOf(rawURL) {
 				copied := cloneStored(sub)
@@ -342,6 +345,9 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 			}
 		}
 		s.mu.RUnlock()
+	}
+	if sameLink != "" { // the link as it was first given: an enrolment that has begun is kept under it
+		text, rotated = sameLink, nil
 	}
 	if rotated != nil {
 		id = rotated.ID
@@ -516,7 +522,7 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 	} else if next, err = s.loadAgain(ctx, current); err != nil {
-		if err == context.Canceled { // stopped for a person: nothing is known, nothing is written
+		if err == context.Canceled { // stopped, for a person or by one: nothing is known, nothing is written
 			return publicCopy(current.Subscription), err
 		}
 		if !noteFailure && next.Halt == current.Halt {
@@ -850,7 +856,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		if interruptCtx != ctx && interruptCtx.Err() == context.Canceled {
+		if interruptCtx.Err() == context.Canceled {
 			return storedSubscription{}, context.Canceled
 		}
 		return storedSubscription{}, &Error{Code: fetchErrorCode(err)}
@@ -864,8 +870,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "fetch_failed"}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
-	stopped := interruptCtx != ctx && interruptCtx.Err() == context.Canceled // only a background fetch has its own
-	if stopped {
+	if interruptCtx.Err() == context.Canceled {
 		return storedSubscription{}, context.Canceled
 	}
 	if err != nil || len(body) > maxBodyBytes {
@@ -1027,6 +1032,12 @@ func subscriptionURL(text string) (string, bool) {
 		return "", false
 	}
 	return text, strings.HasPrefix(text, "https://")
+}
+
+// bareLink is a link without its fragment, a name some app has added: no server ever sees it.
+func bareLink(link string) string {
+	link, _, _ = strings.Cut(link, "#")
+	return link
 }
 
 func decodeSubscription(value string) ([]byte, error) {

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -276,6 +277,61 @@ func openTestStore(t *testing.T, dir string, server *httptest.Server) *Store {
 }
 
 func identityProtection(data []byte) ([]byte, error) { return append([]byte(nil), data...), nil }
+
+// The name some app adds after "#" makes no other subscription of the same link, and the link stays as it was first given.
+func TestAddTakesALinkWithAnotherNameForTheSame(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("hy2://auth@" + r.URL.Query().Get("token") + ".example:443#first"))
+	}))
+	defer server.Close()
+	store := openTestStore(t, t.TempDir(), server)
+	add := func(link string) string {
+		t.Helper()
+		sub, err := store.Add(context.Background(), server.URL+link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sub.ID
+	}
+	first := add("/sub?token=a#Mine")
+	for _, name := range []string{"", "#Mine", "#Other"} {
+		if again := add("/sub?token=a" + name); again != first {
+			t.Errorf("%q made another subscription", name)
+		}
+	}
+	if link, _ := store.Link(first); link != server.URL+"/sub?token=a#Mine" {
+		t.Errorf("the link became %q", link)
+	}
+	if add("/sub?token=b#Mine") == first || len(store.List()) != 2 {
+		t.Errorf("another link did not make a second subscription: %d", len(store.List()))
+	}
+}
+
+// A person who presses "disconnect" while the connect still refreshes the subscription has stopped it: no failure is written.
+func TestAStoppedRefreshBeforeConnectIsNoFailure(t *testing.T) {
+	for _, body := range []bool{false, true} {
+		entered := make(chan struct{}, 1)
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if body {
+				_, _ = w.Write([]byte("hy2://"))
+				w.(http.Flusher).Flush()
+			}
+			entered <- struct{}{}
+			<-r.Context().Done()
+		}))
+		store := openTestStore(t, t.TempDir(), server)
+		original := storedSubscription{Subscription: Subscription{ID: "plain", Kind: "url", Servers: []Server{{ID: "old"}}}, URL: server.URL + "/sub"}
+		store.state.Subscriptions = []storedSubscription{original}
+		ctx, stop := context.WithCancel(context.Background())
+		go func() { <-entered; stop() }()
+		store.RefreshBeforeConnect(ctx, "plain")
+		stop()
+		if got, _ := store.stored("plain"); !reflect.DeepEqual(got, original) {
+			t.Errorf("stopped with the answer begun = %v: error %q", body, got.Error)
+		}
+		server.Close()
+	}
+}
 
 func TestLinksOnOneLine(t *testing.T) {
 	text := "hysteria2://a@203.0.113.5:443/?insecure=1#One two hy2://b@203.0.113.6:443/?insecure=1#Three\tvless://x@example.com:443#other"
