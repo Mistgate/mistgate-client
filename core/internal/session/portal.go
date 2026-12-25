@@ -434,7 +434,8 @@ func (m *Manager) loginSettings(state *actorState) {
 		return
 	}
 	if configured.KillSwitchNow() == "off" {
-		m.closeLogin(state, false) // the count ends; the network is as the setting has it
+		state.holdReconnect = false // held for a change of the DNS or the MTU before; the person has opened it since
+		m.closeLogin(state, false)  // the count ends; the network is as the setting has it
 		state.login.phase = loginFound
 	} else if configured.KillSwitchNow() == "always" && state.login.kill != "always" {
 		m.closeLogin(state, false)

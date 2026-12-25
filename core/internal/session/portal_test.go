@@ -520,9 +520,20 @@ func TestAHeldNetworkIsClosedWithTheKillSwitchOffToo(t *testing.T) {
 	}
 }
 
-// The kill switch was off all the time, so the bypass does not change it; the count ends all the same, and nothing is closed.
-func TestTheBypassEndsTheCountWithTheKillSwitchOff(t *testing.T) {
-	r := newLoginRig(t, "off", still)
+// The network was held for another DNS, and is open for the sign-in when the person takes a setting that holds nothing: the
+// count ends, and neither that nor the attempt after it closes the network.
+func TestNothingIsHeldAfterTheCountByOff(t *testing.T) {
+	for _, c := range []struct{ kill, name, value string }{
+		{"off", "mode", `"bypass"`},
+		{"while", "mode", `"bypass"`},
+		{"while", "kill_switch", `"off"`},
+	} {
+		t.Run(c.kill+", "+c.name, func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value) })
+	}
+}
+
+func testNothingIsHeld(t *testing.T, kill, name, value string) {
+	r := newLoginRig(t, kill, still)
 	connectTo(t, r.Manager, "p1")
 	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
 	r.fake.SetFailing("p1", "p2")
@@ -537,11 +548,12 @@ func TestTheBypassEndsTheCountWithTheKillSwitchOff(t *testing.T) {
 	if _, err := r.OpenLogin(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	holds := r.fake.HoldCount()
-	set("mode", `"bypass"`)
-	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" })
-	if r.fake.HoldCount() != holds || r.fake.closed.Load() {
-		t.Error("the bypass closed the network")
+	holds, starts := r.fake.HoldCount(), r.fake.StartCount()
+	set(name, value)
+	waitForStarts(t, r.fake.Fake, starts+1)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" && s.Step == "" })
+	if targets := r.fake.Targets(); targets[len(targets)-1].Hold || r.fake.HoldCount() != holds || r.fake.closed.Load() {
+		t.Errorf("held: %+v, closed %v", targets[len(targets)-1], r.fake.closed.Load())
 	}
 }
 

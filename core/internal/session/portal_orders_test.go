@@ -13,19 +13,22 @@ import (
 // The orders of events around a network that wants a sign-in on its page, in the world of manager_orders_test.go: two
 // networks, "home" and "cafe" with such a page, looks that take eight seconds, and a firewall that may refuse to close.
 //
-// The firewall refuses only while the network is open for a sign-in, and to the very end of the closing. What a refusal
-// does to a session without a sign-in is not looked at here.
+// The firewall may refuse any change of the rules, from the first one on or after some that it made. While the network is open
+// for a sign-in and while it is closed again, up to the attempt after that, a refusal may open nothing (strict). Anywhere else
+// it does today: Real.Hold takes the rules away when it cannot set new ones. That is a matter of its own, so there the network
+// is taken as open by it (orderWorld.slipped) until something closes it, and only what the status says of it is judged.
 type orderWifi struct {
 	key    string
-	signed bool // the cafe lets everything through
+	signed bool      // the cafe lets everything through
+	let    time.Time // since then
 
 	pressed bool // portal.open runs
 	open    bool // the network is open by it
 	since   time.Time
 	shut    time.Time // when it was closed again
 
-	refuses bool
-	good    int       // so many times it closes all the same
+	refuses int       // so many changes from now on, after
+	good    int       // so many that it makes
 	mended  time.Time // since when it closes, at least once
 
 	looks int                // under way
@@ -40,8 +43,9 @@ type orderCard struct {
 const orderLook = 8 * time.Second
 
 // All of these are asked with the world's mu held, and of nil where no network has a page.
-func (f *orderWifi) page() bool { return f != nil && f.key == "cafe" && !f.signed }
-func (f *orderWifi) lets() bool { return f != nil && (f.pressed || f.open) }
+func (f *orderWifi) page() bool    { return f != nil && f.key == "cafe" && !f.signed }
+func (f *orderWifi) offline() bool { return f != nil && f.key == "" }
+func (f *orderWifi) lets() bool    { return f != nil && (f.pressed || f.open) }
 
 func (f *orderWifi) stopped() {
 	if f != nil {
@@ -57,16 +61,28 @@ func (f *orderWifi) over() {
 	}
 }
 
-func (f *orderWifi) refusesNow() bool {
-	if f == nil || !f.refuses || !f.open && !f.shut.Equal(time.Now()) {
-		return false
+// closed: the attempt after the closing has begun, so what a refusal does now is not of the closing.
+func (f *orderWifi) closed() {
+	if f != nil && !f.open {
+		f.shut = time.Time{}
 	}
-	if f.good > 0 {
+}
+
+func (f *orderWifi) refusesNow() bool {
+	switch {
+	case f == nil:
+		return false
+	case f.good > 0:
 		f.good--
 		return false
+	case f.refuses > 0:
+		f.refuses--
+		return true
 	}
-	return true
+	return false
 }
+
+func (f *orderWifi) strict() bool { return f != nil && (f.open || f.shut.Equal(time.Now())) }
 
 func (w *orderWorld) portal() *Portal {
 	key := func() (k string) { w.with(func() { k = w.wifi.key }); return k }
@@ -95,7 +111,7 @@ func (w *orderWorld) checkWifi(s Status) {
 		return
 	}
 	signIn, stuck, now := s.State == "sign_in", s.Error == "cannot_close", time.Now()
-	reason := s.Error == "auth_rejected" || s.Error == "no_subscription" // that the VPN is off ("kill_switch") is none: the page is there all the same
+	reason := s.Error == "auth_rejected" || s.Error == "no_subscription" || s.Error == "offline" // that the VPN is off ("kill_switch") is none: the page is there all the same
 	tick := defaultLoginTiming.tick
 	for _, rule := range []struct {
 		name   string
@@ -104,7 +120,9 @@ func (w *orderWorld) checkWifi(s Status) {
 		{"open for a sign-in means that the person asked, and open", signIn && (!f.open || w.closed.Load())},
 		{"open for a sign-in is said", f.open && !signIn && w.set.KillSwitchNow() != "off" && s.State != "off"},
 		{"open no longer than promised", signIn && !stuck && now.Sub(f.since) > defaultLoginTiming.open+tick},
-		{"closed as soon as the firewall does it", signIn && stuck && (!f.refuses || f.good > 0) && now.Sub(f.mended) > tick},
+		{"closed as soon as the firewall does it", signIn && stuck && (f.refuses == 0 || f.good > 0) && now.Sub(f.mended) > tick},
+		{"a sign-in closes it", signIn && !stuck && !f.page() && now.Sub(f.let) > 2*(orderLook+tick) && now.Sub(f.since) > 2*(orderLook+tick)},
+		{"the bypass holds nothing", w.set.Mode == "bypass" && w.closed.Load()},
 		{"the card says open when it is", (portalOf(s) == "open") != signIn},
 		{"the card is about this network", s.Portal != nil && !stuck && !f.cards[orderCard{s.Portal.FoundUnix, f.key}]},
 		{"the card does not hide a reason of its own", s.Portal != nil && reason},
@@ -117,7 +135,9 @@ func (w *orderWorld) checkWifi(s Status) {
 	}
 }
 
-func firewall(name string, refuses bool, good int) orderEvent {
+const forever = 1 << 30
+
+func firewall(name string, refuses, good int) orderEvent {
 	return orderEvent{name, func(w *orderWorld) {
 		w.with(func() { w.wifi.refuses, w.wifi.good, w.wifi.mended = refuses, good, time.Now() })
 	}}
@@ -129,22 +149,45 @@ var (
 		_, _ = w.m.OpenLogin(context.Background())
 		w.with(func() { w.wifi.pressed = false })
 	}}
-	evSigned  = orderEvent{"signed in", func(w *orderWorld) { w.with(func() { w.wifi.signed = true }) }}
+	evSigned = orderEvent{"signed in", func(w *orderWorld) {
+		w.with(func() {
+			if !w.wifi.signed {
+				w.wifi.signed, w.wifi.let = true, time.Now()
+			}
+		})
+	}}
 	evSaysSo  = orderEvent{"says signed in", func(w *orderWorld) { _, _ = w.m.CloseLogin(context.Background(), true) }}
 	evQuit    = orderEvent{"app quits", func(w *orderWorld) { _, _ = w.m.CloseLogin(context.Background(), false) }}
-	evRefuses = firewall("firewall refuses", true, 0)
-	evOnce    = firewall("firewall closes once", true, 1)
-	evWorks   = firewall("firewall works", false, 0)
+	evRefuses = firewall("firewall refuses", forever, 0)
+	evOnce    = firewall("firewall closes once", forever, 1)
+	evSecond  = firewall("firewall refuses the second", 1, 1)           // the attempt after the closing
+	evThird   = firewall("firewall refuses from the third", forever, 2) // its tunnel
+	evWorks   = firewall("firewall works", 0, 0)
 	evFive    = passes("+5min", 5*time.Minute+3*time.Second)
 
 	evOther = orderEvent{"another network", func(w *orderWorld) {
-		w.with(func() { w.wifi.key = map[string]string{"home": "cafe", "cafe": "home"}[w.wifi.key] })
+		w.with(func() { w.wifi.key = map[string]string{"home": "cafe", "cafe": "home", "": "cafe"}[w.wifi.key] })
 		w.m.NetworkChanged("network", 0)
+	}}
+	evGone = orderEvent{"no network", func(w *orderWorld) {
+		w.with(func() { w.wifi.key = "" })
+		w.m.NetworkChanged("network", 0)
+	}}
+	evMode = orderEvent{"the other mode", func(w *orderWorld) {
+		w.with(func() {
+			w.open, w.setAt = false, time.Now()
+			if w.set.Mode == "bypass" {
+				w.set.Mode, w.changed = "vpn", true // as another path
+			} else {
+				w.set.Mode = "bypass"
+			}
+		})
+		w.m.SettingsChanged()
 	}}
 	// ways to the states below
 	evUnsaid = orderEvent{"the cafe, unnoticed", func(w *orderWorld) { w.with(func() { w.wifi.key = "cafe" }) }}
 	evPick   = orderEvent{"another server", func(w *orderWorld) { // and when it fails, the session has ended, held
-		w.with(func() { w.had = false })
+		w.with(func() { w.had, w.set.LastOn, w.set.LastServer = false, true, "auto" })
 		_, _ = w.m.Connect(context.Background(), engine.Target{Server: "p2"})
 	}}
 	evFails = passes("+8.5s", 8500*time.Millisecond) // the first attempt has failed, the look after it runs
@@ -155,11 +198,12 @@ var orderCafe = []orderStart{
 	{"open, was blocked", []orderEvent{evConnect, evMinute, evUnsaid, evPick, evMinute, evOpen}, 0},
 	{"found", []orderEvent{evConnect, evMinute, evOther, evMinute}, 1},
 	{"looking", []orderEvent{evConnect, evMinute, evOther, evFails}, 1},
+	{"open, was held for a DNS", []orderEvent{evConnect, evMinute, evUnsaid, evDNS, evMinute, evOpen}, 1},
 	{"cannot close, another network", []orderEvent{evConnect, evMinute, evUnsaid, evPick, evMinute, evOpen, evRefuses, evOther}, 1},
 }
 
 func TestEveryOrderAroundASignIn(t *testing.T) {
-	for i, want := range []string{"sign_in open 1", "sign_in open 0", "reconnecting found 1", "reconnecting  1", "sign_in open 0"} {
+	for i, want := range []string{"sign_in open 1", "sign_in open 0", "reconnecting found 1", "reconnecting  1", "sign_in open 0", "sign_in open 0"} {
 		t.Run("reach "+orderCafe[i].name, func(t *testing.T) { // with so many looks under way; else the orders below would be of something else
 			var got string
 			before := append(orderCafe[i].before[:len(orderCafe[i].before):len(orderCafe[i].before)], orderEvent{"look", func(w *orderWorld) {
@@ -171,6 +215,14 @@ func TestEveryOrderAroundASignIn(t *testing.T) {
 			}
 		})
 	}
-	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evSaysSo, evQuit, evOther, evRefuses, evOnce, evWorks,
+	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evSaysSo, evQuit, evOther, evRefuses, evOnce, evSecond, evWorks,
 		evDisconnect, evConnect, evEnds, evOff, evWhile, evAlways, evMoment, evFive}, orderCafe)
+}
+
+// What else may come in between: apart from the orders above, or there would be too many of them for the CI.
+func TestEveryOrderOfTheRestAroundASignIn(t *testing.T) {
+	starts := append([]orderStart(nil), orderCafe...)
+	starts[1].less = 1
+	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evThird, evWorks,
+		evDisconnect, evConnect, evPick, evOff, evAlways, evDNS, evMode, evGone, evRestart, evMoment}, starts)
 }
