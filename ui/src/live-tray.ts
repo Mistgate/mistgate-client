@@ -123,10 +123,12 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
 
     onClick = (e: MouseEvent) => {
       const t = e.target as Element;
-      if (t.closest('.fy-f button')) void invoke('show_main', {});
+      if (t.closest('.fy-f button')) this.open();
       else if (t.closest('.fy-ib')) void invoke('show_main', { screen: 'Settings' });
       else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && this.live?.state === 'error') void invoke('show_main', { screen: 'Diag' });
     };
+    // as it was left; without the service on Home, whatever screen it was left on
+    open() { void invoke('show_main', this.down ? { screen: 'Main' } : {}); }
     sync = () => {
       rpc<Status>('status').then((s) => this.apply(s), (e) => this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)));
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
@@ -210,7 +212,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = reason(s) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
-      v.toggle = () => (this.down ? void invoke('show_main', {}) : state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
+      v.toggle = () => (this.down ? this.open() : state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
       v.unblock = () => void unblock(s).catch(() => {});
       const auto = v.rows?.[0];
       v.rows = [

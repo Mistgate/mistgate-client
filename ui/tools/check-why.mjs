@@ -29,7 +29,7 @@ globalThis.window = { addEventListener: none, removeEventListener: none, __TAURI
   invoke: async (cmd, a) => {
     if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
     const name = cmd === 'rpc' ? a.method : cmd, give = answer[name];
-    calls.push(name === 'connect' ? `connect ${a.params.server}` : name);
+    calls.push(name === 'connect' ? `connect ${a.params.server}` : name === 'show_main' ? `show_main ${a.screen ?? ''}` : name);
     return typeof give === 'function' ? give() : give ?? (name === 'take_link' ? '' : { hosts: {}, subs: [sub], mode: 'vpn', effective: '' });
   },
 } };
@@ -90,8 +90,10 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     answer = { status: () => { throw { code: 'service_down' }; }, 'subs.list': { subs: [sub] } }; calls = [];
     const t = new Tray(); t.sync(); await settle();
     const box = t.renderVals(); box.toggle();
-    assert.deepEqual([box.H.t, box.tipTxt.endsWith(drawn('svc').csT), calls.includes('show_main'), calls.some((c) => c.startsWith('connect'))], [drawn('svc').csT, true, true, false], `${lang}: the tray without the service`);
+    assert.deepEqual([box.H.t, box.tipTxt.endsWith(drawn('svc').csT), calls.includes('show_main Main'), calls.some((c) => c.startsWith('connect'))], [drawn('svc').csT, true, true, false], `${lang}: the tray without the service`);
     assert.ok(box.H.s && box.H.s !== new TrayBox().renderVals().H.s && box.orbLabel === words().trayMenu[0], `${lang}: what to do without the service, or the button's name: ${box.H.s}, ${box.orbLabel}`);
+    calls = []; t.onClick({ target: { closest: (s) => s === '.fy-f button' } });
+    assert.deepEqual(calls, ['show_main Main'], `${lang}: "Open Mistgate" without the service opens the screen that was left, not Home`);
     // a server or Auto in the list: chosen for the next connect, as with VPN off, and seen at once
     calls = []; const chosen = () => t.renderVals().rows.findIndex((row) => row.c === 'on');
     box.rows[1].go(); assert.deepEqual([kept.server, chosen(), calls], ['s1', 1, []], `${lang}: a server chosen in the tray without the service`);
