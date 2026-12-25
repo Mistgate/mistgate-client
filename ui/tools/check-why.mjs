@@ -92,6 +92,10 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const box = t.renderVals(); box.toggle();
     assert.deepEqual([box.H.t, box.tipTxt.endsWith(drawn('svc').csT), calls.includes('show_main'), calls.some((c) => c.startsWith('connect'))], [drawn('svc').csT, true, true, false], `${lang}: the tray without the service`);
     assert.ok(box.H.s && box.H.s !== new TrayBox().renderVals().H.s && box.orbLabel === words().trayMenu[0], `${lang}: what to do without the service, or the button's name: ${box.H.s}, ${box.orbLabel}`);
+    // a server or Auto in the list: chosen for the next connect, as with VPN off, and seen at once
+    calls = []; const chosen = () => t.renderVals().rows.findIndex((row) => row.c === 'on');
+    box.rows[1].go(); assert.deepEqual([kept.server, chosen(), calls], ['s1', 1, []], `${lang}: a server chosen in the tray without the service`);
+    box.rows[0].go(); assert.deepEqual([kept.server, chosen(), calls], ['auto', 0, []], `${lang}: Auto chosen in the tray without the service`);
     t.apply(status('off', '')); t.renderVals().toggle(); await wait(5000);
     assert.ok(t.renderVals().H.t !== box.H.t && calls.some((c) => c.startsWith('connect')), `${lang}: the service is back, the tray does not connect`);
   }
