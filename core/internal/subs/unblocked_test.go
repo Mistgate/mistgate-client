@@ -92,6 +92,21 @@ func TestAnUnblockedDeviceThatIsRemovedAgainStops(t *testing.T) {
 	if _, enrols, _ := panel.counts(); enrols != 2 || store.List()[0].Error != "device_removed" {
 		t.Errorf("%d enrols, want the first and one more; %+v", enrols, store.List()[0])
 	}
+	refreshReturns(t, panel, store, sub.ID)
+}
+
+// refreshReturns is a person's refresh after the new key was removed as well: one is enough. The key is another one, since
+// the panel answers a removed one with device_exists.
+func refreshReturns(t *testing.T, panel *fakePanel, store *Store, id string) {
+	t.Helper()
+	panel.set(func() { panel.syncStatus, panel.errBody = 0, "" })
+	got, err := store.Refresh(context.Background(), id)
+	panel.mu.Lock()
+	keys := panel.enrolKeys
+	panel.mu.Unlock()
+	if err != nil || !got.Managed || got.Error != "" || keys[len(keys)-1] == keys[len(keys)-2] {
+		t.Errorf("one refresh does not bring the device back with a new key: %+v, %v", got, err)
+	}
 }
 
 func TestAnUnblockedDeviceOverTheLimitStops(t *testing.T) {
@@ -245,6 +260,7 @@ func TestADeviceUnblockedWithoutAKeyThatIsRemovedStops(t *testing.T) {
 		if _, enrols, _ := panel.counts(); enrols != before+1 || store.List()[0].Error != "device_removed" {
 			t.Errorf("%s: %d enrols after the unblock, want one; %+v", link, enrols-before, store.List()[0])
 		}
+		refreshReturns(t, panel, store, sub.ID)
 	}
 }
 
