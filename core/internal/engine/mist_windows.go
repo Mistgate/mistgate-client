@@ -105,7 +105,7 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 		case errors.Is(err, pipe.ErrUnauthorized):
 			return nil, failure("auth_rejected", "Mist credential rejected")
 		case errors.As(err, &cert):
-			return nil, failure("tunnel_failed", "Mist certificate verification")
+			return nil, failure("cert_rejected", "Mist certificate verification")
 		default:
 			return nil, failure("no_server_answers", "Mist handshake")
 		}

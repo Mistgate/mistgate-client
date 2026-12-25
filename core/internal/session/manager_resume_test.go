@@ -92,16 +92,23 @@ func TestResumeAlwaysRetriesAFailedAttempt(t *testing.T) {
 	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "blocked" && status.Error == "auth_rejected" })
 }
 
-func TestResumeDoesNothingWithKillSwitchOff(t *testing.T) {
-	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
-	manager, _ := resumeManager(t, "off", fake)
-	status, err := manager.Resume(context.Background(), engine.Target{Server: "server-a"})
-	if err != nil || status.State != "off" {
-		t.Fatalf("Resume() = %#v, %v; want off", status, err)
+// With the kill switch off the network stays open, and the attempts go on all the same, whatever they failed with.
+func TestResumeWithKillSwitchOffHoldsNothing(t *testing.T) {
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, FailStartCode: "tunnel_failed"})
+	manager, subscription := resumeManager(t, "off", fake)
+	if _, err := manager.Resume(context.Background(), engine.Target{Server: "server-a"}); err != nil {
+		t.Fatal(err)
 	}
-	time.Sleep(20 * time.Millisecond)
-	if fake.StartCount() != 0 || fake.HoldCount() != 0 {
-		t.Fatalf("Start() calls = %d, Hold() calls = %d, want none", fake.StartCount(), fake.HoldCount())
+	waitForStarts(t, fake, 3)
+	fake.SetFailStartCode("")
+	waitForStatus(t, subscription.C, func(status Status) bool { return status.State == "connected" })
+	if fake.HoldCount() != 0 {
+		t.Error("the network was held")
+	}
+	for _, target := range fake.Targets() {
+		if target.Hold {
+			t.Fatal("an attempt holds the network")
+		}
 	}
 }
 

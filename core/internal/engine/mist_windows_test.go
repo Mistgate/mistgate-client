@@ -239,7 +239,7 @@ func TestMistRejectsUntrustedIdentity(t *testing.T) {
 		serverName, want string
 		authCalls        int32
 	}{
-		{"wrong.example.test", "tunnel_failed", 0},
+		{"wrong.example.test", "cert_rejected", 0},
 		{"example.com", "auth_rejected", 1},
 	} {
 		tr := paths.transport(tt.serverName, func(ctx context.Context, ep netip.AddrPort) (net.Conn, error) {

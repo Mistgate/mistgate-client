@@ -57,7 +57,55 @@
             <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="onb-ks rise d3"><p role="status">{{ksT}}</p><button class="cta ghost" onClick="{{csUnblock}}">Unblock internet</button></div></sc-if>
           </div>
         </sc-if>
-        <sc-if value="{{notNone}}" hint-placeholder-val="{{true}}">
+        <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+        <div class="fw {{fl.c}}">
+          <div class="fw-v">
+            <div class="fw-map" role="img" aria-label="{{fl.alt}}">
+              <span class="fw-n {{fl.pc}}"><i class="fw-t"><span class="gl g-laptop" aria-hidden="true"></span><em class="gl g-{{fl.pcI}}"></em></i><small>This PC</small></span>
+              <span class="fw-l {{fl.l1}}"><i></i><em><b class="gl g-{{fl.l1I}}"></b>{{fl.l1T}}</em></span>
+              <span class="fw-n sv {{fl.sv}}"><i class="fw-t"><img src="{{fl.flag}}" alt=""><u class="gl g-server"></u><em class="gl g-{{fl.svI}}"></em></i><small>{{fl.svT}}</small></span>
+              <span class="fw-l {{fl.l2}}"><i></i><em><b class="gl g-{{fl.l2I}}"></b></em></span>
+              <span class="fw-n {{fl.web}}"><i class="fw-t"><span class="gl g-globe" aria-hidden="true"></span></i><small>Sites</small></span>
+            </div>
+          </div>
+          <div class="fw-tx" role="status"><h2>{{csT}}</h2><p>{{csS}}</p></div>
+          <div class="fw-b {{csB.c}}">
+            <sc-if value="{{csB.diag}}" hint-placeholder-val="{{false}}"><a class="cta" href="Diag.dc.html">{{csB.t}}</a></sc-if>
+            <sc-if value="{{csB.get}}" hint-placeholder-val="{{false}}"><a class="cta" href="https://github.com/Mistgate/mistgate-client/releases/latest" target="_blank" rel="noopener">{{csB.t}}</a></sc-if>
+            <sc-if value="{{csB.btn}}" hint-placeholder-val="{{false}}"><button class="cta {{csB.busy}}" aria-busy="{{csB.busyA}}" onClick="{{csB.go}}"><span class="gl i g-refresh" aria-hidden="true"></span>{{csB.t}}</button></sc-if>
+            <sc-if value="{{csB.diag2}}" hint-placeholder-val="{{false}}"><a class="cta ghost" href="Diag.dc.html">{{csB.t2}}</a></sc-if>
+            <sc-if value="{{csB.btn2}}" hint-placeholder-val="{{false}}"><button class="cta ghost" onClick="{{csB.go2}}">{{csB.t2}}</button></sc-if>
+          </div>
+          <p class="fw-note">{{fl.note}}</p>
+        </div>
+        <sc-if value="{{fl.bar}}" hint-placeholder-val="{{true}}">
+          <div class="fw-bar"><div class="cwrap">
+            <div class="cbar">
+              <button class="fw-pw" onClick="{{toggle}}" aria-label="{{pwLabel}}" title="{{pwLabel}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
+              <button class="cb-srv" onClick="{{tabVpn}}" aria-label="Server {{cur.title}}. Pick another in the list">
+                <span class="fl"><img src="{{cur.flag}}" alt="{{cur.flagLabel}}"></span>
+                <span class="tx"><b>{{cur.country}}<span>{{cur.suf}}</span></b><span>{{cur.srvSub}}</span></span>
+              </button>
+              <span class="cb-div" aria-hidden="true"></span>
+              <button class="cb-pr {{cur.fam}}" onClick="{{togglePop}}" aria-expanded="{{popOpen}}" aria-haspopup="listbox" aria-label="Protocol {{cur.label}}. Change">
+                <span class="pic"><sc-if value="{{cur.isWl}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6a3 3 0 0 1 3 3v4a3 3 0 0 0 3 3h6"/><path d="m18 14 3 3-3 3"/></svg></sc-if><sc-if value="{{cur.isH2}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></sc-if><sc-if value="{{cur.isVless}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></sc-if><sc-if value="{{cur.isAwg}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></sc-if><sc-if value="{{cur.isTt}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></sc-if></span>
+                <span class="tx"><b>{{cur.label}}</b><span>{{cur.prSub}}</span></span>
+                <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <sc-if value="{{popOpen}}" hint-placeholder-val="{{false}}">
+              <div class="pop" role="listbox" aria-label="Protocol">
+                <p class="pop-h">Protocol on {{cur.title}}</p>
+                <button class="po {{poAutoCls}}" role="option" aria-selected="{{profAuto}}" onClick="{{pickProfAuto}}"><span class="poi a"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.9 9 19.5 11 13.9 13 12 18.5 10.1 13 4.5 11 10.1 9z"/><path d="M18.5 15.5v4M16.5 17.5h4"/></svg></span><span class="pot"><b>Auto</b><span>Picks what works on your network</span></span></button>
+                <sc-for list="{{profs}}" as="o" hint-placeholder-count="5">
+                  <button class="po {{o.cls}}" role="option" aria-selected="{{o.on}}" onClick="{{o.pick}}"><span class="poi {{o.fam}}"><sc-if value="{{o.isH2}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></sc-if><sc-if value="{{o.isVless}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></sc-if><sc-if value="{{o.isAwg}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></sc-if><sc-if value="{{o.isTt}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></sc-if></span><span class="pot"><b>{{o.label}}</b><span>{{o.full}}</span></span></button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div></div>
+        </sc-if>
+        </sc-if>
+        <sc-if value="{{fl.off}}" hint-placeholder-val="{{true}}">
         <div class="top">
           <sc-if value="{{isOn}}" hint-placeholder-val="{{true}}">
             <div class="chips2 rise"><p class="chip" role="status"><span class="dot live"></span>Connected</p><a class="rchip" href="Routes.dc.html" title="Open routes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>All except RU sites<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
@@ -108,22 +156,6 @@
                 <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><button class="cta ghost {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button></sc-if>
                 <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><button class="cta {{refCls}}" onClick="{{refreshSub}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>{{refTxt}}</button><button class="cta ghost" onClick="{{csUnblock}}">Unblock internet</button></div></sc-if>
                 <sc-if value="{{updT}}" hint-placeholder-val="{{true}}"><p class="cta-sub">{{updT}}</p></sc-if>
-              </sc-if>
-            </div>
-          </sc-if>
-          <sc-if value="{{csAct}}" hint-placeholder-val="{{false}}">
-            <div class="blk-b rise">
-              <sc-if value="{{isErr}}" hint-placeholder-val="{{false}}">
-                <div class="cta-row"><a class="cta" href="Diag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg>Check network</a><a class="cta ghost" href="Diag.dc.html">Ask admin for help</a></div>
-                <p class="cta-sub">We’ll keep trying in the background</p>
-              </sc-if>
-              <sc-if value="{{isKs}}" hint-placeholder-val="{{false}}">
-                <div class="cta-row"><button class="cta" onClick="{{csConnect}}">Connect VPN</button><button class="cta ghost" onClick="{{csUnblock}}">Unblock internet</button></div>
-                <p class="cta-sub">Kill switch can be changed in Settings</p>
-              </sc-if>
-              <sc-if value="{{isSvc}}" hint-placeholder-val="{{false}}">
-                <button class="cta {{fixCls}}" onClick="{{csFix}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.4 3 8.2 7 9.5 4-1.3 7-5.1 7-9.5V6z"/><path d="m9.5 12 2 2 3.5-4"/></svg>{{fixTxt}}</button>
-                <p class="cta-sub">Windows will ask for administrator rights</p>
               </sc-if>
             </div>
           </sc-if>
@@ -199,7 +231,7 @@
       <sc-if value="{{tip.notWl}}" hint-placeholder-val="{{true}}"><div class="stip-l"><span>Load</span><span class="bar" aria-hidden="true"><i class="{{tip.loadC}}" style="width:{{tip.load}}%"></i></span><b>{{tip.load}}%</b></div></sc-if>
       <sc-if value="{{tip.isWl}}" hint-placeholder-val="{{false}}"><div class="stip-w"><p><span class="gl g-dashboard-speed" aria-hidden="true"></span>Emergency channel over DNS. Never used by Auto</p><sc-if value="{{tip.noUdp}}" hint-placeholder-val="{{false}}"><p class="no"><span class="gl g-gamepad" aria-hidden="true"></span>Calls and games do not work</p></sc-if></div></sc-if>
     </div>
-    <section class="servers {{svCls}}" aria-label="Servers">
+    <section class="servers {{svCls}} {{svHi}}" aria-label="Servers">
       <div class="sv-h">
         <div class="subwrap">
           <button class="subsel" onClick="{{toggleSubs}}" aria-expanded="{{subsOpen}}" aria-haspopup="listbox" aria-label="Subscription: {{sub.name}}. Switch">
@@ -435,7 +467,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["on","off","ing","sw"],"default":"on","section":"State"},"wl":{"editor":"enum","options":["none","yes","down"],"default":"none","section":"State"},"wln":{"editor":"enum","options":["1","3","5"],"default":"1","section":"State"},"wltip":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"udp":{"editor":"enum","options":["no","yes"],"default":"no","section":"State"},"prof":{"editor":"enum","options":["auto","h2","vt","awg","tt"],"default":"auto","section":"State"},"sel":{"editor":"enum","options":["auto","de","nl","ru","wl"],"default":"auto","section":"State"},"list":{"editor":"enum","options":["top","end"],"default":"top","section":"State"},"tab":{"editor":"enum","options":["vpn","telegram"],"default":"vpn","section":"State"},"pop":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"subs":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"sub":{"editor":"enum","options":["mine","work","family","test","expired","none"],"default":"mine","section":"State"},"srv":{"editor":"enum","options":["0","2","8","24"],"default":"8","section":"State"},"telegram":{"editor":"enum","options":["ok","missing"],"default":"ok","section":"State"},"add":{"editor":"enum","options":["none","check","confirm","consent","badlink","limit","expired","offline","drop","basic"],"default":"none","section":"State"},"banner":{"editor":"enum","options":["none","news","debug","update","newver"],"default":"none","section":"State"},"det":{"editor":"enum","options":["udp","dpi","none"],"default":"udp","section":"State"},"subst":{"editor":"enum","options":["ok","removed","stale"],"default":"ok","section":"State"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"conn":{"editor":"enum","options":["none","rec","offline","error","ks","svc","rf","rfnew","rfsame","wlerr"],"default":"none","section":"State"},"why":{"editor":"enum","options":["net","sleep"],"default":"net","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["on","off","ing","sw"],"default":"on","section":"State"},"wl":{"editor":"enum","options":["none","yes","down"],"default":"none","section":"State"},"wln":{"editor":"enum","options":["1","3","5"],"default":"1","section":"State"},"wltip":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"udp":{"editor":"enum","options":["no","yes"],"default":"no","section":"State"},"prof":{"editor":"enum","options":["auto","h2","vt","awg","tt"],"default":"auto","section":"State"},"sel":{"editor":"enum","options":["auto","de","nl","ru","wl"],"default":"auto","section":"State"},"list":{"editor":"enum","options":["top","end"],"default":"top","section":"State"},"tab":{"editor":"enum","options":["vpn","telegram"],"default":"vpn","section":"State"},"pop":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"subs":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"sub":{"editor":"enum","options":["mine","work","family","test","expired","none"],"default":"mine","section":"State"},"srv":{"editor":"enum","options":["0","2","8","24"],"default":"8","section":"State"},"telegram":{"editor":"enum","options":["ok","missing"],"default":"ok","section":"State"},"add":{"editor":"enum","options":["none","check","confirm","consent","badlink","limit","expired","offline","drop","basic"],"default":"none","section":"State"},"banner":{"editor":"enum","options":["none","news","debug","update","newver"],"default":"none","section":"State"},"det":{"editor":"enum","options":["udp","dpi","none"],"default":"udp","section":"State"},"subst":{"editor":"enum","options":["ok","removed","stale"],"default":"ok","section":"State"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"conn":{"editor":"enum","options":["none","rec","offline","error","ks","svc","rf","rfnew","rfsame","wlerr","key","addr","nodata","start","cert","ipv6","kskey","svcask","svcdeny","svcfail"],"default":"none","section":"State"},"why":{"editor":"enum","options":["net","sleep"],"default":"net","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   componentDidMount() { this.mxBoot();
     if (this.props.list === 'end') setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 700);
@@ -461,7 +493,7 @@ class Component extends DCLogic {
       const c = stage.querySelector('.mxc'); if (!c) return;
       if (c !== cv || c.offsetWidth !== W || c.offsetHeight !== H) { cv = c; if (!fit(c)) return; W = c.offsetWidth; H = c.offsetHeight; ctx = c.getContext('2d'); grid(); readAt = 0; }
       if (now > readAt) { readAt = now + 240; const cs = getComputedStyle(stage), v = cs.getPropertyValue('--st').trim(); if (v) col = v; base = root.classList.contains('t-light') ? '20,20,28' : '255,255,255';
-        const o = stage.querySelector('.orb'), a = c.getBoundingClientRect(); if (o && a.width) { const b = o.getBoundingClientRect(), k = W / a.width; cx = (b.left + b.width / 2 - a.left) * k; cy = (b.top + b.height / 2 - a.top) * k; } else { cx = W / 2; cy = H / 2; } }
+        const o = stage.querySelector('.orb,.fw-v'), a = c.getBoundingClientRect(); if (o && a.width) { const b = o.getBoundingClientRect(), k = W / a.width; cx = (b.left + b.width / 2 - a.left) * k; cy = (b.top + b.height / 2 - a.top) * k; } else { cx = W / 2; cy = H / 2; } }
       const p2 = stage.classList.contains('s-on') ? 'on' : stage.classList.contains('s-ing') ? 'ing' : 'off';
       if (p2 !== ph) { if (p2 === 'on' && ph) { emit(11, 44, 520, 1); setTimeout(() => emit(7, 36, 430, .8), 170); setTimeout(() => emit(4, 30, 360, .55), 380); } ph = p2; emitAt = now + (p2 === 'ing' ? 80 : 1500); }
       if (now > emitAt && !still) { if (ph === 'ing') { emit(4.5, 28, 310, .7); emitAt = now + 640; } else if (ph === 'on') { emit(4, 40, 170, .6); emitAt = now + 4200; } else { emit(2.2, 52, 96, .22); emitAt = now + 5600; } }
@@ -531,9 +563,9 @@ class Component extends DCLogic {
   }
   toggle() {
     if (this.blk) return;
-    if (this.cs === 'offline' || this.cs === 'svc') return;
+    if (this.cs === 'offline' || (this.cs || '').indexOf('svc') === 0) return;
     if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
-    if (this.cs === 'error' || this.cs === 'ks') { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
+    if (this.cs) { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
     if (p !== 'off') { this.setState({ phase: 'off', sw: false, wave: false }); return; }
@@ -651,10 +683,33 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Reconnecting…", "", ""], "offline": ["No internet", "We’ll connect as soon as it’s back", ""], "error": ["No server answers", "Tried 12 ways on 8 servers from your network", "warn"], "ks": ["Internet is blocked", "VPN is off, so nothing leaves this PC", ""], "svc": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "rf": ["Refreshing subscription…", "Servers didn’t answer", ""], "rfnew": ["New settings", "Reconnecting with them", ""], "rfsame": ["Settings unchanged", "The problem is on the network side", "warn"], "wlerr": ["Channel didn’t come up", "No DNS server responds", "warn"]};
+    const CSX = {"rec": ["Reconnecting…", "", ""], "offline": ["No internet", "We’ll connect as soon as it’s back", ""], "error": ["No server answers", "This network may not let VPN through", "warn"], "ks": ["Internet is blocked", "VPN is off, so nothing leaves this PC", ""], "svc": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "rf": ["Refreshing subscription…", "Servers didn’t answer", ""], "rfnew": ["New settings", "Reconnecting with them", ""], "rfsame": ["Settings unchanged", "The problem is on the network side", "warn"], "wlerr": ["Channel didn’t come up", "No DNS server responds", "warn"],
+      "key": ["The server didn’t accept the key", "Your subscription may have changed. Update it", "warn"], "addr": ["Server address not found", "Try another server or another network", "warn"], "nodata": ["Nothing opens through VPN", "The server answered, but sites don’t load through it", "warn"], "start": ["VPN didn’t start on this PC", "Another VPN or an antivirus may have got in the way", "warn"], "cert": ["Couldn’t verify the server", "Its certificate didn’t match, so connecting isn’t safe", "warn"], "ipv6": ["This server needs IPv6", "Your network doesn’t have it", "warn"],
+      "kskey": ["Internet is blocked: the server didn’t accept the key", "Update the subscription or unblock the internet", ""], "svcask": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "svcdeny": ["Service isn’t responding", "The service can’t start without administrator rights", "warn"], "svcfail": ["Service didn’t start", "Reinstall Mistgate, your subscription and settings will be kept", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey';
+    // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
+    const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
+    const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
+    const ACT = { check: ['Check network'], help: ['Ask admin for help'], again: ['Try again', again], connect: ['Connect VPN', again], unblock: ['Unblock internet', open], fix: ['Fix it', fix], retry: ['Try again', fix], ask: ['Confirm in the Windows prompt', () => {}], get: ['Download Mistgate'],
+      other: ['Choose another server', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
+      refresh: [this.st().ref ? 'Updating…' : 'Update subscription', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }] };
+    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
+      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'] }[cs] || [];
+    const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
+    const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
+      busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
+    // ---- путь «этот ПК → сервер → сайты»: видно, где он оборвался ----
+    // узел: ok, bad (сбой здесь), dim (сюда не дошли); отрезок: ok, cut (обрыв здесь), dim
+    const M = (pc, l1, sv, l2, web, x) => Object.assign({ pc: pc, l1: l1, sv: sv, l2: l2, web: web }, x);
+    const MAP = { error: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: 'All servers' }), rfsame: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: 'All servers' }), wlerr: M('ok', 'cut', 'dim', 'dim', 'dim'),
+      key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: 'Address?' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
+      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
+      ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
+      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim') }[cs];
+    // named: под средней плиткой имя сервера, а не общие слова
+    const fl = MAP ? Object.assign({ on: true, off: false, c: isSvcX ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX, note: cs === 'svc' ? 'Windows will ask for administrator rights' : cs === 'ks' ? 'Kill switch can be changed in Settings' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
     const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
@@ -727,19 +782,17 @@ class Component extends DCLogic {
       ingT: this.isSw() ? 'Switching server' : 'Connecting',
       stepTxt: this.isSw() ? 'To %s — your traffic is held safely'.replace('%s', cur.country) : (wlSel ? 'Looking for a working DNS server' : ['Checking your network', 'UDP looks blocked — trying TCP', 'Reaching %s'.replace('%s', cur.title), 'Securing the tunnel'][this.st().cstep || 0]),
       connT: 'Connecting…',
-      rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
+      rdDiag: (ph === 'on' && !cs) || ['error', 'addr', 'nodata'].indexOf(cs) >= 0 ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
       hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
-      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (rfErr ? 'cs-err' : '')),
-      csAct: rfErr || cs === 'ks' || cs === 'svc', isErr: rfErr, isKs: cs === 'ks', isSvc: cs === 'svc',
-      showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Nothing to do' : cs === 'rec' || cs === 'rf' ? 'Usually takes a few seconds' : 'Checking the connection every few seconds',
-      csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
-      fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? 'Fixing…' : 'Fix it', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
-      blk: !!blk, notBlk: !blk, blkKs: !!blk && csRaw === 'ks', ksT: CSX.ks[0], blkOk: csRaw !== 'ks', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
+      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      showBar: !blk && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Nothing to do' : cs === 'rec' || cs === 'rf' ? 'Usually takes a few seconds' : 'Checking the connection every few seconds',
+      csUnblock: open,
+      blk: !!blk, notBlk: !blk, blkKs: !!blk && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
       isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'No proxies yet' : 'This subscription has no Telegram proxies', tgeS: blk === 'none' ? 'They appear here as soon as you add a subscription' : 'Your provider hasn’t added any yet', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s with trouble'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
@@ -752,7 +805,7 @@ class Component extends DCLogic {
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',
       toggle: () => this.toggle(),
       pressed: phase === 'off' ? 'false' : 'true',
-      pwLabel: cs === 'error' ? 'Try again' : (phase === 'on' ? 'Disconnect VPN' : (phase === 'ing' ? 'Cancel connecting' : 'Connect VPN')),
+      pwLabel: rfErr || isKsX ? 'Try again' : (phase === 'on' ? 'Disconnect VPN' : (phase === 'ing' ? 'Cancel connecting' : 'Connect VPN')),
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1),
       cur: cur, notOn: phase !== 'on',

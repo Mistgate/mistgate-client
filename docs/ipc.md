@@ -137,7 +137,7 @@ at once with `no_ipv6`, with no wait for a server that cannot be reached; so doe
 Auto remembers, for each network, which paths worked: a connect that came up through a path, a failed attempt that
 ended in `verify_failed`, and a `no_server_answers` of the known path Auto went to at once are noted for the network the
 machine is on (a race nobody answered names no path, so an outage of the network sets none aside; `offline`,
-`auth_rejected`, `tunnel_failed`, `server_not_found`, a cancelled attempt, and the death of a live connection (but for one in a stall, below) are not noted either).
+`auth_rejected`, `tunnel_failed`, `cert_rejected`, `server_not_found`, a cancelled attempt, and the death of a live connection (but for one in a stall, below) are not noted either).
 A path that failed twice in a row is left out of Auto's choice for 2 minutes, then 10, 30 and 120 for each failure
 after that; a success lifts it. When the first attempt of a round meets a path that worked in this network within the
 last 24 hours, has not failed since and is not set aside, Auto goes to it at once, with no race of handshakes (the best
@@ -159,7 +159,7 @@ below) or else `fastest` (the race). Both keys are absent when they do not apply
 `switched` in the status says which path Auto left on its own in this session and why, once the path it went to is up:
 `{"from_protocol": "hysteria2", "from_server": "Germany", "reason": "no_server_answers", "unix": 1767225600}`. `from_server`
 is the name of the path as the status gives it in `server`. `reason` is the code the attempt on that path failed with
-(`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, ...; a failed attempt of a network that is not
+(`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, `cert_rejected`, ...; a failed attempt of a network that is not
 there, `offline`, names no path), or `session_lost` (the connection on it died), `verify_failed` (it carried no data, the
 `freeze` above) or `degraded` (it was poor). When several paths failed in a row, it is the first of them. An `upgrade` move
 and a return to the same path leave it out, and an `upgrade` clears an older one. It stays while the
@@ -287,7 +287,8 @@ the application as a connection that closes right after it opens.
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
 (absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
 its session needs to come up. `error`: a code such as `no_server_answers`,
-`no_subscription`, `offline`, `server_not_found`, `auth_rejected`, `tunnel_failed`, `verify_failed`, `unsupported_os`,
+`no_subscription`, `offline`, `server_not_found`, `auth_rejected`, `tunnel_failed`, `cert_rejected` (TrustTunnel and Mist: the server's
+certificate did not pass the check; retried like `tunnel_failed`), `verify_failed`, `unsupported_os`,
 `no_ipv6` (the path's address is IPv6 and the device has no IPv6; retried like `server_not_found`), or `kill_switch`.
 
 `reconnecting` means the service detected a dead tunnel and is retrying; whether the network stays closed depends on
@@ -1249,8 +1250,8 @@ interface.
 starts" is its own: it puts itself into the user's Run key.
 
 `settings.set {"restore": true}`: when the service starts it connects to the same target if the VPN was on when it
-stopped, that is, the last call to `connect` was not followed by `disconnect` (`last_on`). A service stop, a crash
-or a shutdown does not clear `last_on`. At start the service connects when `autoconnect`, or `restore` with `last_on`,
+stopped, that is, the last call to `connect` was not followed by `disconnect` (`last_on`). A connect that
+the service begins at its start sets it too. A service stop, a crash or a shutdown does not clear `last_on`. After a crash other rules hold ("After a crash of the service", below). At start the service connects when `autoconnect`, or `restore` with `last_on`,
 and there is a `last_server`. This connect, begun by the service itself, is retried while the failure is only that the
 network is not there yet (`offline`, `server_not_found`, `no_server_answers`): the status is `reconnecting` with the
 code, the attempts follow the usual backoff and start at once on a network change, and the network is not held. It goes
@@ -1265,6 +1266,29 @@ ends it and opens the network (`always` keeps it held and reports `blocked` with
 as for any session that was up: `reconnecting` with the retries going on (in `always` too; only `auth_rejected`,
 `unsupported_os` and `no_subscription` end in `blocked`). When `last_server` no longer exists in the subscriptions the service does not
 resume (and clears `last_up`): there is nothing to connect to, and holding the network would be for nothing. With the kill switch `off` nothing is held and
-`autoconnect` and `restore` decide as above. `last_up` is the service's own: set when a session becomes `connected`, cleared by `disconnect` and
-when a session ends in `error` (the network is open then), kept through `blocked`, a service stop and a crash. So a
+`autoconnect` and `restore` decide as above. `last_up` is the service's own: set when a session becomes `connected`, cleared by `disconnect`
+(before the tunnel goes down, like `last_on`), when a session ends in `error` (the network is open then) and by a service start that
+brings nothing back or finds `last_server` gone; kept through `blocked`, a service stop and a crash. So a
 restart after a first `connect` that never came up holds nothing.
+
+### After a crash of the service
+
+A service that crashed or was killed brings back what was up (`last_up`), with any kill switch, `off` included, and whatever
+`autoconnect` and `restore` say. It is the resume described above: `reconnecting`, with the usual retries; with the kill
+switch `off` the network stays open meanwhile. The target is `last_server` and `last_sub`. The bypass comes back only if the
+bypass was up: a service that dies on its way from the VPN to the bypass (`mode` was changed) brings nothing back. Nothing
+comes back when
+
+- the person had disconnected, also when the service died while the tunnel was going down; `autoconnect` does not connect
+  then either (it does at an ordinary start);
+- `last_server` is in no subscription any more, as when the panel removed or blocked the device (with `autoconnect` or
+  `restore` the service begins the connect of an ordinary start, which ends at once with `no_subscription`);
+- the service has crashed more than 3 times within 10 minutes: it starts without the VPN, whatever `autoconnect` and
+  `restore` say, and a person can connect. With the kill switch on and `last_up` set there is no such limit: the network is held at
+  every start, as it would be open otherwise. A stop of the service starts the count again.
+
+A crash is told from every other end by a mark that the service sets when it starts and takes away as soon as it is told to
+stop: by a person, by an update or removal of the app (the installer stops the service), or by Windows shutting down. A start
+that finds the mark follows a crash. The mark is in a volatile key of the registry (`HKLM\SOFTWARE\MistgateClientRun`),
+which Windows itself drops when it restarts, so a power cut or a crash of Windows is an ordinary start too. A program run
+from a console (development) sets no mark.

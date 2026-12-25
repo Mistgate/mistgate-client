@@ -4,6 +4,8 @@
 #![cfg_attr(feature = "setup", allow(dead_code, unused_imports))]
 
 mod bridge;
+#[cfg(windows)]
+mod elevate;
 #[cfg(all(feature = "setup", windows))]
 mod setup;
 
@@ -266,6 +268,15 @@ fn icon_pixels(path: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// "Fix it" when the service does not answer: "started", "denied" (the permission prompt was refused) or "failed".
+#[tauri::command]
+async fn fix_service() -> &'static str {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(elevate::fix_service).await.unwrap_or("failed");
+    #[cfg(not(windows))]
+    "failed"
+}
+
 #[tauri::command]
 async fn pick_exe(app: AppHandle) -> String {
     #[cfg(windows)]
@@ -458,7 +469,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, quit_now, clipboard_text, open_url, pick_exe, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, quit_now, clipboard_text, open_url, pick_exe, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

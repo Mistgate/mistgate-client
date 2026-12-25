@@ -45,13 +45,13 @@ const SCREENS = { isExpired: { si: 4 }, isNoSrv: { svN: 0 }, isRemoved: { subst:
 for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   const read = (ext) => readFileSync(new URL(`../src/screens/${lang}/Main.${ext}`, import.meta.url), 'utf8');
   const { default: Screen } = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read('logic.js').replace(/^import .*$/m, 'class DCLogic { props = {}; setState() {} }')));
-  for (const [flag, state] of Object.entries(SCREENS)) for (const cs of ['ks', '', 'error']) {
+  for (const [flag, state] of Object.entries(SCREENS)) for (const cs of ['ks', 'kskey', '', 'error']) {
     const v = Object.assign(new Screen(), { state: { ...state, cs } }).renderVals();
-    assert.deepEqual([v[flag], v.blkKs, v.blkOk], [true, cs === 'ks', cs !== 'ks'], `${lang}, ${flag}, ${cs || 'open'}`);
+    assert.deepEqual([v[flag], v.blkKs, v.blkOk], [true, cs.startsWith('ks'), !cs.startsWith('ks')], `${lang}, ${flag}, ${cs || 'open'}`);
   }
   // the screen's own part of the template, from its condition to the next one's
   const html = read('html'), at = (flag) => html.indexOf(`<sc-if value="{{${flag}}}"`);
-  for (const [from, to] of [['isNone', 'notNone'], ['isExpired', 'isRemoved'], ['isRemoved', 'isNoSrv'], ['isNoSrv', 'csAct']]) {
+  for (const [from, to] of [['isNone', 'fl.on'], ['isExpired', 'isRemoved'], ['isRemoved', 'isNoSrv'], ['isNoSrv', 'showBar']]) {
     const part = html.slice(at(from), at(to));
     assert.match(part, /<sc-if value="\{\{blkKs\}\}"[^>]*>(?:(?!<\/sc-if>).)*onClick="\{\{csUnblock\}\}"/, `${lang}: no button on ${from}`);
   }

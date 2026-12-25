@@ -32,7 +32,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["off","ing","on","error","ks"],"default":"on","section":"State"},"view":{"editor":"enum","options":["fly","menu","tip","toast"],"default":"fly","section":"State"},"toast":{"editor":"enum","options":["n0","n1","n2","n3","n4"],"default":"n1","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"wl":{"editor":"enum","options":["none","yes","on"],"default":"none","section":"State"},"quick":{"editor":"enum","options":["recent","fast"],"default":"recent","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["off","ing","on","error","ks"],"default":"on","section":"State"},"why":{"editor":"enum","options":["error","key","addr","nodata","start","cert","ipv6","kskey","offline","svc"],"default":"error","section":"State"},"view":{"editor":"enum","options":["fly","menu","tip","toast"],"default":"fly","section":"State"},"toast":{"editor":"enum","options":["n0","n1","n2","n3","n4"],"default":"n1","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"wl":{"editor":"enum","options":["none","yes","on"],"default":"none","section":"State"},"quick":{"editor":"enum","options":["recent","fast"],"default":"recent","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   st() { return this.state || {}; }
   switchTo(id) {
@@ -74,12 +74,16 @@ class Component extends DCLogic {
     const nodeT = node[1] + node[2];
     const step = s0.step || 0;
     const STEPS = ['Abonelik denetleniyor', 'Hysteria2 deneniyor: %s'.replace('%s', node[1]), 'UDP engelli — VLESS · TCP deneniyor', 'Tünel başlatılıyor'];
+    // причина неудачи словами главного окна; ks и error — причина не названа
+    const WHY = { error: 'Hiçbir sunucu yanıt vermiyor', key: 'Sunucu anahtarı kabul etmedi', addr: 'Sunucunun adresi bulunamadı', nodata: 'VPN üzerinden hiçbir şey açılmıyor', start: 'VPN bu bilgisayarda başlamadı', cert: 'Sunucu doğrulanamadı', ipv6: 'Bu sunucuya IPv6 gerekiyor', kskey: 'İnternet engellendi: sunucu anahtarı kabul etmedi', offline: 'İnternet yok', svc: 'Hizmet yanıt vermiyor' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Bağlı', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Bağlı', menuS: nodeT + ' · 0:42', menuAct: 'Bağlantıyı kes', tip: 'Mistgate · Bağlı: %s'.replace('%s', node[1]), orb: 'Bağlantıyı kes' },
       off: { k: 'Bağlı değil', t: 'VPN kapalı', tC: '', s: 'Bağlanmak için düğmeye basın', menuT: 'VPN kapalı', menuS: 'Son sunucu: ' + node[1], menuAct: 'Bağlan', tip: 'Mistgate · VPN kapalı', orb: 'Bağlan' },
       ing: { k: sw ? 'Sunucu değiştiriliyor' : 'Bağlanıyor', t: sw ? 'Değiştiriliyor…' : 'Bağlanıyor…', tC: '', s: 'Hedef: %s'.replace('%s', nodeT), menuT: 'Bağlanıyor…', menuS: nodeT, menuAct: 'İptal', tip: 'Mistgate · Bağlanıyor…', orb: 'İptal' },
-      error: { k: 'Bağlanılamıyor', t: 'Sunucular yanıt vermiyor', tC: '', s: '8 sunucuda 12 yol denendi', menuT: 'Sunucular yanıt vermiyor', menuS: 'Arka planda denemeye devam ediyor', menuAct: 'Tekrar dene', tip: 'Mistgate · Hiçbir sunucu yanıt vermiyor', orb: 'Tekrar dene' },
+      error: { k: 'Bağlanılamıyor', t: WHY[why], tC: '', s: '8 sunucuda 12 yol denendi', menuT: WHY[why], menuS: 'Ağ VPN’e izin vermiyor olabilir', menuAct: 'Tekrar dene', tip: 'Mistgate · ' + WHY[why], orb: 'Tekrar dene' },
       ks: { k: 'Kill switch', t: 'İnternet engellendi', tC: '', s: 'Bu bilgisayardan hiçbir şey çıkmaz', menuT: 'İnternet engellendi', menuS: 'Kill switch açık', menuAct: 'Bağlan', tip: 'Mistgate · VPN açılana kadar internet engelli', orb: 'Bağlan' } };
+    if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
+    if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Düzeltmek için Mistgate’i açın', menuT: WHY.svc, menuS: 'Düzeltmek için Mistgate’i açın', menuAct: 'Mistgate’i aç', tip: 'Mistgate · ' + WHY.svc, orb: 'Mistgate’i aç' });
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'Beyaz listeler için · DNS üzerinden, yavaş'; }

@@ -20,7 +20,7 @@ const kept = {};
 globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
 let service, link; // what the service answers, by method, and the mistgate:// link the window was opened by
 globalThis.window = { __TAURI_INTERNALS__: { invoke: async (command, { method, params } = {}) => command === 'take_link' ? link : service?.(method, params) ?? { hosts: {} } } };
-const { liveHome } = await import('../src/live.ts');
+const { diagDot, liveHome } = await import('../src/live.ts');
 const { connectVPN } = await import('../src/live-settings.ts');
 
 const now = Math.floor(Date.now() / 1000), server = (id) => ({ id, name: id, protocol: 'hysteria2' });
@@ -88,4 +88,11 @@ assert.equal(await sent(both), 's2');
 assert.equal(await sent(blocked), 's2', 'the connect that brings the servers back does not go to the chosen one');
 assert.equal(await sent(null), 's2', 'the list did not come: the choice is dropped');
 assert.equal(await sent([mine('u1', ['s1']), mine('u2', ['s2'])]), 'auto', 'the server is gone: the connect asks for it all the same');
+
+// The service crashed and the panel has removed the device meanwhile: what is left to say is that there are no servers, not
+// that a connect has failed.
+const back = opened();
+back.applySubs([mine('u1', [], { error: 'device_removed' })]);
+back.apply({ state: 'error', step: '', since_unix: now, server: 'auto', protocol: 'auto', error: 'no_subscription' });
+assert.deepEqual([back.state.phase, back.state.cs, diagDot(null, back.live)], ['off', '', 'hide'], 'a start with nothing to connect to is shown as a failure');
 console.log('chosen server: kept while there are no servers, Auto when it is gone');

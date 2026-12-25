@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -56,6 +57,7 @@ type Store struct {
 	value        Settings
 	changes      chan struct{}
 	noKillSwitch bool
+	off          bool // the person has disconnected, and nobody has connected since
 }
 
 var ErrBadParams = errors.New("bad settings parameters")
@@ -138,9 +140,36 @@ func (s *Store) Get() Settings {
 	return s.value
 }
 
+// SwitchedOff notes that the person has disconnected. It is called before the tunnel goes down: a service that dies on
+// the way must find the VPN switched off when it is back.
+func (s *Store) SwitchedOff() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.off = true
+	_, _ = s.set(map[string]json.RawMessage{"last_on": json.RawMessage("false"), "last_up": json.RawMessage("false")})
+}
+
+// SetLastUp follows the session. The session's events come late: a "connected" from before the person's disconnect says
+// nothing any more.
+func (s *Store) SetLastUp(up bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.value.LastUp != up && !(up && s.off) {
+		_, _ = s.set(map[string]json.RawMessage{"last_up": json.RawMessage(strconv.FormatBool(up))})
+	}
+}
+
 func (s *Store) Set(patch map[string]json.RawMessage) (Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	value, err := s.set(patch)
+	if _, connects := patch["last_on"]; connects && value.LastOn {
+		s.off = false
+	}
+	return value, err
+}
+
+func (s *Store) set(patch map[string]json.RawMessage) (Settings, error) {
 	value := s.value
 	for key, raw := range patch {
 		if !apply(&value, key, raw) || !profile.MistAvailable && value.Protocol == "mist" {

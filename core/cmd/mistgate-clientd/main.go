@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"hash/crc32"
@@ -154,15 +153,17 @@ func newSession(eng engine.Engine, store *subs.Store, configured func() settings
 // keepLastUp writes last_up from the session's own states: connected sets it, a session that ended in an error (the
 // network is open then) clears it. "off" is left alone: the service says it when it stops too, and a disconnect the
 // person asked for clears the flag where it is handled. "blocked" keeps it: the network is held, as it will be again.
-func keepLastUp(statuses <-chan session.Event, store *settings.Store) {
+// up hears what came up.
+func keepLastUp(statuses <-chan session.Event, store *settings.Store, up func(bypass bool)) {
 	for event := range statuses {
 		status, ok := event.Data.(session.Status)
 		if !ok || status.State != "connected" && status.State != "error" {
 			continue
 		}
-		if up := status.State == "connected"; store.Get().LastUp != up {
-			_, _ = store.Set(map[string]json.RawMessage{"last_up": json.RawMessage(strconv.FormatBool(up))})
+		if status.State == "connected" {
+			up(status.Route == "bypass")
 		}
+		store.SetLastUp(status.State == "connected")
 	}
 }
 
@@ -375,6 +376,8 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		fmt.Fprintln(os.Stderr, "cannot open settings:", err)
 		return err
 	}
+	thisRun, last := beginServiceRun()
+	defer thisRun.stoppedWith(ctx)()
 	geoStore, err := geo.Open(dataDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot open geo cache:", err)
@@ -496,7 +499,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	eventHub = manager.Events()
 	eventMu.Unlock()
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
-		go keepLastUp(statuses.C, settingsStore) // ends when the manager closes its hub
+		go keepLastUp(statuses.C, settingsStore, thisRun.up) // ends when the manager closes its hub
 	}
 	subInUse := func(serverID string) string {
 		return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
@@ -522,20 +525,12 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			}()
 		}, time.Now)
 	}
-	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) || endedBySubscription(configured, store.Profiles) {
-		target := engine.Target{Server: configured.LastServer, Protocol: "auto", Sub: configured.LastSub}
-		resume := shouldResumeAtStart(configured)
-		if resume && savedServerGone(configured, store.Profiles) {
-			// nothing to hold the network for; and the flag must not bring the hold back at every start
-			_, _ = settingsStore.Set(map[string]json.RawMessage{"last_up": json.RawMessage("false")})
-			resume = false
-		}
-		if resume {
-			_, _ = manager.Resume(ctx, target)
-		} else if shouldConnectAtStart(configured) || endedBySubscription(configured, store.Profiles) {
-			_, _ = manager.ConnectAtStart(ctx, target)
-		}
+	configured := settingsStore.Get()
+	begin, forget := whatConnectsAtStart(configured, last, store.Profiles)
+	if last.crashed {
+		logger.Warn("the service ended without being stopped", "often", last.often, "vpn_was_up", configured.LastUp, "now", begin)
 	}
+	beginAtStart(ctx, manager, begin, forget, settingsStore, thisRun)
 	reporter := &probereport.Reporter{Subs: store, Log: logger.With("src", "report"), Memory: memory}
 	go everyHour(ctx, func() {
 		reportFindings(ctx, func() (session.Status, error) { return manager.Status(ctx) }, func(serverID string) string {
