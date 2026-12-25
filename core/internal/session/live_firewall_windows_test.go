@@ -95,12 +95,16 @@ func (s liveService) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 	}
 }
 
-// livePhase is a stretch of time and what may leave the network card in it: "none", "some", or "" for the record only.
+// livePhase is a stretch of time and what may leave the network card in it: "none", "some", "" for the record only, or
+// "closing": it begins with the order to close the network, and what was under way may go on for liveClosing at most.
 type livePhase struct {
 	Name     string
 	Want     string
 	From, To int64 // unix nanoseconds
+	Shut     int64 // closing: when the rules were in place; no connection may begin after it
 }
+
+const liveClosing = 100 * time.Millisecond
 
 // liveServer is the Hysteria2 server of the check. It sends nothing on: what comes out of the tunnel ends in it.
 type liveServer struct {
@@ -198,10 +202,22 @@ func (s *liveServer) silent() {
 	s.stop = func() { _ = socket.Close() }
 }
 
-// liveEngine is the real engine and a count of its attempts.
+// liveEngine is the real engine, a count of its attempts, and the times of the first closing since shutAgain.
 type liveEngine struct {
 	*engine.Real
-	starts atomic.Int64
+	starts      atomic.Int64
+	asked, shut atomic.Int64
+}
+
+func (e *liveEngine) shutAgain() { e.asked.Store(0); e.shut.Store(0) }
+
+func (e *liveEngine) Hold() bool {
+	e.asked.CompareAndSwap(0, time.Now().UnixNano())
+	ok := e.Real.Hold()
+	if ok {
+		e.shut.CompareAndSwap(0, time.Now().UnixNano())
+	}
+	return ok
 }
 
 func (e *liveEngine) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
@@ -302,7 +318,17 @@ func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
 		if status, err := l.manager.OpenLogin(ctx); err != nil || status.State != "sign_in" {
 			l.t.Fatalf("not opened: %#v, %v", status, err)
 		}
+		l.eng.shutAgain()
 		l.phase(name, "some", 3*time.Second)
+	}
+	// order: when the person gave it; 0: the service closes by itself, from its first try on
+	closing := func(name string, order int64) {
+		l.begin(name, "closing")
+		if order == 0 {
+			order = l.eng.asked.Load()
+		}
+		phase := &l.phases[len(l.phases)-1]
+		phase.From, phase.Shut = order, l.eng.shut.Load()
 	}
 	l.begin("9a "+kill+": a sign-in page is found", "none")
 	time.Sleep(2 * time.Second)
@@ -312,20 +338,22 @@ func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
 	}
 	l.end()
 	open("9b " + kill + ": opened for the sign-in")
-	how := "by the time"
+	how, order := "by the time", int64(0)
 	if kill == "always" {
-		how = "by the person"
+		how, order = "by the person", time.Now().UnixNano()
 		if _, err := l.manager.CloseLogin(ctx, false); err != nil {
 			l.t.Fatal(err)
 		}
 	}
 	l.wait("closed "+how, 15*time.Second, func(s Status) bool { return s.State != "sign_in" && s.Portal != nil && s.Portal.State == "closed" })
-	l.phase("9c "+kill+": closed "+how, "none", 3*time.Second)
+	closing("9c "+kill+": closed "+how, order)
+	time.Sleep(3 * time.Second)
+	l.end()
 	open("9d " + kill + ": opened again")
 	srv.up(true)
 	login.Store(int64(diag.LoginDone))
 	l.wait("closed by the sign-in", 5*time.Second, func(s Status) bool { return s.State != "sign_in" })
-	l.begin("9e "+kill+": signed in, connecting, up", "none")
+	closing("9e "+kill+": signed in, connecting, up", 0)
 	l.wait("connected", time.Minute, connected)
 	time.Sleep(2 * time.Second)
 	if kill == "always" { // disconnect keeps it closed
@@ -633,7 +661,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 17 || wants["some"] != 13 || wants[""] != 2 {
+	if wants["none"] != 13 || wants["closing"] != 4 || wants["some"] != 13 || wants[""] != 2 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))
@@ -679,6 +707,8 @@ func TestLiveCount(t *testing.T) {
 		}
 		t.Logf("%-72s %8.1f %7d %9d %7d %s  want %q", phase.Name, float64(phase.To-phase.From)/1e9, sent, sum.forbidden, sum.failed, row, phase.Want)
 		switch {
+		case phase.Want == "closing":
+			countClosing(t, phase, packets, rounds)
 		case phase.Want == "none" && total != 0:
 			t.Errorf("%s: %d packets left the network card, the first %.3f s after its start", phase.Name, total, float64(first.UnixNano()-phase.From)/1e9)
 		case phase.Want == "some":
@@ -691,9 +721,62 @@ func TestLiveCount(t *testing.T) {
 	}
 }
 
+// countClosing: after the order the connections that had begun may send for liveClosing, then nothing may; none may begin
+// once the rules are in place. It says in every run how long it took.
+func countClosing(t *testing.T, phase livePhase, packets []livePacket, rounds []liveRound) {
+	t.Helper()
+	type flow struct {
+		kind string
+		port uint16
+	}
+	if phase.Shut < phase.From || phase.Shut >= phase.To {
+		t.Errorf("%s: the times of the closing are wrong: %+v", phase.Name, phase)
+		return
+	}
+	limit := phase.From + int64(liveClosing)
+	begun := map[flow]bool{}
+	tail, late, last := 0, 0, int64(0)
+	for _, packet := range packets {
+		at, of := packet.at.UnixNano(), flow{packet.kind, packet.port}
+		switch {
+		case at < phase.From-int64(10*time.Second) || at >= phase.To:
+			continue
+		case at < phase.Shut:
+			begun[of] = true
+		case !begun[of]:
+			t.Errorf("%s: a new %s from port %d left the network card %.2f ms after the network was closed", phase.Name, of.kind, of.port, float64(at-phase.Shut)/1e6)
+			begun[of] = true // said once
+		}
+		if at >= phase.From {
+			last = at - phase.From
+		}
+		if at >= phase.Shut {
+			tail++
+		}
+		if at >= limit {
+			late++
+		}
+	}
+	tried := 0
+	for _, round := range rounds {
+		if round.at >= phase.Shut && round.at < limit {
+			tried++
+		}
+	}
+	t.Logf("%s: closed %.2f ms after the order, the last packet %.2f ms after it; %d packets after it was closed, %d rounds of the probe in the %v",
+		phase.Name, float64(phase.Shut-phase.From)/1e6, float64(last)/1e6, tail, tried, liveClosing)
+	if late != 0 {
+		t.Errorf("%s: %d packets left the network card more than %v after the order", phase.Name, late, liveClosing)
+	}
+	if tried == 0 {
+		t.Errorf("%s: the probe began nothing while the network was being closed: no new connection seen then proves nothing", phase.Name)
+	}
+}
+
 type livePacket struct {
 	at   time.Time
 	kind string
+	port uint16 // the sender's; 0 for icmp
 }
 
 // liveRound is one round of the probe: when it began (unix nanoseconds), how many of its packets were refused with the
@@ -787,7 +870,7 @@ func readLivePackets(t *testing.T, path string) []livePacket {
 				c.count++
 				seconds := float64(ticks) * c.tick
 				whole := math.Floor(seconds)
-				packets = append(packets, livePacket{time.Unix(int64(whole), int64((seconds-whole)*1e9)), what})
+				packets = append(packets, livePacket{time.Unix(int64(whole), int64((seconds-whole)*1e9)), what, livePort(frame[14:])})
 			}
 		}
 	}
@@ -798,6 +881,20 @@ func readLivePackets(t *testing.T, path string) []livePacket {
 	}
 	sort.Slice(packets, func(i, j int) bool { return packets[i].at.Before(packets[j].at) })
 	return packets
+}
+
+// livePort is the sender's port of a packet that liveKind has named.
+func livePort(packet []byte) uint16 {
+	header := 40
+	if packet[0]>>4 == 4 {
+		if header = int(packet[0]&15) * 4; packet[9] == 1 {
+			return 0
+		}
+	}
+	if len(packet) < header+2 {
+		return 0
+	}
+	return binary.BigEndian.Uint16(packet[header:])
 }
 
 // liveKind names a packet to the probe's addresses; "" for any other.
