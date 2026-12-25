@@ -6,7 +6,7 @@ import { pref } from './live-settings';
 import { unblock } from './unblock';
 
 export type Portal = { state: string; held: boolean; found_unix: number; until_unix?: number };
-type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean };
+type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean; perhaps_closed?: boolean };
 
 const AWAY = 'portal.away'; // the finding the person has put aside, by its found_unix
 
@@ -25,10 +25,11 @@ export function portalCard(s?: Status | null, mine = false): string {
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
 // The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
-// switch wants it closed. The network may be closed all the same (docs/ipc.md), so its button is "Unblock internet".
+// switch wants it closed: nothing to press, the service goes on trying. maybe: the same, but the network may be closed all
+// the same (docs/ipc.md, `perhaps_closed`), so there is "Unblock internet".
 export function stripOf(s?: Status | null): string {
   const card = portalCard(s);
-  return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : s?.cannot_close ? 'stuck' : 'closed';
+  return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : !s?.cannot_close ? 'closed' : s.perhaps_closed ? 'maybe' : 'stuck';
 }
 export const secondsLeft = (s?: Status | null) => Math.max(0, Math.ceil((s?.portal?.until_unix ?? 0) - Date.now() / 1000));
 
@@ -50,8 +51,8 @@ export const openNet = <T>() => (opening ??= invoke('rpc', { method: 'portal.ope
   .then((s) => { openPage(); pref.set(AWAY, ''); return s; }).finally(() => { opening = null; })) as Promise<T>;
 // without a sign-in; after one the window connects, and the service closes the network first
 export const closeNet = <T>() => invoke<T>('rpc', { method: 'portal.close', params: {} });
-// The strip's button: "Unblock internet" without a sign-in, "Close now" with one. Its answer is the status afterwards.
-export const pressStrip = <T>(s?: Status | null) => (stripOf(s) === 'stuck'
+// The strip's button: "Unblock internet" in maybe, "Close now" with a sign-in. Its answer is the status afterwards.
+export const pressStrip = <T>(s?: Status | null) => (stripOf(s) === 'maybe'
   ? unblock({ error: '', ...s! }).then(() => invoke<T>('rpc', { method: 'status', params: {} })) : closeNet<T>());
 export function putAway(s?: Status | null) {
   pref.set(AWAY, String(s?.portal?.found_unix ?? ''));

@@ -427,13 +427,13 @@ func (l *liveRun) refused(srv *liveServer) {
 	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
 	l.phase("10b always turned down, new rules refused", "some", 3*time.Second)
 	turnKillSwitch(l.t, l.manager, l.store, "always")
-	l.wait("said to be open", time.Second, func(s Status) bool { return s.State == "off" && s.CannotClose })
+	l.wait("said to be open", time.Second, func(s Status) bool { return s.State == "off" && s.CannotClose && !s.PerhapsClosed })
 	l.phase("10c always, and it cannot be closed", "some", 5*time.Second)
 	rules.Refuse(false)
 	l.wait("closed at last", 5*time.Second, held)
 	l.phase("10d closed at last", "none", 3*time.Second)
 	l.begin("10e always, and Windows does not say whether it still has the rules: connect, disconnect", "none")
-	perhaps := func(s Status) bool { return s.State == "off" && s.CannotClose }
+	perhaps := func(s Status) bool { return s.State == "off" && s.CannotClose && s.PerhapsClosed }
 	rules.Refuse(true)
 	rules.Silence(true)
 	if _, err := l.manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {

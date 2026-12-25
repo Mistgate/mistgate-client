@@ -53,6 +53,9 @@ type Status struct {
 	// CannotClose: the network is open though the kill switch wants it closed: the firewall refuses. The service goes on
 	// trying (closeAgain). While the network is open for a sign-in the error "cannot_close" says it instead.
 	CannotClose bool `json:"cannot_close,omitempty"`
+	// PerhapsClosed comes with it where the network may be closed all the same: Windows does not say whether it still has the
+	// rules before. Only then is there anything to unblock.
+	PerhapsClosed bool `json:"perhaps_closed,omitempty"`
 }
 
 // OtherVPN is what the window needs for its banner. State is "default_route" when that VPN owns the route that wins for
@@ -686,7 +689,7 @@ func (m *Manager) run() {
 				clearTimer(&retryTimer, &retryC)
 				status, err := m.connect(&state, request.target, request.atStart)
 				m.syncLogin(&state)
-				status.Portal, status.CannotClose = state.status.Portal, state.status.CannotClose
+				status.Portal, status.CannotClose, status.PerhapsClosed = state.status.Portal, state.status.CannotClose, state.status.PerhapsClosed
 				request.reply <- connectReply{status: status, err: err}
 			case resumeRequest:
 				m.resume(&state, request.target)
@@ -771,9 +774,15 @@ func (m *Manager) run() {
 						state.runCancel()
 						state.runCancel = nil
 					}
+					if request.hold && m.currentSettings().KillSwitchNow() == "off" {
+						// held for another DNS, MTU or path, and only for the attempt that takes it: "off" must not cut the internet when
+						// the server is out of reach
+						request.hold, state.holdReconnect, state.target.Hold = false, false, false
+						m.engine.Stop()
+					}
 					code := engine.ErrorCode(request.err)
 					if pause, again := m.lateKey(&state, code, request.info.ServerID); again {
-						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as the attempt had it.
+						// Nothing has gone wrong yet: the state stays, no path is blamed, and the network is as it is.
 						slog.Info("connect: the server does not know the new key yet, trying again")
 						state.connectAttempts--
 						if state.status.Error != "" { // of the old key
@@ -811,12 +820,6 @@ func (m *Manager) run() {
 					}
 					// in the message itself: the log ring keeps the message only
 					slog.Warn("connect failed: " + code + " (" + state.status.Protocol + "; " + reason + ")")
-					if request.hold && m.currentSettings().KillSwitchNow() == "off" {
-						// held for another DNS, MTU or path, and only for the attempt that takes it: "off" must not cut the internet when
-						// the server is out of reach
-						request.hold, state.holdReconnect, state.target.Hold = false, false, false
-						m.engine.Stop()
-					}
 					if m.nextPath(&state, code, request.info.ServerID) {
 						continue
 					}
@@ -1684,10 +1687,12 @@ func (m *Manager) syncClosed(state *actorState) {
 	} else if state.closeTick == nil {
 		state.closeTick = time.After(closeEvery)
 	}
-	if state.status.CannotClose != state.unclosed {
-		if state.status.CannotClose = state.unclosed; state.unclosed {
+	unsure, ok := m.engine.(interface{ PerhapsClosed() bool })
+	if perhaps := state.unclosed && ok && unsure.PerhapsClosed(); state.status.CannotClose != state.unclosed || state.status.PerhapsClosed != perhaps {
+		if state.unclosed && !state.status.CannotClose {
 			slog.Warn("the network could not be closed, trying again")
 		}
+		state.status.CannotClose, state.status.PerhapsClosed = state.unclosed, perhaps
 		m.hub.Publish("status", state.status)
 	}
 }

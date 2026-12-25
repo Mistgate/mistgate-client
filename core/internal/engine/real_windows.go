@@ -52,6 +52,7 @@ type Real struct {
 	current              *realRun
 	resolved             map[string]netip.Addr
 	noFirewall           atomic.Bool
+	unsure               atomic.Bool            // the last Hold left rules that may close the network, or not
 	rulesRefused         bool                   // the last change of the rules was refused; with mu held
 	autoRegion           atomic.Pointer[string] // read by every flow's routing, so not under mu (setFirewall holds mu for a whole transaction)
 	autoRefreshing       bool
@@ -1469,6 +1470,7 @@ func (r *Real) Hold() bool {
 	r.mu.Unlock()
 	configured := r.settings()
 	err := r.holdRules(run, configured.LAN)
+	r.unsure.Store(errors.Is(err, errPerhapsClosed))
 	if old != nil {
 		old.cancel()
 		old.tunnel.Close()
@@ -1488,6 +1490,12 @@ func (r *Real) Hold() bool {
 		return false
 	}
 	return true
+}
+
+// PerhapsClosed is about a Hold that answered false: the network may be closed all the same, by the rules before.
+func (r *Real) PerhapsClosed() bool {
+	closes, _ := firewallCloses() // they may have been taken away since
+	return closes && r.unsure.Load()
 }
 
 // SupportsHold is false once Windows has said that this process may not set such rules at all (a console run).

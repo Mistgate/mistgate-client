@@ -181,8 +181,8 @@ A return that ends while the network is closed (a setting changed meanwhile, or 
 not in `error`, so that the window has its "Unblock internet". One press opens the network: the window calls `disconnect`
 and, where `always` still holds the network after it (`blocked`, `kill_switch`), sets `kill_switch` to `while`. Where `always`
 alone holds it already (`blocked` with `kill_switch` or `no_subscription`) the window only does the second, which keeps the
-return after a renewal. The same button is there with `cannot_close`, since the network may be closed then: `always` alone goes
-on trying in `off` and after `no_subscription`.
+return after a renewal. The same button is there with `perhaps_closed` (below), and not with `cannot_close` alone: the network
+is open then, and there is nothing to unblock. `always` alone goes on trying in `off` and after `no_subscription`.
 Right after the panel enrolled this device anew (a removed device that the person returned with "Update" or by adding the
 link, a changed link, a new subscription) a server may refuse the key because the panel has not told it yet. Such a refusal
 is not shown: the state stays `connecting` (or `reconnecting`), the network as closed or open as it was (`always` turned on
@@ -306,7 +306,8 @@ and a change of `dns`,
 attempt only: when it fails the network opens and the attempts go on. Where the
 firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
 opens a `blocked` network (the status goes to `error` with the same code), and turned off during an attempt that holds the
-network, for whatever reason, it opens it at once and the attempt starts again without the hold. `no_subscription` (the server
+network it opens it at once and the attempt starts again without the hold (an attempt that begins before the service has
+heard of the change opens it at its end). `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped. In `always` the network stays closed, as after a `disconnect`, and the status is `blocked` with
 the code; `always` turned down opens it (`error`, the same code). Calling
@@ -433,7 +434,7 @@ stays closed and the status says so; the service tries the new ones again every 
 open against the setting, and the status has `cannot_close: true` beside its `state` (`off`, `error`, `connecting` or
 `reconnecting`) until it is closed: the service tries that every 2 seconds too, `off` and `error` become `blocked` then, and the
 attempts go on meanwhile. The same is said where Windows does not tell whether it still has the rules before: they are left
-alone, so the network may be closed all the same. With `kill_switch` turned down, in the bypass and after `disconnect` (but in `always`) it goes, and the
+alone, so the network may be closed all the same, and `perhaps_closed: true` beside `cannot_close` says so. With `kill_switch` turned down, in the bypass and after `disconnect` (but in `always`) it goes, and the
 network is open by the setting. Those open it whatever the firewall refuses, and so does the end of an attempt that held it
 with `off`. While the network is open for a sign-in it is `error` that says
 it, see "A network that asks to sign in".

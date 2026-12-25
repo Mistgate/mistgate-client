@@ -40,6 +40,7 @@ type orderWorld struct {
 	sub       SubState
 	key, plan int
 	tunnel    bool
+	unsure    bool // the last Hold left rules of which Windows does not say that it has them
 
 	leaving   bool      // the person's disconnect runs
 	ending    bool      // the service ends, and its rules with it
@@ -113,7 +114,7 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 			w.tunnel, w.run = false, run
 			w.note("engine: start, hold %v", target.Hold)
 			if target.Hold && w.refused("start") && !w.keeps() {
-				w.run, run.no = nil, true
+				w.run, run.no, w.changed = nil, true, false
 				return
 			}
 			w.wifi.over()
@@ -184,7 +185,8 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 func (w *orderWorld) Hold() bool {
 	refused := false
 	w.with(func() {
-		if refused = w.refused("hold") && !w.keeps(); refused {
+		refused = w.refused("hold") && !w.keeps()
+		if w.unsure = refused && w.closed.Load(); refused {
 			w.tunnel, w.run = false, nil
 			return
 		}
@@ -194,6 +196,11 @@ func (w *orderWorld) Hold() bool {
 		w.door(true)
 	})
 	return !refused && w.doorFake.slowFake.Hold()
+}
+
+func (w *orderWorld) PerhapsClosed() (unsure bool) {
+	w.with(func() { unsure = w.unsure && w.closed.Load() })
+	return unsure
 }
 
 func (w *orderWorld) Stop() {
@@ -334,8 +341,8 @@ var (
 		w.m.SettingsChanged()
 	}}
 	evPress = orderEvent{"unblock", func(w *orderWorld) {
-		// One press of what the window shows where the network is closed: "Unblock internet" (ui/src/unblock.ts), or "Disconnect"
-		// while an attempt runs, which with "always" is followed by the other.
+		// One press of what the window shows where the network is closed: "Unblock internet" (stripOf in
+		// ui/src/live-portal.ts and ui/src/unblock.ts), or "Disconnect" while an attempt runs, which with "always" is followed by the other.
 		s, _ := w.m.Status(context.Background())
 		var closed bool
 		w.with(func() { closed = w.closed.Load() && s.State != "connected" })
@@ -343,7 +350,7 @@ var (
 			return
 		}
 		attempts := s.State == "connecting" || s.State == "reconnecting"
-		if s.State != "blocked" && !s.CannotClose && !attempts {
+		if s.State != "blocked" && !s.PerhapsClosed && !attempts {
 			w.with(func() { w.bad = append(w.bad, "a closed network has a button to open it") })
 			return
 		}
@@ -446,10 +453,13 @@ func (w *orderWorld) check(when string) {
 	}{
 		{"off means off", !w.set.LastOn && (w.tunnel || s.State != "off" && s.State != "blocked" && !(signIn && s.Error == "cannot_close" && (ks == "always" || time.Since(w.setAt) <= defaultLoginTiming.tick)))},
 		{"blocked means closed", s.State == "blocked" && !closed},
-		{"off and error mean open", (s.State == "off" || s.State == "error") && closed && !(s.CannotClose && w.perhaps())},
+		{"off and error mean open", (s.State == "off" || s.State == "error") && closed && !s.PerhapsClosed},
 		{"connected means a tunnel", (s.State == "connected") != w.tunnel},
 		{"always means closed, or it is said", ks == "always" && !closed && !signIn && !s.CannotClose},
-		{"what is closed is not said to be open", s.CannotClose && closed && !w.perhaps()},
+		{"what is closed is not said to be open", s.CannotClose && closed && !s.PerhapsClosed},
+		{"it is known unless Windows is silent", s.PerhapsClosed && !w.perhaps()},
+		{"perhaps closed comes with cannot close", s.PerhapsClosed && !s.CannotClose},
+		{"an open network has no button to open it", s.PerhapsClosed && !closed},
 		{"with off it need not be closed", s.CannotClose && ks == "off"},
 		{"while means closed once connected", ks == "while" && s.State == "connected" && !closed},
 		{"only always blocks a session that was left off", ks != "always" && s.State == "blocked" && (!w.set.LastOn || s.Error == "kill_switch")},

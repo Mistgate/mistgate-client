@@ -44,6 +44,13 @@ for (const error of ['auth_rejected', 'no_server_answers']) {
 }
 await press('always', 'auth_rejected', 'disconnect');
 assert.deepEqual(calls, ['disconnect'], 'the kill switch was changed after a disconnect that failed');
+// an open network has nothing to unblock: the strip has the button only where the network may be closed (tools/check-portal.mjs
+// has the button itself, on every screen and in the tray)
+const portal = readFileSync(new URL('../src/live-portal.ts', import.meta.url), 'utf8');
+const stripOf = new Function('portalCard', 's', portal.match(/export function stripOf\(.*\{\n([^]*?)\n\}/)[1]);
+for (const state of ['off', 'error', 'connecting', 'reconnecting']) for (const [perhaps_closed, want] of [[false, 'stuck'], [true, 'maybe']]) {
+  assert.equal(stripOf(() => '', { state, error: '', cannot_close: true, perhaps_closed }), want, `${state}: ${perhaps_closed ? 'no button where the network may be closed' : 'a button to unblock an open network'}`);
+}
 // the drawing's own button only changes the picture: both windows put the real press in its place
 for (const [file, name] of [['live.ts', 'csUnblock'], ['live-tray.ts', 'unblock']]) {
   assert.match(readFileSync(new URL('../src/' + file, import.meta.url), 'utf8'), new RegExp(`v\\.${name} = (once\\()?\\(\\) => void unblock\\(s\\)`), `${file}: the button is not connected`);

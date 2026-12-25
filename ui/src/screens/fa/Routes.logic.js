@@ -30,12 +30,12 @@ class Component extends DCLogic {
   componentWillUnmount() { if (this.faMo) this.faMo.disconnect(); }
 
   st() { return this.state || {}; }
-  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, а сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar() {
     const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    const no = n === 'bad' || n === 'stuck', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
     // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
-    return { on: n !== 'closed', x: n === 'stuck' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
   }
   componentDidMount() { this.faDigits(); this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.faDigits(); this.catPill(); }

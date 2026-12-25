@@ -223,7 +223,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = reason(s) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
-      if (stripOf(s) === 'stuck') v.H.s = said; // the network is open against the setting: the design's line says that, whatever the state
+      if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       v.toggle = () => (this.down ? this.open() : state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
       const then = (answer: Promise<Status>) => void answer.then((x) => this.apply(x), () => this.sync()); // refused: show what is true

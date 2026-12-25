@@ -157,8 +157,8 @@ func TestSilenceTakesNoRulesAway(t *testing.T) {
 	r.Hold()
 	f.refuse(true)
 	f.hush(true)
-	if r.Hold() || f.now() != "closed" {
-		t.Errorf("said to be closed, or %q", f.now())
+	if r.Hold() || f.now() != "closed" || !r.PerhapsClosed() {
+		t.Errorf("said to be closed, or open, or %q", f.now())
 	}
 	if _, err := r.Start(context.Background(), Target{Hold: true}, nil); err == nil || r.Hold() || f.now() != "closed" {
 		t.Errorf("an attempt: %v, %q", err, f.now())
@@ -167,13 +167,16 @@ func TestSilenceTakesNoRulesAway(t *testing.T) {
 		t.Errorf("the rules went %q", f.history)
 	}
 	f.refuse(false)
-	if !r.Hold() {
+	if !r.Hold() || r.PerhapsClosed() {
 		t.Error("not closed when it works again")
 	}
 	f.refuse(true)
 	r.Hold()
-	if _, _ = r.Start(context.Background(), Target{}, nil); f.now() != "" {
+	if _, _ = r.Start(context.Background(), Target{}, nil); f.now() != "" || r.PerhapsClosed() {
 		t.Errorf("left: %q", f.now())
+	}
+	if r.Hold() || r.PerhapsClosed() {
+		t.Error("an open network that cannot be closed is not said to be open")
 	}
 }
 

@@ -67,7 +67,9 @@ func (f *orderWifi) refusesNow() bool {
 		f.good--
 		return false
 	case f.refuses > 0:
-		f.refuses--
+		if f.refuses--; f.refuses == 0 {
+			f.mended = time.Now()
+		}
 		return true
 	}
 	return false
@@ -311,9 +313,33 @@ func TestWithOffNoRefusalKeepsTheNetworkClosed(t *testing.T) {
 	}
 }
 
+// The key is another one, and the server learns of it only seconds later: with "off" the network is not held for all the
+// attempts until then.
+func TestWithOffAHoldIsNotForALateKey(t *testing.T) {
+	if bad, log := runOrder(t, "off", false, []orderEvent{evConnect, evMinute, evReturned, evMoment, evMoment, evMoment, evMoment}); len(bad) != 0 {
+		t.Errorf("%q\n  %s", bad, strings.Join(log, "\n  "))
+	}
+}
+
 // In a first connect Auto goes on to its next path at once: with "off" that one is not held for another DNS any more.
 func TestWithOffAHoldIsNotForAutosNextPath(t *testing.T) {
 	if bad, log := runOrder(t, "off", false, []orderEvent{evDown, evConnect, evMoment, evDNS, evMoment, evMoment, evMoment}); len(bad) != 0 {
 		t.Errorf("%q\n  %s", bad, strings.Join(log, "\n  "))
+	}
+}
+
+// Windows refuses once and is silent, and takes the rules of the attempt that follows: from then on the network is closed for
+// certain, and nothing says "perhaps".
+func TestPerhapsEndsWithAnAttemptThatCloses(t *testing.T) {
+	for good := range 4 {
+		once := orderEvent{fmt.Sprintf("refuses one after %d, silently", good), func(w *orderWorld) {
+			evSilent.do(w)
+			w.with(func() { w.wifi.refuses, w.wifi.good = 1, good })
+		}}
+		for _, next := range []orderEvent{evNetwork, evConnect, evDNS} {
+			if bad, log := runOrder(t, "always", true, []orderEvent{evConnect, evMinute, evDown, evMinute, once, next, evMoment, evMoment, evMoment}); len(bad) != 0 {
+				t.Errorf("%s, %s: %q\n  %s", once.name, next.name, bad, strings.Join(log, "\n  "))
+			}
+		}
 	}
 }

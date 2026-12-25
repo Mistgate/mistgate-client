@@ -2,9 +2,9 @@
 // network is shown over everything else (over the form for a subscription as the strip, and the form works), "Not now"
 // lasts until the next finding, the count ends at zero, and every button, found in the screen's markup by its words, does
 // what they say; a network that does not close without a sign-in (`cannot_close`) is told on every screen and in the tray,
-// with "Unblock internet" beside it; the browser opens only after the network, once for two quick presses, and again by
-// itself when it did not come. It runs the app's own code (ui/src/live*.ts over the design's
-// logic) against a stand-in of the service.
+// with "Unblock internet" beside it only where it may be closed all the same (`perhaps_closed`); the browser opens only after
+// the network, once for two quick presses, and again by itself when it did not come. It runs the app's own code
+// (ui/src/live*.ts over the design's logic) against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-portal.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -94,16 +94,18 @@ await Promise.all([openNet(), openNet()]); await settle();
 assert.deepEqual(calls, ['portal.open', 'open_sign_in'], 'two quick presses');
 calls = []; await openNet(); assert.equal(calls[0], 'portal.open', 'a later press does nothing');
 
-// the network is open though the kill switch wants it closed, and no sign-in is about it: every state the service may say it in
+// the kill switch wants the network closed and it does not close, and no sign-in is about it: every state the service may say it in
 const STUCK = [['off', ''], ['error', 'no_server_answers'], ['error', 'auth_rejected'], ['error', 'no_subscription'], ['connecting', ''], ['reconnecting', 'no_server_answers'], ['reconnecting', 'offline']];
-// "Unblock internet" there, in a window that has heard `s`: the blocking is lifted as unblock.ts does it ("always" alone has
-// no session to end) and never with portal.close, which is for a sign-in; then what the service says is read, refused or
-// not. The second half of a double click is no press
+// the network is open; or the service does not know whether it is closed
+const OPEN_YET = { cannot_close: true }, PERHAPS = { cannot_close: true, perhaps_closed: true };
+// "Unblock internet" in the latter, in a window that has heard `s`: the blocking is lifted as unblock.ts does it ("always"
+// alone has no session to end) and never with portal.close, which is for a sign-in; then what the service says is read,
+// refused or not. The second half of a double click is no press
 const lift = async (press, s, where, ...more) => {
   const asks = [...(s.state === 'off' || s.error === 'no_subscription' ? [] : ['disconnect']), 'settings.set while'];
   answer = {}; calls = []; await press({ detail: 2 }); assert.deepEqual(calls, [], `${where}: a double click on "Unblock internet"`);
   answer = { [asks[0].split(' ')[0]]: refuse('failed'), status: s }; await press(click); assert.deepEqual(calls, [asks[0], 'status', ...more], `${where}: "Unblock internet", refused`);
-  answer = { disconnect: status('off', null, { cannot_close: true }), status: status('off') }; calls = []; await press(click); assert.deepEqual(calls, [...asks, 'status', ...more], `${where}: "Unblock internet"`);
+  answer = { disconnect: status('off', null, PERHAPS), status: status('off') }; calls = []; await press(click); assert.deepEqual(calls, [...asks, 'status', ...more], `${where}: "Unblock internet"`);
 };
 
 // ---- the windows: Home, the tray's panel and the strip of the other screens
@@ -229,21 +231,27 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   }
   document.querySelector = () => null; delete document.createElement;
 
-  // `cannot_close` without a sign-in: the strip says what it says when the sign-in's network does not close, its button is
-  // "Unblock internet" as Home has it on its screens, and under it Home is as it is without the field
+  // `cannot_close` without a sign-in: the strip says what it says when the sign-in's network does not close, and under it Home is as it is
+  // without the field. Nothing to press where the network is open; where it may be closed, "Unblock internet" as Home has it
   assert.ok(MAIN.includes(`onClick="{{csUnblock}}">${say.unblock}</button>`), `${lang}: Home words "Unblock internet" in another way`);
-  R.status({ ...OPEN(), error: 'cannot_close' }); R.count(false); const bad = [R.renderVals().nb.l, fill(cut(ROUTES).replace(/<button[\s\S]*/, ''), R.renderVals())], STRIP = [bad[0], bad[1] + say.unblock];
+  R.status({ ...OPEN(), error: 'cannot_close' }); R.count(false); const bad = [R.renderVals().nb.l, fill(cut(ROUTES).replace(/<button[\s\S]*/, ''), R.renderVals())], MAYBE = [bad[0], bad[1] + say.unblock];
   const under = (h, v = h.renderVals()) => [h.cs, seen(MAIN.replace(BAR, ''), v).replace(/\{\{([^}]*)\}\}/g, (hole, path) => (typeof at(v, path) === 'function' ? hole : at(v, path)))];
   for (const [of, error] of STUCK) for (const portal of of === 'reconnecting' || of === 'error' ? [null, { state: 'found' }] : [null]) for (const [what, list] of [['mine', [sub]], ...Object.entries(LISTS)]) {
-    const where = `${lang}, cannot_close in ${of} ${error}, ${portal?.state ?? 'no sign-in'}, ${what}`, s = status(of, portal, { error }), h = home({ ...s, cannot_close: true }, list);
-    assert.deepEqual([h.renderVals().nb.on, words(BAR, h), has(h, 'shut')], [true, STRIP, false], `${where}: the strip on Home`);
+    const where = `${lang}, cannot_close in ${of} ${error}, ${portal?.state ?? 'no sign-in'}, ${what}`, s = status(of, portal, { error }), h = home({ ...s, ...OPEN_YET }, list);
+    assert.deepEqual([h.renderVals().nb.on, words(BAR, h), has(h, 'shut'), has(h, 'unblock')], [true, bad, false, false], `${where}: the strip on Home`);
     const was = under(h); h.apply(s); assert.deepEqual([h.renderVals().nb.on, under(h)], [false, was], `${where}: closed again, and the strip stays, or the state under it was another one`);
-    h.apply({ ...s, cannot_close: true }); await lift((how) => press(h, MAIN, 'unblock', how), { ...s, cannot_close: true }, where);
+    h.apply({ ...s, ...PERHAPS }); assert.deepEqual([h.renderVals().nb.on, words(BAR, h), has(h, 'shut'), under(h)], [true, MAYBE, false, was], `${where}, perhaps closed: the strip on Home`);
+    h.apply({ ...s, ...OPEN_YET }); assert.equal(has(h, 'unblock'), false, `${where}: open after all, and the button stays`);
+    h.apply({ ...s, ...PERHAPS }); await lift((how) => press(h, MAIN, 'unblock', how), { ...s, ...PERHAPS }, where);
     assert.deepEqual([h.renderVals().nb.on, under(h)], [false, under(home(status('off'), list))], `${where}: the network is let go, and Home does not show it`);
   }
   // the service is gone: nothing is known of the network
-  { const h = home({ ...status('off'), cannot_close: true }); answer = { connect: refuse('service_down') }; h.connect(); await settle(); assert.deepEqual([h.renderVals().nb.on, h.cs.slice(0, 3)], [false, 'svc'], `${lang}: the service is gone, and the strip stays`); }
-  for (const conn of ['none', 'rec', 'error']) { const d = Object.assign(new Main(), { props: { state: 'off', conn, net: 'stuck' } }); assert.deepEqual([d.renderVals().nb.on, words(BAR, d)], [true, STRIP], `${lang}, the design's strip over ${conn}`); await press(d, BAR, 'unblock'); assert.equal(d.renderVals().nb.on, false, `${lang}, the design's strip over ${conn}: pressed`); }
+  for (const field of [OPEN_YET, PERHAPS]) { const h = home({ ...status('off'), ...field }); answer = { connect: refuse('service_down') }; h.connect(); await settle(); assert.deepEqual([h.renderVals().nb.on, h.cs.slice(0, 3)], [false, 'svc'], `${lang}: the service is gone, and the strip stays`); }
+  for (const conn of ['none', 'rec', 'error']) {
+    const [o, d] = ['stuck', 'maybe'].map((net) => Object.assign(new Main(), { props: { state: 'off', conn, net } }));
+    assert.deepEqual([o, d].map((x) => [x.renderVals().nb.on, words(BAR, x)]), [[true, bad], [true, MAYBE]], `${lang}, the design's strip over ${conn}`);
+    await press(d, BAR, 'unblock'); assert.equal(d.renderVals().nb.on, false, `${lang}, the design's strip over ${conn}: pressed`);
+  }
 
   // … any other state of the sign-in leaves that screen as it was, with "Unblock internet" while the network is closed
   for (const [what, list] of Object.entries(LISTS)) for (const state of ['found', 'closed']) for (const [of, error] of [['blocked', 'no_server_answers'], ['blocked', 'auth_rejected'], ['reconnecting', 'no_server_answers']]) {
@@ -309,7 +317,8 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   t.apply(status('error', { state: 'found', held: false })); calls = []; await press(t, TRAY, 'signin'); assert.deepEqual(calls, ['open_sign_in'], `${lang}: the tray, not held`);
 
   // `cannot_close` without a sign-in: the line and the hint it has when the sign-in's network does not close, in the state's
-  // own look, and "Unblock internet" in a row of its own under the state's buttons (not `pri`: in `error` that one opens Diagnostics)
+  // own look; where it may be closed, "Unblock internet" in a row of its own under the state's buttons (not `pri`: in `error`
+  // that one opens Diagnostics)
   assert.ok(TRAY.includes(`<div class="fy-strip {{S.nb}}"><div class="acts"><button onClick="{{unblock}}">${say.unblock}</button></div></div>`), `${lang}: the tray's row`);
   t.apply({ ...OPEN(), error: 'cannot_close' }); t.count(false); const line = t.renderVals().H.s;
   let tip = ''; events['mg://status'] = []; answer = { status: status('off'), tray_state: (a) => { tip = a.tooltip; } };
@@ -322,16 +331,25 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   for (const [of, error] of STUCK) for (const portal of of === 'reconnecting' || of === 'error' ? [null, { state: 'found' }] : [null]) {
     const where = `${lang}, the tray, cannot_close in ${of} ${error}, ${portal?.state ?? 'no sign-in'}`, s = status(of, portal, { error }), pressed = () => buttons(TRAY, t.renderVals()).map(([text]) => text);
     t.apply(s); const { H: a, S: x, tsR: like } = t.renderVals(), before = await hint(s), own = pressed();
-    t.apply({ ...s, cannot_close: true }); const { H: b, S: y, tsR } = t.renderVals();
-    assert.deepEqual([b.s, b.k, b.t, y, tsR], [line, a.k, a.t, { ...x, nb: '' }, like], `${where}: the panel`);
-    assert.deepEqual([x.nb, own.includes(say.unblock), pressed().filter((text) => text !== say.unblock)], ['hide', false, own], `${where}: the state's own buttons`); assert.notEqual(a.s, line, `${where}: said without the field`);
-    assert.deepEqual([await hint({ ...s, cannot_close: true }), await hint(s), before === badHint], [badHint, before, false], `${where}: the hint`);
-    const icon = answer; await lift((how) => press(t, TRAY, 'unblock', how), { ...s, cannot_close: true }, where, 'subs.list', 'routes.get'); answer = icon;
+    assert.deepEqual([x.nb, own.includes(say.unblock)], ['hide', false], `${where}: the button without the field`); assert.notEqual(a.s, line, `${where}: said without the field`);
+    for (const [field, nb] of [[PERHAPS, ''], [OPEN_YET, 'hide'], [PERHAPS, '']]) {
+      t.apply({ ...s, ...field }); const { H: b, S: y, tsR } = t.renderVals();
+      assert.deepEqual([b.s, b.k, b.t, y, tsR], [line, a.k, a.t, { ...x, nb }, like], `${where}: the panel, ${JSON.stringify(field)}`);
+      assert.deepEqual([pressed().includes(say.unblock), pressed().filter((text) => text !== say.unblock)], [!nb, own], `${where}: the buttons, ${JSON.stringify(field)}`);
+      assert.deepEqual([await hint({ ...s, ...field }), await hint(s), before === badHint], [badHint, before, false], `${where}: the hint, ${JSON.stringify(field)}`);
+    }
+    const icon = answer; await lift((how) => press(t, TRAY, 'unblock', how), { ...s, ...PERHAPS }, where, 'subs.list', 'routes.get'); answer = icon;
     assert.deepEqual([t.renderVals().S.nb, t.renderVals().S.off], ['hide', ''], `${where}: the network is let go, and the panel does not show it`);
   }
   delete document.createElement;
-  // the design's panel: one such button in every state, also where the state has it
-  for (const state of ['off', 'ing', 'on', 'error', 'ks', 'cpa']) { const d = Object.assign(new (await drawing(lang, 'Tray'))(), { props: { state, net: 'stuck' } }); await press(d, TRAY, 'unblock'); assert.equal(d.renderVals().S.nb, 'hide', `${lang}, the design's panel in ${state}: pressed`); }
+  // held (`blocked`): the state's own button, as before
+  t.apply(status('blocked', null, { error: 'kill_switch' })); answer = { status: status('off') }; calls = []; await press(t, TRAY, 'unblock'); assert.equal(calls[0], 'settings.set while', `${lang}: "Unblock internet" in the tray, held`);
+  // the design's panel: open, only the state that has the button of its own shows it; perhaps closed, every state has one
+  for (const state of ['off', 'ing', 'on', 'error', 'ks', 'cpa']) {
+    const [o, d] = await Promise.all(['stuck', 'maybe'].map(async (net) => Object.assign(new (await drawing(lang, 'Tray'))(), { props: { state, net } })));
+    assert.equal(buttons(TRAY, o.renderVals()).some(([text]) => text === say.unblock), state === 'ks', `${lang}, the design's panel in ${state}, open`);
+    await press(d, TRAY, 'unblock'); assert.equal(d.renderVals().S.nb, 'hide', `${lang}, the design's panel in ${state}: pressed`);
+  }
 
   // the strip on the other screens: all of it is its name; the link's own name has no time, or a reader says it every second
   for (const [name, live] of Object.entries({ Routes: liveRoutes, Diag: liveDiag, Settings: liveSettings, Bypass: liveBypass, RoutesBypass: liveRoutesBypass })) {
@@ -343,10 +361,14 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     mock.timers.tick(1000); assert.deepEqual([nb().t, nb().w, /[\d۰-۹]/.test(one.w), one.a.startsWith(one.w)], ['4:31', one.w, false, true], `${where}: a second later, and the name of its link`);
     r.status(CANNOT); const no = nb(), press1 = () => buttons(strip, r.renderVals()).length;
     assert.deepEqual([no.on, no.t, no.l, no.w === one.w, press1()], [true, '', no.w, false, 1], `${where}: the network does not close, and it counts on`);
-    // without a sign-in: the same words, a press on them leads to Home as before, and the button is Home's "Unblock internet"
+    // without a sign-in: the same words, a press on them leads to Home as before; Home's "Unblock internet" only where
+    // the network may be closed
     for (const [of, error] of STUCK) {
-      const s = status(of, null, { error, cannot_close: true }); r.status(s); const html = seen(strip, r.renderVals());
-      assert.deepEqual([nb().on, nb().l, nb().w, fill(html, r.renderVals()), press1(), html.includes('<a class="nb-m" href="Main.dc.html"')], [true, no.l, no.w, no.l + say.unblock, 1, true], `${where}: cannot_close in ${of} ${error}`);
+      const s = status(of, null, { error, ...PERHAPS });
+      for (const [field, word] of [[PERHAPS, say.unblock], [OPEN_YET, '']]) {
+        r.status(status(of, null, { error, ...field })); const html = seen(strip, r.renderVals());
+        assert.deepEqual([nb().on, nb().l, nb().w, fill(html, r.renderVals()), press1(), html.includes('<a class="nb-m" href="Main.dc.html"')], [true, no.l, no.w, no.l + word, word ? 1 : 0, true], `${where}: ${JSON.stringify(field)} in ${of} ${error}`);
+      }
       r.status(status(of, null, { error })); assert.equal(nb().on, false, `${where}: ${of} ${error}, closed again`);
       r.status(s); await lift((how) => press(r, strip, 'unblock', how), s, `${where}, ${of} ${error}`); assert.equal(nb().on, false, `${where}: ${of} ${error}, the network is let go, and the strip stays`);
     }
@@ -370,8 +392,8 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   const tell = (event, payload) => events[event].forEach((f) => f({ event, payload })), on = () => b.renderVals().nb.on;
   assert.equal(on(), false); tell('mg://status', OPEN()); assert.equal(on(), true, 'the bypass screen does not hear that the network is open');
   const later = new Bypass(); later.componentDidMount(); assert.equal(later.renderVals().nb.on, true, 'the bypass screen opened later does not know that the network is open'); later.componentWillUnmount();
-  tell('mg://status', { ...status('off'), cannot_close: true }); assert.deepEqual([on(), b.renderVals().nb.x], [true, SAY.en.unblock], 'the bypass screen does not hear that the network does not close');
+  for (const [field, x] of [[OPEN_YET, ''], [PERHAPS, SAY.en.unblock]]) { tell('mg://status', { ...status('off'), ...field }); assert.deepEqual([on(), b.renderVals().nb.x], [true, x], 'the bypass screen does not hear that the network does not close'); }
   tell('mg://service', { up: false }); assert.equal(on(), false, 'the service is gone, the strip counts on'); b.componentWillUnmount();
 }
 assert.deepEqual(lost, [], 'a failure nobody took');
-console.log('portal: every state has its card and every button its action in 5 languages, an open network is shown over everything and leaves the form for a subscription working, the browser opens after it and once more by itself; a network that does not close is told everywhere, with "Unblock internet" beside it');
+console.log('portal: every state has its card and every button its action in 5 languages, an open network is shown over everything and leaves the form for a subscription working, the browser opens after it and once more by itself; a network that does not close is told everywhere, with "Unblock internet" only where it may be closed');

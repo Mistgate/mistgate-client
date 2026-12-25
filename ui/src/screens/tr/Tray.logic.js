@@ -56,8 +56,8 @@ class Component extends DCLogic {
     const cpW = 'Bu ağ oturum açmanızı istiyor gibi', cpP = 'Oturum açma sayfasını açın', cpX = 'Ağ kapatılamadı. Yeniden deneniyor', cpN = why === 'cpf' ? cpX : 'İnternet şu anda VPN’siz';
     HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '5 dakika VPN’siz internet', menuT: 'Ağ oturum açmanızı istiyor', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · Ağ oturum açmanızı istiyor', orb: HX.ks.orb };
     HX.cpb = { k: 'Ağda oturum açın', t: cpT, tC: 'tm', s: cpN, menuT: 'Ağda oturum açın', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
-    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом, под кнопками состояния «Снять блокировку»
-    const stuck = (s0.net || pr.net) === 'stuck', H = stuck ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: 'Mistgate · ' + cpX }) : HX[state];
+    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом; maybe: она может быть и закрыта, под кнопками состояния «Снять блокировку»
+    const net = s0.net || pr.net, H = net === 'stuck' || net === 'maybe' ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: 'Mistgate · ' + cpX }) : HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'Beyaz listeler için · DNS üzerinden, yavaş'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
@@ -67,7 +67,7 @@ class Component extends DCLogic {
       nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
       go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
-    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide', nb: stuck && state !== 'ks' ? '' : 'hide' };
+    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide', nb: net === 'maybe' && state !== 'ks' ? '' : 'hide' };
     const dv = {}, dvSet = {};
     const dvOpt = (k, v, on, f) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = f; };
     ['off', 'ing', 'on', 'error', 'ks'].forEach((v) => dvOpt('st', v, state === v, () => { clearTimeout(this.tk); if (v === 'ing') this.connect(); else this.setState({ ts: v }); }));
