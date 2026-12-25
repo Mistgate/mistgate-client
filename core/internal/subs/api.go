@@ -70,7 +70,7 @@ const (
 	// A blocked device that has a key asks with it whether it is unblocked: 70 to 130 % of this, by chance.
 	retryAfterBlock = 6 * time.Hour
 	// A dead link without a key: the first wait, twice as long after each such answer, up to deadLinkMost. It may be dead for
-	// a moment only, so it is asked again soon, and a day apart after half a day of nothing else.
+	// a moment only, so it is asked again soon, and a day apart after about a day and a half of nothing else.
 	deadLinkFirst = 30 * time.Minute
 	deadLinkMost  = 24 * time.Hour
 )

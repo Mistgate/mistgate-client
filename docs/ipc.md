@@ -793,9 +793,12 @@ no `proxies` list) have no more fields: the code says it. Managed subscriptions 
 server is no longer present. Removing a subscription does not stop an active tunnel; a later reconnect or connect
 must select a server that still exists.
 
-A `url` subscription that is not managed and gets `bad_link` keeps its servers and is asked again by the service 30 minutes
-later, then after 1, 2, 4 and 8 hours, and once a day from then on. `subs.refresh` and a connect ask at once and do not
-make the wait longer. Any other answer of the link ends this. No answer (`offline`, `fetch_failed`, `service_error`) neither
+A `url` subscription that is not managed and gets `bad_link` keeps its servers. Once its ordinary interval has passed, the
+service asks again 30 minutes after such an answer, then after 1, 2, 4, 8 and 16 hours, and once a day from then on.
+`subs.refresh` asks at once, and so does a connect (unless the link was refreshed, or asked by a connect, in the last 5
+minutes); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
+blocked before its link went dead is not asked again by the service: it waits for a refresh by hand.
+No answer (`offline`, `fetch_failed`, `service_error`) neither
 begins nor ends it: the RPC error says it, and `error` stays `bad_link`. In the same way a subscription that the panel has
 stopped (the table below) stays stopped, with its code in `error`, when a refresh by hand gets no answer.
 
@@ -920,7 +923,7 @@ accepts the device the subscription is managed and on the usual schedule again (
 store only, `Subscription` does not show it). The other refusals wait for the person: asking again would change nothing,
 or would use up a device slot. When the plain answer is a placeholder that cannot be read as servers (it would fail with
 `no_servers`, `bad_link` or `unsupported_format`), `subs.add` and `subs.refresh` answer with the refusal's code instead,
-and a refresh keeps it in `error` with the same stop; a first add saves nothing then. Any other enrol or first-sync failure also leaves basic mode with `fetch_failed` or `offline` in `error` (`device_blocked` stays when it was there: the service asks again at the time of the block, or within 10 minutes when it was a connect that had the link answered but no time to enrol), and
+and a refresh keeps it in `error` with the same stop; a first add saves nothing then. Any other enrol or first-sync failure also leaves basic mode with `fetch_failed` or `offline` in `error` (a stopped subscription, or one with a dead link, keeps its code when the plain answer is such a placeholder; `device_blocked` stays when it was there: the service asks again at the time of the block, or within 10 minutes when it was a connect that had the link answered but no time to enrol), and
 is repeated with the same device key at the next refresh. Adding a link of the same panel while a subscription is in
 `link_changed` moves that subscription to the new link (one subscription, not two). Adding a link that is already
 managed refreshes it. `unreachable` in the contract is `offline` or `fetch_failed` here.
