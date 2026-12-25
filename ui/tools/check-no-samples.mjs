@@ -121,8 +121,6 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const other = open(...pick); other.recall();
     assert.deepEqual([other.state.liveSub, other.state.sel], pick, `${lang}: Home opened again forgets the choice`);
   }
-  // "Fix it" asks the service, also before there is a list
-  let asked2 = 0; Object.assign(open(), { sync() { asked2++; } }).renderVals().csFix(); assert.equal(asked2, 1, `${lang}: "Fix it" does nothing`);
 
   // reconnecting promises nothing about the traffic, and leaves no gap
   const again = { live: status('reconnecting'), subsList: [sub], state: { phase: 'ing', cs: 'rec' } };

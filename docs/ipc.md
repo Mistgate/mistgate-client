@@ -137,7 +137,7 @@ at once with `no_ipv6`, with no wait for a server that cannot be reached; so doe
 Auto remembers, for each network, which paths worked: a connect that came up through a path, a failed attempt that
 ended in `verify_failed`, and a `no_server_answers` of the known path Auto went to at once are noted for the network the
 machine is on (a race nobody answered names no path, so an outage of the network sets none aside; `offline`,
-`auth_rejected`, `tunnel_failed`, `server_not_found`, a cancelled attempt, and the death of a live connection (but for one in a stall, below) are not noted either).
+`auth_rejected`, `tunnel_failed`, `cert_rejected`, `server_not_found`, a cancelled attempt, and the death of a live connection (but for one in a stall, below) are not noted either).
 A path that failed twice in a row is left out of Auto's choice for 2 minutes, then 10, 30 and 120 for each failure
 after that; a success lifts it. When the first attempt of a round meets a path that worked in this network within the
 last 24 hours, has not failed since and is not set aside, Auto goes to it at once, with no race of handshakes (the best
@@ -159,7 +159,7 @@ below) or else `fastest` (the race). Both keys are absent when they do not apply
 `switched` in the status says which path Auto left on its own in this session and why, once the path it went to is up:
 `{"from_protocol": "hysteria2", "from_server": "Germany", "reason": "no_server_answers", "unix": 1767225600}`. `from_server`
 is the name of the path as the status gives it in `server`. `reason` is the code the attempt on that path failed with
-(`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, ...; a failed attempt of a network that is not
+(`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, `cert_rejected`, ...; a failed attempt of a network that is not
 there, `offline`, names no path), or `session_lost` (the connection on it died), `verify_failed` (it carried no data, the
 `freeze` above) or `degraded` (it was poor). When several paths failed in a row, it is the first of them. An `upgrade` move
 and a return to the same path leave it out, and an `upgrade` clears an older one. It stays while the
@@ -287,7 +287,8 @@ the application as a connection that closes right after it opens.
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
 (absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
 its session needs to come up. `error`: a code such as `no_server_answers`,
-`no_subscription`, `offline`, `server_not_found`, `auth_rejected`, `tunnel_failed`, `verify_failed`, `unsupported_os`,
+`no_subscription`, `offline`, `server_not_found`, `auth_rejected`, `tunnel_failed`, `cert_rejected` (TrustTunnel and Mist: the server's
+certificate did not pass the check; retried like `tunnel_failed`), `verify_failed`, `unsupported_os`,
 `no_ipv6` (the path's address is IPv6 and the device has no IPv6; retried like `server_not_found`), or `kill_switch`.
 
 `reconnecting` means the service detected a dead tunnel and is retrying; whether the network stays closed depends on

@@ -9,7 +9,7 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
-import { ABOUT, PAGE } from './links';
+import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string };
@@ -57,6 +57,13 @@ export function startShell() {
   };
   document.addEventListener('click', page, true);
   document.addEventListener('auxclick', page, true); // the middle button opens a link too
+  const download = (e: MouseEvent) => {
+    if (e.button > 1 || !(e.target as Element | null)?.closest?.(`a[href="${DOWNLOAD}"]`)) return;
+    e.preventDefault();
+    void invoke('open_url', { url: DOWNLOAD }).catch(() => {});
+  };
+  document.addEventListener('click', download, true);
+  document.addEventListener('auxclick', download, true);
   // The window is shown or focused again: the subscription on screen is asked for now, not at its next sync. A panel's, so
   // that what support asks (diagnostics) is seen soon: at most once in 10 minutes, the panel limits the syncs of a device.
   // And any that gives no VPN, since it may have been renewed just now: at most once in 5; the service connects by itself.

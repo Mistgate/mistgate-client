@@ -25,7 +25,7 @@ class Component extends DCLogic {
       const c = stage.querySelector('.mxc'); if (!c) return;
       if (c !== cv || c.offsetWidth !== W || c.offsetHeight !== H) { cv = c; if (!fit(c)) return; W = c.offsetWidth; H = c.offsetHeight; ctx = c.getContext('2d'); grid(); readAt = 0; }
       if (now > readAt) { readAt = now + 240; const cs = getComputedStyle(stage), v = cs.getPropertyValue('--st').trim(); if (v) col = v; base = root.classList.contains('t-light') ? '20,20,28' : '255,255,255';
-        const o = stage.querySelector('.orb'), a = c.getBoundingClientRect(); if (o && a.width) { const b = o.getBoundingClientRect(), k = W / a.width; cx = (b.left + b.width / 2 - a.left) * k; cy = (b.top + b.height / 2 - a.top) * k; } else { cx = W / 2; cy = H / 2; } }
+        const o = stage.querySelector('.orb,.fw-v'), a = c.getBoundingClientRect(); if (o && a.width) { const b = o.getBoundingClientRect(), k = W / a.width; cx = (b.left + b.width / 2 - a.left) * k; cy = (b.top + b.height / 2 - a.top) * k; } else { cx = W / 2; cy = H / 2; } }
       const p2 = stage.classList.contains('s-on') ? 'on' : stage.classList.contains('s-ing') ? 'ing' : 'off';
       if (p2 !== ph) { if (p2 === 'on' && ph) { emit(11, 44, 520, 1); setTimeout(() => emit(7, 36, 430, .8), 170); setTimeout(() => emit(4, 30, 360, .55), 380); } ph = p2; emitAt = now + (p2 === 'ing' ? 80 : 1500); }
       if (now > emitAt && !still) { if (ph === 'ing') { emit(4.5, 28, 310, .7); emitAt = now + 640; } else if (ph === 'on') { emit(4, 40, 170, .6); emitAt = now + 4200; } else { emit(2.2, 52, 96, .22); emitAt = now + 5600; } }
@@ -95,9 +95,9 @@ class Component extends DCLogic {
   }
   toggle() {
     if (this.blk) return;
-    if (this.cs === 'offline' || this.cs === 'svc') return;
+    if (this.cs === 'offline' || (this.cs || '').indexOf('svc') === 0) return;
     if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
-    if (this.cs === 'error' || this.cs === 'ks') { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
+    if (this.cs) { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
     if (p !== 'off') { this.setState({ phase: 'off', sw: false, wave: false }); return; }
@@ -215,10 +215,33 @@ class Component extends DCLogic {
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["正在重新连接…", "", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "已从您的网络在 8 台服务器上尝试 12 种方式", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"]};
+    const CSX = {"rec": ["正在重新连接…", "", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "此网络可能不允许 VPN 通过", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"],
+      "key": ["服务器未接受密钥", "订阅可能已变更，请更新订阅", "warn"], "addr": ["找不到服务器地址", "请尝试其他服务器或其他网络", "warn"], "nodata": ["通过 VPN 无法打开任何内容", "服务器有响应，但网站无法通过它加载", "warn"], "start": ["VPN 未能在这台电脑上启动", "可能受到其他 VPN 或杀毒软件的影响", "warn"], "cert": ["无法验证服务器", "证书不匹配，因此连接不安全", "warn"], "ipv6": ["此服务器需要 IPv6", "您的网络没有 IPv6", "warn"],
+      "kskey": ["网络已阻断：服务器未接受密钥", "请更新订阅或解除阻断", ""], "svcask": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "svcdeny": ["服务无响应", "没有管理员权限，无法启动服务", "warn"], "svcfail": ["服务未能启动", "请重新安装 Mistgate，订阅和设置会保留", "warn"]};
     const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     const cs = blk ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey';
+    // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
+    const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
+    const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
+    const ACT = { check: ['检查网络'], help: ['向管理员求助'], again: ['重试', again], connect: ['连接 VPN', again], unblock: ['解除阻断', open], fix: ['修复', fix], retry: ['再试一次', fix], ask: ['请在 Windows 窗口中确认', () => {}], get: ['下载 Mistgate'],
+      other: ['选择其他服务器', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
+      refresh: [this.st().ref ? '正在更新…' : '更新订阅', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }] };
+    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
+      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'] }[cs] || [];
+    const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
+    const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
+      busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
+    // ---- путь «этот ПК → сервер → сайты»: видно, где он оборвался ----
+    // узел: ok, bad (сбой здесь), dim (сюда не дошли); отрезок: ok, cut (обрыв здесь), dim
+    const M = (pc, l1, sv, l2, web, x) => Object.assign({ pc: pc, l1: l1, sv: sv, l2: l2, web: web }, x);
+    const MAP = { error: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: '所有服务器' }), rfsame: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: '所有服务器' }), wlerr: M('ok', 'cut', 'dim', 'dim', 'dim'),
+      key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: '地址？' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
+      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
+      ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
+      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim') }[cs];
+    // named: под средней плиткой имя сервера, а не общие слова
+    const fl = MAP ? Object.assign({ on: true, off: false, c: isSvcX ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX, note: cs === 'svc' ? 'Windows 将请求管理员权限' : cs === 'ks' ? '可在设置中更改 Kill Switch' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
     const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
@@ -291,19 +314,17 @@ class Component extends DCLogic {
       ingT: this.isSw() ? '正在切换服务器' : '正在连接',
       stepTxt: this.isSw() ? '切换到 %s — 流量已安全暂停'.replace('%s', cur.country) : (wlSel ? '正在寻找可用的 DNS 服务器' : ['正在检查网络', 'UDP 似乎被封锁 — 正在尝试 TCP', '正在连接 %s'.replace('%s', cur.title), '正在加固隧道'][this.st().cstep || 0]),
       connT: '正在连接…',
-      rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
+      rdDiag: (ph === 'on' && !cs) || ['error', 'addr', 'nodata'].indexOf(cs) >= 0 ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
       hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
-      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (rfErr ? 'cs-err' : '')),
-      csAct: rfErr || cs === 'ks' || cs === 'svc', isErr: rfErr, isKs: cs === 'ks', isSvc: cs === 'svc',
-      showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
-      csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
-      fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? '正在修复…' : '修复', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
-      blk: !!blk, notBlk: !blk, blkKs: !!blk && csRaw === 'ks', ksT: CSX.ks[0], blkOk: csRaw !== 'ks', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
+      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      showBar: !blk && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
+      csUnblock: open,
+      blk: !!blk, notBlk: !blk, blkKs: !!blk && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
       isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? '暂无代理' : '此订阅不含 Telegram 代理', tgeS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : '服务商尚未添加', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s 个有问题'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
@@ -316,7 +337,7 @@ class Component extends DCLogic {
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',
       toggle: () => this.toggle(),
       pressed: phase === 'off' ? 'false' : 'true',
-      pwLabel: cs === 'error' ? '重试' : (phase === 'on' ? '断开 VPN' : (phase === 'ing' ? '取消连接' : '连接 VPN')),
+      pwLabel: rfErr || isKsX ? '重试' : (phase === 'on' ? '断开 VPN' : (phase === 'ing' ? '取消连接' : '连接 VPN')),
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1),
       cur: cur, notOn: phase !== 'on',

@@ -3452,3 +3452,73 @@ a.det{text-decoration:none}
 .dx-s span,.dx-wp{color:color-mix(in oklab,var(--text) 72%,transparent)}
 .dx-wp{margin:0;font-size:12px;line-height:1.4}
 @media (prefers-reduced-motion:reduce){.dx-signs{animation:none}.dx-wb .i{transition:none}}
+
+/* экран неудачи: путь «ПК → сервер → сайты» с местом обрыва (22.12.2026) */
+.stage.fx{--cy:35%;--fl:var(--warning);--fw-t:var(--warning-text)}
+.stage.fx::after{opacity:0}
+.stage.fx.cs-ks{--fl:var(--tone-rose);--fw-t:var(--tone-rose)}
+.fw{width:392px;display:flex;flex-direction:column;align-items:center;transform:translateY(-32px)}
+.fw.solo{transform:translateY(-8px)}
+.fw-v{height:168px;width:100%;display:grid;place-items:center;margin-bottom:16px}
+.fw-map{display:flex;align-items:flex-start;width:100%;justify-content:space-between}
+.fw-n{width:80px;display:flex;flex-direction:column;align-items:center;gap:12px;flex:none}
+.fw-n small{padding:0 8px;border-radius:8px;background:var(--bg);font-size:12.5px;line-height:16px;color:var(--text);white-space:nowrap}
+.fw-t{position:relative;width:64px;height:64px;display:grid;place-items:center;border-radius:20px;background:var(--surface-2);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--text) 9%,transparent)}
+.t-light .fw-t{background:#fff}
+.fw-t>.gl{width:26px;height:26px;color:var(--text)}
+.fw-t img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.fw-t>u{display:none}
+.fw-t>em{display:none}
+.fw-n.dim .fw-t>.gl{opacity:.45}
+.fw-n.dim small{color:var(--muted)}
+.fw-n.dim img{opacity:.35;filter:saturate(.3)}
+.fw-n.bad .fw-t{box-shadow:inset 0 0 0 1.5px var(--fl),0 0 0 6px color-mix(in oklab,var(--fl) 10%,transparent)}
+.fw-n.bad small{color:var(--fw-t)}
+/* значок причины на углу плитки */
+.fw-n.bad .fw-t::after{content:"";position:absolute;left:-10px;top:-10px;width:28px;height:28px;border-radius:50%;background:var(--fl);box-shadow:0 0 0 4px var(--bg)}
+.fw-n.bad .fw-t>em{display:block;position:absolute;z-index:1;left:-4px;top:-4px;width:16px;height:16px;color:#16161a}
+.t-light .cs-ks .fw-n.bad .fw-t>em,.t-light .cs-ks .fw-l.cut em{color:#fff}
+.fw-n.many .fw-t img,.fw-n.lost .fw-t img{display:none}
+.fw-n.many .fw-t>u,.fw-n.lost .fw-t>u{display:block}
+.fw-n.lost .fw-t{background:none;box-shadow:none;border:1.5px dashed var(--fl)}
+.fw-n.lost .fw-t>u{opacity:.45}
+/* отрезок пути: те же квадратные точки, что и в матрице */
+.fw-l{position:relative;flex:1;height:64px;margin:0 -2px}
+.fw-l>i{position:absolute;left:0;right:0;top:50%;height:4px;margin-top:-2px;background:var(--text);opacity:.6;-webkit-mask:linear-gradient(270deg,#000 4px,transparent 4px) right 4px top 0/10px 100%;mask:linear-gradient(270deg,#000 4px,transparent 4px) right 4px top 0/10px 100%}
+.fw-l.dim>i{opacity:.16}
+.fw-l.cut>i{background:linear-gradient(270deg,var(--fl) 50%,color-mix(in oklab,var(--text) 20%,transparent) 50%);opacity:1}
+.fw-l>em{display:none}
+.fw-l.cut>em{position:absolute;left:50%;top:50%;display:flex;align-items:center;justify-content:center;gap:4px;min-width:28px;height:28px;transform:translate(-50%,-50%);border-radius:14px;background:var(--fl);color:#16161a;font:600 12px/1 Onest,"Vazirmatn Variable",sans-serif;box-shadow:0 0 0 5px var(--bg)}
+.fw-l.txt>em{padding:0 10px}
+.fw-l.txt>em b{display:none}
+.fw-l>em .gl{width:16px;height:16px;color:inherit}
+.fw-tx{height:100px;text-align:center}
+.fw-tx h2{margin:0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
+.fw-tx p{margin:4px auto 0;max-width:340px;font-size:14px;line-height:20px;color:var(--muted);text-wrap:balance}
+.fw-b{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+.fw-b.one{grid-template-columns:1fr}
+.fw-b .cta{height:48px;padding:0 8px;border-radius:14px;font-size:14px;white-space:nowrap}
+.fw-b .cta .gl{display:none}
+.fw-b .cta.busy{cursor:default;filter:none;transform:none;background:var(--surface-2);color:var(--text)}
+.fw-b .cta.busy .gl{display:block;width:16px;height:16px;color:inherit}
+.fw-note{height:16px;margin:12px 0 0;font-size:12.5px;line-height:16px;color:var(--muted)}
+.fw-bar{position:absolute;left:0;right:0;bottom:16px;display:grid;place-items:center}
+.cbar>.fw-pw{width:52px;flex:none;justify-content:center;padding:0;margin-left:4px;background:var(--surface-2);color:var(--text)}
+.fw-pw .i{width:20px;height:20px;stroke-width:2.2}
+/* рядом с кнопкой питания серверу тесно: протокол занимает только своё, лишнее уходит в многоточие */
+.fw-pw~.cb-pr{width:auto;max-width:172px}
+.fw-pw~button .tx>span{overflow:hidden;text-overflow:ellipsis}
+.servers::after{content:"";position:absolute;inset:0;z-index:3;border-radius:16px;box-shadow:inset 0 0 0 1.5px var(--accent);opacity:0;pointer-events:none;transition:opacity .3s ease}
+.servers.hi::after{opacity:1}
+@media (prefers-reduced-motion:no-preference){
+.fw-l>i{animation:fw-go .5s var(--e-out,ease-out) backwards}
+.fw-l+.fw-n+.fw-l>i{animation-delay:.25s}
+.fw-l.cut>em,.fw-n.bad .fw-t::after,.fw-n.bad .fw-t>em{animation:fw-pop .35s var(--e-out,ease-out) .45s backwards}
+}
+@keyframes fw-go{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0)}}
+@keyframes fw-pop{from{opacity:0;scale:.6}to{opacity:1;scale:1}}
+.t-light .fw-b .cta.ghost{background:#fff;box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--text) 12%,transparent)}
+.fw-b .cta.ghost{background:var(--surface-2)}
+@media (prefers-reduced-motion:reduce){.servers::after{transition:none}}
+/* панель трея: длинная причина занимает три строки */
+.fy-st b.long{font-size:17px;-webkit-line-clamp:3}

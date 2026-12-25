@@ -41,12 +41,15 @@ class Component extends DCLogic {
     const nodeT = node[1] + node[2];
     const step = s0.step || 0;
     const STEPS = ['Abonelik denetleniyor', 'Hysteria2 deneniyor: %s'.replace('%s', node[1]), 'UDP engelli — VLESS · TCP deneniyor', 'Tünel başlatılıyor'];
+    // причина неудачи словами главного окна; ks и error — причина не названа
+    const WHY = { error: 'Hiçbir sunucu yanıt vermiyor', key: 'Sunucu anahtarı kabul etmedi', addr: 'Sunucunun adresi bulunamadı', nodata: 'VPN üzerinden hiçbir şey açılmıyor', start: 'VPN bu bilgisayarda başlamadı', cert: 'Sunucu doğrulanamadı', ipv6: 'Bu sunucuya IPv6 gerekiyor', kskey: 'İnternet engellendi: sunucu anahtarı kabul etmedi', offline: 'İnternet yok' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Bağlı', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Bağlı', menuS: nodeT + ' · 0:42', menuAct: 'Bağlantıyı kes', tip: 'Mistgate · Bağlı: %s'.replace('%s', node[1]), orb: 'Bağlantıyı kes' },
       off: { k: 'Bağlı değil', t: 'VPN kapalı', tC: '', s: 'Bağlanmak için düğmeye basın', menuT: 'VPN kapalı', menuS: 'Son sunucu: ' + node[1], menuAct: 'Bağlan', tip: 'Mistgate · VPN kapalı', orb: 'Bağlan' },
       ing: { k: sw ? 'Sunucu değiştiriliyor' : 'Bağlanıyor', t: sw ? 'Değiştiriliyor…' : 'Bağlanıyor…', tC: '', s: 'Hedef: %s'.replace('%s', nodeT), menuT: 'Bağlanıyor…', menuS: nodeT, menuAct: 'İptal', tip: 'Mistgate · Bağlanıyor…', orb: 'İptal' },
-      error: { k: 'Bağlanılamıyor', t: 'Sunucular yanıt vermiyor', tC: '', s: '8 sunucuda 12 yol denendi', menuT: 'Sunucular yanıt vermiyor', menuS: 'Arka planda denemeye devam ediyor', menuAct: 'Tekrar dene', tip: 'Mistgate · Hiçbir sunucu yanıt vermiyor', orb: 'Tekrar dene' },
+      error: { k: 'Bağlanılamıyor', t: WHY[why], tC: '', s: '8 sunucuda 12 yol denendi', menuT: WHY[why], menuS: 'Ağ VPN’e izin vermiyor olabilir', menuAct: 'Tekrar dene', tip: 'Mistgate · ' + WHY[why], orb: 'Tekrar dene' },
       ks: { k: 'Kill switch', t: 'İnternet engellendi', tC: '', s: 'Bu bilgisayardan hiçbir şey çıkmaz', menuT: 'İnternet engellendi', menuS: 'Kill switch açık', menuAct: 'Bağlan', tip: 'Mistgate · VPN açılana kadar internet engelli', orb: 'Bağlan' } };
+    if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'Beyaz listeler için · DNS üzerinden, yavaş'; }
