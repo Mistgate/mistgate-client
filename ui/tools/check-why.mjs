@@ -41,6 +41,7 @@ const wait = async (ms) => { await settle(); mock.timers.tick(ms); await settle(
 const { liveHome } = await import('../src/live.ts');
 const { liveTray } = await import('../src/live-tray.ts');
 const { START_WAIT } = await import('../src/fix-service.ts');
+const { words } = await import('../src/live-i18n.ts');
 const { DOWNLOAD } = await import('../src/links.ts');
 
 const now = Math.floor(Date.now() / 1000);
@@ -83,6 +84,16 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const box = Object.assign(new Tray(), { live: s, subs: [sub], state: { ts: state === 'blocked' ? 'ks' : 'error' } }).renderVals();
     assert.equal(box.H.t, v.csT, `${where}: the tray names another reason`);
     assert.ok(want === 'ks' || box.tipTxt.endsWith(v.csT), `${where}: the hint at the tray's icon`);
+  }
+  // the service is not there: the tray says so, and its big button opens Home instead of a connect that cannot be
+  {
+    answer = { status: () => { throw { code: 'service_down' }; }, 'subs.list': { subs: [sub] } }; calls = [];
+    const t = new Tray(); t.sync(); await settle();
+    const box = t.renderVals(); box.toggle();
+    assert.deepEqual([box.H.t, box.tipTxt.endsWith(drawn('svc').csT), calls.includes('show_main'), calls.some((c) => c.startsWith('connect'))], [drawn('svc').csT, true, true, false], `${lang}: the tray without the service`);
+    assert.ok(box.H.s && box.H.s !== new TrayBox().renderVals().H.s && box.orbLabel === words().trayMenu[0], `${lang}: what to do without the service, or the button's name: ${box.H.s}, ${box.orbLabel}`);
+    t.apply(status('off', '')); t.renderVals().toggle(); await wait(5000);
+    assert.ok(t.renderVals().H.t !== box.H.t && calls.some((c) => c.startsWith('connect')), `${lang}: the service is back, the tray does not connect`);
   }
   for (const [cs, keys] of Object.entries(BUTTONS)) {
     const { csB } = drawn(cs);

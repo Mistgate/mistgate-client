@@ -10,7 +10,7 @@ import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
-import { holdOf, whyOf } from './why';
+import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
   purpose?: string; whitelist_by_rule?: boolean; whitelist_hint?: boolean; // the channel for allowlists: in use, chosen by the rule, worth offering
@@ -435,7 +435,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     ask(method: string, params?: object) {
       (method === 'connect' ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params)).then((s) => { serviceUp(); this.apply(s); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (err?.code === 'service_down' || err?.code === 'timeout') this.setState({ cs: 'svc', wave: false });
+        if (downOf(err)) this.setState({ cs: 'svc', wave: false });
         else if (method !== 'status') this.ask('status'); // a refused call sends no event: show what is true
       });
     }

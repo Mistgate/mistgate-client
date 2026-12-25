@@ -42,7 +42,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['Checking the subscription', 'Trying Hysteria2 to %s'.replace('%s', node[1]), 'UDP is blocked — trying VLESS · TCP', 'Starting the tunnel'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: 'No server answers', key: 'The server didn’t accept the key', addr: 'Server address not found', nodata: 'Nothing opens through VPN', start: 'VPN didn’t start on this PC', cert: 'Couldn’t verify the server', ipv6: 'This server needs IPv6', kskey: 'Internet is blocked: the server didn’t accept the key', offline: 'No internet' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: 'No server answers', key: 'The server didn’t accept the key', addr: 'Server address not found', nodata: 'Nothing opens through VPN', start: 'VPN didn’t start on this PC', cert: 'Couldn’t verify the server', ipv6: 'This server needs IPv6', kskey: 'Internet is blocked: the server didn’t accept the key', offline: 'No internet', svc: 'Service isn’t responding' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Connected', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Connected', menuS: nodeT + ' · 0:42', menuAct: 'Disconnect', tip: 'Mistgate · Connected to %s'.replace('%s', node[1]), orb: 'Disconnect' },
       off: { k: 'Not connected', t: 'VPN is off', tC: '', s: 'Press the button to connect', menuT: 'VPN is off', menuS: 'Last server: ' + node[1], menuAct: 'Connect', tip: 'Mistgate · VPN is off', orb: 'Connect' },
@@ -50,6 +50,7 @@ class Component extends DCLogic {
       error: { k: 'Can’t connect', t: WHY[why], tC: '', s: 'Tried 12 ways on 8 servers', menuT: WHY[why], menuS: 'The network may not let VPN through', menuAct: 'Try again', tip: 'Mistgate · ' + WHY[why], orb: 'Try again' },
       ks: { k: 'Kill switch', t: 'Internet is blocked', tC: '', s: 'Nothing leaves this PC', menuT: 'Internet is blocked', menuS: 'Kill switch is on', menuAct: 'Connect', tip: 'Mistgate · Internet is blocked until VPN is on', orb: 'Connect' } };
     if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
+    if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Open Mistgate to fix it', menuT: WHY.svc, menuS: 'Open Mistgate to fix it', menuAct: 'Open Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: 'Open Mistgate' });
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'For allowlists · over DNS, slow'; }

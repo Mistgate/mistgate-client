@@ -6,3 +6,5 @@ const WHY: Record<string, string> = {
 export const whyOf = (code?: string) => WHY[code ?? ''] ?? 'error';
 // the network is held closed (the kill switch): after a refused key it says so
 export const holdOf = (code?: string) => (code === 'auth_rejected' ? 'kskey' : 'ks');
+// a call that failed because the service is not there
+export const downOf = (e: any) => e?.code === 'service_down' || e?.code === 'timeout';

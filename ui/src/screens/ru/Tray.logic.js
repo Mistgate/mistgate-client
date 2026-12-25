@@ -42,7 +42,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['Проверяем подписку', 'Пробуем Hysteria2: %s'.replace('%s', node[1]), 'UDP блокируют — пробуем VLESS · TCP', 'Запускаем туннель'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: 'Ни один сервер не отвечает', key: 'Сервер не принял ключ', addr: 'Не нашли адрес сервера', nodata: 'Через VPN ничего не открывается', start: 'VPN не запустился на этом компьютере', cert: 'Не удалось проверить сервер', ipv6: 'Этому серверу нужен IPv6', kskey: 'Интернет закрыт: сервер не принял ключ', offline: 'Нет интернета' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: 'Ни один сервер не отвечает', key: 'Сервер не принял ключ', addr: 'Не нашли адрес сервера', nodata: 'Через VPN ничего не открывается', start: 'VPN не запустился на этом компьютере', cert: 'Не удалось проверить сервер', ipv6: 'Этому серверу нужен IPv6', kskey: 'Интернет закрыт: сервер не принял ключ', offline: 'Нет интернета', svc: 'Служба не отвечает' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Подключено', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Подключено', menuS: nodeT + ' · 0:42', menuAct: 'Отключить', tip: 'Mistgate · Подключено: %s'.replace('%s', node[1]), orb: 'Отключить' },
       off: { k: 'Не подключено', t: 'VPN выключен', tC: '', s: 'Нажмите кнопку, чтобы подключиться', menuT: 'VPN выключен', menuS: 'Последний сервер: ' + node[1], menuAct: 'Подключить', tip: 'Mistgate · VPN выключен', orb: 'Подключить' },
@@ -50,6 +50,7 @@ class Component extends DCLogic {
       error: { k: 'Не удаётся подключиться', t: WHY[why], tC: '', s: 'Проверено 12 путей на 8 серверах', menuT: WHY[why], menuS: 'Возможно, сеть не пропускает VPN', menuAct: 'Повторить', tip: 'Mistgate · ' + WHY[why], orb: 'Повторить' },
       ks: { k: 'Kill switch', t: 'Интернет заблокирован', tC: '', s: 'С этого ПК ничего не уходит', menuT: 'Интернет заблокирован', menuS: 'Kill switch включён', menuAct: 'Подключить', tip: 'Mistgate · Интернет заблокирован, пока VPN выключен', orb: 'Подключить' } };
     if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
+    if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Откройте Mistgate, чтобы исправить', menuT: WHY.svc, menuS: 'Откройте Mistgate, чтобы исправить', menuAct: 'Открыть Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: 'Открыть Mistgate' });
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'Для белых списков · через DNS, медленно'; }

@@ -9,7 +9,7 @@ import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
-import { holdOf, whyOf } from './why';
+import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -61,19 +61,20 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
   let last = '', seq = 0;
-  const show = (s: Status | null) => {
+  const show = (s: Status | null, down = false) => {
     const state = view(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
-    const why = reason(s), key = state + '|' + server + '|' + why;
+    const why = down ? 'svc' : reason(s), key = state + '|' + server + '|' + why;
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
     void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, state, state === 'on' ? server : '', why) }));
   };
   void listen<Status>('mg://status', (e) => show(e.payload));
-  void listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? rpc<Status>('status').then(show, () => show(null)) : show(null)));
-  rpc<Status>('status').then(show, () => show(null));
+  const ask = () => void rpc<Status>('status').then((s) => show(s), (e) => show(null, downOf(e)));
+  void listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? ask() : show(null, true)));
+  ask();
 }
 
 // ---- the quick panel
@@ -81,6 +82,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
   return class LiveTray extends (Base as any) {
     off: Promise<UnlistenFn>[] = [];
     live: Status | null = null;
+    down = false; // the service is not there: the big button opens Home, where "Fix it" is
     traffic: Traffic | null = null;
     subs: Sub[] = [];
     clock = 0;
@@ -126,15 +128,16 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && this.live?.state === 'error') void invoke('show_main', { screen: 'Diag' });
     };
     sync = () => {
-      rpc<Status>('status').then((s) => this.apply(s), () => this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }));
+      rpc<Status>('status').then((s) => this.apply(s), (e) => this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)));
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = r; this.paintRoute(); }, () => {});
       try { this.pings = JSON.parse(pref.get('pings') || '{}'); } catch { this.pings = {}; }
       // the choice is kept beside the design's own "sel": its logic only knows its sample servers
       this.setState({ liveSel: pref.get('server') || 'auto', theme: pref.get('theme') || undefined });
     };
-    apply(s: Status) {
+    apply(s: Status, down = false) {
       this.live = s;
+      this.down = down;
       if (s.state !== 'connected') this.traffic = null;
       this.setState({ ts: view(s), sw: false, step: s.step === 'resolve' ? 0 : 3 });
     }
@@ -188,7 +191,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const real = this.state;
       let v: any;
       // before the first status the design's own default is "connected"
-      this.state = { ...real, ts: real?.ts ?? 'off', why: reason(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
+      this.state = { ...real, ts: real?.ts ?? 'off', why: this.down ? 'svc' : reason(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
@@ -207,7 +210,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = reason(s) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
-      v.toggle = () => (state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
+      v.toggle = () => (this.down ? void invoke('show_main', {}) : state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
       v.unblock = () => void unblock(s).catch(() => {});
       const auto = v.rows?.[0];
       v.rows = [
