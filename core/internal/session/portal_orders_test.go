@@ -13,10 +13,7 @@ import (
 // The orders of events around a network that wants a sign-in on its page, in the world of manager_orders_test.go: two
 // networks, "home" and "cafe" with such a page, looks that take eight seconds, and a firewall that may refuse to close.
 //
-// The firewall may refuse any change of the rules, from the first one on or after some that it made. While the network is open
-// for a sign-in and while it is closed again, up to the attempt after that, a refusal may open nothing (strict). Anywhere else
-// it does today: Real.Hold takes the rules away when it cannot set new ones. That is a matter of its own, so there the network
-// is taken as open by it (orderWorld.slipped) until something closes it, and only what the status says of it is judged.
+// The firewall may refuse any change of the rules, from the first one on or after some that it made.
 type orderWifi struct {
 	key    string
 	signed bool      // the cafe lets everything through
@@ -25,7 +22,6 @@ type orderWifi struct {
 	pressed bool // portal.open runs
 	open    bool // the network is open by it
 	since   time.Time
-	shut    time.Time // when it was closed again
 
 	refuses int       // so many changes from now on, after
 	good    int       // so many that it makes
@@ -57,14 +53,7 @@ func (f *orderWifi) stopped() {
 
 func (f *orderWifi) over() {
 	if f != nil && f.open {
-		f.open, f.shut = false, time.Now()
-	}
-}
-
-// closed: the attempt after the closing has begun, so what a refusal does now is not of the closing.
-func (f *orderWifi) closed() {
-	if f != nil && !f.open {
-		f.shut = time.Time{}
+		f.open = false
 	}
 }
 
@@ -81,8 +70,6 @@ func (f *orderWifi) refusesNow() bool {
 	}
 	return false
 }
-
-func (f *orderWifi) strict() bool { return f != nil && (f.open || f.shut.Equal(time.Now())) }
 
 func (w *orderWorld) portal() *Portal {
 	key := func() (k string) { w.with(func() { k = w.wifi.key }); return k }
@@ -121,6 +108,7 @@ func (w *orderWorld) checkWifi(s Status) {
 		{"open for a sign-in is said", f.open && !signIn && w.set.KillSwitchNow() != "off" && s.State != "off"},
 		{"open no longer than promised", signIn && !stuck && now.Sub(f.since) > defaultLoginTiming.open+tick},
 		{"closed as soon as the firewall does it", signIn && stuck && (f.refuses == 0 || f.good > 0) && now.Sub(f.mended) > tick},
+		{"closed at last where it could not be", s.CannotClose && (f.refuses == 0 || f.good > 0) && now.Sub(f.mended) > closeEvery},
 		{"a sign-in closes it", signIn && !stuck && !f.page() && now.Sub(f.let) > 2*(orderLook+tick) && now.Sub(f.since) > 2*(orderLook+tick)},
 		{"the bypass holds nothing", w.set.Mode == "bypass" && w.closed.Load()},
 		{"the card says open when it is", (portalOf(s) == "open") != signIn},
@@ -184,6 +172,10 @@ var (
 		})
 		w.m.SettingsChanged()
 	}}
+	evModeAtOnce = orderEvent{"the bypass, and connect before it is heard", func(w *orderWorld) {
+		w.with(func() { w.open, w.changed, w.set.Mode, w.setAt = false, false, "bypass", time.Now() })
+		evConnect.do(w)
+	}}
 	// ways to the states below
 	evUnsaid = orderEvent{"the cafe, unnoticed", func(w *orderWorld) { w.with(func() { w.wifi.key = "cafe" }) }}
 	evPick   = orderEvent{"another server", func(w *orderWorld) { // and when it fails, the session has ended, held
@@ -224,5 +216,5 @@ func TestEveryOrderOfTheRestAroundASignIn(t *testing.T) {
 	starts := append([]orderStart(nil), orderCafe...)
 	starts[1].less = 1
 	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evThird, evWorks,
-		evDisconnect, evConnect, evPick, evOff, evAlways, evDNS, evMode, evGone, evRestart, evMoment}, starts)
+		evDisconnect, evConnect, evPick, evOff, evAlways, evDNS, evMode, evModeAtOnce, evGone, evRestart, evMoment}, starts)
 }

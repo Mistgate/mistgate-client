@@ -528,11 +528,12 @@ func TestNothingIsHeldAfterTheCountByOff(t *testing.T) {
 		{"while", "mode", `"bypass"`},
 		{"while", "kill_switch", `"off"`},
 	} {
-		t.Run(c.kill+", "+c.name, func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value) })
+		t.Run(c.kill+", "+c.name, func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value, false) })
+		t.Run(c.kill+", "+c.name+", connect comes first", func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value, true) })
 	}
 }
 
-func testNothingIsHeld(t *testing.T, kill, name, value string) {
+func testNothingIsHeld(t *testing.T, kill, name, value string, connectFirst bool) {
 	r := newLoginRig(t, kill, still)
 	connectTo(t, r.Manager, "p1")
 	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
@@ -549,7 +550,14 @@ func testNothingIsHeld(t *testing.T, kill, name, value string) {
 		t.Fatal(err)
 	}
 	holds, starts := r.fake.HoldCount(), r.fake.StartCount()
-	set(name, value)
+	if connectFirst { // the window sends it as soon as the setting is written
+		if _, err := r.settings.Set(map[string]json.RawMessage{name: json.RawMessage(value)}); err != nil {
+			t.Fatal(err)
+		}
+		connectTo(t, r.Manager, "p1")
+	} else {
+		set(name, value)
+	}
 	waitForStarts(t, r.fake.Fake, starts+1)
 	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" && s.Step == "" })
 	if targets := r.fake.Targets(); targets[len(targets)-1].Hold || r.fake.HoldCount() != holds || r.fake.closed.Load() {

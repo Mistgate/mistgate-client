@@ -50,6 +50,7 @@ type Real struct {
 	gatewayMu            sync.Mutex
 	current              *realRun
 	resolved             map[string]netip.Addr
+	noFirewall           atomic.Bool
 	autoRegion           atomic.Pointer[string] // read by every flow's routing, so not under mu (setFirewall holds mu for a whole transaction)
 	autoRefreshing       bool
 	autoRefreshAgain     bool
@@ -1400,7 +1401,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	var err error
 	if hold {
 		settings := r.settings()
-		err = r.setFirewall(run, false, 0, nil, settings.LAN)
+		err = r.holdRules(run, settings.LAN)
 		if consoleFirewallUnavailable(err) && settings.KillSwitchNow() != "always" {
 			err = nil
 		}
@@ -1464,13 +1465,13 @@ func (r *Real) Hold() bool {
 	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	configured := r.settings()
-	err := r.setFirewall(run, false, 0, nil, configured.LAN)
+	err := r.holdRules(run, configured.LAN)
 	if old != nil {
 		old.cancel()
 		old.tunnel.Close()
 	}
 	if err != nil {
-		consoleFirewallUnavailable(err)
+		r.noFirewall.Store(consoleFirewallUnavailable(err))
 		r.mu.Lock()
 		if r.current == run {
 			r.current = nil
@@ -1482,6 +1483,35 @@ func (r *Real) Hold() bool {
 		return false
 	}
 	return true
+}
+
+// SupportsHold is false once Windows has said that this process may not set such rules at all (a console run).
+func (r *Real) SupportsHold() bool { return !r.noFirewall.Load() }
+
+// holdRules closes the network. Windows changes the rules in one step, so with a refusal those before it stay: when they
+// close the network it is held by them, and the new ones, which may differ in the local network, are tried again.
+func (r *Real) holdRules(run *realRun, allowLAN bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.setFirewallLocked(run, false, 0, nil, allowLAN)
+	if err == nil || r.current != run || !firewallCloses() {
+		return err
+	}
+	slog.Error("new firewall rules were refused, the network stays closed by those before", "error", err)
+	r.applyAgain(run)
+	return nil
+}
+
+// applyAgain tries refused rules once more in a while, for as long as the run is there. With mu held.
+func (r *Real) applyAgain(run *realRun) {
+	time.AfterFunc(firewallAgain, func() {
+		r.mu.Lock()
+		still := r.current == run && run.firewallDown
+		r.mu.Unlock()
+		if still {
+			r.Reapply()
+		}
+	})
 }
 
 func (r *Real) Reapply() {
@@ -1514,7 +1544,15 @@ func (r *Real) Reapply() {
 
 // applyRules sets the rules of a run anew, as the settings are now, with mu held.
 func (r *Real) applyRules(run *realRun, open bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
-	return r.setFirewallLocked(run, open, luid, dns, allowLAN)
+	err := r.setFirewallLocked(run, open, luid, dns, allowLAN)
+	if err == nil || consoleFirewallUnavailable(err) || r.current != run {
+		return err
+	}
+	if open && firewallCloses() {
+		disableFirewall() // the setting closes nothing now: nobody is to be left without the internet by a refusal
+	}
+	r.applyAgain(run)
+	return err
 }
 
 // closeAround sets the rules for an attempt that has its adapter. The kill switch is read under the lock that the rules are
@@ -1535,6 +1573,8 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 	defer r.mu.Unlock()
 	return r.setFirewallLocked(run, doNotRestrict, luid, dns, allowLAN)
 }
+
+const firewallAgain = 2 * time.Second
 
 // a test takes the place of Windows
 var (

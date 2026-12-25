@@ -428,6 +428,14 @@ persistent firewall rules are not installed. A console run has no service SID, s
 `ERROR_NO_SUCH_GROUP`; it cannot hold the network. It warns once and reports ordinary `off` or `error` status instead
 of claiming the network is blocked.
 
+Windows changes the rules in one step, so new ones that it refuses leave those before them. When they close the network it
+stays closed and the status says so; the service tries the new ones again every 2 seconds. When they do not, the network is
+open against the setting, and the status has `cannot_close: true` beside its `state` (`off`, `error`, `connecting` or
+`reconnecting`) until it is closed: the service tries that every 2 seconds too, `off` and `error` become `blocked` then, and the
+attempts go on meanwhile. With `kill_switch` turned down, in the bypass and after `disconnect` (but in `always`) it goes, and the
+network is open by the setting. Those open it whatever the firewall refuses. While the network is open for a sign-in it is `error` that says
+it, see "A network that asks to sign in".
+
 Routing: `all` sends all connections through the VPN. `smart` sends IPv4 connections to addresses in the selected
 region directly over the physical network and sends other addresses through the VPN. `none`, an unavailable region
 list, or an unresolved `auto` selection behaves as `all`. Private, loopback, link-local, multicast and port 53 DNS

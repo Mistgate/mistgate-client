@@ -26,6 +26,7 @@ type baseObjects struct {
 var wfpSession uintptr
 var wfpCloses bool // the rules of wfpSession close the network, and are not only for DNS
 var wfpSessionMu sync.Mutex
+var refuse func() error // set by the live check alone (refuse_livefw.go): Windows takes the whole change back
 
 func createWfpSession() (uintptr, error) {
 	sessionDisplayData, err := createWtFwpmDisplayData0("Mistgate", "Mistgate dynamic session")
@@ -181,6 +182,9 @@ func EnableFirewall(luid uint64, doNotRestrict, allowLAN bool, restrictToDNSServ
 			}
 		}
 
+		if refuse != nil {
+			return refuse()
+		}
 		return nil
 	}
 

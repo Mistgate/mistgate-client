@@ -50,6 +50,9 @@ type Status struct {
 	OtherVPN *OtherVPN `json:"other_vpn,omitempty"`
 	// Portal: the network wants a sign-in on its page first (portal.go sets it, after every command).
 	Portal *PortalStatus `json:"portal,omitempty"`
+	// CannotClose: the network is open though the kill switch wants it closed: the firewall refuses. The service goes on
+	// trying (closeAgain). While the network is open for a sign-in the error "cannot_close" says it instead.
+	CannotClose bool `json:"cannot_close,omitempty"`
 }
 
 // OtherVPN is what the window needs for its banner. State is "default_route" when that VPN owns the route that wins for
@@ -219,6 +222,8 @@ type actorState struct {
 	generation         uint64
 	runCancel          context.CancelFunc
 	runAgain           context.CancelFunc // runCancel for an attempt that begins again: a refresh of the subscription goes on to its end
+	unclosed           bool               // the network is open though it was to be closed, see hold
+	closeTick          <-chan time.Time   // the next try
 	runHolds           bool               // the attempt that runs closed the network when it began
 	runReapply         bool               // the kill switch changed during it, maybe after its tunnel had set the rules
 	probeCancel        context.CancelFunc
@@ -619,7 +624,7 @@ func (m *Manager) run() {
 		m.lastRoutes = m.routes.Snapshot()
 		m.hasRoutes = true
 	}
-	if m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold() {
+	if m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.hold(&state) {
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 		m.hub.Publish("status", state.status)
 	}
@@ -668,6 +673,8 @@ func (m *Manager) run() {
 		}
 		m.syncLogin(&state)
 		select {
+		case <-state.closeTick:
+			m.closeAgain(&state)
 		case <-state.login.loginTick():
 			m.loginTicked(&state)
 		case raw := <-m.commands:
@@ -679,7 +686,7 @@ func (m *Manager) run() {
 				clearTimer(&retryTimer, &retryC)
 				status, err := m.connect(&state, request.target, request.atStart)
 				m.syncLogin(&state)
-				status.Portal = state.status.Portal
+				status.Portal, status.CannotClose = state.status.Portal, state.status.CannotClose
 				request.reply <- connectReply{status: status, err: err}
 			case resumeRequest:
 				m.resume(&state, request.target)
@@ -739,6 +746,9 @@ func (m *Manager) run() {
 				clearTimer(&retryTimer, &retryC)
 				m.networkChanged(&state, request.reason, request.asleep, time.Now())
 			case attemptStep:
+				if request.generation == state.generation && state.runHolds {
+					state.unclosed = false // it closes the network before its first step
+				}
 				if request.generation == state.generation && (state.status.State == "connecting" || state.status.State == "reconnecting") && state.status.Step != string(request.step) {
 					state.status.Step, state.status.StepUnix = string(request.step), time.Now().Unix()
 					m.hub.Publish("status", state.status)
@@ -820,7 +830,7 @@ func (m *Manager) run() {
 					case code == "no_subscription":
 						// nothing to connect to, so nothing to hold the network for: let go of it as a disconnect does
 						// ("always" keeps it closed while the VPN is off, there as here)
-						if held = always && m.engine.Hold(); !held {
+						if held = always && m.hold(&state); !held {
 							m.engine.Stop()
 						}
 						state.holdReconnect = false
@@ -830,8 +840,8 @@ func (m *Manager) run() {
 						clearTimer(&retryTimer, &retryC)
 					case always:
 						// a failed attempt is no dead end while the network is held: it may only be late
-						if !m.engine.Hold() {
-							state.status.State, held = "error", false
+						if held = m.hold(&state); !held && (fatalReconnectCode(code) || !m.canHold()) {
+							state.status.State = "error"
 						} else if fatalReconnectCode(code) {
 							state.status.State = "blocked"
 						} else {
@@ -901,7 +911,7 @@ func (m *Manager) run() {
 						state.bootConnect = false
 						// Where the attempt held the network it stays closed: "blocked" says so and has the button that opens it.
 						// Hold makes it sure and tells whether it can be: a console run has no firewall.
-						if held && m.engine.Hold() {
+						if held && m.hold(&state) {
 							state.status.State = "blocked"
 						}
 					}
@@ -1083,6 +1093,9 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	if target.Protocol == "" {
 		target.Protocol = "auto"
 	}
+	if settingsNow.Mode == "bypass" {
+		state.holdReconnect = false // it never holds the network, and this may come before word of the change of the mode
+	}
 	target.Hold = state.holdReconnect || holdFor(settingsNow, reconnecting) || switching
 	if m.engine == nil {
 		state.generation++
@@ -1103,12 +1116,13 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.connectAttempts, state.connectStarted = 0, time.Now()
 	state.latePaths = nil
 
+	state.unclosed = false
 	if target.Hold { // now: the end of the attempt before, the refresh and the pick of a server come before the engine's start
 		if state.runCancel != nil {
 			state.runCancel() // first: an attempt that is just beginning would open the network again
 		}
 		if !shut {
-			m.engine.Hold()
+			m.hold(state)
 		}
 	}
 	if reconnecting {
@@ -1190,7 +1204,7 @@ func (m *Manager) resume(state *actorState, target engine.Target) {
 	}
 	m.setChoice(state, target)
 	if target.Hold = holdFor(m.currentSettings(), true); target.Hold {
-		m.engine.Hold()
+		m.hold(state)
 	}
 	state.userServer = target.Server
 	state.holdReconnect = false
@@ -1510,7 +1524,7 @@ func (m *Manager) retry(state *actorState) {
 		target.Hold = m.retryHold(state, m.currentSettings())
 	}
 	if target.Hold && m.engine != nil { // the kill switch may have changed in the pause
-		m.engine.Hold()
+		m.hold(state)
 	}
 	m.startAttempt(state, target)
 }
@@ -1527,7 +1541,7 @@ func (m *Manager) beginReconnect(state *actorState, hold bool) {
 		state.runCancel = nil
 	}
 	if target.Hold && m.engine != nil {
-		m.engine.Hold()
+		m.hold(state)
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()
@@ -1596,7 +1610,7 @@ func (m *Manager) stop(state *actorState, shut bool) {
 		state.probeCancel = nil
 	}
 	state.login.dropLogin()
-	held := shut || m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold()
+	held := shut || m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.hold(state)
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
 	state.left = leftPath{}
@@ -1617,6 +1631,65 @@ func (m *Manager) stop(state *actorState, shut bool) {
 	state.holdReconnect = false
 	state.bootConnect = false
 	state.endedBy, state.renewed = "", false
+	m.hub.Publish("status", state.status)
+}
+
+const closeEvery = 2 * time.Second
+
+func (m *Manager) canHold() bool {
+	able, ok := m.engine.(interface{ SupportsHold() bool })
+	return !ok || able.SupportsHold()
+}
+
+// hold closes the network and says whether it is closed. If not, the status says so and closeAgain goes on trying.
+func (m *Manager) hold(state *actorState) bool {
+	held := m.engine.Hold()
+	state.unclosed = !held && m.canHold()
+	return held
+}
+
+// wantsClosed is asked while the network is open against the setting: it may have changed, or the session gone.
+func (m *Manager) wantsClosed(state *actorState) bool {
+	switch configured := m.currentSettings(); {
+	case state.status.State == "connected" || state.status.State == "sign_in":
+		return false
+	case configured.KillSwitchNow() == "always":
+		return true
+	case state.status.State == "off" || state.status.Error == "no_subscription":
+		return false
+	default:
+		return configured.KillSwitchNow() != "off" || state.holdReconnect
+	}
+}
+
+// syncClosed makes the status say it and keeps the tries going; called with syncLogin, after every command.
+func (m *Manager) syncClosed(state *actorState) {
+	state.unclosed = state.unclosed && m.wantsClosed(state)
+	if !state.unclosed {
+		state.closeTick = nil
+	} else if state.closeTick == nil {
+		state.closeTick = time.After(closeEvery)
+	}
+	if state.status.CannotClose != state.unclosed {
+		if state.status.CannotClose = state.unclosed; state.unclosed {
+			slog.Warn("the network could not be closed, trying again")
+		}
+		m.hub.Publish("status", state.status)
+	}
+}
+
+func (m *Manager) closeAgain(state *actorState) {
+	state.closeTick = nil
+	if !m.wantsClosed(state) || state.runCancel != nil || !m.hold(state) { // an attempt closes it by itself, and says so
+		return
+	}
+	slog.Info("the network is closed now")
+	switch state.status.State {
+	case "off":
+		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
+	case "error":
+		state.status.State = "blocked"
+	}
 	m.hub.Publish("status", state.status)
 }
 
@@ -1678,7 +1751,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.runCancel = nil
 			}
 			if m.engine != nil {
-				m.engine.Hold()
+				m.hold(state)
 			}
 			if wasRunning {
 				state.connectAttempts--
@@ -1701,7 +1774,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			}
 		}
 	case "off", "error":
-		if configured.KillSwitchNow() == "always" && m.engine != nil && m.engine.Hold() {
+		if configured.KillSwitchNow() == "always" && m.engine != nil && m.hold(state) {
 			if subscriptionEnded(state.status.Error) || state.renewed {
 				state.endedBy = state.status.Error
 			}
@@ -1747,12 +1820,9 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 	target := state.target
 	hold := configured.Mode != "bypass" // the bypass never holds the network: there is no tunnel to leak around
 	// An engine that cannot hold may restart openly only when the setting explicitly permits it.
-	supportsHold := true
-	if capability, ok := m.engine.(interface{ SupportsHold() bool }); ok {
-		supportsHold = capability.SupportsHold()
-		if !supportsHold && configured.KillSwitchNow() == "off" {
-			hold = false
-		}
+	supportsHold := m.canHold()
+	if !supportsHold && configured.KillSwitchNow() == "off" {
+		hold = false
 	}
 	target.Hold = hold
 	wasConnected := state.status.State == "connected"
@@ -1764,7 +1834,7 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 		state.runCancel = nil
 	}
 	if m.engine != nil && hold && (wasConnected || !wasHeld) {
-		m.engine.Hold()
+		m.hold(state)
 	}
 	if state.probeCancel != nil {
 		state.probeCancel()
