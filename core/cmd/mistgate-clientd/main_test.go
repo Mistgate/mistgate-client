@@ -115,7 +115,8 @@ func TestKeepLastUpFollowsTheSession(t *testing.T) {
 		events := make(chan session.Event, 1)
 		events <- session.Event{Name: "status", Data: session.Status{State: state}}
 		close(events)
-		keepLastUp(events, store)
+		now := func() (session.Status, error) { return session.Status{State: state}, nil }
+		keepLastUp(events, store, now, func(bool) {})
 		if got := store.Get().LastUp; got != want {
 			t.Fatalf("after %q last_up = %v, want %v", state, got, want)
 		}
