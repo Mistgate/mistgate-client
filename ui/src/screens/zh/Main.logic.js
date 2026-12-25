@@ -58,6 +58,12 @@ class Component extends DCLogic {
     this._mxOff = () => { cancelAnimationFrame(raf); document.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', out); };
   }
   st() { return this.state || {}; }
+  // сеть открыта для входа, а место карточки занято формой подписки: полоска в шапке, как на других экранах; bad: закрыть сеть не вышло
+  netBar(n, left) {
+    const t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
+    return { on: n !== 'closed', a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ cs: 'cpd' }) };
+  }
   wlTip() { const el = document.querySelector('.r.wlr'); if (!el) return; const l = el.closest('.list'); if (l) l.scrollTop = l.scrollHeight; const r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl'; this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); }
   wlEnd() { setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 60); }
   openAdd(kind) { clearTimeout(this.ta); this.setState({ add: 'check' }); this.ta = setTimeout(() => this.setState({ add: kind }), 900); }
@@ -222,10 +228,10 @@ class Component extends DCLogic {
     Object.assign(CSX, { "cpa": ["此网络似乎需要登录", "打开它的登录页面。互联网将在不经过 VPN 的情况下开放 5 分钟", ""], "cpb": ["请登录网络", "当前互联网未经过 VPN", "warn"], "cpc": ["完成，正在连接", "", ""], "cpd": ["网络已重新关闭", "登录未完成，可以再次打开", "warn"], "cpe": ["此网络似乎需要登录", "打开它的登录页面，然后连接 VPN", ""], "cpf": ["请登录网络", "无法关闭网络，正在重试", "warn"] });
     const csSt = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
     // без подписки её экран главнее карточек входа: под карточкой остаётся прежнее состояние (st.under), с ним и «Снять блокировку».
-    // Открытая сеть важнее всего: отсчёт и «Закрыть сейчас» видны всегда
-    const netUp = csSt === 'cpb' || csSt === 'cpf', stg = netUp ? '' : blk;
+    // Открытая сеть важнее: отсчёт и «Закрыть сейчас» видны всегда. Форма подписки остаётся: эти минуты для неё могут быть единственными, отсчёт над ней в шапке
+    const netUp = csSt === 'cpb' || csSt === 'cpf', stg = netUp && blk !== 'none' ? '' : blk;
     const csRaw = stg && csSt.indexOf('cp') === 0 ? this.st().under || '' : csSt, cs = stg ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp;
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp && !stg;
     // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
@@ -335,7 +341,7 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !stg && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial, cpPage: cpPage,
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, nb: this.netBar(!netUp || isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open', cpL),
       csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !stg && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
       csUnblock: open,

@@ -27,7 +27,8 @@ import (
 // its tunnel, by the kill switch as it is then; one that fails without a hold opens it.
 type orderWorld struct {
 	*doorFake
-	m *Manager
+	m    *Manager
+	wifi *orderWifi // a network that may want a sign-in on its page (portal_orders_test.go); nil: none does
 
 	run *orderRun // the attempt or the hold that has the door; nil after Stop
 
@@ -55,7 +56,7 @@ type orderRun struct{ hold, adapter bool }
 
 // door is asked with mu held.
 func (w *orderWorld) door(closed bool) {
-	if !closed && w.set.KillSwitchNow() == "always" {
+	if !closed && w.set.KillSwitchNow() == "always" && !w.wifi.lets() {
 		w.bad = append(w.bad, "always never opens")
 		w.note("BROKEN: the network is opened with always")
 	}
@@ -79,6 +80,7 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 	w.with(func() {
 		if ctx.Err() == nil {
 			w.tunnel, w.run = false, run
+			w.wifi.over()
 			w.note("engine: start, hold %v", target.Hold)
 			w.door(target.Hold)
 		}
@@ -87,7 +89,7 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 	info, err := w.doorFake.slowFake.Start(ctx, target, func(step engine.Step) {
 		if step == engine.StepTunnel { // the server has answered and taken the key or not; what comes later is for the next attempt
 			w.with(func() {
-				answers, refused = w.up, w.takes.IsZero() || time.Now().Before(w.takes)
+				answers, refused = w.up && !w.wifi.page(), w.takes.IsZero() || time.Now().Before(w.takes)
 				if w.run == run && answers && !refused {
 					run.adapter = true
 					w.door(w.set.KillSwitchNow() != "off")
@@ -121,16 +123,25 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 }
 
 func (w *orderWorld) Hold() bool {
+	refused := false
 	w.with(func() {
+		if refused = w.wifi.refusesNow(); refused { // as Real's: what was closed is open then
+			w.tunnel, w.run = false, nil
+			w.note("engine: hold refused")
+			w.door(false)
+			return
+		}
+		w.wifi.over()
 		w.tunnel, w.run = false, &orderRun{hold: true}
 		w.note("engine: hold")
 		w.door(true)
 	})
-	return w.doorFake.slowFake.Hold()
+	return !refused && w.doorFake.slowFake.Hold()
 }
 
 func (w *orderWorld) Stop() {
 	w.with(func() {
+		w.wifi.stopped()
 		w.tunnel, w.run = false, nil
 		w.note("engine: stop")
 		w.door(false)
@@ -152,7 +163,7 @@ func (w *orderWorld) Reapply() {
 func (w *orderWorld) Probe(context.Context) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.tunnel && w.up && !w.takes.IsZero() {
+	if w.tunnel && w.up && !w.wifi.page() && !w.takes.IsZero() {
 		return nil
 	}
 	return fmt.Errorf("no answer")
@@ -185,6 +196,9 @@ func (w *orderWorld) paths(there bool) {
 // start is what the service does with the session when it starts (run and shouldResumeAtStart in cmd/mistgate-clientd).
 func (w *orderWorld) start() {
 	w.m = NewManager(w, w.settings)
+	if w.wifi != nil {
+		w.m.Portal = w.portal()
+	}
 	w.m.SubState = func(engine.Target) (s SubState) { w.with(func() { s = w.sub }); return s }
 	s := w.settings()
 	target := engine.Target{Server: "auto", Protocol: "auto"}
@@ -228,7 +242,9 @@ var (
 		s, _ := w.m.Status(context.Background())
 		w.with(func() {
 			w.set.LastOn, w.set.LastServer = true, "auto"
-			if s.State != "reconnecting" || !w.through { // else the same session goes on
+			if s.State == "sign_in" {
+				w.open = false
+			} else if s.State != "reconnecting" || !w.through { // else the same session goes on
 				w.had, w.through, w.open = false, false, !w.closed.Load() && w.set.KillSwitch != "always"
 			}
 		})
@@ -316,16 +332,17 @@ func (w *orderWorld) check(when string) {
 	if s.State == "connected" || s.State == "error" || s.State == "off" {
 		w.changed = false
 	}
+	signIn := s.State == "sign_in" // the person has let the network open, see checkWifi
 	attempts := s.State == "connecting" || s.State == "reconnecting"
 	for _, rule := range []struct {
 		name   string
 		broken bool
 	}{
-		{"off means off", !w.set.LastOn && (w.tunnel || s.State != "off" && s.State != "blocked")},
+		{"off means off", !w.set.LastOn && (w.tunnel || s.State != "off" && s.State != "blocked" && !(signIn && s.Error == "cannot_close"))},
 		{"blocked means closed", s.State == "blocked" && !closed},
 		{"off and error mean open", (s.State == "off" || s.State == "error") && closed},
 		{"connected means a tunnel", (s.State == "connected") != w.tunnel},
-		{"always means closed", ks == "always" && !closed},
+		{"always means closed", ks == "always" && !closed && !signIn},
 		{"while means closed once connected", ks == "while" && s.State == "connected" && !closed},
 		{"only always blocks a session that was left off", ks != "always" && s.State == "blocked" && (!w.set.LastOn || s.Error == "kill_switch")},
 		{"while holds a session that was up", ks == "while" && w.through && w.StartCount() > w.late && s.State == "reconnecting" && !closed},
@@ -338,9 +355,10 @@ func (w *orderWorld) check(when string) {
 			w.note("BROKEN: %s", rule.name)
 		}
 	}
+	w.checkWifi(s)
 }
 
-func runOrder(t *testing.T, killSwitch string, events []orderEvent) (bad, log []string) {
+func runOrder(t *testing.T, killSwitch string, wifi bool, events []orderEvent) (bad, log []string) {
 	synctest.Test(t, func(t *testing.T) {
 		w := &orderWorld{doorFake: newDoorFake(0, false), up: true, began: time.Now(), key: 1}
 		w.doorFake.Fake = engine.NewFake(engine.FakeConfig{StepDelay: 750 * time.Millisecond})
@@ -348,8 +366,14 @@ func runOrder(t *testing.T, killSwitch string, events []orderEvent) (bad, log []
 		w.takes, w.sub = w.began, SubState{Paths: "1", Plan: "0", Valid: true}
 		w.set = settings.Defaults()
 		w.set.KillSwitch, w.set.Restore = killSwitch, true
+		if wifi {
+			w.wifi = &orderWifi{key: "home", cards: map[orderCard]bool{}}
+		}
 		w.start()
 		for _, event := range events {
+			if wifi {
+				time.Sleep(time.Millisecond) // a refusal is for the moment of the closing, see orderWifi
+			}
 			w.mu.Lock()
 			held := w.closed.Load() && !w.tunnel
 			w.note("> %s", event.name)
@@ -369,6 +393,10 @@ func runOrder(t *testing.T, killSwitch string, events []orderEvent) (bad, log []
 		back := w.set.LastOn && (w.had || subscriptionEnded(s.Error))
 		w.note("> well again")
 		evUp.do(w)
+		if wifi {
+			evWorks.do(w)
+			evSigned.do(w)
+		}
 		if w.removed {
 			evReturned.do(w)
 		} else if w.takes.IsZero() || w.sub.Paths == "" {
@@ -390,7 +418,24 @@ func runOrder(t *testing.T, killSwitch string, events []orderEvent) (bad, log []
 	return bad, log
 }
 
+type orderStart struct {
+	name   string
+	before []orderEvent
+	less   int // events fewer than from the first one: it takes a few to reach
+}
+
 func TestEveryOrderOfEvents(t *testing.T) {
+	everyOrder(t, false, []string{"off", "while", "always"}, orderEvents, []orderStart{
+		{"idle", nil, 0},
+		{"connected", []orderEvent{evConnect, evMinute}, 1},
+		{"reconnecting", []orderEvent{evConnect, evMinute, evDown, evMinute}, 1},
+		{"changing the DNS", []orderEvent{evConnect, evMinute, evDNS, evMoment}, 1},
+		{"being refused", []orderEvent{evEnds, evConnect, evMoment}, 1},
+		{"ended", []orderEvent{evConnect, evMinute, evNoPaths}, 1},
+	})
+}
+
+func everyOrder(t *testing.T, wifi bool, killSwitches []string, all []orderEvent, starts []orderStart) {
 	old := detectOtherVPN
 	detectOtherVPN = func(context.Context) (diag.OtherVPN, error) { return diag.OtherVPN{}, nil }
 	t.Cleanup(func() { detectOtherVPN = old })
@@ -401,7 +446,7 @@ func TestEveryOrderOfEvents(t *testing.T) {
 	var mu sync.Mutex
 	total, found, first := 0, map[string]int{}, map[string]string{}
 	try := func(t *testing.T, killSwitch string, events []orderEvent) {
-		bad, log := runOrder(t, killSwitch, events)
+		bad, log := runOrder(t, killSwitch, wifi, events)
 		mu.Lock()
 		defer mu.Unlock()
 		total++
@@ -413,23 +458,10 @@ func TestEveryOrderOfEvents(t *testing.T) {
 			first[bad[0]] = text
 		}
 	}
-	// from an idle session, and one event less from the states that take a few to reach
-	starts := []struct {
-		name   string
-		before []orderEvent
-		less   int
-	}{
-		{"idle", nil, 0},
-		{"connected", []orderEvent{evConnect, evMinute}, 1},
-		{"reconnecting", []orderEvent{evConnect, evMinute, evDown, evMinute}, 1},
-		{"changing the DNS", []orderEvent{evConnect, evMinute, evDNS, evMoment}, 1},
-		{"being refused", []orderEvent{evEnds, evConnect, evMoment}, 1},
-		{"ended", []orderEvent{evConnect, evMinute, evNoPaths}, 1},
-	}
 	t.Run("from", func(t *testing.T) {
-		for _, killSwitch := range []string{"off", "while", "always"} {
+		for _, killSwitch := range killSwitches {
 			for _, start := range starts {
-				for _, event := range orderEvents {
+				for _, event := range all {
 					t.Run(killSwitch+", "+start.name+", "+event.name, func(t *testing.T) {
 						t.Parallel()
 						var deeper func(events []orderEvent, left int)
@@ -438,7 +470,7 @@ func TestEveryOrderOfEvents(t *testing.T) {
 							if left == 0 {
 								return
 							}
-							for _, next := range orderEvents {
+							for _, next := range all {
 								deeper(append(events[:len(events):len(events)], next), left-1)
 							}
 						}

@@ -1,6 +1,7 @@
 // What this checks: a network that asks to sign in (docs/ipc.md): every state the service can give has its card, an open
-// network is shown over everything else, "Not now" lasts until the next finding, the count ends at zero, and every button,
-// found in the screen's markup by its words, does what they say: the browser opens only after the network, once for two
+// network is shown over everything else (over the form for a subscription as the strip, and the form works), "Not now"
+// lasts until the next finding, the count ends at zero, and every button, found in the screen's markup by its words, does
+// what they say: the browser opens only after the network, once for two
 // quick presses, and again by itself when it did not come. It runs the app's own code (ui/src/live*.ts over the design's
 // logic) against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-portal.mjs
@@ -113,6 +114,8 @@ const seen = (html, v) => {
 const fill = (html, v) => html.replace(/<[^>]*>/g, '').replace(/\{\{([^}]*)\}\}/g, (_, path) => at(v, path) ?? '').trim();
 const buttons = (html, v) => [...seen(html, v).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([, a, inside]) => [fill(inside, v), at(v, a.match(/ onClick="\{\{([^}]*)\}\}"/)?.[1] ?? '')]);
 const click = { detail: 1 };
+// the strip in the title bar, as a screen's markup has it
+const cut = (html) => html.slice(html.indexOf('<sc-if value="{{nb.on}}"'), html.indexOf('</sc-if>', html.indexOf('class="nb"')) + 8);
 const read = (lang, file) => readFileSync(new URL(`../src/screens/${lang}/${file}`, import.meta.url), 'utf8');
 const drawing = async (lang, name) => (await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read(lang, name + '.logic.js')
   .replace(/^import .*$/m, 'class DCLogic { props = {}; state = {}; setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
@@ -137,7 +140,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const net = s.portal.state === 'open', path = !net && want !== 'cpc'; // signed in: it only connects, no path is drawn
     assert.deepEqual([cs, v.csT, v.csS], [want, like.csT, like.csS], `${where}: another card, or its words are not the design's`);
     assert.equal([v.csB.a, v.csB.a2].filter(Boolean).join(' '), BUTTONS[want], `${where}: the buttons`);
-    assert.deepEqual([v.cpDial.on, v.cpPage.on, !!v.fl.map, v.fl.bar], [net, net, path, path], `${where}: the count and the page once more are for the open network, the path and the bar for the others`);
+    assert.deepEqual([v.cpDial.on, v.cpPage.on, !!v.fl.map, v.fl.bar, v.nb.on], [net, net, path, path, false], `${where}: the count and the page once more are for the open network, the path and the bar for the others`);
     // the big button does what its name says
     answer = { connect: status('connecting', null, { step: 'resolve' }), disconnect: status('off') }; calls = [];
     assert.equal(v.pwLabel === Object.assign(new Main(), { props: { state: 'ing' } }).renderVals().pwLabel, want === 'cpc', `${where}: the name of the big button`);
@@ -149,18 +152,73 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   for (const [s, want] of [[status('blocked', { state: 'passed' }, { error: 'auth_rejected' }), 'kskey'], [status('error', { state: 'passed' }, { error: 'no_server_answers' }), 'error'],
     [status('reconnecting', null, { error: 'offline' }), 'offline'], [status('error', null, { error: 'auth_rejected' }), 'key']]) assert.equal(see(home(s))[0], want, `${lang}, ${s.state} ${s.error}: the reason is hidden`);
 
-  // ended, without servers, or no subscription at all: the open network is shown all the same, and can be closed
-  const ended = [{ ...sub, expire_unix: now - 60 }], LISTS = { ended, 'no servers': [{ ...sub, servers: [] }], none: [] };
-  for (const [what, list] of Object.entries(LISTS)) for (const error of ['', 'cannot_close']) {
-    const h = home({ ...OPEN(), error }, list), [cs, v] = see(h);
-    assert.deepEqual([cs, v.fl.on, v.cpDial.on, v.blk, v.isNone, v.offOk], [error ? 'cpf' : 'cpb', true, true, false, false, false], `${lang}, ${what}: the open network is not shown`);
+  // ended or without servers: the open network is shown all the same, and can be closed
+  const ended = [{ ...sub, expire_unix: now - 60 }], LISTS = { ended, 'no servers': [{ ...sub, servers: [] }], none: [] }, ERRORS = ['', 'cannot_close'];
+  // what stands on Home: the card with the count, or the form with the strip over it
+  const CARD = { form: false, card: true, dial: true, strip: false, unblock: false }, FORM = { form: true, card: false, dial: false, strip: true, unblock: false };
+  const stands = (h, v = h.renderVals()) => ({ form: v.isNone, card: v.fl.on, dial: v.cpDial.on, strip: v.nb.on, unblock: has(h, 'unblock') });
+  for (const what of ['ended', 'no servers']) for (const error of ERRORS) {
+    const h = home({ ...OPEN(), error }, LISTS[what]), [cs, v] = see(h);
+    assert.deepEqual([cs, stands(h), v.blk, v.offOk], [error ? 'cpf' : 'cpb', CARD, false, false], `${lang}, ${what}: the open network is not shown`);
     answer = { 'portal.close': status('blocked', { state: 'closed' }) }; calls = []; await press(h, MAIN, 'shut'); assert.deepEqual(calls, ['portal.close'], `${lang}, ${what}: "Close now"`);
     h.count(false);
   }
+  // (a removed subscription is a screen the design has and the app does not yet)
+  for (const conn of ['cpb', 'cpf']) for (const [props, want] of [[{ subst: 'removed' }, CARD], [{ sub: 'expired' }, CARD], [{ sub: 'none' }, FORM]])
+    assert.deepEqual(stands(Object.assign(new Main(), { props: { conn, ...props } })), want, `${lang}, the design's ${JSON.stringify(props)} with ${conn}`);
+
+  // no subscription, or the person adds one more: these minutes may be the only ones in which it can be fetched, so the
+  // form stays and works, and the count and "Close now" are the other screens' strip over it
+  const BAR = cut(MAIN), ONB = MAIN.match(/<sc-if value="\{\{isNone\}\}"[^>]*>[\s\S]*?<\/sc-if>\s*<\/div>\s*<\/sc-if>/)[0], URL2 = 'https://two.test/s/2', URL3 = 'https://three.test/s/3', two = { ...sub, id: 'u2', name: 'Two' };
+  const R = new (liveRoutes(await drawing(lang, 'Routes')))(), ROUTES = cut(read(lang, 'Routes.html')), words = (html, x, v = x.renderVals()) => [v.nb.l, fill(seen(html, v), v)];
+  assert.equal(BAR, ROUTES.replace(/<a (class="nb-m") [^>]*>([\s\S]*?)<\/a>/, '<div $1>$2</div>'), `${lang}: Home's strip is another one than on Routes, or a link to the screen it is on`);
+  for (const [what, list, more] of [['none', [], false], ['one more', [sub], true], ['one more, ended', ended, true]]) for (const error of ERRORS) {
+    const where = `${lang}, ${what} ${error}`, s = (left) => ({ ...OPEN(left), error }), h = home(s(), list);
+    // the page around the form: the field, the row where "back" is put, and what the app makes itself
+    const field = { value: '', placeholder: '', focused: 0, focus() { this.focused++; } }, row = [], made = [];
+    const alt = { querySelector: (c) => row.find((x) => '.' + x.className === c) ?? null, append: (...x) => row.push(...x) };
+    document.querySelector = (q) => (h.renderVals().isNone && { '.onb-in input': field, '.onb .onb-alt': alt }[q]) || null;
+    document.createElement = (tag) => { const x = { tag, clicks: 0, click() { x.clicks++; }, remove: () => row.splice(row.indexOf(x), 1) }; made.push(x); return x; };
+    // the form as it is drawn: all of its markup with the holes filled, what the field has, and how often it took the focus
+    const drawn = (v = h.renderVals()) => { h.componentDidUpdate(); return [seen(ONB, v).replace(/\{\{([^}]*)\}\}/g, (hole, path) => (typeof at(v, path) === 'function' ? hole : at(v, path))), field.value, field.focused]; };
+    const add = () => { if (more) h.addMode(true); };
+    if (more) assert.deepEqual(stands(h), CARD, `${where}: before the form is opened`);
+    add(); assert.deepEqual(stands(h), FORM, `${where}: the form over an open network`);
+    R.status(s()); R.count(false); assert.deepEqual(words(BAR, h), words(ROUTES, R), `${where}: the strip has words of its own`);
+    // a second later: the time has gone on, and what was typed and the focus are as the person left them
+    field.value = URL2; const was = drawn(); mock.timers.tick(1000);
+    assert.deepEqual([h.renderVals().nb.t, drawn()], [error ? '' : '4:31', was], `${where}: a second later`);
+    // "back" is there when there is something to go back to
+    const back = row.find((x) => x.className === 'mg-back'); assert.equal(!!back, more, `${where}: "back"`);
+    if (more) { back.onclick(); assert.deepEqual(stands(h), CARD, `${where}: "back" does not lead to the count`); add(); }
+    // "Close now", and the half of a double click that is no press
+    answer = { 'portal.close': status('reconnecting', { state: 'closed' }) }; calls = [];
+    await press(h, MAIN, 'shut', { detail: 2 }); assert.deepEqual(calls, [], `${where}: a double click on the strip`);
+    await press(h, MAIN, 'shut'); assert.deepEqual([calls, stands(h), drawn()], [['portal.close'], { ...FORM, strip: false }, was], `${where}: "Close now" over the form`);
+    h.apply(s()); assert.deepEqual([stands(h), drawn()], [FORM, was], `${where}: the network was opened while the form is there`);
+    answer = { 'portal.close': refuse('no_portal'), status: s(60) }; calls = [];
+    await press(h, MAIN, 'shut'); assert.deepEqual([calls, h.renderVals().nb.t, drawn()], [['portal.close', 'status'], error ? '' : '1:00', was], `${where}: "Close now", refused`);
+    // the field and the file, through the sheet, to the subscription: then it is the card again
+    for (const from of ['addSub', 'addFile']) {
+      h.setState({ liveSub: 'u1' }); h.applySubs(list); add(); h.apply(s());
+      answer = { 'subs.preview': two, 'subs.add': two, 'subs.list': { subs: [...list, two] }, 'servers.hosts': { hosts: {} } }; calls = [];
+      assert.ok(drawn()[0].includes(`onClick="{{${from}}}"`), `${where}: no button for ${from}`); h.renderVals()[from](); await settle();
+      if (from === 'addFile') { const input = made.findLast((x) => x.tag === 'input'); assert.equal(input.clicks, 1, `${where}: no file is asked for`); input.files = [{ size: 9, text: async () => URL2 }]; input.onchange(); await settle(); }
+      const { ad } = h.renderVals(); assert.deepEqual([calls, ad.open, ad.isConfirm, ad.name, stands(h)], [['subs.preview'], true, true, 'Two', FORM], `${where}, ${from}: the sheet over the form`);
+      ad.go(); await settle(); assert.deepEqual([calls.filter((c) => c !== 'servers.hosts'), h.sub().id, stands(h)], [['subs.preview', 'subs.add', 'subs.list'], 'u2', CARD], `${where}, ${from}: added, and the count is not back`);
+    }
+    // a mistgate:// link opens the form and goes into the field once: what is typed over it stays
+    h.applySubs(list); field.focused = 0; answer = { take_link: URL3, 'subs.link': { url: 'https://my.test/s/1' } }; h.takeLink(); await settle();
+    assert.deepEqual([stands(h), drawn().slice(1)], [FORM, [URL3, 1]], `${where}: the link from outside`);
+    field.value = URL2; mock.timers.tick(1000); assert.deepEqual(drawn().slice(1), [URL2, 1], `${where}: the count puts the link back over what was typed, or takes the focus`);
+    h.count(false);
+  }
+  document.querySelector = () => null; delete document.createElement;
+
   // … any other state of the sign-in leaves that screen as it was, with "Unblock internet" while the network is closed
   for (const [what, list] of Object.entries(LISTS)) for (const state of ['found', 'closed']) for (const [of, error] of [['blocked', 'no_server_answers'], ['blocked', 'auth_rejected'], ['reconnecting', 'no_server_answers']]) {
     const h = home(status(of, { state }, { error }), list), [, v] = see(h), shut = of === 'blocked';
-    assert.deepEqual([v.fl.on, v.cpDial.on, v.blk, v.isNone, v.blkKs, v.blkOk], [false, false, true, what === 'none', shut, !shut], `${lang}, ${what}, ${state} in ${of}: the subscription's screen`);
+    assert.deepEqual([v.fl.on, v.cpDial.on, v.nb.on, v.blk, v.isNone, v.blkKs, v.blkOk], [false, false, false, true, what === 'none', shut, !shut], `${lang}, ${what}, ${state} in ${of}: the subscription's screen`);
     assert.equal(has(h, 'unblock'), shut, `${lang}, ${what}, ${state} in ${of}: "Unblock internet"`);
     if (shut) { answer = {}; calls = []; await press(h, MAIN, 'unblock'); assert.ok(calls.includes('disconnect'), `${lang}, ${what}: "Unblock internet" does nothing`); }
   }
@@ -223,7 +281,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // the strip on the other screens: all of it is its name; the link's own name has no time, or a reader says it every second
   for (const [name, live] of Object.entries({ Routes: liveRoutes, Diag: liveDiag, Settings: liveSettings, Bypass: liveBypass, RoutesBypass: liveRoutesBypass })) {
     const r = new (live(await drawing(lang, name)))(), html = read(lang, name + '.html'), nb = () => r.renderVals().nb, where = `${lang}, the strip on ${name}`;
-    const strip = html.slice(html.indexOf('<sc-if value="{{nb.on}}"'), html.indexOf('</sc-if>', html.indexOf('class="nb"')) + 8);
+    const strip = cut(html);
     assert.equal(nb().on, false, `${where}: it is there with the network closed`); assert.equal(seen(strip, r.renderVals()).trim(), '', `${where}: drawn with the network closed`);
     r.status(OPEN()); const one = nb();
     assert.deepEqual([one.on, one.l, one.t, fill(seen(strip, r.renderVals()).replace(/<button[\s\S]*/, ''), r.renderVals())], [true, digits(one.a + '4:32' + one.z), '4:32', (one.a + '4:32' + one.z).trim()], where);
@@ -251,4 +309,4 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   tell('mg://service', { up: false }); assert.equal(on(), false, 'the service is gone, the strip counts on'); b.componentWillUnmount();
 }
 assert.deepEqual(lost, [], 'a failure nobody took');
-console.log('portal: every state has its card and every button its action in 5 languages, an open network is shown over everything, the browser opens after it and once more by itself');
+console.log('portal: every state has its card and every button its action in 5 languages, an open network is shown over everything and leaves the form for a subscription working, the browser opens after it and once more by itself');

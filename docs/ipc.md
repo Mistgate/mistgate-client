@@ -1031,7 +1031,7 @@ while it is open does not make the time longer. While it is open the service loo
 - when the network is another one (looked at every 2 seconds and whenever Windows tells of a change): `portal` goes, and the
   attempts go on there.
 
-`disconnect` ends it as it ends any session; with `always` only when the network is closed. With `kill_switch` set to `off`, or in the bypass, the count ends and the network stays open by that setting.
+`disconnect` ends it as it ends any session; with `always` only when the network is closed, and until then only `connect` changes that. With `kill_switch` set to `off`, or in the bypass, the count ends and the network stays open by that setting.
 When the firewall refuses to close, the status stays `sign_in` with `error: "cannot_close"` and the service tries every 2 seconds.
 The addresses of the servers learnt before the sign-in are forgotten: the network may have given its own for them.
 

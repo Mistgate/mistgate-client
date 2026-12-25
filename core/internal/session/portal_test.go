@@ -18,6 +18,14 @@ import (
 type loginEngine struct {
 	*doorFake
 	forgot atomic.Int64
+	good   atomic.Uint64 // so many times it can be closed, 0: always
+}
+
+func (e *loginEngine) Hold() bool {
+	if n := e.good.Load(); n != 0 && e.HoldCount() >= n {
+		return false
+	}
+	return e.doorFake.Hold()
 }
 
 func (e *loginEngine) ForgetNames() { e.forgot.Add(1) }
@@ -512,6 +520,31 @@ func TestAHeldNetworkIsClosedWithTheKillSwitchOffToo(t *testing.T) {
 	}
 }
 
+// The kill switch was off all the time, so the bypass does not change it; the count ends all the same, and nothing is closed.
+func TestTheBypassEndsTheCountWithTheKillSwitchOff(t *testing.T) {
+	r := newLoginRig(t, "off", still)
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.fake.SetFailing("p1", "p2")
+	set := func(name, value string) {
+		if _, err := r.settings.Set(map[string]json.RawMessage{name: json.RawMessage(value)}); err != nil {
+			t.Fatal(err)
+		}
+		r.SettingsChanged()
+	}
+	set("dns", `"9.9.9.9"`)
+	r.until("reconnecting", "found")
+	if _, err := r.OpenLogin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	holds := r.fake.HoldCount()
+	set("mode", `"bypass"`)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" })
+	if r.fake.HoldCount() != holds || r.fake.closed.Load() {
+		t.Error("the bypass closed the network")
+	}
+}
+
 // The finding was for one network: in another one the card goes, and a press on it opens nothing.
 func TestAFindingIsForItsNetwork(t *testing.T) {
 	for _, key := range []string{"beef", ""} {
@@ -521,6 +554,9 @@ func TestAFindingIsForItsNetwork(t *testing.T) {
 		r.set(diag.LoginUnknown, key)
 		if status, err := r.OpenLogin(context.Background()); !noPortal(err) || status.Portal != nil || !r.fake.closed.Load() {
 			t.Errorf("%q: opened: %+v, %v", key, status, err)
+		}
+		if status, err := r.OpenLogin(context.Background()); !noPortal(err) || !r.fake.closed.Load() { // nothing is found now
+			t.Errorf("%q: opened by a second press: %+v, %v", key, status, err)
 		}
 
 		r = newLoginRig(t, "always", still)
@@ -566,6 +602,7 @@ func TestDisconnectGoesOnClosing(t *testing.T) {
 	for name, meanwhile := range map[string]func(r *loginRig){
 		"":                func(*loginRig) {},
 		"the window went": func(r *loginRig) { _, _ = r.CloseLogin(context.Background(), false) },
+		"signed in":       func(r *loginRig) { _, _ = r.CloseLogin(context.Background(), true) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newLoginRig(t, "always", times)
@@ -586,6 +623,66 @@ func TestDisconnectGoesOnClosing(t *testing.T) {
 				t.Errorf("%d attempts", n)
 			}
 		})
+	}
+}
+
+// Closed for the disconnect or the connect once: a firewall that would refuse a second time must not open it again.
+func TestItIsClosedOnce(t *testing.T) {
+	r := newLoginRig(t, "always", still)
+	r.open()
+	holds := r.fake.HoldCount()
+	r.fake.good.Store(holds + 1)
+	status, err := r.Disconnect(context.Background())
+	if err != nil || status.State != "blocked" || status.Error != "kill_switch" || !r.fake.closed.Load() {
+		t.Errorf("%+v, closed %v, %v", status, r.fake.closed.Load(), err)
+	}
+
+	r = newLoginRig(t, "always", still)
+	r.open()
+	r.fake.SetFailing()
+	holds = r.fake.HoldCount()
+	connectTo(t, r.Manager, "p1")
+	if n := r.fake.HoldCount() - holds; n != 1 {
+		t.Errorf("closed %d times for a connect", n)
+	}
+}
+
+// Another network came while the firewall refused to close: closed at last, the card of the first one goes too. Here no
+// attempt follows that would look again.
+func TestAnotherNetworkWhileItCannotBeClosed(t *testing.T) {
+	times := still
+	times.tick = 5 * time.Millisecond
+	r := newLoginRig(t, "while", times)
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.fake.SetFailing("p1", "p2")
+	connectTo(t, r.Manager, "p2") // another server picked while connected: when it fails, the session has ended, held
+	r.until("blocked", "found")
+	if _, err := r.OpenLogin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.fake.SetHoldResult(false)
+	r.set(diag.LoginUnknown, "beef")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Error == "cannot_close" })
+	r.fake.SetHoldResult(true)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "blocked" && s.Portal == nil })
+}
+
+// A look that began before an attempt was refused its key has its answer after it.
+func TestALateLookDoesNotHideAnotherFailure(t *testing.T) {
+	r := newLoginRig(t, "always", still)
+	wait := make(chan struct{})
+	r.wait.Store(&wait)
+	r.lose()
+	waitUntilTrue(t, func() bool { return r.asked.Load() == 1 })
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Step == "" })
+	r.fake.SetFailStartCode("auth_rejected")
+	r.NetworkChanged("network", 0)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Error == "auth_rejected" })
+	close(wait)
+	time.Sleep(20 * time.Millisecond)
+	if status, _ := r.Status(context.Background()); status.Portal != nil || status.Error != "auth_rejected" {
+		t.Errorf("%+v, %+v", status, status.Portal)
 	}
 }
 

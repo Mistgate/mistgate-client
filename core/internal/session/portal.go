@@ -139,6 +139,8 @@ func (m *Manager) lookForLogin(state *actorState, code string) {
 		return
 	}
 	if !loginCode(code) { // no network, a refused key, no subscription: that is what there is to say now
+		l.seq++ // a look still under way must not bring the card back over it
+		l.asked, l.keyed = false, false
 		m.forgetLogin(state)
 		return
 	}
@@ -323,11 +325,14 @@ func (m *Manager) loginTicked(state *actorState) {
 // stopLogin is a disconnect while the network is open: with "always" it ends closed, so not before it is. The
 // session does not come back meanwhile. false: not yet.
 func (m *Manager) stopLogin(state *actorState) bool {
-	if l := &state.login; l.phase == loginOpen && m.currentSettings().KillSwitchNow() == "always" && !m.shutLogin(state, false) {
-		l.closingStop = true
-		return false
+	shut := false
+	if l := &state.login; l.phase == loginOpen && m.currentSettings().KillSwitchNow() == "always" {
+		if shut = m.shutLogin(state, false); !shut {
+			l.closingStop = true
+			return false
+		}
 	}
-	m.stop(state)
+	m.stop(state, shut)
 	return true
 }
 
@@ -335,8 +340,7 @@ func (m *Manager) stopLogin(state *actorState) bool {
 // "sign_in" and the tick tries again: nothing may say "closed" before.
 func (m *Manager) shutLogin(state *actorState, connect bool) bool {
 	l := &state.login
-	// the kill switch may have been "off" all the time, with the network held for a change of the DNS or the MTU
-	if (l.kill == "off" || m.currentSettings().KillSwitchNow() != "off") && !m.engine.Hold() {
+	if m.loginToShut(state) && !m.engine.Hold() {
 		l.closing, l.closingConnect, l.closingStop = true, connect, false
 		if state.status.Error != "cannot_close" {
 			state.status.Error = "cannot_close"
@@ -347,7 +351,15 @@ func (m *Manager) shutLogin(state *actorState, connect bool) bool {
 	}
 	l.end()
 	m.forgetNames()
+	m.checkNetwork(state) // it may have become another one while the firewall refused
 	return true
+}
+
+// loginToShut: the network that is open for a sign-in is to be closed at the end. The kill switch may have been "off" all
+// the time, with the network held for a change of the DNS or the MTU.
+func (m *Manager) loginToShut(state *actorState) bool {
+	configured := m.currentSettings()
+	return configured.KillSwitchNow() != "off" || state.login.kill == "off" && configured.Mode != "bypass"
 }
 
 func (l *login) end() {
@@ -418,7 +430,7 @@ func (m *Manager) loginSettings(state *actorState) {
 	if l := state.login; l.closingStop {
 		return // the tick goes on with it, by the setting as it is then
 	}
-	if configured.KillSwitchNow() == "off" && state.login.kill == "off" {
+	if configured.KillSwitchNow() == "off" && state.login.kill == "off" && configured.Mode != "bypass" {
 		return
 	}
 	if configured.KillSwitchNow() == "off" {

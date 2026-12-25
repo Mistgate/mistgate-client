@@ -698,6 +698,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.up = mbps(this.traffic.tx_bps);
         v.msTxt.cur = v.cur.ms = this.traffic.rtt_ms ? String(this.traffic.rtt_ms) : '—'; // 0: not measured yet
       } else if (on) v.down = v.up = '0.0';
+      v.nb.close = once(() => this.take(closeNet())); // over the form; on the card it is one of csB
       v.csUnblock = () => void unblock(s).catch(() => this.ask('status')); // refused: show what is true
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {

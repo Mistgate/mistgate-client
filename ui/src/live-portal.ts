@@ -48,7 +48,8 @@ export function putAway(s?: Status | null) {
   window.dispatchEvent(new Event('mg-portal')); // the tray's hint says the same
 }
 
-// The strip in the title bar of every screen but Home: there while the network is open, and the time goes on in it.
+// The strip in the title bar of every screen but Home (which has the card, and its own strip over the subscription form):
+// there while the network is open, and the time goes on in it.
 export function withStrip(Base: any) {
   return class WithStrip extends Base {
     gone = false; // another screen is open: a late answer must not start the count again

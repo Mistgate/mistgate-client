@@ -698,7 +698,7 @@ func (m *Manager) run() {
 				m.syncLogin(&state)
 				request.reply <- connectReply{status: state.status, err: err}
 			case loginCloseRequest:
-				if state.login.closingStop && !request.signedIn { // the window went away after "Disconnect"
+				if state.login.closingStop { // after "Disconnect" only a connect brings the VPN back
 					m.stopLogin(&state)
 				} else {
 					m.closeLogin(&state, request.signedIn)
@@ -1000,7 +1000,7 @@ func (m *Manager) run() {
 				workerDone := state.workerDone
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
-				m.stop(&state)
+				m.stop(&state, false)
 				request.reply <- workerDone
 				return
 			}
@@ -1048,7 +1048,9 @@ func (m *Manager) run() {
 func (m *Manager) connect(state *actorState, target engine.Target, atStart bool) (Status, error) {
 	// the person who connects from there has just seen the list: Auto is their choice
 	fromLogin := state.login.phase == loginOpen
-	if !m.leaveLogin(state) { // the network that was open for a sign-in could not be closed yet: this connect follows when it is
+	shut := fromLogin && m.loginToShut(state) // by leaveLogin, just now: not once more, that may fail and open it
+	if !m.leaveLogin(state) {
+		// the network that was open for a sign-in could not be closed yet: this connect follows when it is
 		if target.Server != "" {
 			state.target, state.userServer = target, target.Server
 		}
@@ -1105,7 +1107,9 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		if state.runCancel != nil {
 			state.runCancel() // first: an attempt that is just beginning would open the network again
 		}
-		m.engine.Hold()
+		if !shut {
+			m.engine.Hold()
+		}
 	}
 	if reconnecting {
 		state.status.OtherVPN = otherVPN
@@ -1581,7 +1585,8 @@ func probeIsDead(now, streakStart time.Time, receivedAtStart, receivedNow uint64
 	return now.Sub(streakStart) >= failureWindow
 }
 
-func (m *Manager) stop(state *actorState) {
+// stop ends the session. shut: the network has just been closed for it, and is not to be closed once more: that may fail.
+func (m *Manager) stop(state *actorState, shut bool) {
 	if state.runCancel != nil {
 		state.runCancel()
 		state.runCancel = nil
@@ -1591,7 +1596,7 @@ func (m *Manager) stop(state *actorState) {
 		state.probeCancel = nil
 	}
 	state.login.dropLogin()
-	held := m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold()
+	held := shut || m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.engine.Hold()
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
 	state.left = leftPath{}

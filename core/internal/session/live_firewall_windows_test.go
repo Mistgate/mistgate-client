@@ -641,10 +641,35 @@ func TestLiveProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer log.Close()
+	// The disk is not touched between the rounds: twice in nine runs the rounds stood still for seconds while the flow above,
+	// which has nothing to do with the disk, went on.
+	lines, written, ended := make(chan string, 1<<16), make(chan struct{}), atomic.Bool{}
+	go func() {
+		defer close(written)
+		defer log.Close()
+		slow := time.Duration(0)
+		timed := func(what func()) {
+			began := time.Now()
+			what()
+			slow = max(slow, time.Since(began))
+		}
+		for line := range lines {
+			timed(func() {
+				if _, err := log.WriteString(line); err != nil {
+					t.Error(err)
+				}
+			})
+			timed(func() {
+				if _, err := os.Stat(filepath.Join(*liveDir, "stop")); err == nil {
+					ended.Store(true)
+				}
+			})
+		}
+		t.Logf("the disk took %v at most", slow)
+	}()
 	rounds := 0
 	for deadline := time.Now().Add(25 * time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(*liveDir, "stop")); err == nil {
+		if ended.Load() {
 			break
 		}
 		rounds++
@@ -663,9 +688,7 @@ func TestLiveProbe(t *testing.T) {
 				failed++
 			}
 		}
-		if _, err := fmt.Fprintln(log, at, forbidden, failed); err != nil {
-			t.Fatal(err)
-		}
+		lines <- fmt.Sprintln(at, forbidden, failed)
 		go func() {
 			dialer := net.Dialer{Timeout: 400 * time.Millisecond}
 			if conn, err := dialer.Dial("tcp4", liveV4+":443"); err == nil {
@@ -673,6 +696,8 @@ func TestLiveProbe(t *testing.T) {
 			}
 		}()
 	}
+	close(lines)
+	<-written
 	t.Logf("%d rounds", rounds)
 }
 
