@@ -295,6 +295,11 @@ func TestAfterTheSignInItConnects(t *testing.T) {
 			if r.fake.forgot.Load() == forgot {
 				t.Error("the names were kept")
 			}
+			r.fake.SetFailing("p1", "p2") // lost again later: that sign-in is over
+			r.NetworkChanged("resume", time.Hour)
+			if status = waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "reconnecting" }); status.Portal != nil {
+				t.Errorf("lost again: %+v", *status.Portal)
+			}
 		})
 	}
 }
@@ -336,12 +341,18 @@ func TestAnotherNetworkEndsTheOpening(t *testing.T) {
 }
 
 func TestDisconnectEndsTheOpening(t *testing.T) {
+	short := still
+	short.open, short.tick = 300*time.Millisecond, 5*time.Millisecond
 	for kill, want := range map[string]string{"while": "off", "always": "blocked"} {
-		r := newLoginRig(t, kill, still)
+		r := newLoginRig(t, kill, short)
 		r.open()
 		status, err := r.Disconnect(context.Background())
 		if err != nil || status.State != want || status.Portal != nil || r.fake.closed.Load() != (want == "blocked") {
 			t.Errorf("%s: %+v, closed %v, %v", kill, status, r.fake.closed.Load(), err)
+		}
+		time.Sleep(short.open + 50*time.Millisecond) // the time of the opening is over: nothing connects by itself
+		if status, _ = r.Status(context.Background()); status.State != want {
+			t.Errorf("%s: later %+v", kill, status)
 		}
 	}
 }
