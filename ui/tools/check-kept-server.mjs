@@ -51,12 +51,13 @@ assert.equal(after(both, [mine('u1', ['s1'])]), 'auto', 'the server left the lis
 assert.equal(after(both, []), 'auto', 'the subscription was deleted: not Auto');
 assert.equal(after(both, [mine('u2', [])]), 'auto', 'another subscription without servers took the choice over');
 
+const twice = [mine('u1', ['s1', 's2']), mine('u2', ['s3'])];
 // opened by a link while the service does not answer yet: the form is shown, and the choice is there when the list comes
 async function byLink(url, stored) {
   link = url;
-  service = (method) => { if (method === 'subs.link' && stored) return { url: stored }; throw { code: 'timeout' }; };
+  service = (method, params) => { if (method === 'subs.link' && stored) return { url: stored[params.id] }; throw { code: 'timeout' }; };
   const home = opened();
-  if (stored) home.subsList = both;
+  if (stored) home.subsList = twice;
   home.takeLink();
   await new Promise((done) => setTimeout(done));
   return home;
@@ -67,7 +68,10 @@ assert.deepEqual([kept.server, kept.sub], ['s2', 'u1'], 'a link before the first
 cold.addMode(false);
 cold.applySubs(both);
 assert.equal(cold.state.sel, 's2', 'the list came after the link: another server is chosen');
-assert.equal((await byLink('https://my.test/sub#Phone', 'https://my.test/sub#PC')).adding, false, 'the same link with another name is offered as a new one');
+const have = { u1: 'https://my.test/sub#PC', u2: 'https://my.test/sub#Phone' };
+const known = await byLink('https://my.test/sub#TV', have);
+assert.deepEqual([known.adding, known.state.liveSub], [false, 'u1'], 'the same link with another name is offered as a new one');
+assert.equal((await byLink('https://my.test/sub#Phone', have)).state.liveSub, 'u2', 'of two with one link, not the one with this name is chosen');
 
 // what a press on "connect" sends, from any screen and the tray
 async function sent(list) {
