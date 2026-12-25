@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/engine"
 )
 
 // The firewall refuses to close an open network: that is said, and tried until it closes or nothing wants it closed any more.
@@ -42,5 +44,44 @@ func TestANetworkThatCannotBeClosed(t *testing.T) {
 				t.Errorf("%+v, closed %v", got, r.fake.closed.Load())
 			}
 		})
+	}
+}
+
+// Where the network could not be closed, the card of its sign-in page does not say that it is; an attempt that closes it
+// ends the word at once, not when it is through.
+func TestAnOpenNetworkIsNotCalledHeld(t *testing.T) {
+	r := newLoginRig(t, "off", still)
+	r.fake.Hold()
+	r.fake.Stop()
+	r.fake.good.Store(1) // no more than that one
+	r.lose()
+	r.until("reconnecting", "found")
+	if _, err := r.settings.Set(map[string]json.RawMessage{"kill_switch": json.RawMessage(`"always"`)}); err != nil {
+		t.Fatal(err)
+	}
+	r.SettingsChanged()
+	if s := waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.CannotClose && portalOf(s) == "found" }); s.Portal.Held {
+		t.Errorf("held: %+v", s)
+	}
+	r.fake.slow = r.fake.StartCount() + 1
+	defer close(r.fake.let)
+	r.NetworkChanged("resume", time.Hour)
+	// the attempt stays at its first step until the end of the test
+	waitForManagerStatus(t, r.Manager, func(s Status) bool {
+		return s.State == "reconnecting" && s.Step == string(engine.StepResolve) && !s.CannotClose
+	})
+	if !r.fake.closed.Load() {
+		t.Error("still open")
+	}
+}
+
+// A console run has no firewall: nothing was promised, so nothing is said and nothing tried.
+func TestWithoutAFirewallNothingIsSaid(t *testing.T) {
+	r := newLoginRig(t, "always", still)
+	r.fake.SetHoldResult(false)
+	r.SettingsChanged()
+	time.Sleep(50 * time.Millisecond)
+	if s, err := r.Status(t.Context()); err != nil || s.CannotClose {
+		t.Errorf("%+v, %v", s, err)
 	}
 }
