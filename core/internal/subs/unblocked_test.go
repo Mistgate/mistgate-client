@@ -92,6 +92,21 @@ func TestAnUnblockedDeviceThatIsRemovedAgainStops(t *testing.T) {
 	if _, enrols, _ := panel.counts(); enrols != 2 || store.List()[0].Error != "device_removed" {
 		t.Errorf("%d enrols, want the first and one more; %+v", enrols, store.List()[0])
 	}
+	refreshReturns(t, panel, store, sub.ID)
+}
+
+// refreshReturns is a person's refresh after the new key was removed as well: one is enough. The key is another one, since
+// the panel answers a removed one with device_exists.
+func refreshReturns(t *testing.T, panel *fakePanel, store *Store, id string) {
+	t.Helper()
+	panel.set(func() { panel.syncStatus, panel.errBody = 0, "" })
+	got, err := store.Refresh(context.Background(), id)
+	panel.mu.Lock()
+	keys := panel.enrolKeys
+	panel.mu.Unlock()
+	if err != nil || !got.Managed || got.Error != "" || keys[len(keys)-1] == keys[len(keys)-2] {
+		t.Errorf("one refresh does not bring the device back with a new key: %+v, %v", got, err)
+	}
 }
 
 func TestAnUnblockedDeviceOverTheLimitStops(t *testing.T) {
@@ -193,6 +208,59 @@ func TestADeviceBlockedBeforeItEnrolledAsksOnceADay(t *testing.T) {
 	panel.set(func() { panel.discover, panel.plain = true, plain })
 	if !asks(store, &now, 2) || !store.List()[0].Managed || store.List()[0].Error != "" {
 		t.Errorf("after the unblock: %+v", store.List()[0])
+	}
+}
+
+// Unblocked before it had a key: the connect has no time for the enrolment, and the background finishes it at once, not a
+// day later.
+func TestAConnectWithoutTimeToEnrolIsFinishedAfterIt(t *testing.T) {
+	panel := newPanel(t, true)
+	store := panel.openStore(t)
+	now := time.Now()
+	store.SetClock(func() time.Time { return now })
+	panel.set(func() { panel.enrolCode = "device_blocked" })
+	sub, err := store.Add(context.Background(), panel.link("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	panel.set(func() { panel.enrolCode, panel.enrolFail = "", 1 })
+	store.RefreshBeforeConnect(context.Background(), sub.ID)
+	if got := store.List()[0]; got.Error != "device_blocked" {
+		t.Fatalf("after the connect: %+v", got)
+	}
+	if !asks(store, &now, 0) || !store.List()[0].Managed || store.List()[0].Error != "" {
+		t.Errorf("nobody finishes the return: %+v", store.List()[0])
+	}
+}
+
+// The new key is removed before its first sync: that is for a person, whatever the link gives.
+func TestADeviceUnblockedWithoutAKeyThatIsRemovedStops(t *testing.T) {
+	for _, link := range []string{"servers", "a placeholder"} {
+		panel := newPanel(t, true)
+		store := panel.openStore(t)
+		now := time.Now()
+		store.SetClock(func() time.Time { return now })
+		panel.set(func() { panel.enrolCode = "device_blocked" })
+		sub, err := store.Add(context.Background(), panel.link("tok"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, before, _ := panel.counts()
+		panel.set(func() {
+			panel.enrolCode, panel.syncStatus, panel.errBody = "", 401, `{"error":"device_removed"}`
+			if link == "a placeholder" {
+				panel.plain = ""
+			}
+		})
+		for range 3 {
+			asks(store, &now, 30)
+			store.RefreshBeforeConnect(context.Background(), sub.ID)
+		}
+		if _, enrols, _ := panel.counts(); enrols != before+1 || store.List()[0].Error != "device_removed" {
+			t.Errorf("%s: %d enrols after the unblock, want one; %+v", link, enrols-before, store.List()[0])
+		}
+		refreshReturns(t, panel, store, sub.ID)
 	}
 }
 

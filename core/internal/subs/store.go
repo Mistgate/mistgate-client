@@ -527,6 +527,8 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			code, next.Halt, next.RetryUnix = current.Error, true, current.RetryUnix
 			if s.askedInEarnest(ctx) {
 				next.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
+			} else if unanswered(next.Error) { // a connect that had no time for the enrolment: the background has it
+				next.RetryUnix = s.now().Unix()
 			}
 		}
 		changed := false
@@ -774,7 +776,7 @@ func (s *Store) due(now int64) []string {
 			hours = defaultIntervalHours
 		}
 		if sub.Key != "" && now >= sub.NextUnix ||
-			sub.Key == "" && (sub.UpdatedUnix == 0 || now >= sub.UpdatedUnix && (now-sub.UpdatedUnix)/int64(time.Hour/time.Second) >= hours) {
+			sub.Key == "" && (sub.Error == "device_blocked" || sub.UpdatedUnix == 0 || now >= sub.UpdatedUnix && (now-sub.UpdatedUnix)/int64(time.Hour/time.Second) >= hours) {
 			ids = append(ids, sub.ID)
 		}
 	}
