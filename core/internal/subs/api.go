@@ -608,7 +608,7 @@ func applyDeviceCode(st *storedSubscription, code string) {
 func (s *Store) afterBlock(ctx context.Context, blocked, next storedSubscription, err error) (storedSubscription, error) {
 	if next.Error == "device_removed" {
 		joined, joinErr := s.loadURL(ctx, blocked.URL, blocked.ID)
-		if joinErr == context.Canceled {
+		if joinErr == context.Canceled && ctx.Value(askerKey{}) != beforeConnect { // a connect cut short is one without the time, below
 			return blocked, joinErr
 		}
 		code := joined.Error
