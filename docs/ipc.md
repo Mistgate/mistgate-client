@@ -618,8 +618,11 @@ new connections at once; connections already open keep their path.
 A rule outlives an update that moves the program to a new folder: the version is left out of the comparison in the folder
 `app-<version>` that holds the exe (`...\discord\app-1.0.9200\discord.exe`) and in the package folder of a Store app
 (`c:\program files\windowsapps\<name>_<version>_<architecture>_<resource>_<publisher>`). All the rest of the path must be the same.
+So a rule for `c:\tools\app-1.0\client.exe` holds for `c:\tools\app-2.0\client.exe` too, even if these are two programs: by
+the path they cannot be told from an update, and asking for the updater's files next to them would break the rule during one.
 The stored path stays as it was given; of two versions of one program in a selection the first is kept,
-and `vpn` takes the path that `direct` has.
+and `vpn` takes the path that `direct` has. In a `routes.json` from an older version the two lists may name different versions;
+the program is then dropped from `direct`, whose path may be the stale one, so that it does not leave the VPN by itself.
 
 A path is checked when it comes in (`routes.set`, and `routes.json` on load): an absolute Windows path on a drive letter
 (`C:\dir\app.exe`, `/` is taken for `\`), ending in `.exe`, at most 512 bytes, no control characters, none of

@@ -80,7 +80,7 @@ func (s *Store) loadRules() {
 	for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
 		selection.Sites = slices.DeleteFunc(selection.Sites, func(site string) bool { _, ok := normalizeUserSite(site); return !ok })
 	}
-	if rules, err = normalizeRules(rules); err == nil {
+	if rules, err = normalizeRules(settleVersions(rules)); err == nil {
 		s.rules = rules
 	}
 }
@@ -288,6 +288,28 @@ func (s *Store) signalChange() {
 	case s.changes <- struct{}{}:
 	default:
 	}
+}
+
+// settleVersions is for a routes.json from before one rule spoke for every version of a program. Where its lists name
+// different versions, the direct rule may be the stale one that did nothing any more: it is dropped, so that the program
+// does not leave the VPN by itself. The same path in both lists is a choice for each mode and stays.
+func settleVersions(rules Rules) Rules {
+	direct := make(map[string]bool)
+	for _, app := range rules.Direct.Apps {
+		path, _ := normalizeAppPath(app)
+		direct[path] = true
+	}
+	stale := make(map[string]bool)
+	for _, app := range rules.VPN.Apps {
+		if path, ok := normalizeAppPath(app); ok && !direct[path] {
+			stale[AppKey(path)] = true
+		}
+	}
+	rules.Direct.Apps = slices.DeleteFunc(slices.Clone(rules.Direct.Apps), func(app string) bool {
+		path, ok := normalizeAppPath(app)
+		return ok && stale[AppKey(path)]
+	})
+	return rules
 }
 
 func normalizeRules(rules Rules) (Rules, error) {

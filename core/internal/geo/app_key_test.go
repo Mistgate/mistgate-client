@@ -1,6 +1,10 @@
 package geo
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestAppKey(t *testing.T) {
 	old := `c:\users\me\discord\app-1.0.9200\discord.exe`
@@ -11,6 +15,8 @@ func TestAppKey(t *testing.T) {
 	}{
 		{`c:\users\me\discord\app-1.0.9300\discord.exe`, true},
 		{`c:\users\other\discord\app-1.0.9300\discord.exe`, false},
+		{`d:\users\me\discord\app-1.0.9300\discord.exe`, false},
+		{`c:\users\me\discord\discord.exe`, false},
 		{`c:\users\me\discord\app-1.0.9300\other.exe`, false},
 		{`c:\users\me\discord\app-evil\discord.exe`, false},
 		{`c:\users\me\discord\app-\discord.exe`, false},
@@ -70,5 +76,36 @@ func TestRulesAreComparedWithoutTheVersion(t *testing.T) {
 	_, direct := active.DirectApps[updated]
 	if _, vpn := active.VPNApps[updated]; !direct || !vpn {
 		t.Fatalf("the rule did not outlive the update: %v %v", active.DirectApps, active.VPNApps)
+	}
+}
+
+// A file from before the versions were left out: its lists may name two versions of one program.
+func TestOldRulesDoNotTakeAProgramOutOfTheVPN(t *testing.T) {
+	v1, v2 := `C:/Discord/app-1.0/Discord.exe`, `c:\\discord\\app-2.0\\discord.exe`
+	for _, tc := range []struct {
+		name, direct, vpn string
+		stays             bool
+	}{
+		{"two versions", `"` + v1 + `"`, `"` + v2 + `"`, false},
+		{"two versions, one of them in both", `"` + v1 + `"`, `"` + v1 + `","` + v2 + `"`, false},
+		{"one version in both", `"` + v2 + `"`, `"` + v2 + `"`, true},
+		{"only direct", `"` + v1 + `","` + v2 + `"`, ``, true},
+	} {
+		dir := t.TempDir()
+		file := `{"direct":{"apps":["c:\\other\\other.exe",` + tc.direct + `]},"vpn":{"apps":[` + tc.vpn + `]},"block":{}}`
+		if err := os.WriteFile(filepath.Join(dir, "routes.json"), []byte(file), 0600); err != nil {
+			t.Fatal(err)
+		}
+		store, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, active := AppKey(`c:\discord\app-2.0\discord.exe`), store.ActiveSiteRules()
+		_, direct := active.DirectApps[key]
+		_, vpn := active.VPNApps[key]
+		_, other := active.DirectApps[`c:\other\other.exe`]
+		if direct != tc.stays || vpn != (tc.vpn != "") || !other {
+			t.Errorf("%s: direct %v, vpn %v", tc.name, active.DirectApps, active.VPNApps)
+		}
 	}
 }
