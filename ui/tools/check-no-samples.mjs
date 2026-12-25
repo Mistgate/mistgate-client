@@ -68,6 +68,13 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   const was = show(Main), samples = [was.sub.name, was.sub.tV, was.sub.dV, was.updT, ...was.rows.map((r) => r.country)];
   const clean = (value, where) => { const text = JSON.stringify(value); for (const x of samples) assert.ok(!text.includes(x), `${lang}, ${where}: the drawing's "${x}" is shown`); };
 
+  // the form for a mistgate:// link that came before the service has answered: its button is the app's, not the drawing's
+  let sent = 0;
+  const form = Object.assign(new Home(), { state: { si: 5 }, adding: true, addFromField: () => { sent++; } }).renderVals();
+  form.addSub();
+  assert.equal(sent, 1, `${lang}: the form's button adds the drawing's sample`);
+  clean({ ...form, ad: 0, wl: 0, cur: 0 }, 'the form, no answer yet'); // cur: of the bar, which is not there with the form
+
   // Home and the tray before the service has answered, and without it. (The add sheet is closed, the channel for allowlists is not there.)
   for (const state of [undefined, { cs: 'svc' }]) {
     const v = show(Home, { state });

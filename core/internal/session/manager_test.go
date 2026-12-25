@@ -1430,11 +1430,17 @@ func testWhitelistByRuleKeepsMarkOnError(t *testing.T) {
 	}
 }
 
-// "always" chosen while a person's connect still refreshes the subscription closes the network and begins the attempt again;
-// the refresh goes on to its end, and the attempt waits for it.
-func TestAlwaysKeepsTheRefreshOfAConnect(t *testing.T) {
+// "always" chosen while a person's connect still refreshes the subscription closes the network and begins the attempt again,
+// and so does "off", which opens it; the refresh goes on to its end, and the attempt waits for it.
+func TestAKillSwitchKeepsTheRefreshOfAConnect(t *testing.T) {
+	for _, c := range []struct{ from, to string }{{"while", "always"}, {"always", "off"}} {
+		t.Run(c.to, func(t *testing.T) { killSwitchDuringRefresh(t, c.from, c.to) })
+	}
+}
+
+func killSwitchDuringRefresh(t *testing.T, from, to string) {
 	fake := newDoorFake(0, false)
-	store := testSettings(t, "while")
+	store := testSettings(t, from)
 	manager := NewManager(fake, store.Get)
 	defer manager.Close()
 	begun, let := make(chan struct{}), make(chan struct{})
@@ -1454,8 +1460,10 @@ func TestAlwaysKeepsTheRefreshOfAConnect(t *testing.T) {
 	defer subscription.Close()
 	connectTo(t, manager, "p1")
 	<-begun
-	turnKillSwitch(t, manager, store, "always")
-	waitFor(t, "the network to close", fake.closed.Load)
+	turnKillSwitch(t, manager, store, to)
+	if to == "always" {
+		waitFor(t, "the network to close", fake.closed.Load)
+	}
 	staysPut(t, manager, fake.Fake, "connecting", 0)
 	close(let)
 	waitForStatus(t, subscription.C, connected)
@@ -1465,8 +1473,14 @@ func TestAlwaysKeepsTheRefreshOfAConnect(t *testing.T) {
 }
 
 func TestADisconnectEndsTheRefreshOfAnAttemptBegunAgain(t *testing.T) {
+	for _, c := range []struct{ from, to string }{{"while", "always"}, {"always", "off"}} {
+		t.Run(c.to, func(t *testing.T) { disconnectDuringRefresh(t, c.from, c.to) })
+	}
+}
+
+func disconnectDuringRefresh(t *testing.T, from, to string) {
 	fake := newDoorFake(0, false)
-	store := testSettings(t, "while")
+	store := testSettings(t, from)
 	manager := NewManager(fake, store.Get)
 	defer manager.Close()
 	begun, ended, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -1481,8 +1495,11 @@ func TestADisconnectEndsTheRefreshOfAnAttemptBegunAgain(t *testing.T) {
 	}
 	connectTo(t, manager, "p1")
 	<-begun
-	turnKillSwitch(t, manager, store, "always")
-	waitFor(t, "the network to close", fake.closed.Load)
+	turnKillSwitch(t, manager, store, to)
+	if to == "always" {
+		waitFor(t, "the network to close", fake.closed.Load)
+	}
+	staysPut(t, manager, fake.Fake, "connecting", 0)
 	select {
 	case <-ended:
 		t.Fatal("the refresh was dropped")
