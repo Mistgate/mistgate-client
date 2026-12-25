@@ -251,6 +251,8 @@ class Component extends DCLogic {
     // сеть открыта: вместо пути отсчёт. На доске он стоит, в приложении идёт
     const cpL = this.st().cpLeft === undefined ? 272 : this.st().cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
     const cpDial = { on: isNet, t: cpT, p: (cpL / 3).toFixed(2), a: '网络将在 ' + cpT + ' 后关闭' };
+    // тихая кнопка под главными: страница ещё раз, если браузер не открылся или вкладку закрыли
+    const cpPage = { on: isNet && this.props.cppage !== 'no', t: ACT.signin[0], go: () => {} };
     const ph = blk ? 'off' : (cs === 'rec' || cs === 'cpc' || rfIng ? 'ing' : (cs ? 'off' : phase)),
       pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
@@ -330,7 +332,7 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial,
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial, cpPage: cpPage,
       csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !blk && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
       csUnblock: open,

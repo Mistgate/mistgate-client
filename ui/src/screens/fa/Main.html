@@ -67,7 +67,9 @@
             <sc-if value="{{csB.diag2}}" hint-placeholder-val="{{false}}"><a class="cta ghost" href="Diag.dc.html">{{csB.t2}}</a></sc-if>
             <sc-if value="{{csB.btn2}}" hint-placeholder-val="{{false}}"><button class="cta ghost" onClick="{{csB.go2}}">{{csB.t2}}</button></sc-if>
           </div>
-          <p class="fw-note">{{fl.note}}</p>
+          <p class="fw-note">{{fl.note}}
+            <sc-if value="{{cpPage.on}}" hint-placeholder-val="{{false}}"><button class="lnk3" onClick="{{cpPage.go}}">{{cpPage.t}}</button></sc-if>
+          </p>
         </div>
         <sc-if value="{{fl.bar}}" hint-placeholder-val="{{true}}">
           <div class="fw-bar"><div class="cwrap">

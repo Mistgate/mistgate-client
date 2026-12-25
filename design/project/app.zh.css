@@ -3520,6 +3520,8 @@ a.det{text-decoration:none}
 .cp-dial .pr{stroke:var(--warning);transition:stroke-dasharray 1s linear}
 .cp-dial span{font-size:12.5px;color:var(--muted)}
 .cp-dial b{min-width:4ch;text-align:center;font-size:48px;line-height:1;font-weight:600;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--warning-text)}
+/* тихая кнопка на месте примечания: с ней и без неё карточка той же высоты */
+.fw-note .lnk3{height:28px;margin:-6px 0;padding:0 12px;vertical-align:top}
 .ts-off.cp-b{--st:var(--warning)}
 .ts-off.cp-b .fy-st .k{color:var(--warning-text)}
 .ts-off.cp-b .fy-st .k i{background:var(--warning);box-shadow:0 0 0 3px color-mix(in oklab,var(--warning) 22%,transparent)}

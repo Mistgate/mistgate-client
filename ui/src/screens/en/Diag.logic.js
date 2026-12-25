@@ -14,8 +14,10 @@ class Component extends DCLogic {
   st() { return this.state || {}; }
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
   netBar() {
-    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'Couldn’t close the network. Trying again', t: '', z: '' } : { a: 'You’re online without the VPN. Closes in ', t: t, z: '' });
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad', w = no ? 'Couldn’t close the network. Trying again' : 'You’re online without the VPN', a = no ? w : w + '. Closes in ', z = no ? '' : '';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ net: 'closed' }) };
   }
   start() {
     clearTimeout(this.tk);

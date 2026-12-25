@@ -737,6 +737,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         skip: once(() => { putAway(this.live); if (this.live) this.apply(this.live); }),
       };
       v.csB = { ...v.csB, go: go[v.csB.a] ?? v.csB.go, go2: go[v.csB.a2] ?? v.csB.go2 };
+      v.cpPage = { ...v.cpPage, go: once(openPage) }; // the browser only: the network is open already
       const s: Status | null = this.live, servers = this.sub()?.servers ?? [];
       const id = s && s.server !== 'auto' ? s.server : '';
       const nodes = nodesOf(servers), hit = ['error', 'blocked'].includes(s?.state ?? '') && nodes.find((n) => n.entries.some((e) => e.s.id === id));

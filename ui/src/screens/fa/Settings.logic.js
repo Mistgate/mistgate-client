@@ -34,8 +34,10 @@ class Component extends DCLogic {
   st() { return this.state || {}; }
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
   netBar() {
-    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    return Object.assign({ on: n !== 'closed', close: () => this.setState({ net: 'closed' }) }, n === 'bad' ? { a: 'شبکه بسته نشد. دوباره تلاش می‌کنیم', t: '', z: '' } : { a: 'اینترنت اکنون بدون VPN است. ', t: t, z: ' دیگر بسته می‌شود' });
+    const s = this.st(), n = s.net || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ net: 'closed' }) };
   }
   runUpd(from) {
     clearTimeout(this.ut);

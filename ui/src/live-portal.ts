@@ -29,12 +29,7 @@ export const secondsLeft = (s?: Status | null) => Math.max(0, Math.ceil((s?.port
 export function ticker(draw: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const next = () => { timer = setTimeout(() => { next(); if (!document.hidden) draw(); }, 1000 - (Date.now() % 1000)); };
-  return (on: boolean) => {
-    if (on === (timer !== undefined)) return;
-    clearTimeout(timer);
-    timer = undefined;
-    if (on) next();
-  };
+  return (on: boolean) => { clearTimeout(timer); if (on) next(); };
 }
 
 // The card changes under the pointer: the second half of a double click must not press the button that took the place.
