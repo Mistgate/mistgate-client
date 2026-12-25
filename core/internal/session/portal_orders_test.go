@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ type orderWifi struct {
 
 	refuses int       // so many changes from now on, after
 	good    int       // so many that it makes
+	silent  bool      // it does not say whether it still has the rules before those it refuses
 	mended  time.Time // since when it closes, at least once
 
 	looks int                // under way
@@ -128,7 +130,7 @@ const forever = 1 << 30
 
 func firewall(name string, refuses, good int) orderEvent {
 	return orderEvent{name, func(w *orderWorld) {
-		w.with(func() { w.wifi.refuses, w.wifi.good, w.wifi.mended = refuses, good, time.Now() })
+		w.with(func() { w.wifi.refuses, w.wifi.good, w.wifi.silent, w.wifi.mended = refuses, good, false, time.Now() })
 	}}
 }
 
@@ -152,6 +154,7 @@ var (
 	evSecond  = firewall("firewall refuses the second", 1, 1)           // the attempt after the closing
 	evThird   = firewall("firewall refuses from the third", forever, 2) // its tunnel
 	evWorks   = firewall("firewall works", 0, 0)
+	evSilent  = orderEvent{"firewall refuses and says nothing", func(w *orderWorld) { evRefuses.do(w); w.with(func() { w.wifi.silent = true }) }}
 	evFive    = passes("+5min", 5*time.Minute+3*time.Second)
 
 	evOther = orderEvent{"another network", func(w *orderWorld) {
@@ -216,6 +219,42 @@ func TestEveryOrderAroundASignIn(t *testing.T) {
 func TestEveryOrderOfTheRestAroundASignIn(t *testing.T) {
 	starts := append([]orderStart(nil), orderCafe...)
 	starts[1].less = 1
-	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evThird, evWorks,
+	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evSilent, evThird, evWorks,
 		evDisconnect, evConnect, evPick, evOff, evAlways, evDNS, evMode, evModeAtOnce, evGone, evRestart, evMoment}, starts)
+}
+
+// The network is held for another DNS and the firewall refuses; the person turns the kill switch off. Deeper than the orders
+// above go.
+func TestOffEndsAHoldForAnotherDNS(t *testing.T) {
+	for _, refuses := range []orderEvent{evRefuses, evSilent} {
+		for _, server := range []orderEvent{evDown, evUp} {
+			for _, then := range []orderEvent{evMoment, evMinute} {
+				if bad, log := runOrder(t, "while", true, []orderEvent{evConnect, evMinute, evDown, evMinute, refuses, evDNS, evMoment, server, evOff, then}); len(bad) != 0 {
+					t.Errorf("%s, %s, %s: %q\n  %s", refuses.name, server.name, then.name, bad, strings.Join(log, "\n  "))
+				}
+			}
+		}
+	}
+}
+
+// With "always" rules that Windows is silent about stay through a disconnect and the end of the subscription, and go when the
+// person turns it down.
+func TestSilentRulesGoByThePersonsWord(t *testing.T) {
+	for good := range 5 { // it falls silent at each of the changes in turn
+		silent := orderEvent{fmt.Sprintf("silent after %d", good), func(w *orderWorld) {
+			evSilent.do(w)
+			w.with(func() { w.wifi.good = good })
+		}}
+		for _, end := range []orderEvent{evDisconnect, evNoPaths} {
+			// in the bypass a subscription that is back does not begin the session, so it ends with the mode as it was
+			for _, down := range [][]orderEvent{{evWhile}, {evOff}, {evMode, evMinute, evMode}} {
+				for _, server := range []orderEvent{evUp, evDown} {
+					events := append([]orderEvent{evConnect, evMinute, server, evMinute, silent, end, evMinute}, down...)
+					if bad, log := runOrder(t, "always", true, append(events, evMinute)); len(bad) != 0 {
+						t.Errorf("%s, %s, %s, %s: %q\n  %s", server.name, silent.name, end.name, down[0].name, bad, strings.Join(log, "\n  "))
+					}
+				}
+			}
+		}
+	}
 }

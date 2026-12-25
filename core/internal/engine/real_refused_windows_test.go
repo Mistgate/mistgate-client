@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +20,7 @@ type fakeRules struct {
 	mu      sync.Mutex
 	rules   string // "", "dns" or "closed"
 	refuses bool
+	silent  bool // it does not say whether it still has them
 	history []string
 }
 
@@ -30,6 +34,8 @@ func (f *fakeRules) now() string { f.mu.Lock(); defer f.mu.Unlock(); return f.ru
 
 func (f *fakeRules) refuse(yes bool) { f.mu.Lock(); defer f.mu.Unlock(); f.refuses = yes }
 
+func (f *fakeRules) hush(yes bool) { f.mu.Lock(); defer f.mu.Unlock(); f.silent = yes }
+
 func newFakeRules(t *testing.T) *fakeRules {
 	f := &fakeRules{}
 	enableFirewall = func(_ uint64, open, _ bool, _ []netip.Addr) error {
@@ -42,7 +48,7 @@ func newFakeRules(t *testing.T) *fakeRules {
 		return nil
 	}
 	disableFirewall = func() { f.mu.Lock(); defer f.mu.Unlock(); f.set("") }
-	firewallCloses = func() bool { return f.now() == "closed" }
+	firewallCloses = func() (bool, bool) { f.mu.Lock(); defer f.mu.Unlock(); return f.rules == "closed", !f.silent }
 	t.Cleanup(func() {
 		enableFirewall, disableFirewall, firewallCloses = firewall.EnableFirewall, firewall.DisableFirewall, firewall.Closes
 	})
@@ -141,5 +147,67 @@ func TestOffOpensAfterARefusal(t *testing.T) {
 	r.mu.Unlock()
 	if err == nil || f.now() != "" {
 		t.Errorf("err %v, left %q", err, f.now())
+	}
+}
+
+// Windows refuses and does not say whether it still has the rules before: they are not taken away, and the network is not said
+// to be closed. The person's word opens it.
+func TestSilenceTakesNoRulesAway(t *testing.T) {
+	r, f, _ := refusedReal(t, "always")
+	r.Hold()
+	f.refuse(true)
+	f.hush(true)
+	if r.Hold() || f.now() != "closed" {
+		t.Errorf("said to be closed, or %q", f.now())
+	}
+	if _, err := r.Start(context.Background(), Target{Hold: true}, nil); err == nil || r.Hold() || f.now() != "closed" {
+		t.Errorf("an attempt: %v, %q", err, f.now())
+	}
+	if len(f.history) != 1 {
+		t.Errorf("the rules went %q", f.history)
+	}
+	f.refuse(false)
+	if !r.Hold() {
+		t.Error("not closed when it works again")
+	}
+	f.refuse(true)
+	r.Hold()
+	if _, _ = r.Start(context.Background(), Target{}, nil); f.now() != "" {
+		t.Errorf("left: %q", f.now())
+	}
+}
+
+// The attempt reaches its tunnel with the protection off, and Windows refuses the rules for that.
+func TestAnAttemptWithOffOpensAfterARefusal(t *testing.T) {
+	r, f, set := refusedReal(t, "while")
+	for _, silent := range []bool{false, true} {
+		f.hush(silent)
+		f.refuse(false)
+		r.Hold()
+		f.refuse(true)
+		set("off")
+		if err := r.closeAround(r.current, 7, nil); err == nil || f.now() != "" {
+			t.Errorf("err %v, left %q", err, f.now())
+		}
+	}
+}
+
+// A refusal that lasts is two lines in the log, however often it is tried.
+func TestARefusalIsSaidOnce(t *testing.T) {
+	r, f, _ := refusedReal(t, "always")
+	var log bytes.Buffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(was)
+	r.Hold()
+	for _, refuses := range []bool{true, false} {
+		f.refuse(refuses)
+		for range 5 {
+			r.Hold()
+			r.Reapply()
+		}
+	}
+	if n := strings.Count(log.String(), "\n"); n != 2 {
+		t.Errorf("%d lines: %s", n, log.String())
 	}
 }

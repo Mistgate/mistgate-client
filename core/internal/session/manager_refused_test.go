@@ -85,3 +85,36 @@ func TestWithoutAFirewallNothingIsSaid(t *testing.T) {
 		t.Errorf("%+v, %v", s, err)
 	}
 }
+
+// Another DNS holds the network with the kill switch off too, until the tunnel is up: a change of some other setting
+// meanwhile, which every connect makes, does not end that.
+func TestAHoldForAnotherDNSOutlivesOtherSettings(t *testing.T) {
+	r := newLoginRig(t, "off", still)
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.fake.slow = r.fake.StartCount() + 1
+	if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+		t.Fatal(err)
+	}
+	r.SettingsChanged()
+	r.SettingsChanged()
+	if s, err := r.Status(t.Context()); err != nil || s.State != "reconnecting" || !r.fake.closed.Load() {
+		t.Errorf("closed %v: %+v, %v", r.fake.closed.Load(), s, err)
+	}
+	r.fake.finish(t, r.Manager)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+}
+
+// The subscription has no path any more, "always" is on, and the closing after the attempt is refused: the rules of the attempt
+// may still close the network, and nobody has asked to open it.
+func TestTheEndOfASubscriptionTakesNoRulesAway(t *testing.T) {
+	fake := &loginEngine{doorFake: &doorFake{slowFake: newSlowFake(0, "no_subscription")}}
+	fake.good.Store(1) // the one of the service's start
+	m := newManagerWithTimings(fake, testSettings(t, "always").Get, defaultManagerTiming(), []time.Duration{time.Hour})
+	t.Cleanup(m.Close)
+	connectTo(t, m, "p1")
+	waitForManagerStatus(t, m, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" && s.CannotClose })
+	if !fake.closed.Load() {
+		t.Error("opened")
+	}
+}

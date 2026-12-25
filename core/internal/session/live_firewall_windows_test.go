@@ -399,6 +399,7 @@ func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
 func (l *liveRun) refused(srv *liveServer) {
 	l.t.Helper()
 	defer rules.Refuse(false)
+	defer rules.Silence(false)
 	held := func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" && !s.CannotClose }
 	turnKillSwitch(l.t, l.manager, l.store, "always")
 	l.wait("held", 10*time.Second, held)
@@ -431,7 +432,24 @@ func (l *liveRun) refused(srv *liveServer) {
 	rules.Refuse(false)
 	l.wait("closed at last", 5*time.Second, held)
 	l.phase("10d closed at last", "none", 3*time.Second)
+	l.begin("10e always, and Windows does not say whether it still has the rules: connect, disconnect", "none")
+	perhaps := func(s Status) bool { return s.State == "off" && s.CannotClose }
+	rules.Refuse(true)
+	rules.Silence(true)
+	if _, err := l.manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.attempts(1, 30*time.Second)
+	l.disconnect()
+	l.wait("not said to be closed", time.Second, perhaps)
+	time.Sleep(5 * time.Second) // two more tries
+	l.end()
+	turnKillSwitch(l.t, l.manager, l.store, "off")
+	l.wait("off", time.Second, func(s Status) bool { return s.State == "off" && !s.CannotClose })
+	l.phase("10f off opens it all the same", "some", 3*time.Second)
 	turnKillSwitch(l.t, l.manager, l.store, "while")
+	rules.Silence(false)
+	rules.Refuse(false)
 	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
 }
 
@@ -757,7 +775,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 15 || wants["closing"] != 6 || wants["some"] != 17 || wants[""] != 2 {
+	if wants["none"] != 16 || wants["closing"] != 6 || wants["some"] != 18 || wants[""] != 2 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))

@@ -13,3 +13,10 @@ func Refuse(yes bool) {
 		refuse = func() error { return errors.New("refused by the live check") }
 	}
 }
+
+// Silence makes Closes unsure of rules that close.
+func Silence(yes bool) {
+	wfpSessionMu.Lock()
+	defer wfpSessionMu.Unlock()
+	silent = yes
+}

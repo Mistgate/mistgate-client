@@ -83,6 +83,16 @@ func (w *orderWorld) refused(what string) bool {
 	return no
 }
 
+// keeps: the rules before close the network, and Windows says so.
+func (w *orderWorld) keeps() bool { return w.closed.Load() && !w.silent() }
+
+func (w *orderWorld) silent() bool { return w.wifi != nil && w.wifi.silent }
+
+// perhaps: closed by rules of which Windows does not say that it has them, or did not at the last try.
+func (w *orderWorld) perhaps() bool {
+	return w.silent() || w.wifi != nil && time.Since(w.wifi.mended) <= closeEvery
+}
+
 func (w *orderWorld) note(format string, a ...any) {
 	w.log = append(w.log, fmt.Sprintf("%7.2fs ", time.Since(w.began).Seconds())+fmt.Sprintf(format, a...))
 }
@@ -102,7 +112,7 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 		if ctx.Err() == nil {
 			w.tunnel, w.run = false, run
 			w.note("engine: start, hold %v", target.Hold)
-			if target.Hold && w.refused("start") && !w.closed.Load() {
+			if target.Hold && w.refused("start") && !w.keeps() {
 				w.run, run.no = nil, true
 				return
 			}
@@ -125,7 +135,9 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 					}
 				} else if w.run == run && answers && !refused {
 					if ks := w.set.KillSwitchNow(); w.refused("tunnel") {
-						run.no = true
+						if run.no = true; ks == "off" {
+							w.door(false)
+						}
 					} else {
 						run.adapter = true
 						w.door(ks != "off")
@@ -169,7 +181,7 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 func (w *orderWorld) Hold() bool {
 	refused := false
 	w.with(func() {
-		if refused = w.refused("hold") && !w.closed.Load(); refused {
+		if refused = w.refused("hold") && !w.keeps(); refused {
 			w.tunnel, w.run = false, nil
 			return
 		}
@@ -277,9 +289,7 @@ type orderEvent struct {
 func killSwitchTo(value string) orderEvent {
 	return orderEvent{"ks=" + value, func(w *orderWorld) {
 		w.with(func() {
-			if !w.closed.Load() {
-				w.changed = w.changed && (value != "off" || w.set.KillSwitch == "off") // open when the protection goes: nothing is held any more
-			}
+			w.changed = w.changed && (value != "off" || w.set.KillSwitch == "off") // the person's word: nothing is held any more
 			w.set.KillSwitch, w.open, w.setAt = value, w.open && value != "always", time.Now()
 			if !w.closed.Load() {
 				w.late = w.StartCount()
@@ -401,10 +411,11 @@ func (w *orderWorld) check(when string) {
 	}{
 		{"off means off", !w.set.LastOn && (w.tunnel || s.State != "off" && s.State != "blocked" && !(signIn && s.Error == "cannot_close" && (ks == "always" || time.Since(w.setAt) <= defaultLoginTiming.tick)))},
 		{"blocked means closed", s.State == "blocked" && !closed},
-		{"off and error mean open", (s.State == "off" || s.State == "error") && closed},
+		{"off and error mean open", (s.State == "off" || s.State == "error") && closed && !(s.CannotClose && w.perhaps())},
 		{"connected means a tunnel", (s.State == "connected") != w.tunnel},
 		{"always means closed, or it is said", ks == "always" && !closed && !signIn && !s.CannotClose},
-		{"what is closed is not said to be open", s.CannotClose && closed},
+		{"what is closed is not said to be open", s.CannotClose && closed && !w.perhaps()},
+		{"with off it need not be closed", s.CannotClose && ks == "off"},
 		{"while means closed once connected", ks == "while" && s.State == "connected" && !closed},
 		{"only always blocks a session that was left off", ks != "always" && s.State == "blocked" && (!w.set.LastOn || s.Error == "kill_switch")},
 		{"while holds a session that was up", ks == "while" && w.through && w.StartCount() > w.late && s.State == "reconnecting" && !closed && !s.CannotClose},

@@ -231,6 +231,7 @@ type actorState struct {
 	routeSettings      settings.Settings
 	attemptPath        string
 	holdReconnect      bool
+	heldWithOff        bool // that hold began with the kill switch off
 	probeFailures      int
 	probeStreakStart   time.Time
 	probeReceivedStart uint64
@@ -830,7 +831,7 @@ func (m *Manager) run() {
 					case code == "no_subscription":
 						// nothing to connect to, so nothing to hold the network for: let go of it as a disconnect does
 						// ("always" keeps it closed while the VPN is off, there as here)
-						if held = always && m.hold(&state); !held {
+						if held = always && m.hold(&state); !held && !(always && m.canHold()) { // see stop
 							m.engine.Stop()
 						}
 						state.holdReconnect = false
@@ -1610,7 +1611,8 @@ func (m *Manager) stop(state *actorState, shut bool) {
 		state.probeCancel = nil
 	}
 	state.login.dropLogin()
-	held := shut || m.engine != nil && m.currentSettings().KillSwitchNow() == "always" && m.hold(state)
+	always := m.currentSettings().KillSwitchNow() == "always"
+	held := shut || m.engine != nil && always && m.hold(state)
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
 	state.left = leftPath{}
@@ -1618,7 +1620,9 @@ func (m *Manager) stop(state *actorState, shut bool) {
 	if held {
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 	} else {
-		if m.engine != nil {
+		// A refused Hold has opened what does not close the network. If it left anything, that may: with "always" only the
+		// person's change of the setting takes it away.
+		if m.engine != nil && !(always && m.canHold()) {
 			m.engine.Stop()
 		}
 		state.status = Status{State: "off"}
@@ -1658,13 +1662,18 @@ func (m *Manager) wantsClosed(state *actorState) bool {
 	case state.status.State == "off" || state.status.Error == "no_subscription":
 		return false
 	default:
-		return configured.KillSwitchNow() != "off" || state.holdReconnect
+		return configured.KillSwitchNow() != "off"
 	}
 }
 
 // syncClosed makes the status say it and keeps the tries going; called with syncLogin, after every command.
 func (m *Manager) syncClosed(state *actorState) {
-	state.unclosed = state.unclosed && m.wantsClosed(state)
+	if state.unclosed && !m.wantsClosed(state) {
+		state.unclosed = false
+		if state.status.State == "off" || state.status.State == "error" {
+			m.engine.Stop() // the rules that were perhaps left, see stop
+		}
+	}
 	if !state.unclosed {
 		state.closeTick = nil
 	} else if state.closeTick == nil {
@@ -1703,6 +1712,9 @@ func (m *Manager) settingsChanged(state *actorState) {
 	// The adapter takes its DNS and MTU when it is configured, so a new value needs a new attempt, held like a path change.
 	// The bypass takes no DNS of the person's: its questions go to the chain of resolvers.
 	adapterChanged := state.routeSettings.DNS != configured.DNS && configured.Mode != "bypass" || state.routeSettings.MTU != configured.MTU
+	// A hold for another DNS, MTU or path goes when the person turns the kill switch off; one that began with it off stays.
+	turnedOff := configured.KillSwitchNow() == "off" && state.holdReconnect && !state.heldWithOff
+	state.heldWithOff = state.heldWithOff && configured.KillSwitchNow() == "off"
 	switch state.status.State {
 	case "connected":
 		path := m.routePath(configured, state.target, state.status.Protocol)
@@ -1729,6 +1741,9 @@ func (m *Manager) settingsChanged(state *actorState) {
 		} else {
 			state.routeSettings = configured
 			state.attemptPath = path
+		}
+		if turnedOff {
+			state.holdReconnect = false
 		}
 		// Auto's next path in a first connect goes on with this target: as open as the attempt before it, unless "always" came
 		// meanwhile. A connect itself changes settings (last_on), so this runs in nearly every one.
@@ -1827,7 +1842,7 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 	target.Hold = hold
 	wasConnected := state.status.State == "connected"
 	wasHeld := state.holdReconnect
-	state.holdReconnect = hold
+	state.holdReconnect, state.heldWithOff = hold, hold && configured.KillSwitchNow() == "off"
 	state.routeSettings = configured
 	if state.runCancel != nil {
 		state.runCancel()
