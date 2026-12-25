@@ -181,7 +181,8 @@ A return that ends while the network is closed (a setting changed meanwhile, or 
 not in `error`, so that the window has its "Unblock internet". One press opens the network: the window calls `disconnect`
 and, where `always` still holds the network after it (`blocked`, `kill_switch`), sets `kill_switch` to `while`. Where `always`
 alone holds it already (`blocked` with `kill_switch` or `no_subscription`) the window only does the second, which keeps the
-return after a renewal.
+return after a renewal. The same button is there with `cannot_close`, since the network may be closed then: `always` alone goes
+on trying in `off` and after `no_subscription`.
 Right after the panel enrolled this device anew (a removed device that the person returned with "Update" or by adding the
 link, a changed link, a new subscription) a server may refuse the key because the panel has not told it yet. Such a refusal
 is not shown: the state stays `connecting` (or `reconnecting`), the network as closed or open as it was (`always` turned on
@@ -301,12 +302,11 @@ with `while` and `error` with `off`, and a change of the server whose new one do
 Whether it was held is the attempt's own: a kill switch changed to `while` during it closes nothing until the
 tunnel is up or the next attempt begins (`always` closes the network at once, and an attempt that left it open begins again),
 and a change of `dns`,
-`mtu` or the route mode holds the network for the attempt that follows, with `off` and in a first `connect` too. Where the
+`mtu` or the route mode holds the network for the attempt that follows, in a first `connect` too; with `off` for that one
+attempt only: when it fails the network opens and the attempts go on. Where the
 firewall is not available (a console run) it is always `error`. With the kill switch `off` the next change of any setting
-opens a `blocked` network: turning it off does (during an attempt that holds the network it opens it at once, and the
-attempt starts again without the hold; but an attempt that a change of `dns`, `mtu`, the route mode or the path began stays
-held until it connects, ends the session or `disconnect` is called), and after a change of `dns` or `mtu` with `off` already set whatever is
-written next (the status goes to `error` with the same code). `no_subscription` (the server
+opens a `blocked` network (the status goes to `error` with the same code), and turned off during an attempt that holds the
+network, for whatever reason, it opens it at once and the attempt starts again without the hold. `no_subscription` (the server
 is gone from the subscriptions) is never retried and never holds the network: the session ends in `error` with the code
 and the engine is stopped. In `always` the network stays closed, as after a `disconnect`, and the status is `blocked` with
 the code; `always` turned down opens it (`error`, the same code). Calling
@@ -409,7 +409,7 @@ the kill switch lets out. `mtu` replaces the adapter's value in every protocol (
 AmneziaWG the adapter gets the smaller of `mtu` and the profile's own MTU (1280 when the profile has none), because
 a size above the one the server expects only breaks packets. Changing `dns` or `mtu` while connecting, connected or
 reconnecting restarts the attempt with the network held, like a change of the AmneziaWG path (the status goes
-`reconnecting`); with no tunnel it applies to the next connect.
+`reconnecting`; with `off` it is held for the first attempt only); with no tunnel it applies to the next connect.
 
 `last_server`, `last_sub` and `last_on` are kept by the service for Auto-connect and `restore`: `connect` sets
 `last_on: true` and `disconnect` sets it `false`. They are ordinary keys of `settings.set` too, but the window has no reason
@@ -434,8 +434,8 @@ open against the setting, and the status has `cannot_close: true` beside its `st
 `reconnecting`) until it is closed: the service tries that every 2 seconds too, `off` and `error` become `blocked` then, and the
 attempts go on meanwhile. The same is said where Windows does not tell whether it still has the rules before: they are left
 alone, so the network may be closed all the same. With `kill_switch` turned down, in the bypass and after `disconnect` (but in `always`) it goes, and the
-network is open by the setting. Those open it whatever the firewall refuses. `off` chosen while the network is held for a
-changed `dns` or `mtu` ends that hold too. While the network is open for a sign-in it is `error` that says
+network is open by the setting. Those open it whatever the firewall refuses, and so does the end of an attempt that held it
+with `off`. While the network is open for a sign-in it is `error` that says
 it, see "A network that asks to sign in".
 
 Routing: `all` sends all connections through the VPN. `smart` sends IPv4 connections to addresses in the selected

@@ -47,7 +47,7 @@ type orderWorld struct {
 	through   bool      // and the session has gone on since, or the network was held for it over a restart
 	open      bool      // the first connect began with the network open, and nothing has asked to close it since
 	late      uint64    // "while" came during this attempt, which leaves the network as it was: the next one closes it
-	changed   bool      // another DNS or path holds the network whatever the kill switch says, until the session ends or is up
+	changed   bool      // another DNS or path holds the network whatever the kill switch says, for the attempt that takes it
 	wasClosed bool      // at the check before
 	setAt     time.Time // the last change of the kill switch or the mode
 	bad       []string
@@ -169,6 +169,9 @@ func (w *orderWorld) Start(ctx context.Context, target engine.Target, report fun
 		}
 	}
 	w.note("engine: %v", err)
+	if err != nil && ctx.Err() == nil {
+		w.changed = false // with "off" the hold for a change was for this attempt alone
+	}
 	if err != nil && w.run == run {
 		w.run = nil
 		if !run.hold && ctx.Err() == nil {
@@ -299,6 +302,12 @@ func killSwitchTo(value string) orderEvent {
 	}}
 }
 
+// orderIdle is idleHold of ui/src/unblock.ts.
+func orderIdle(s Status) bool {
+	return s.State == "blocked" && (s.Error == "kill_switch" || s.Error == "no_subscription") ||
+		s.CannotClose && (s.State == "off" || s.Error == "no_subscription")
+}
+
 func passes(name string, d time.Duration) orderEvent {
 	return orderEvent{name, func(*orderWorld) { time.Sleep(d) }}
 }
@@ -323,6 +332,32 @@ var (
 		w.with(func() { w.leaving, w.had, w.through, w.set.LastOn, w.set.LastUp = false, false, false, false, false })
 		w.check("before its settings")
 		w.m.SettingsChanged()
+	}}
+	evPress = orderEvent{"unblock", func(w *orderWorld) {
+		// One press of what the window shows where the network is closed: "Unblock internet" (ui/src/unblock.ts), or "Disconnect"
+		// while an attempt runs, which with "always" is followed by the other.
+		s, _ := w.m.Status(context.Background())
+		var closed bool
+		w.with(func() { closed = w.closed.Load() && s.State != "connected" })
+		if !closed {
+			return
+		}
+		attempts := s.State == "connecting" || s.State == "reconnecting"
+		if s.State != "blocked" && !s.CannotClose && !attempts {
+			w.with(func() { w.bad = append(w.bad, "a closed network has a button to open it") })
+			return
+		}
+		if !orderIdle(s) {
+			evDisconnect.do(w)
+			s, _ = w.m.Status(context.Background())
+		}
+		if orderIdle(s) {
+			evWhile.do(w)
+		}
+		synctest.Wait()
+		if w.closed.Load() {
+			w.with(func() { w.bad = append(w.bad, "a press opens the network") })
+		}
 	}}
 	evDown = orderEvent{"server down", func(w *orderWorld) { w.with(func() { w.up = false }) }}
 	evUp   = orderEvent{"server up", func(w *orderWorld) { w.with(func() { w.up = true }) }}
@@ -376,7 +411,7 @@ var (
 )
 
 var orderEvents = []orderEvent{evConnect, evDisconnect, evDown, evUp, evEnds, evRenewed, evNoPaths, evRemoved, evReturned,
-	evOff, evWhile, evAlways, evDNS, evNetwork, evSleep, evRestart, evMoment, evMinute}
+	evOff, evWhile, evAlways, evPress, evDNS, evNetwork, evSleep, evRestart, evMoment, evMinute}
 
 // check holds the status and the door against docs/ipc.md.
 // An attempt whose tunnel is there has set the door by the kill switch as it was then: "off" chosen after that opens it only

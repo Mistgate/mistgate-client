@@ -398,8 +398,8 @@ func TestAGivenUpSessionSaysWhetherTheNetworkIsClosed(t *testing.T) {
 		{"off", "off", nil, "error"},
 		{"while", "while", nil, "blocked"},
 		{"always", "always", nil, "blocked"},
-		{"off, another DNS", "off", set("dns", `"9.9.9.9"`), "blocked"}, // a new adapter: the network is held for it
-		{"off, another MTU", "off", set("mtu", `1300`), "blocked"},
+		{"off, another DNS", "off", set("dns", `"9.9.9.9"`), "error"}, // a new adapter: the network is held for it, for that attempt alone
+		{"off, another MTU", "off", set("mtu", `1300`), "error"},
 		{"off to while", "off", set("kill_switch", `"while"`), "error"},
 		{"while to off", "while", set("kill_switch", `"off"`), "error"},
 		{"while, a console run", "while", nil, "error"},
@@ -733,7 +733,8 @@ func TestComesBackAsSoonAsThePathIsThere(t *testing.T) {
 }
 
 // A setting that needs a new attempt is changed while the return runs: the network is closed for that attempt, whatever the
-// kill switch says. When it fails for good the status is "blocked", with the button that opens the network, not "error".
+// kill switch says. When it fails for good the status is "blocked", with the button that opens the network; with "off" the
+// network opens, and it is "error".
 func TestASettingChangedDuringTheReturn(t *testing.T) {
 	for _, killSwitch := range []string{"off", "while"} {
 		for _, code := range []string{"auth_rejected", "tunnel_failed"} {
@@ -769,10 +770,16 @@ func TestASettingChangedDuringTheReturn(t *testing.T) {
 				if targets := fake.Targets(); !targets[len(targets)-1].Hold {
 					t.Fatal("the attempt after the setting did not hold the network: the test is not about it")
 				}
+				stops := fake.StopCount()
+				if killSwitch == "off" {
+					if ended.State != "error" || ended.Error != code || stops == 0 {
+						t.Fatalf("the network was opened %d times and the status says %#v", stops, ended)
+					}
+					return
+				}
 				if ended.State != "blocked" || ended.Error != code {
 					t.Fatalf("the network is closed and the status says %#v", ended)
 				}
-				stops := fake.StopCount()
 				if _, err := manager.Disconnect(context.Background()); err != nil { // "Unblock"
 					t.Fatal(err)
 				}

@@ -3,6 +3,7 @@
 // strip on the other screens and the tray.
 import { invoke } from '@tauri-apps/api/core';
 import { pref } from './live-settings';
+import { unblock } from './unblock';
 
 export type Portal = { state: string; held: boolean; found_unix: number; until_unix?: number };
 type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean };
@@ -24,7 +25,7 @@ export function portalCard(s?: Status | null, mine = false): string {
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
 // The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
-// switch wants it closed. Then there is nothing to press: portal.close is for a sign-in, and the service goes on trying.
+// switch wants it closed. The network may be closed all the same (docs/ipc.md), so its button is "Unblock internet".
 export function stripOf(s?: Status | null): string {
   const card = portalCard(s);
   return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : s?.cannot_close ? 'stuck' : 'closed';
@@ -49,6 +50,9 @@ export const openNet = <T>() => (opening ??= invoke('rpc', { method: 'portal.ope
   .then((s) => { openPage(); pref.set(AWAY, ''); return s; }).finally(() => { opening = null; })) as Promise<T>;
 // without a sign-in; after one the window connects, and the service closes the network first
 export const closeNet = <T>() => invoke<T>('rpc', { method: 'portal.close', params: {} });
+// The strip's button: "Unblock internet" without a sign-in, "Close now" with one. Its answer is the status afterwards.
+export const pressStrip = <T>(s?: Status | null) => (stripOf(s) === 'stuck'
+  ? unblock({ error: '', ...s! }).then(() => invoke<T>('rpc', { method: 'status', params: {} })) : closeNet<T>());
 export function putAway(s?: Status | null) {
   pref.set(AWAY, String(s?.portal?.found_unix ?? ''));
   window.dispatchEvent(new Event('mg-portal')); // the tray's hint says the same
@@ -72,9 +76,9 @@ export function withStrip(Base: any) {
       this.count(netOpen(s) && !this.gone);
     }
     renderVals() {
-      const v = super.renderVals();
+      const v = super.renderVals(), s = this.netNow;
       const read = () => invoke<Status>('rpc', { method: 'status', params: {} });
-      v.nb.close = once(() => void closeNet<Status>().catch(read).then((s) => this.status(s), () => {})); // refused: what is true
+      v.nb.close = once(() => void pressStrip<Status>(s).catch(read).then((x) => this.status(x), () => {})); // refused: what is true
       return v;
     }
   };

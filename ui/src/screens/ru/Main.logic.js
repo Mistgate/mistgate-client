@@ -58,11 +58,11 @@ class Component extends DCLogic {
     this._mxOff = () => { cancelAnimationFrame(raf); document.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', out); };
   }
   st() { return this.state || {}; }
-  // сеть открыта для входа, а место карточки занято формой подписки: полоска в шапке, как на других экранах; bad: закрыть сеть не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего
+  // сеть открыта для входа, а место карточки занято формой подписки: полоска в шапке, как на других экранах; bad: закрыть сеть не вышло; stuck: то же без входа, а сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar(n, left) {
     const t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     const no = n === 'bad' || n === 'stuck', w = no ? 'Не удалось закрыть сеть. Пробуем ещё раз' : 'Интернет сейчас без VPN', a = no ? w : w + '. Закроется через ', z = no ? '' : '';
-    return { on: n !== 'closed', x: n !== 'stuck', a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ cs: 'cpd' }) };
+    return { on: n !== 'closed', x: n === 'stuck' ? 'Снять блокировку' : 'Закрыть сейчас', a: a, t: t, z: z, l: a + t + z, close: () => this.setState(n === 'stuck' ? { strip: 'closed' } : { cs: 'cpd' }) };
   }
   wlTip() { const el = document.querySelector('.r.wlr'); if (!el) return; const l = el.closest('.list'); if (l) l.scrollTop = l.scrollHeight; const r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl'; this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); }
   wlEnd() { setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 60); }

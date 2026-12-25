@@ -86,8 +86,8 @@ func TestWithoutAFirewallNothingIsSaid(t *testing.T) {
 	}
 }
 
-// Another DNS holds the network with the kill switch off too, until the tunnel is up: a change of some other setting
-// meanwhile, which every connect makes, does not end that.
+// Another DNS holds the network with the kill switch off too, for the attempt that takes it: a change of some other
+// setting meanwhile, which every connect makes, does not end that.
 func TestAHoldForAnotherDNSOutlivesOtherSettings(t *testing.T) {
 	r := newLoginRig(t, "off", still)
 	connectTo(t, r.Manager, "p1")
@@ -116,5 +116,29 @@ func TestTheEndOfASubscriptionTakesNoRulesAway(t *testing.T) {
 	waitForManagerStatus(t, m, func(s Status) bool { return s.State == "error" && s.Error == "no_subscription" && s.CannotClose })
 	if !fake.closed.Load() {
 		t.Error("opened")
+	}
+}
+
+// The kill switch is off, and the network is held for another DNS: only for the attempt that takes it. When the server does not
+// answer that one, the network opens and the attempts go on.
+func TestWithOffAHoldEndsWithItsAttempt(t *testing.T) {
+	r := newLoginRig(t, "off", still)
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.fake.SetFailing("p1", "p2")
+	if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+		t.Fatal(err)
+	}
+	r.SettingsChanged()
+	failed := func(s Status) bool { return s.State == "reconnecting" && s.Error != "" && s.Step == "" }
+	waitForManagerStatus(t, r.Manager, failed)
+	if r.fake.closed.Load() {
+		t.Error("closed after the attempt")
+	}
+	starts := r.fake.StartCount()
+	r.NetworkChanged("network", 0)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return failed(s) && r.fake.StartCount() > starts })
+	if r.fake.closed.Load() {
+		t.Error("closed after the next attempt")
 	}
 }

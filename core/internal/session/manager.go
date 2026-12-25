@@ -231,7 +231,6 @@ type actorState struct {
 	routeSettings      settings.Settings
 	attemptPath        string
 	holdReconnect      bool
-	heldWithOff        bool // that hold began with the kill switch off
 	probeFailures      int
 	probeStreakStart   time.Time
 	probeReceivedStart uint64
@@ -812,6 +811,12 @@ func (m *Manager) run() {
 					}
 					// in the message itself: the log ring keeps the message only
 					slog.Warn("connect failed: " + code + " (" + state.status.Protocol + "; " + reason + ")")
+					if request.hold && m.currentSettings().KillSwitchNow() == "off" {
+						// held for another DNS, MTU or path, and only for the attempt that takes it: "off" must not cut the internet when
+						// the server is out of reach
+						request.hold, state.holdReconnect, state.target.Hold = false, false, false
+						m.engine.Stop()
+					}
 					if m.nextPath(&state, code, request.info.ServerID) {
 						continue
 					}
@@ -1712,9 +1717,9 @@ func (m *Manager) settingsChanged(state *actorState) {
 	// The adapter takes its DNS and MTU when it is configured, so a new value needs a new attempt, held like a path change.
 	// The bypass takes no DNS of the person's: its questions go to the chain of resolvers.
 	adapterChanged := state.routeSettings.DNS != configured.DNS && configured.Mode != "bypass" || state.routeSettings.MTU != configured.MTU
-	// A hold for another DNS, MTU or path goes when the person turns the kill switch off; one that began with it off stays.
-	turnedOff := configured.KillSwitchNow() == "off" && state.holdReconnect && !state.heldWithOff
-	state.heldWithOff = state.heldWithOff && configured.KillSwitchNow() == "off"
+	// A hold for another DNS, MTU or path goes when the person turns the kill switch off; one that begins now ends with its
+	// attempt.
+	turnedOff := configured.KillSwitchNow() == "off" && state.routeSettings.KillSwitchNow() != "off"
 	switch state.status.State {
 	case "connected":
 		path := m.routePath(configured, state.target, state.status.Protocol)
@@ -1842,7 +1847,7 @@ func (m *Manager) reconnectRoute(state *actorState, configured settings.Settings
 	target.Hold = hold
 	wasConnected := state.status.State == "connected"
 	wasHeld := state.holdReconnect
-	state.holdReconnect, state.heldWithOff = hold, hold && configured.KillSwitchNow() == "off"
+	state.holdReconnect = hold
 	state.routeSettings = configured
 	if state.runCancel != nil {
 		state.runCancel()

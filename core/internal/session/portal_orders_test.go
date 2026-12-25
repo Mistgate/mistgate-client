@@ -220,7 +220,7 @@ func TestEveryOrderOfTheRestAroundASignIn(t *testing.T) {
 	starts := append([]orderStart(nil), orderCafe...)
 	starts[1].less = 1
 	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evSilent, evThird, evWorks,
-		evDisconnect, evConnect, evPick, evOff, evAlways, evDNS, evMode, evModeAtOnce, evGone, evRestart, evMoment}, starts)
+		evDisconnect, evPress, evConnect, evPick, evOff, evAlways, evDNS, evMode, evModeAtOnce, evGone, evRestart, evMoment}, starts)
 }
 
 // The network is held for another DNS and the firewall refuses; the person turns the kill switch off. Deeper than the orders
@@ -256,5 +256,64 @@ func TestSilentRulesGoByThePersonsWord(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Whatever has closed the network, and at whichever of its changes the firewall begins to refuse, or falls silent as well: the
+// press opens it, and it stays open.
+func TestAPressOpensTheNetwork(t *testing.T) {
+	ends := [][]orderEvent{{evDisconnect}, {evEnds}, {evNoPaths}, {evDown}, {evDNS}, {evDown, evMinute, evPick}, {evEnds, evMinute, evAlways}}
+	for _, killSwitch := range []string{"off", "while", "always"} {
+		for good := range 5 {
+			for _, refuses := range []orderEvent{evWorks, evRefuses, evSilent} {
+				refuses := orderEvent{fmt.Sprintf("%s after %d", refuses.name, good), func(w *orderWorld) {
+					refuses.do(w)
+					w.with(func() { w.wifi.good = good })
+				}}
+				for _, end := range ends {
+					for _, wait := range []orderEvent{evMoment, evMinute} {
+						events := append([]orderEvent{evConnect, evMinute, refuses}, end...)
+						if bad, log := runOrder(t, killSwitch, true, append(events, wait, evPress, evMinute)); len(bad) != 0 {
+							t.Errorf("%s, %s, %s: %q\n  %s", killSwitch, refuses.name, end[len(end)-1].name, bad, strings.Join(log, "\n  "))
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// Another DNS with the kill switch off, or turned off in the same moment, while the firewall refuses, at each of its changes in
+// turn, and may be silent: the hold for it ends with its attempt.
+func TestWithOffNoRefusalKeepsTheNetworkClosed(t *testing.T) {
+	atOnce := orderEvent{"off and dns at once", func(w *orderWorld) {
+		w.with(func() { w.set.KillSwitch, w.setAt = "off", time.Now() })
+		evDNS.do(w)
+	}}
+	for _, start := range []struct {
+		killSwitch string
+		change     orderEvent
+	}{{"off", evDNS}, {"while", atOnce}} {
+		for good := range 5 {
+			for _, refuses := range []orderEvent{evRefuses, evSilent} {
+				refuses := orderEvent{fmt.Sprintf("%s after %d", refuses.name, good), func(w *orderWorld) {
+					refuses.do(w)
+					w.with(func() { w.wifi.good = good })
+				}}
+				for _, before := range [][]orderEvent{{evMinute}, {evDown}, {evDown, evMinute}} {
+					events := append([]orderEvent{evConnect, evMinute}, before...)
+					if bad, log := runOrder(t, start.killSwitch, true, append(events, refuses, start.change, evMinute, evNetwork, evMoment)); len(bad) != 0 {
+						t.Errorf("%s, %s, %s: %q\n  %s", start.killSwitch, before[0].name, refuses.name, bad, strings.Join(log, "\n  "))
+					}
+				}
+			}
+		}
+	}
+}
+
+// In a first connect Auto goes on to its next path at once: with "off" that one is not held for another DNS any more.
+func TestWithOffAHoldIsNotForAutosNextPath(t *testing.T) {
+	if bad, log := runOrder(t, "off", false, []orderEvent{evDown, evConnect, evMoment, evDNS, evMoment, evMoment, evMoment}); len(bad) != 0 {
+		t.Errorf("%q\n  %s", bad, strings.Join(log, "\n  "))
 	}
 }

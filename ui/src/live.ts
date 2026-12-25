@@ -8,7 +8,7 @@ import type { DCLogic } from './dc';
 import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
-import { closeNet, netOpen, once, openNet, openPage, portalCard, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
+import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
@@ -698,7 +698,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.up = mbps(this.traffic.tx_bps);
         v.msTxt.cur = v.cur.ms = this.traffic.rtt_ms ? String(this.traffic.rtt_ms) : '—'; // 0: not measured yet
       } else if (on) v.down = v.up = '0.0';
-      v.nb.close = once(() => this.take(closeNet())); // over the form; on the card it is one of csB
+      v.nb.close = once(() => this.take(pressStrip(s))); // on the card "Close now" is one of csB
       v.csUnblock = () => void unblock(s).catch(() => this.ask('status')); // refused: show what is true
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {

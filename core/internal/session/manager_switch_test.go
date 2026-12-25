@@ -238,7 +238,7 @@ func TestResyncAfterAFailedSwitch(t *testing.T) {
 }
 
 // Another DNS server or packet size during a first connect needs a new attempt, and that one holds the network whatever the
-// kill switch says.
+// kill switch says; with "off" no longer than it lasts.
 func TestASettingChangedDuringAFirstConnect(t *testing.T) {
 	for _, killSwitch := range []string{"off", "while"} {
 		for key, value := range map[string]string{"dns": `"9.9.9.9"`, "mtu": `1300`} {
@@ -260,14 +260,14 @@ func TestASettingChangedDuringAFirstConnect(t *testing.T) {
 				}
 				manager.SettingsChanged()
 				fake.finish(t, manager)
-				if status := waitForStatus(t, subscription.C, ended); status.State != "blocked" || !fake.closed.Load() {
-					t.Fatalf("%s %s with the network closed = %v; want blocked", status.State, status.Error, fake.closed.Load())
+				want := map[string]string{"off": "error", "while": "blocked"}[killSwitch]
+				if status := waitForStatus(t, subscription.C, ended); status.State != want || fake.closed.Load() != (want == "blocked") {
+					t.Fatalf("%s %s with the network closed = %v; want %s", status.State, status.Error, fake.closed.Load(), want)
 				}
-				if killSwitch == "off" { // nothing of the settings asks for that hold now
-					manager.SettingsChanged()
-					if status := waitForStatus(t, subscription.C, ended); status.State != "error" || fake.closed.Load() {
-						t.Fatalf("after another setting: %s with the network closed = %v", status.State, fake.closed.Load())
-					}
+				if targets := fake.Targets(); !targets[len(targets)-1].Hold {
+					t.Fatal("the attempt after the setting did not hold the network")
+				}
+				if killSwitch == "off" {
 					connectTo(t, manager, "p1")
 					waitForStatus(t, subscription.C, ended)
 					if targets := fake.Targets(); targets[len(targets)-1].Hold || fake.closed.Load() {
