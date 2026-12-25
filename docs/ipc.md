@@ -1273,7 +1273,7 @@ comes back when
 - `last_server` is in no subscription any more, as when the panel removed or blocked the device (with `autoconnect` or
   `restore` the service begins the connect of an ordinary start, which ends at once with `no_subscription`);
 - the service has crashed more than 3 times within 10 minutes: it starts without the VPN, whatever `autoconnect` and
-  `restore` say, and a person can connect. With the kill switch on there is no such limit: the network is held at
+  `restore` say, and a person can connect. With the kill switch on and `last_up` set there is no such limit: the network is held at
   every start, as it would be open otherwise. A stop of the service starts the count again.
 
 A crash is told from every other end by a mark that the service sets when it starts and takes away as soon as it is told to

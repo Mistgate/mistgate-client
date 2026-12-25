@@ -56,6 +56,7 @@ func TestWhatConnectsAfterACrash(t *testing.T) {
 		{"the bypass was on, the server is gone", with(func(s *settings.Settings) { s.Mode, s.LastSub = "bypass", "gone" }), crash{crashed: true, bypass: true}, "resume", false},
 		{"the bypass was on, no server ever", settings.Settings{Mode: "bypass", LastUp: true}, crash{crashed: true, bypass: true}, "resume", false},
 		{"on the way from the VPN to the bypass", with(func(s *settings.Settings) { s.Mode = "bypass" }), died, "", true},
+		{"on the way from the VPN to the bypass, kill switch while", with(func(s *settings.Settings) { s.Mode, s.KillSwitch = "bypass", "while" }), died, "", true},
 		{"on the way from the bypass to the VPN", on, crash{crashed: true, bypass: true}, "resume", false},
 		{"on the way from the bypass to the VPN, kill switch while", with(func(s *settings.Settings) { s.KillSwitch = "while" }), crash{crashed: true, bypass: true}, "resume", false},
 	} {
