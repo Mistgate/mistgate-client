@@ -318,8 +318,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (seen.subs?.some((u) => u.id === liveSub && (sel === 'auto' || !u.servers.length || u.servers.some((x) => x.id === sel)))) this.applySubs(seen.subs);
       if (seen.status) this.apply(seen.status);
     }
+    gone = false; // another screen is open: this Home hears nothing any more, and an answer it still gets must do nothing
     componentWillUnmount() {
       super.componentWillUnmount();
+      this.gone = true;
       onFixStep(() => {});
       document.removeEventListener('paste', this.onPaste, true);
       document.removeEventListener('click', this.onWhere, true);
@@ -706,15 +708,15 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     // The card of a failure is the design's; its buttons act on the service, and its path names the server that failed.
     failVals(v: any) {
-      const again = () => this.toggle(), show = v.csB.go;
+      const again = () => this.toggle(), show = v.csB.go, asked = this.sub()?.id;
       // whatever Windows said, the service may answer by now
-      const fix = () => void fixService().then(() => this.sync());
+      const fix = () => void fixService().then(() => { if (!this.gone) this.sync(); });
       const go: Record<string, () => void> = {
         again, connect: again, unblock: v.csUnblock, fix, retry: fix,
         // the list lights up; for the keyboard the focus goes there too
         other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },
         // the new key is tried at once, unless the person or the service has moved on meanwhile
-        refresh: () => void this.refresh().then((ok) => { if (ok && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
+        refresh: () => void this.refresh().then((ok) => { if (ok && !this.gone && this.sub()?.id === asked && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
       };
       v.csB = { ...v.csB, go: go[v.csB.a] ?? v.csB.go, go2: go[v.csB.a2] ?? v.csB.go2 };
       const s: Status | null = this.live, servers = this.sub()?.servers ?? [];

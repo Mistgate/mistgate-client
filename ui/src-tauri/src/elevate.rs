@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, ERROR_SHARING_VIOLATION, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, OPEN_EXISTING};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
@@ -20,12 +20,13 @@ pub fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }
 
-/// Whether Windows gives this program the right to the file or folder.
+/// Whether Windows gives this program the right to the file or folder. One that another program keeps from being opened
+/// counts too: Windows looks at the rights first, so they were there, and that program may let go of it later.
 fn may(path: &Path, right: u32) -> bool {
     unsafe {
         let handle = CreateFileW(wide(path.as_os_str()).as_ptr(), right, 7, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, std::ptr::null_mut());
         if handle == INVALID_HANDLE_VALUE {
-            return false;
+            return GetLastError() == ERROR_SHARING_VIOLATION;
         }
         CloseHandle(handle);
         true
@@ -113,7 +114,8 @@ pub fn fix_service() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::changeable;
+    use super::{changeable, may, FILE_WRITE_DATA};
+    use std::os::windows::fs::OpenOptionsExt;
     use std::path::Path;
 
     #[test]
@@ -123,6 +125,10 @@ mod tests {
         let file = dir.join("mistgate-clientd.exe");
         std::fs::write(&file, b"x").unwrap();
         assert!(changeable(&file));
+        // held by a program that lets others only read: it is no less the user's
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        assert!(may(&file, FILE_WRITE_DATA));
+        drop(held);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

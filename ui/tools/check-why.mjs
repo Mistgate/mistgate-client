@@ -167,10 +167,23 @@ for (const s of [status('off', ''), status('reconnecting', 'auth_rejected')]) {
   answer = { 'subs.refresh': sub }; h.apply(status('blocked', 'auth_rejected')); calls = []; press(); h.apply(s); await wait(800);
   assert.ok(!calls.some((c) => /connect/.test(c)), `${s.state} while it was updating: ${calls}`);
 }
+// … nor the other subscription, chosen meanwhile
+answer = { 'subs.refresh': sub, connect: status('connecting', '') }; h.applySubs([sub, { ...sub, id: 'u2' }]); h.apply(status('error', 'auth_rejected')); calls = []; press();
+h.setState({ liveSub: 'u2' }); await wait(800);
+assert.deepEqual(calls.filter((c) => /refresh|connect/.test(c)), ['subs.refresh'], 'another subscription was chosen while it was updating, and that one is connected');
+h.setState({ liveSub: 'u1' }); h.applySubs([sub]);
 
 // ---- the rest: again, another server
 answer = { connect: status('connecting', '') }; h.state.sel = 's1'; h.apply(status('error', 'tunnel_failed')); calls = []; press(); await wait(3000);
 assert.deepEqual(calls.filter((c) => c.startsWith('connect')), ['connect s1'], '"Try again" connects once, with the choice as it is');
 h.apply(status('error', 'cert_rejected')); h.state.tab = 'telegram'; press();
 assert.deepEqual([h.state.tab, h.renderVals().svHi], ['vpn', 'hi'], '"Choose another server" does not show the list'); await wait(1400); assert.equal(h.renderVals().svHi, '');
+window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: none };
+// ---- another screen is opened before the answer: Home that is left connects nothing and asks nothing
+answer = { 'subs.refresh': sub, connect: status('connecting', '') }; h.apply(status('blocked', 'auth_rejected')); calls = []; press();
+h.componentWillUnmount(); await wait(800);
+assert.deepEqual(calls.filter((c) => /refresh|connect/.test(c)), ['subs.refresh'], 'Home was left while the subscription was updating, and it connected all the same');
+const left = Object.assign(new Home(), { pingNodes: none }); answer = { ...gone, fix_service: 'denied' };
+left.componentDidMount(); await settle(); left.applySubs([sub]); left.setState({ cs: 'svc' }); left.renderVals().csB.go(); left.componentWillUnmount(); calls = []; await settle();
+assert.ok(!calls.includes('subs.list'), `Home was left while Windows asked, and it read the list again: ${calls}`);
 console.log('why: every code has its card in 5 languages, "Fix it" ends as it should, a new key is tried at once');
