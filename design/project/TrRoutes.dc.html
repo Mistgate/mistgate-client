@@ -183,7 +183,7 @@
               </sc-for>
             </div>
             </sc-if>
-            <p class="sec-h">Bu yolda açılmadı<span class="n new">otomatik</span><small>Liste yalnızca bu bilgisayarda</small></p>
+            <p class="sec-h">Bu yolda açılmayanlar<span class="n new">otomatik</span><small>Liste yalnızca bu bilgisayarda</small></p>
             <div class="slist">
               <sc-for list="{{sugs}}" as="s" hint-placeholder-count="3">
                 <div class="site sug"><span class="mono sand"><span class="gl g-flash" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="addb sm" onClick="{{s.add}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ekle</button></div>

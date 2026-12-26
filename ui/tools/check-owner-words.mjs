@@ -3,18 +3,20 @@
 // down". And no label or tooltip of a translation is left in English.
 // Run: node tools/check-owner-words.mjs
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const read = (file) => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
 const SCREENS = ['Main', 'Bypass', 'Routes', 'RoutesBypass', 'Diag', 'Settings', 'Tray', 'Setup'];
 // the old words; an administrator is only the one of Windows and its rights
 const OLD = {
   en: /(?<!internet )provider|\badmin\b/i, ru: /(?<!интернет-)провайдер|(?<!права? )админ/i,
-  zh: /服务商|管理员(?!权限)/, fa: /ارائه‌دهنده|(?<!مجوز |دسترسی )مدیر(?!یت)/, tr: /(?<!internet )sağlayıcı|yönetici(?! izni)/i,
+  zh: /服务商|管理者|管理员(?!权限)/, fa: /ارائه‌دهنده|(?<!مجوز |دسترسی )مدیر(?!یت)/, tr: /(?<!internet )sağlayıcı|yönetici(?! izni)/i,
 };
 const FINE = [/mobile internet of your provider/, />Admin asks</]; // whose network it is, is said; a label of the design's own switcher
 // the design's switchers of its states are not in the app; names are names
 const DESIGN = /^(Prototype|Report|Subscription|Other|Tray) (states|context)$|^Installer steps$|^Theme$|^Notification and theme$|^[Mm]istgate$|^Video$|^[^A-Za-z]*(\{\{[^}]*\}\}[^A-Za-z]*)*$/;
+// English that once stood in the translations, or that the English screens no longer say: a new import would bring it back
+const LEFT = /'updating'|Flag of |Suggested from your traffic|Test (ping|speed) of all servers|Help find blocks: share|Add proxy /;
 const labels = (html) => [...html.matchAll(/ (?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map((m) => m[1]);
 const lower = (s) => s.toLocaleLowerCase('tr').replaceAll('ı̇', 'i');
 
@@ -27,10 +29,19 @@ for (const lang of Object.keys(OLD)) {
     const text = FINE.reduce((t, x) => t.replace(x, ''), lang === 'tr' ? lower(whole) : whole);
     const at = text.search(OLD[lang]);
     if (at >= 0) wrong.push(`${name}: …${text.slice(Math.max(0, at - 40), at + 40)}…`);
+    if (lang !== 'en' && LEFT.test(whole)) wrong.push(`${name}: "${whole.match(LEFT)[0]}" is in English`);
   }
   if (lang !== 'en') for (const s of SCREENS) {
     const en = new Set(labels(read(`screens/en/${s}.html`)));
     for (const l of labels(read(`screens/${lang}/${s}.html`))) if (en.has(l) && !DESIGN.test(l)) wrong.push(`${lang}/${s}.html: "${l}" is in English`);
+  }
+}
+// the texts that the code has itself, all languages in one file
+for (const file of readdirSync(new URL('../src/', import.meta.url)).filter((f) => /\.ts$/.test(f) && f !== 'live-i18n.ts')) {
+  const code = read(file).replace(/\/\*.*?\*\//gs, '').replace(/(^|\s)\/\/.*$/gm, '');
+  for (const lang of Object.keys(OLD)) {
+    const text = lang === 'tr' ? lower(code) : code, at = text.search(OLD[lang]);
+    if (at >= 0) wrong.push(`${file}: …${text.slice(Math.max(0, at - 40), at + 40)}…`);
   }
 }
 assert.deepEqual(wrong, []);
