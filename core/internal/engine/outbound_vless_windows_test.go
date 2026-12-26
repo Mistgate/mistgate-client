@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -42,42 +43,22 @@ func TestVLESSOutboundTCPAndUDP(t *testing.T) {
 			var out outbound = vlessOutbound{x: x}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-
 			echo := netip.MustParseAddrPort(xraytest.TCPEcho(t))
-			conn, err := out.DialTCP(ctx, echo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer conn.Close()
-			payload := bytes.Repeat([]byte("mistgate"), 8192)
-			go conn.Write(payload)
-			got := make([]byte, len(payload))
-			if _, err := io.ReadFull(conn, got); err != nil || !bytes.Equal(got, payload) {
-				t.Fatalf("TCP echo: %v", err)
-			}
-
-			// one flow, two destinations: the engine's flows have one, but the interface allows more
 			udpA, okA := xraytest.UDPEcho(t, "127.0.0.1:0")
 			udpB, okB := xraytest.UDPEcho(t, "127.0.0.1:0")
 			if !okA || !okB {
 				t.Skip("no UDP socket")
 			}
-			flow, err := out.ListenUDP(ctx)
+			// Every connection here is new, and so is REALITY's own to the site it imitates. When Windows has no port to
+			// give to one of them (other tests take and leave many), all that is seen here is a closed pipe.
+			flow, err := vlessEchoes(ctx, out, echo, udpA, udpB)
+			for try := 1; errors.Is(err, io.ErrClosedPipe) && try < 3; try++ {
+				t.Logf("try %d: %v", try, err)
+				time.Sleep(200 * time.Millisecond)
+				flow, err = vlessEchoes(ctx, out, echo, udpA, udpB)
+			}
 			if err != nil {
 				t.Fatal(err)
-			}
-			for _, target := range []string{udpA, udpB, udpA} {
-				addr := netip.MustParseAddrPort(target)
-				if err := flow.WriteTo([]byte("hello "+target), addr); err != nil {
-					t.Fatal(err)
-				}
-				payload, from, err := flow.ReadFrom()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if from != addr || string(payload) != "echo:hello "+target {
-					t.Fatalf("UDP reply from %v: %q", from, payload)
-				}
 			}
 			if err := flow.Close(); err != nil {
 				t.Fatal(err)
@@ -90,6 +71,46 @@ func TestVLESSOutboundTCPAndUDP(t *testing.T) {
 			}
 		})
 	}
+}
+
+// vlessEchoes sends a stream and three datagrams there and back; the UDP flow is still open when it returns no error.
+func vlessEchoes(ctx context.Context, out outbound, echo netip.AddrPort, udpA, udpB string) (packetFlow, error) {
+	conn, err := out.DialTCP(ctx, echo)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	payload := bytes.Repeat([]byte("mistgate"), 8192)
+	go conn.Write(payload)
+	got := make([]byte, len(payload))
+	if _, err := io.ReadFull(conn, got); err != nil {
+		return nil, fmt.Errorf("TCP echo: %w", err)
+	}
+	if !bytes.Equal(got, payload) {
+		return nil, errors.New("TCP echo: other bytes came back")
+	}
+	// one flow, two destinations: the engine's flows have one, but the interface allows more
+	flow, err := out.ListenUDP(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i, target := range []string{udpA, udpB, udpA} {
+		addr := netip.MustParseAddrPort(target)
+		err := flow.WriteTo([]byte("hello "+target), addr)
+		var reply []byte
+		var from netip.AddrPort
+		if err == nil {
+			reply, from, err = flow.ReadFrom()
+		}
+		if err == nil && (from != addr || string(reply) != "echo:hello "+target) {
+			err = fmt.Errorf("reply from %v: %q", from, reply)
+		}
+		if err != nil {
+			_ = flow.Close()
+			return nil, fmt.Errorf("UDP %d: %w", i, err)
+		}
+	}
+	return flow, nil
 }
 
 func TestVLESSFlowEndsWithItsContext(t *testing.T) {

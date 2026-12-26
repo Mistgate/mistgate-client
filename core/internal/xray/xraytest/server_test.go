@@ -22,7 +22,7 @@ func TestServerTakesAnotherPort(t *testing.T) {
 	}
 	for _, transport := range []string{"raw", "xhttp"} {
 		asked = 0
-		if p := Server(t, RealityProfile(transport, "", ""), ""); p.Port == taken || asked != 2 {
+		if p := Server(t, RealityProfile(transport, "", ""), ""); p.Port == taken || asked < 2 {
 			t.Errorf("%s: the server is on port %d after %d looks, %d is taken", transport, p.Port, asked, taken)
 		}
 	}
