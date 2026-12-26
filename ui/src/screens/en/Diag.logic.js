@@ -127,7 +127,7 @@ class Component extends DCLogic {
     const mvTo = ["Switched to ", ""], mvPr = ["Changed protocol to ", ""], mvNo = ["", " didn’t answer"], mvCut = ["the connection to ", " dropped"];
     const mv = { has: true, on: tab === 'mv', list: hK === 'week', load: hK === 'load', empty: hK === 'empty', err: hK === 'error', disk: true, emptyT: "The server hasn’t changed in 7 days", retry: () => this.setState({ hist: 'week' }), check: () => { this.setState({ tab: 'res' }); this.start(); },
       days: [{ t: "Today", rows: [mvR(9, '14:32', AM, mvTo, mvNo, FR), mvR(8, '12:47', 'VLESS', mvPr, mvNo, 'Hysteria2')] },
-        { t: "Yesterday", rows: [{ one: false, many: true, n: 5, k: 3, c: gO ? 'open' : '', open: gO, x: gO ? 'true' : 'false', tog: () => this.setState({ mvO: !gO }), t: "The server changed 3 times between 19:27 and 20:14", sub: [mvR(7, '20:14', FR, mvTo, mvCut, AM), mvR(6, '19:50', AM, mvTo, mvNo, FR), mvR(5, '19:27', FR, mvTo, mvNo, AM)] }] }] };
+        { t: "Yesterday", rows: [{ one: false, many: true, n: 5, k: 3, whyC: '', c: gO ? 'open' : '', open: gO, x: gO ? 'true' : 'false', tog: () => this.setState({ mvO: !gO }), t: "The server changed 3 times between 19:27 and 20:14", sub: [mvR(7, '20:14', FR, mvTo, mvCut, AM), mvR(6, '19:50', AM, mvTo, mvNo, FR), mvR(5, '19:27', FR, mvTo, mvNo, AM)] }] }] };
     const LF = ['all', 'warn', 'error'], lfCls = {}, lfPick = {};
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';

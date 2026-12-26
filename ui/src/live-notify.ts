@@ -58,7 +58,8 @@ export function startNotify() {
       // the same session came back on another server or protocol: the service moved it
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const [title, body] = words().notify.backup;
-        const known = !!s.switched && Date.now() / 1000 - s.switched.unix < 60; // an older note is of an earlier move
+        // a note of an earlier move stays in the status: this one's is new and says where the VPN has just been
+        const x = s.switched, known = !!x && Date.now() / 1000 - x.unix < 60 && x.from_server === was.server && x.from_protocol === was.protocol;
         const { kind, name, why } = switchLine(known ? s : { ...s, switched: { from_server: was.server, from_protocol: was.protocol, reason: '', unix: 0 } }, list);
         if (s.reason !== 'upgrade' && s.reason !== 'return') show('n1', title, kind === 'path' ? words().mv.pathNote(name, known ? why : '') : body(name, known ? why : undefined)); // by choice: the last way did not stop answering
       }

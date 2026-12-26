@@ -43,7 +43,7 @@ function endOf(p: Omit<MovePath, 'sub'> & { sub?: string }, servers: Server[]): 
 const cap = (text: string) => text.charAt(0).toLocaleUpperCase(words().locale) + text.slice(1);
 const whyOf = (s: Step, reason: string) => {
   const w = words().mv;
-  return reason === 'upgrade' || reason === 'return' ? w[reason] : s.about ? (w.why[reason] ?? w.why.other)[s.proto ? 1 : 0] : '';
+  return reason === 'upgrade' || reason === 'return' ? w[reason] : s.about ? (Object.hasOwn(w.why, reason) ? w.why[reason] : w.why.other)[s.proto ? 1 : 0] : '';
 };
 const put = (text: string, name: string) => text.replace('{n}', () => name);
 const split = (text: string, name: string) => { const [a, b] = text.split('{n}'); return b === undefined ? [a, '', ''] : [a, name, b]; };
@@ -149,6 +149,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
           const open = run.some((r) => this.unfolded.has(r.n)), times = run.map((r) => r.unix);
           return {
             one: false, many: true, n: `g${run[run.length - 1].n}`, // not the number of its last row: keepPlace finds each by its own
+            whyC: run.some((r) => r.about) ? '' : 'hide', // a bad connection is said of moves away from what failed, not of moves to a quicker path
             k: run.length, open, c: open ? 'open' : '', x: open ? 'true' : 'false', sub: open ? run.map(row) : [],
             t: W.many(run.length, w.time(Math.min(...times)), w.time(Math.max(...times)), run.every((r) => !r.same)),
             tog: () => { for (const r of run) if (open) this.unfolded.delete(r.n); else this.unfolded.add(r.n); this.forceUpdate(); },

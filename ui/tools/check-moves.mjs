@@ -227,6 +227,8 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three.slice(0, 2)]); await emit('mg://subs', { subs: [sub()] });
   [m] = rows(r); assert.deepEqual([m.open, m.sub.length, m.sub[0].n], [true, 3, 54], 'a run that grew, and lost its oldest');
   m.tog(); assert.equal(rows(r)[0].open, false); await emit('mg://subs', { subs: [sub()] }); assert.equal(rows(r)[0].open, false, 'closed for good');
+  { const x = await open(three), had = rows(x)[0].n; answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three]); await emit('mg://subs', { subs: [sub()] }); assert.deepEqual([rows(x)[0].k, rows(x)[0].n], [4, had], 'a run that grew keeps its number, and the focus with it'); await shut(x); }
+  for (const [reasons, whyC] of [[['upgrade', 'return', ''], 'hide'], [['upgrade', 'degraded', 'return'], ''], [['new_code', '', ''], '']]) { const x = await open(three.map((m, i) => ({ ...m, reason: reasons[i] }))); assert.equal(rows(x)[0].whyC, whyC, `an unstable connection, by the reasons ${reasons}`); await shut(x); }
   for (const [to, text] of [['f2', 'The path changed 3 times at 09:00'], ['a1', 'The server changed 3 times at 09:00']]) { const x = await open([1, 2, 3].map(() => M('f1', to, T(9)))); assert.equal(rows(x)[0].t, text); await shut(x); }
   answer['history.get'] = hist(three);
   // the place in the list is kept
@@ -265,6 +267,7 @@ const home = (status, more) => { const r = new Home(); r.context = (name) => cal
 const said = (from, to, more) => flat(home(ON(to, { switched: Sw(from, more) })).t);
 const LINES = [['f1', 'a1'], ['f1', 'f2'], ['f1', 'a1', { unix: T(23, 10, 25), reason: 'verify_failed' }], ['f1', 'a1', { unix: T(23, 10, 24), reason: 'tunnel_failed' }], ['f1', 'a1', { reason: 'something_new' }]];
 assert.deepEqual(LINES.map((x) => said(...x)), ['Switched to Amsterdam at 14:32: Frankfurt didn’t answer', 'Changed protocol at 14:32: Hysteria2 didn’t answer', 'Switched to Amsterdam yesterday at 23:10: Frankfurt passed no traffic', 'Switched to Amsterdam on Dec 24 at 23:10: couldn’t connect to Frankfurt', 'Switched to Amsterdam at 14:32: Frankfurt didn’t work']);
+for (const reason of ['constructor', 'toString', '__proto__']) { const x = await open([M('f1', 'a1', T(9), { reason })]); assert.deepEqual([rows(x)[0].w, flat(home(ON('a1', { switched: Sw('f1', { reason }) })).t)], ['Frankfurt didn’t work', 'Switched to Amsterdam at 14:32: Frankfurt didn’t work'], `a code that is not known: ${reason}`); await shut(x); }
 assert.equal(said('b1', 'a1'), 'Switched to Amsterdam at 14:32: DE awg didn’t answer', 'two servers have that name: no city is guessed');
 assert.equal(said('b1', 'b2'), 'Switched to Germany · Berlin 2 at 14:32: Germany · Berlin didn’t answer', 'the server in use is not the one that failed');
 assert.equal(flat(home(ON('a1', { switched: { ...Sw('f1'), from_server: 'Same', from_protocol: 'awg' } }), { subsList: [sub({ servers: [SERVERS[3], { ...SERVERS[1], id: 'x', name: 'Same' }, { ...SERVERS[4], id: 'y', name: 'Same' }] })] }).t), 'Switched to Amsterdam at 14:32: Berlin didn’t answer', 'by its name and its protocol');
@@ -291,6 +294,9 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
   assert.deepEqual(await told(ON('f2', { switched: Sw('f1', { unix: now - 5, reason: 'session_lost' }) })), ['Mistgate moved you to VLESS. The Hysteria2 connection dropped.'], 'only the protocol has changed');
   assert.deepEqual(await told(ON('f3', { switched: Sw('f2', { unix: now - 5 }) })), ['New path to Frankfurt. Frankfurt didn’t answer.'], 'the server stayed');
   assert.deepEqual(await told(ON('f2', { switched: Sw('f2', { unix: now - 500 }) })), ['New path to Frankfurt.'], 'and no reason is known');
+  await told(ON('f1')); await told(ON('a1', fresh)); assert.deepEqual(await told(ON('f2', fresh)), ['The previous way stopped answering, so Mistgate moved you to Frankfurt.'], 'a minute has not gone, and the note is of the move before');
+  for (const other of [{ from_server: 'Elsewhere' }, { from_protocol: 'trojan' }]) { await told(ON('f1')); assert.deepEqual(await told(ON('a1', { switched: { ...fresh.switched, ...other } })), ['The previous way stopped answering, so Mistgate moved you to Amsterdam.'], `not the way it was on: ${JSON.stringify(other)}`); }
+  await told(ON('f2'));
   assert.deepEqual(await told(ON('a1', { switched: Sw('f1', { unix: now - 500 }) })), ['The previous way stopped answering, so Mistgate moved you to Amsterdam.'], 'the reason is of an earlier move');
   for (const reason of ['upgrade', 'return']) { await told(ON('a1')); assert.deepEqual(await told(ON('f1', { reason })), [], `${reason}: the last way did not stop answering`); }
 }
