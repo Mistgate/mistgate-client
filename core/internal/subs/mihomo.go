@@ -111,7 +111,7 @@ func refusedProfile(proxies []any) (string, bool) {
 		server := strings.TrimSpace(stringValue(proxy["server"]))
 		portValue, hasPort := field(proxy, "port")
 		port, portErr := strconv.Atoi(stringValue(portValue))
-		badPort := hasPort && portErr == nil && (port == 0 || port == 1)
+		badPort := hasPort && portErr == nil && (port == 0 || port == 1) && stringValue(proxy["ports"]) == ""
 		if server != "0.0.0.0" && server != "127.0.0.1" && server != "::" && !badPort {
 			return "", false
 		}
@@ -228,7 +228,7 @@ func parseVLESSProxy(proxy map[string]any) (*profile.VLESS, error) {
 	case "xhttp":
 		opts := section("xhttp-opts")
 		settings["transport"], settings["path"], settings["host"], settings["mode"] = "xhttp", stringValue(opts["path"]), stringValue(opts["host"]), stringValue(opts["mode"])
-		if padding := stringValue(opts["x-padding-bytes"]); padding != "" {
+		if padding := strings.ReplaceAll(stringValue(opts["x-padding-bytes"]), " ", ""); padding != "" {
 			settings["x_padding_bytes"] = padding
 		}
 		for key, name := range xhttpOptions {
@@ -314,10 +314,7 @@ func parseHy2Proxy(proxy map[string]any) (*profile.Hy2, error) {
 		}
 	}
 	if value, ok := field(proxy, "hop-interval"); ok {
-		if text, isText := value.(string); isText { // "15-30" is a random interval: the shorter one is taken
-			value, _, _ = strings.Cut(text, "-")
-		}
-		out.HopInterval, err = secondsDuration(value)
+		out.HopInterval, err = hopInterval(value)
 		if err != nil {
 			return nil, errors.New("invalid Hysteria2 hop interval")
 		}
@@ -520,6 +517,20 @@ func boolValue(value any) (bool, error) {
 	default:
 		return false, errors.New("invalid boolean")
 	}
+}
+
+// hopInterval: of "15-30", a random interval, the shorter one. Less than 5 seconds counts as 5, as in Mihomo: the engine
+// takes no less.
+func hopInterval(value any) (time.Duration, error) {
+	text, _ := scalarString(value)
+	from, to, isRange := strings.Cut(text, "-")
+	interval, err := secondsDuration(from)
+	if err == nil && isRange {
+		var other time.Duration
+		other, err = secondsDuration(to)
+		interval = min(interval, other)
+	}
+	return max(interval, 5*time.Second), err
 }
 
 func secondsDuration(value any) (time.Duration, error) {

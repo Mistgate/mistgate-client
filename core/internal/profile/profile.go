@@ -104,6 +104,7 @@ func ParseHy2(raw string) (*Hy2, error) {
 		return nil, errors.New("invalid Hysteria2 URI")
 	}
 	ports := ""
+	portText = strings.TrimSuffix(portText, ",") // "443,": the range of a template that was left empty
 	port, err := parsePort(portText)
 	if err != nil {
 		if ports, port, err = PortList(portText); err != nil {

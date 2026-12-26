@@ -32,9 +32,25 @@ func TestHysteriaWithPortsAlone(t *testing.T) {
 			t.Errorf("ports %v alone are taken", ports)
 		}
 	}
-	got, err := parseHy2Proxy(map[string]any{"server": "h.test", "password": "p", "ports": "1-9", "hop-interval": "15-30"})
-	if err != nil || got.HopInterval != 15*time.Second {
-		t.Errorf("a random interval: %+v, %v", got, err)
+	for value, want := range map[any]time.Duration{"15-30": 15 * time.Second, "30 - 15": 15 * time.Second, "3-10": 5 * time.Second, 2: 5 * time.Second, 20: 20 * time.Second} {
+		got, err := parseHy2Proxy(map[string]any{"server": "h.test", "password": "p", "ports": "1-9", "hop-interval": value})
+		if err != nil || got.HopInterval != want {
+			t.Errorf("the interval %v: %+v, %v", value, got, err)
+		}
+	}
+	for _, value := range []string{"15-", "15-x", "-5", "x"} {
+		if _, err := parseHy2Proxy(map[string]any{"server": "h.test", "password": "p", "hop-interval": value}); err == nil {
+			t.Errorf("the interval %q is taken", value)
+		}
+	}
+	// port 0 is how a provider says no, but not beside the ports
+	refusal := map[string]any{"name": "Blocked", "server": "h.test", "port": 0}
+	if _, refused := refusedProfile([]any{refusal}); !refused {
+		t.Error("a refusal is not seen")
+	}
+	refusal["ports"] = "20000-30000"
+	if _, refused := refusedProfile([]any{refusal}); refused {
+		t.Error("a server with ports is a refusal")
 	}
 }
 
@@ -44,7 +60,7 @@ func TestMihomoNamesOfXHTTPSettings(t *testing.T) {
 		return map[string]any{"server": "h.test", "port": 443, "uuid": "8f3c1e2a-6b7d-4c9e-a1b2-3c4d5e6f7a8b", "tls": true, "network": "xhttp", "xhttp-opts": opts}
 	}
 	got, err := parseVLESSProxy(proxy(map[string]any{
-		"headers": map[string]any{"X-A": "b"}, "no-grpc-header": true, "x-padding-bytes": "200-300", "x-padding-obfs-mode": true, "x-padding-key": "pk",
+		"headers": map[string]any{"X-A": "b"}, "no-grpc-header": true, "x-padding-bytes": "200 - 300", "x-padding-obfs-mode": true, "x-padding-key": "pk",
 		"x-padding-header": "PH", "x-padding-placement": "header", "x-padding-method": "tokenish", "uplink-http-method": "PUT",
 		"session-placement": "header", "session-key": "SK", "seq-placement": "cookie", "seq-key": "qk", "uplink-data-placement": "header",
 		"uplink-data-key": "DK", "uplink-chunk-size": "3000", "sc-max-each-post-bytes": 5000, "sc-min-posts-interval-ms": "30",

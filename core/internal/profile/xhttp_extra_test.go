@@ -13,15 +13,19 @@ func xhttpLink(mode, extra string) (*VLESS, error) {
 func TestWhatTheServerWantsOfXHTTPIsRead(t *testing.T) {
 	for extra, want := range map[string]XHTTPExtra{
 		`{}`: {},
-		`{"headers":{"X-Token":"a b"},"noGRPCHeader":true}`:          {Headers: map[string]string{"X-Token": "a b"}, NoGRPCHeader: true},
-		`{"xPaddingKey":"k","xPaddingPlacement":"?"}`:                {}, // means nothing without the mode
-		`{"uplinkHTTPMethod":"put"}`:                                 {UplinkMethod: "PUT"},
-		`{"uplinkHTTPMethod":"GET"}`:                                 {UplinkMethod: "GET"},
-		`{"sessionIDPlacement":"header","sessionIDKey":"S"}`:         {SessionPlacement: "header", SessionKey: "S"},
-		`{"sessionPlacement":"cookie","sessionKey":"s"}`:             {SessionPlacement: "cookie", SessionKey: "s"},
-		`{"seqPlacement":"query","seqKey":"n"}`:                      {SeqPlacement: "query", SeqKey: "n"},
-		`{"uplinkDataPlacement":"header","uplinkDataKey":"D"}`:       {DataPlacement: "header", DataKey: "D"},
-		`{"uplinkChunkSize":2048,"scMaxEachPostBytes":"60000-5000"}`: {ChunkSize: [2]int32{2048, 2048}, MaxEachPostBytes: [2]int32{5000, 60000}},
+		`{"headers":{"Host":"a","A":"b\r\nC: d","A b":"c","X-Id":12,"X-On":true},"noGRPCHeader":1}`:                      {Headers: map[string]string{"X-Id": "12", "X-On": "true"}, NoGRPCHeader: true},
+		`{"uplinkChunkSize":"many","sessionIDKey":"a b","seqKey":"\n","uplinkDataKey":"?"}`:                              {}, // used by nobody
+		`{"uplinkChunkSize":-1,"scMaxEachPostBytes":"5000 - 6000"}`:                                                      {MaxEachPostBytes: [2]int32{5000, 6000}},
+		`{"uplinkHTTPMethod":"options"}`:                                                                                 {UplinkMethod: "OPTIONS"},
+		`{"headers":{"X-Token":"a b"},"noGRPCHeader":true}`:                                                              {Headers: map[string]string{"X-Token": "a b"}, NoGRPCHeader: true},
+		`{"xPaddingKey":"k","xPaddingPlacement":"?"}`:                                                                    {}, // means nothing without the mode
+		`{"uplinkHTTPMethod":"put"}`:                                                                                     {UplinkMethod: "PUT"},
+		`{"uplinkHTTPMethod":"GET"}`:                                                                                     {UplinkMethod: "GET"},
+		`{"sessionIDPlacement":"header","sessionIDKey":"S"}`:                                                             {SessionPlacement: "header", SessionKey: "S"},
+		`{"sessionPlacement":"cookie","sessionKey":"s"}`:                                                                 {SessionPlacement: "cookie", SessionKey: "s"},
+		`{"seqPlacement":"query","seqKey":"n"}`:                                                                          {SeqPlacement: "query", SeqKey: "n"},
+		`{"uplinkDataPlacement":"header","uplinkDataKey":"D"}`:                                                           {DataPlacement: "header", DataKey: "D"},
+		`{"uplinkChunkSize":2048,"scMaxEachPostBytes":"60000-5000"}`:                                                     {ChunkSize: [2]int32{2048, 2048}, MaxEachPostBytes: [2]int32{5000, 60000}},
 		`{"scMaxEachPostBytes":0,"downloadSettings":{"address":"x"},"scMinPostsIntervalMs":"30","sessionIDTable":"hex"}`: {},
 		`{"xPaddingObfsMode":true,"xPaddingKey":"k","xPaddingHeader":"H","xPaddingPlacement":"header","xPaddingMethod":"tokenish"}`: {
 			PaddingObfs: true, PaddingKey: "k", PaddingHeader: "H", PaddingPlacement: "header", PaddingMethod: "tokenish"},
@@ -39,17 +43,21 @@ func TestWhatTheServerWantsOfXHTTPIsRead(t *testing.T) {
 func TestWhatCannotBeCarriedIsRefused(t *testing.T) {
 	for _, extra := range []string{
 		`{"xPaddingObfsMode":true,"xPaddingPlacement":"body"}`, `{"xPaddingObfsMode":true,"xPaddingMethod":"new"}`, `{"sessionIDPlacement":"body"}`,
-		`{"seqPlacement":"trailer"}`, `{"uplinkDataPlacement":"query"}`, `{"uplinkHTTPMethod":"CONNECT"}`, `{"headers":{"Host":"a"}}`,
-		`{"headers":{"A":"b\r\nC: d"}}`, `{"headers":{"A b":"c"}}`, `{"sessionIDPlacement":"header","sessionIDKey":"a\nb"}`, `{"scMaxEachPostBytes":"0-9"}`,
-		`{"scMaxEachPostBytes":-1}`, `{"uplinkChunkSize":"many"}`, `{"sessionIDPlacement":{"a":1}}`,
+		`{"seqPlacement":"trailer"}`, `{"uplinkDataPlacement":"query"}`, `{"uplinkHTTPMethod":"P T"}`,
+		`{"headers":["a"]}`, `{"sessionIDPlacement":"header","sessionIDKey":"a\nb"}`, `{"scMaxEachPostBytes":"0-9"}`,
+		`{"scMaxEachPostBytes":-1}`, `{"sessionIDPlacement":{"a":1}}`,
 	} {
 		if got, err := xhttpLink("packet-up", extra); got != nil || VLESSReason(err) != ReasonTransport {
 			t.Errorf("%s: %v, %v", extra, got, err)
 		}
 	}
-	for _, extra := range []string{`{"uplinkDataPlacement":"cookie"}`, `{"uplinkHTTPMethod":"GET"}`} { // with packets only
-		if _, err := xhttpLink("stream-up", extra); err == nil {
-			t.Errorf("%s with stream-up", extra)
+	if _, err := xhttpLink("stream-up", `{"uplinkDataPlacement":"cookie"}`); err == nil { // with packets only
+		t.Error("the data in a cookie of a stream")
+	}
+	// what the server does not depend on does not cost the link, which has worked without it
+	for _, extra := range []string{`{"uplinkHTTPMethod":"GET"}`, `{"scMaxEachPostBytes":-1}`} {
+		if got, err := xhttpLink("stream-up", extra); err != nil || !reflect.DeepEqual(*got.XHTTP, XHTTPExtra{}) {
+			t.Errorf("%s with stream-up: %+v, %v", extra, got, err)
 		}
 	}
 	for _, extra := range []string{"", "null", "[1]", "{", `"x"`} { // said nothing before, and says nothing now
@@ -65,6 +73,8 @@ func TestPortLists(t *testing.T) {
 		ports string
 	}{
 		"hy2://a@h.test:123,5000-6000":                 {123, "5000-6000"}, // as it was
+		"hy2://a@h.test:443,":                          {443, ""},
+		"hy2://a@h.test:443,?mport=2000-3000":          {443, "2000-3000"},
 		"hy2://a@h.test:443,8443":                      {443, "443,8443"},
 		"hy2://a@h.test:1234,5000-6000,7044,8000-9000": {1234, "1234,5000-6000,7044,8000-9000"},
 		"hy2://a@h.test:1000-2000,3000-4000":           {1000, "1000-2000,3000-4000"},
