@@ -9,11 +9,11 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
-import { withStrip, type Portal } from './live-portal';
+import { knownOpen, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
-type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal };
+type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
 type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
@@ -118,6 +118,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     proto = '';
     serverId = ''; // the server in use: names repeat, ids do not
     last: Status | null = null;
+    open = false; // traffic goes out beside the VPN, and the service says so
     subs: Sub[] = [];
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
@@ -125,9 +126,9 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       this.off = [
         listen<Status>('mg://status', (e) => this.status(e.payload)),
         // the service went away or came back: no status event tells of it
-        listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? rpc<Status>('status').then((s) => this.status(s), () => {}) : this.status({ state: 'off', server: '' }))),
+        listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? rpc<Status>('status').then((s) => this.status(s), () => {}) : this.status({ state: 'off', server: '', gone: true }))),
       ];
-      rpc<Status>('status').then((s) => this.status(s), () => this.status({ state: 'off', server: '' }));
+      rpc<Status>('status').then((s) => this.status(s), () => this.status({ state: 'off', server: '', gone: true }));
       this.mounted();
     }
     componentWillUnmount() {
@@ -136,6 +137,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     }
     mounted() {}
     status(s: Status) {
+      this.open = knownOpen(s);
       if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
       this.last = s;
       this.server = s.state === 'connected' ? s.server : '';

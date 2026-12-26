@@ -5,6 +5,7 @@
 // with "Unblock internet" beside it only where it may be closed all the same (`perhaps_closed`); the browser opens only after
 // the network, once for two quick presses, and again by itself when it did not come. It runs the app's own code
 // (ui/src/live*.ts over the design's logic) against a stand-in of the service.
+// The scheme on Routes draws "goes direct, without VPN" only where the service says that the network is open.
 // Run: node --experimental-strip-types tools/check-portal.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -135,6 +136,8 @@ const cut = (html) => html.match(/<sc-if value="\{\{nb\.on\}\}"[\s\S]*?<\/div>\s
 const read = (lang, file) => readFileSync(new URL(`../src/screens/${lang}/${file}`, import.meta.url), 'utf8');
 const drawing = async (lang, name) => (await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read(lang, name + '.logic.js')
   .replace(/^import .*$/m, 'class DCLogic { state = {}; constructor(props = {}) { this.props = props; } setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
+for (const css of ['app', 'app.fa', 'app.zh'].map((f) => readFileSync(new URL(`../src/design/${f}.css`, import.meta.url), 'utf8')))
+  assert.match(css, /\.sch\.idle \.bypl\{display:block[\s\S]*\n\.sch\.idle\.shut \.byp,\.sch\.idle\.shut \.pkd,\.sch\.idle\.shut \.bypl\{display:none\}\r?\n\.sch\.idle\.shut \.fan\{display:inline\}/, 'the line past the VPN is drawn with the network closed');
 for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   document.documentElement.lang = lang;
   const say = SAY[lang], Main = await drawing(lang, 'Main'), Home = liveHome(Main), Tray = liveTray(await drawing(lang, 'Tray')), MAIN = read(lang, 'Main.html'), TRAY = read(lang, 'Tray.html');
@@ -349,6 +352,24 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const [o, d] = await Promise.all(['stuck', 'maybe'].map(async (net) => Object.assign(new (await drawing(lang, 'Tray'))(), { props: { state, net } })));
     assert.equal(buttons(TRAY, o.renderVals()).some(([text]) => text === say.unblock), state === 'ks', `${lang}, the design's panel in ${state}, open`);
     await press(d, TRAY, 'unblock'); assert.equal(d.renderVals().S.nb, 'hide', `${lang}, the design's panel in ${state}: pressed`);
+  }
+
+  // the scheme on Routes: its line past the VPN is there where the service says that traffic goes beside it, and only there
+  {
+    const r = new (liveRoutes(await drawing(lang, 'Routes')))(), cls = () => r.renderVals().schCls, GONE = { state: 'off', server: '', gone: true };
+    const why = ['', 'no_server_answers', 'auth_rejected', 'offline'];
+    // the firewall refuses: without an attempt (off, error), or during one
+    const stuck = (field, idle) => STUCK.filter(([of]) => ['off', 'error'].includes(of) === idle).map(([of, error]) => status(of, null, { error, ...field }));
+    const line = [status('off'), ...why.map((error) => status('error', null, { error })), OPEN(), CANNOT, status('connected', null, { route: 'bypass' }), status('error', { state: 'found', held: false }, { error: 'no_server_answers' }),
+      ...stuck(OPEN_YET, true)];
+    const shut = [GONE, ...['kill_switch', 'no_subscription', ...why].map((error) => status('blocked', null, { error })), ...why.flatMap((error) => ['connecting', 'reconnecting'].map((of) => status(of, null, { error }))),
+      status('blocked', { state: 'found' }), status('reconnecting', { state: 'passed' }), status('connecting', null, { route: 'bypass' }), status('a_state_of_later'),
+      ...stuck(OPEN_YET, false), ...stuck(PERHAPS, true), ...stuck(PERHAPS, false)];
+    for (const [list, want] of [[line, 'idle'], [shut, 'idle shut'], [[status('connected')], '']]) for (const s of list) { r.status(s); assert.equal(cls(), want, `${lang}, the scheme on Routes: ${JSON.stringify(s)}`); }
+    // the service does not answer when the screen opens, and goes away later
+    r.mounted = none; answer = { status: refuse('service_down') }; r.componentDidMount(); await settle(); assert.equal(cls(), 'idle shut', `${lang}, the scheme on Routes: no service`);
+    r.status(status('off')); for (const f of events['mg://service'].slice(-1)) f({ payload: { up: false } }); assert.equal(cls(), 'idle shut', `${lang}, the scheme on Routes: the service went away`);
+    r.componentWillUnmount(); answer = {};
   }
 
   // the strip on the other screens: all of it is its name; the link's own name has no time, or a reader says it every second

@@ -1023,6 +1023,8 @@ div.r.tgr{gap:12px;min-height:58px;padding:8px 10px 8px 8px}
 .sch.idle .pkd{display:inline;fill:color-mix(in oklab,var(--text) 70%,transparent)}
 .sch.idle .fan{display:none}
 .sch.idle .bypl{display:block;position:absolute;right:47.7%;top:4.8%;transform:translate(50%,-50%);padding:4px 10px;border-radius:8px;background:var(--surface-2);box-shadow:0 0 0 1px color-mix(in oklab,var(--text) 8%,transparent);font-size:12px;font-weight:600;color:var(--text);white-space:nowrap}
+.sch.idle.shut .byp,.sch.idle.shut .pkd,.sch.idle.shut .bypl{display:none}
+.sch.idle.shut .fan{display:inline}
 .sch.idle .nd.pc{color:var(--text)}
 .sch.idle .bub{background:color-mix(in oklab,var(--text) 7%,transparent);color:var(--muted)}
 @media (prefers-reduced-motion:reduce){.sch .pkd{display:none!important}}
