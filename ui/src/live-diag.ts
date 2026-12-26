@@ -13,7 +13,7 @@ import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
 import { ask as askLater, cancel as cancelWork, drop, onResult, start as startWork, work, type Job } from './live-what';
-import { isCause, what, type Card } from './what';
+import { isCause, subCause, what, type Card } from './what';
 import './what.css';
 
 type Verdict = 'ok' | 'blocked' | 'down' | 'config' | 'app' | 'slow';
@@ -96,6 +96,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     heard = 0;
     reading = false;
     again = false;
+    bypass = false; // the service is set to the bypass
+    every?: ReturnType<typeof setInterval>;
     held = false; // the focus was in the card at the last press
     draw = () => this.forceUpdate();
 
@@ -103,7 +105,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       S ??= samples(Base);
       this.off.push(
         listen<State>('mg://diag', (e) => this.applyDiag(e.payload)),
-        listen('mg://status', () => this.reread()), // the network may be another one now
+        listen('mg://status', () => this.reread()), listen('mg://settings', () => this.reread()),
         // a burst of lines draws once a frame, not once a line
         listen<LogEntry>('mg://log', (e) => {
           this.log = [...this.log.slice(-499), e.payload];
@@ -112,6 +114,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         }),
       );
       this.reread();
+      this.every = setInterval(this.look, 15_000); // the network may be another one now, and no event says so
       work.draw = this.draw;
       document.addEventListener('keydown', this.onEsc);
       // Home's message led here: the request's window opens at once, or not at all once the person has left this screen
@@ -145,13 +148,19 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.paintHelp();
       this.keepFocus();
     }
-    status(s: Session) { this.raw = s; super.status(s); }
+    status(s: Session) {
+      // an error that comes while the screen is open: its time is now, whatever since_unix says
+      if (this.raw && s.error && (s.error !== this.raw.error || s.state !== this.raw.state)) work.failed = Date.now() / 1000;
+      this.raw = s; super.status(s);
+    }
+    look = () => { if (!document.hidden) this.reread(); };
     // the answer is older than an event that came while it was awaited: then the event is what is true
     reread() {
       if (this.diag.state === 'running') return;
       if (this.reading) { this.again = true; return; }
       this.reading = true;
       const heard = this.heard;
+      rpc<{ mode?: string }>('settings.get').then((s) => { if (this.bypass !== (s.mode === 'bypass')) { this.bypass = !this.bypass; this.forceUpdate(); } }, () => {});
       const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(); } };
       rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); done(); }, done);
     }
@@ -171,6 +180,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     componentWillUnmount() {
       document.removeEventListener('click', this.onShow);
       document.removeEventListener('keydown', this.onEsc);
+      clearInterval(this.every);
       if (work.draw === this.draw) work.draw = () => {};
       super.componentWillUnmount();
     }
@@ -268,12 +278,14 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     }
     applyDiag(s: State, asked = false) {
       this.known.diag = true;
+      let again = false;
       if (!asked) this.heard++;
       if (asked) this.other = !!s.other_network;
-      else if (s.result?.at_unix !== this.diag.result?.at_unix) this.other = false;
+      else if (s.state !== 'running') { this.other = false; again = true; } // the network may have changed during the check
       if (s.state === 'failed' && s.error === 'cancelled' && work.undone) s = { ...s, ...work.undone } as State; // the card's own check, cancelled: as before it
       onResult(s.result);
       this.diag = s;
+      if (again) this.reread();
       const r = s.result;
       const clean = !!r && this.findings(r).every((f) => f.v === 'ok');
       this.setState({ ck: s.state === 'running' ? 'run' : r ? (clean ? 'good' : 'issues') : 'idle', step: s.step });
@@ -378,7 +390,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     card(clean: boolean): Card {
       const cu = this.cur() ?? null, nodes = nodesOf(cu?.servers ?? []);
       return what(this.raw, cu as any, { ...this.diag, other_network: this.other }, Date.now() / 1000, {
-        server: pref.get('server') || 'auto', portal: portalCard(this.raw), clean, tried: work.tried, failed: work.failed,
+        server: pref.get('server') || 'auto', portal: portalCard(this.raw), clean, tried: work.tried, failed: work.failed, gone: work.gone, bypass: this.bypass,
+        others: this.subs.filter((u) => u.id !== cu?.id).flatMap((u) => u.servers.map((x) => x.id)),
         node: (id) => nodes.find((n) => n.entries.some((e) => e.s.id === id))?.key ?? id,
       });
     }
@@ -387,11 +400,12 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const j = work.job, s = this.raw, at = this.diag.result?.at_unix ?? 0;
       if (!j || j.phase === 'checking' || !s || !this.known.diag || !this.known.subs) return j;
       const on = s.state === 'connected' && s.route !== 'bypass';
-      const helped = j.phase === 'ask' ? false : on && j.how !== 'sub' ? true
-        : j.phase === 'fail' || j.how === 'connect' ? false
-        : j.how === 'sub' ? card.id !== j.from && !this.cur()?.error
-        : card.answers && !isCause(card.id) && !['silent', 'old'].includes(card.id);
-      const over = Date.now() > j.until
+      const cu = this.cur();
+      const helped = j.phase === 'ask' || j.phase === 'fail' ? false : j.how === 'connect' ? on
+        : j.how === 'sub' ? !!cu && !cu.error && !subCause(cu as any, Date.now() / 1000)
+        : on || card.answers && card.id !== j.from && !isCause(card.id) && !['silent', 'old'].includes(card.id);
+      const elsewhere = on && j.helped === false && !j.on && j.how !== 'sub'; // it did not help, and then VPN was switched on some other way
+      const over = Date.now() > j.until || elsewhere
         || (j.phase === 'ask' ? on || card.id !== j.from && !(j.from === 'clock' && card.id === 'old') // the clock was set: the check looks old by it
           : j.helped && !helped || j.how === 'check' && at !== j.at || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
       if (over) { drop(); return null; }
@@ -402,7 +416,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     wd(card: Card, j: Job | null, now: { title: string; sub: string }) {
       const w = words(), T = w.wd, cu = this.cur(), r = this.diag.result, ago = (unix: number) => w.ago(Math.max(0, Date.now() / 1000 - unix));
       const put = (text: string, name: string) => text.replace(/\{[nt]\}/, () => name);
-      const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, ...more }, this.raw, this.diag);
+      const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean; then?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, ...more }, this.raw, this.diag);
       const later = (how: Job['how']) => () => askLater({ how, from: card.id, card, at: r?.at_unix ?? 0 });
       const page = () => void rpc<{ url: string }>('subs.link', { id: cu?.id }).then((x) => invoke('open_url', { url: x.url })).then(later('sub'), () => {});
       const signIn = () => {
@@ -421,7 +435,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         ks: () => ['lock', 'bad', T.ks, T.ksS, T.connect, act('connect')],
         offline: () => ['wifi-off', 'warn', T.offline, T.offlineS, T.again, act('check')],
         clock: () => ['clock', 'warn', put(card.off! < 0 ? T.behind : T.ahead, w.long(Math.abs(card.off!))), T.clockS, T.time, () => void invoke('open_time_settings').then(later('check'), () => {})],
-        other: () => ['network', 'warn', card.name ? put(T.other, card.name) : T.otherAny, T.otherS, T.again, act('check')],
+        other: () => ['network', 'warn', card.name ? put(T.other, card.name) : T.otherAny, T.otherS, T.again, act('check', { then: true })],
         key: () => ['key', 'warn', T.key, T.keyS, T.refresh, act('connect', { refresh: true })],
         server: () => ['server', 'warn', put(T.server, from), put(T.serverS, to), put(T.to, to), act('connect', { to: card.to, name: to })],
         start: () => ['warning-circle', 'warn', T.start, T.startS, T.retry, act('connect')],
@@ -443,7 +457,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         [i, tone, t, s, b, go] = ['check-circle', 'ok', T.helped, line, T.done, () => { drop(); this.forceUpdate(); }];
       } else if (phase === 'ask') {
         [tone, t, s] = ['neu', j!.how === 'sub' ? T.renewed : j!.from === 'clock' ? T.fixed : T.signed, ''];
-        [b, go] = [j!.how === 'sub' ? T.renewedB : T.check, act(j!.how)];
+        [b, go] = [j!.how === 'sub' ? T.renewedB : T.check, act(j!.how, { then: j!.from === 'clock' })];
       } else if (phase === 'fail') {
         [i, tone, t, s, b] = ['warning-circle', 'warn', T.fail, '', T.retry];
         go = () => void startWork(j!, this.raw, this.diag);
@@ -510,7 +524,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       });
 
       // a check that could not start (no subscription, no network) says so where the results would be
-      const fail = d.state === 'failed' && !r ? words().diagFail[d.error] : undefined;
+      const fail = d.state === 'failed' && !r && !(d.error === 'offline' && this.other) ? words().diagFail[d.error] : undefined;
       const emT = v.emT;
       if (fail) [v.emT, v.emS] = fail;
       const T = words().wd, all = r ? this.findings(r) : [];

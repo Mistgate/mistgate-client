@@ -226,7 +226,10 @@ func (r *Runner) Get() State {
 	r.mu.Lock()
 	state, network := cloneState(r.state), r.network
 	r.mu.Unlock()
-	if state.Result != nil && network != "" {
+	switch {
+	case state.State == "failed" && state.Error == "offline":
+		state.OtherNetwork = r.networkNow() != "" // there was none
+	case state.Result != nil && network != "":
 		now := r.networkNow()
 		state.OtherNetwork = now != "" && now != network // no network at all is not another one
 	}
@@ -267,7 +270,7 @@ func (r *Runner) run(ctx context.Context, sub string) {
 		r.state.State, r.state.Error = "failed", errorCode(err)
 	default:
 		r.state.State, r.state.Step, r.state.Pct, r.state.Error = "done", 4, 100, ""
-		r.state.Result, r.network = result, network
+		r.keep(result, network)
 	}
 	r.cancel = nil
 	flush := r.queueLocked()
@@ -276,6 +279,9 @@ func (r *Runner) run(ctx context.Context, sub string) {
 		r.flush()
 	}
 }
+
+// keep takes a result with the network it was made on. mu is held.
+func (r *Runner) keep(result *Result, network string) { r.state.Result, r.network = result, network }
 
 func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	if err := ctx.Err(); err != nil {

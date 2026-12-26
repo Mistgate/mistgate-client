@@ -278,7 +278,7 @@ func TestResultOfAnotherNetwork(t *testing.T) {
 	if runner.Get().OtherNetwork {
 		t.Fatal("no result yet, and it is another network's")
 	}
-	runner.state.Result, runner.network = &Result{}, "home"
+	runner.keep(&Result{}, "home")
 	for key, want := range map[string]bool{"home": false, "cafe": true, "": false} {
 		if now = key; runner.Get().OtherNetwork != want {
 			t.Errorf("on %q: %v, want %v", key, !want, want)
@@ -287,5 +287,12 @@ func TestResultOfAnotherNetwork(t *testing.T) {
 	now, runner.network = "cafe", ""
 	if runner.Get().OtherNetwork {
 		t.Error("the result's network is not known, and it is another one")
+	}
+	// the check did not start for want of a network: that is over once there is one
+	runner.state.State, runner.state.Error = "failed", "offline"
+	for key, want := range map[string]bool{"cafe": true, "": false} {
+		if now = key; runner.Get().OtherNetwork != want {
+			t.Errorf("offline, now on %q: %v, want %v", key, !want, want)
+		}
 	}
 }

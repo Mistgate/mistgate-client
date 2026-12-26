@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { connectVPN, pref } from './live-settings';
 import type { Card, Cause, Diag, Result } from './what';
 
-type Status = { state: string; error?: string; step?: string };
+type Status = { state: string; error?: string; step?: string; server?: string; server_id?: string; cannot_close?: boolean; perhaps_closed?: boolean };
 type How = 'connect' | 'check' | 'sub';
 // ask: the person does something outside the window (a page, the clock); checking; done; fail: no answer to judge by
 export type Job = {
@@ -16,6 +16,9 @@ export type Job = {
   at: number; // the check whose result the end belongs to
   until: number; // no longer than this on the screen
   helped?: boolean;
+  on?: boolean; // connect: it has connected
+  back?: string; // the server chosen before
+  then?: boolean; // check: VPN did not come on, and if what hindered it is gone, it is tried again
 };
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 const LIMIT: Record<How, number> = { connect: 150_000, check: 180_000, sub: 45_000 }, KEEP = 30 * 60_000;
@@ -24,17 +27,18 @@ const NO_REPLY = ['', 'offline', 'fetch_failed', 'service_error', 'service_down'
 // One for the window: the screen is built again on every visit.
 export const work = {
   job: null as Job | null,
-  tried: [] as string[], failed: 0, at: 0, // see Prefs in what.ts; `at`: the check they belong to
+  tried: [] as string[], failed: 0, at: 0, gone: false, // see Prefs in what.ts; `at`: the check they belong to
   undone: null as Pick<Diag, 'state' | 'error'> | null, // what our cancelled check took the place of
   draw: () => {},
 };
+let spoiled = false, latest: Status | null = null, before = ''; // the last check saw a wrong clock or another VPN; the status and its server at the press
 let seq = 0, timer: ReturnType<typeof setTimeout> | undefined, moved = false, sent = false, foreign = false, was = '', undo: (() => void) | null = null;
 const show = (job: Job | null) => { work.job = job; work.draw(); };
 export function drop() { seq++; clearTimeout(timer); work.job = null; }
-function end(phase: 'done' | 'fail') {
+function end(phase: 'done' | 'fail', more?: Partial<Job>) {
   clearTimeout(timer);
   seq++;
-  if (work.job) show({ ...work.job, phase, until: Date.now() + KEEP });
+  if (work.job) show({ ...work.job, ...more, phase, until: Date.now() + KEEP });
 }
 export function ask(job: Pick<Job, 'how' | 'from' | 'card' | 'at'>) { drop(); show({ ...job, phase: 'ask', until: Date.now() + KEEP }); }
 
@@ -48,17 +52,19 @@ const hear = () => (hears ??= Promise.all([
 // The attempt is over: connected, or failed. `reconnecting` goes on by itself, so there a failure is an error with no step;
 // it counts only after our own attempt was seen, for the error before it stays in the status until then.
 function onStatus(s: Status) {
+  latest = s;
+  if (s.state === 'connected' && s.server_id) work.tried = work.tried.filter((id) => id !== s.server_id);
   const j = work.job;
   if (j?.phase !== 'checking' || j.how !== 'connect' || !sent) return;
+  if (j.to && s.server && s.server === before && before !== j.to) return; // the attempt that ran before the press, about its own server
   if (s.state === 'connecting' || s.step) moved = true;
   else if (!moved) return;
   else if (s.state === 'off') show((drop(), null)); // switched off elsewhere
   else if (s.state !== 'reconnecting' || s.error) {
     if (s.state !== 'connected') {
-      work.failed = Date.now() / 1000;
       if (j.to && ['no_server_answers', 'server_not_found'].includes(s.error ?? '')) work.tried = [...work.tried, j.to];
     }
-    end('done');
+    end('done', { on: s.state === 'connected' });
   }
 }
 function onDiag(s: Diag) {
@@ -67,23 +73,33 @@ function onDiag(s: Diag) {
   if (s.state === 'running') moved = true;
   else if (!moved) return;
   else if (s.state === 'failed' && s.error === 'cancelled') show((drop(), null));
-  else { j.at = s.result?.at_unix ?? 0; end(s.state === 'failed' && !['offline', 'no_subscription'].includes(s.error) ? 'fail' : 'done'); }
+  else if (j.then && latest?.state === 'error' && s.state === 'done' && !s.result?.clock_off_s && !s.result?.neighbours?.some((x) => x.up)) {
+    onResult(s.result);
+    void start({ how: 'connect', from: j.from, card: j.card, at: s.result?.at_unix ?? 0 }, latest, s, true);
+  } else { j.at = s.result?.at_unix ?? 0; end(s.state === 'failed' && !['offline', 'no_subscription'].includes(s.error) ? 'fail' : 'done'); }
 }
-export function onResult(r: Result | null) { if (r && r.at_unix !== work.at) Object.assign(work, { tried: [], failed: 0, at: r.at_unix }); }
+export function onResult(r: Result | null) { 
+  if (!r || r.at_unix === work.at) return;
+  const spoils = !!r.clock_off_s || !!r.neighbours?.some((x) => x.up);
+  Object.assign(work, { tried: [], failed: 0, at: r.at_unix, gone: !spoils && (spoiled || work.gone) });
+  spoiled = spoils;
+}
 
 // status, diag: as they are at the press
-export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'name' | 'refresh' | 'at'>, status: Status | null, diag: Diag) {
-  if (work.job?.phase === 'checking') return;
+export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'name' | 'refresh' | 'at' | 'back' | 'then'>, status: Status | null, diag: Diag, goesOn = false) {
+  if (work.job?.phase === 'checking' && !goesOn) return;
   drop();
   const mine = ++seq, alive = () => mine === seq;
   moved = sent = false;
-  // An attempt that runs already, or a network that is held closed: cancelling ours must neither break nor open it.
-  foreign = status?.state === 'reconnecting' || status?.state === 'connecting' || status?.state === 'blocked' && status.error !== 'kill_switch';
-  was = pref.get('server');
+  // An attempt that runs already, a network that is held closed or may be, or one that is open for a sign-in only:
+  // cancelling ours must neither break nor open it.
+  latest = status; before = status?.server ?? '';
+  foreign = ['reconnecting', 'connecting', 'sign_in'].includes(status?.state ?? '') || status?.state === 'blocked' && status.error !== 'kill_switch' || !!status?.cannot_close || !!status?.perhaps_closed;
+  was = job.back ?? pref.get('server');
   undo = null;
   work.undone = null;
   timer = setTimeout(() => { if (alive()) end('fail'); }, LIMIT[job.how]);
-  show({ ...job, phase: 'checking', until: Date.now() + LIMIT[job.how] });
+  show({ ...job, back: was, phase: 'checking', until: Date.now() + LIMIT[job.how] });
   const sub = pref.get('sub');
   try {
     await hear();
@@ -107,7 +123,7 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
     const stop = () => void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
     const s = await connectVPN({ server: pref.get('server') || 'auto', sub }) as Status;
     if (alive()) { moved = true; undo = stop; if (s?.state !== 'reconnecting') onStatus(s); }
-    else if (cancelled === mine) stop(); // cancelled while it was being asked for: only now is there something to stop
+    else if (cancelled === mine && work.job?.phase !== 'checking') stop(); // cancelled while it was being asked for: only now is there something to stop
   } catch { if (alive()) end('fail'); }
 }
 

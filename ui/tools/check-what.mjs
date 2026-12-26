@@ -20,7 +20,7 @@ registerHooks({
 });
 const none = () => {};
 const keys = new Set(); // who hears the keyboard
-globalThis.document = { documentElement: { lang: 'en' }, body: {}, activeElement: null, addEventListener: (name, f) => { if (name === 'keydown') keys.add(f); }, removeEventListener: (name, f) => keys.delete(f), querySelector: () => null, querySelectorAll: () => [] };
+globalThis.document = { hidden: false, documentElement: { lang: 'en' }, body: {}, activeElement: null, addEventListener: (name, f) => { if (name === 'keydown') keys.add(f); }, removeEventListener: (name, f) => keys.delete(f), querySelector: () => null, querySelectorAll: () => [] };
 const store = () => { const kept = {}; return [kept, { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); }, removeItem: (key) => { delete kept[key]; } }]; };
 const [kept, local] = store(), [session, perWindow] = store();
 globalThis.localStorage = local; globalThis.sessionStorage = perWindow;
@@ -44,7 +44,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(
 
 const { what, isCause } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
-const { work, drop, cancel } = await import('../src/live-what.ts');
+const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
 const { words } = await import('../src/live-i18n.ts');
 
 // ---- the parts: four servers on four nodes, the chosen one is s1
@@ -59,7 +59,7 @@ const diag = (more, state) => ({ state: 'done', step: 4, pct: 100, error: '', re
 const failed = (error, r = null) => ({ state: 'failed', step: 0, pct: 0, error, result: r }), IDLE = { state: 'idle', step: 0, pct: 0, error: '', result: null };
 const st = (state, error = '', more) => ({ state, step: '', since_unix: at + 60, server: 'auto', protocol: 'auto', error, ...more });
 const err = (error, more) => st('error', error, more), OFF = st('off'), ON = (id = 's2') => st('connected', '', { server: 'Example', server_id: id });
-const NO_NET = { servers: all('no_answer'), foreign: { verdict: 'unknown', total: 10, open: 0 } };
+const NO_NET = { servers: all('no_answer'), foreign: { verdict: 'unknown', total: 10, open: 0 }, route: { verdict: 'unknown' }, nat: { verdict: 'unknown' }, freeze: { verdict: 'unknown', targets: [] } };
 const VPN = { neighbours: [{ kind: 'process', name: 'Example Secure', up: true }] }, FOUND = { nat: { verdict: 'limited' } };
 
 // ---- the reason
@@ -93,7 +93,14 @@ for (const id of order.filter((x) => x !== 'portal')) assert.ok(!isCause(see(ON(
 is('ok', 'on, all is well', ON(), sub(), diag()); is('ok', 'off, all is well', OFF, sub(), diag()); is('', 'findings and no trouble: the screen as it was', OFF, sub(), diag(FOUND), { clean: false });
 is('nothing', 'trouble, and a clean check', err('no_answer'), sub(), diag()); is('', 'trouble, and findings', err('no_answer'), sub(), diag(FOUND), { clean: false });
 is('silent', 'no server answers', err('no_server_answers'), sub(), diag({ servers: all('udp_no_answer') }));
-is('ok', 'the bypass is no VPN: its error is not ours', err('tunnel_failed', { route: 'bypass' }), sub(), diag());
+is('ok', 'the bypass is no VPN: its error is not ours', err('tunnel_failed'), sub(), diag(), { bypass: true });
+is('', 'the bypass runs, and the chosen server is silent: no button turns it into VPN', ON(''), sub(), diag({ servers: ONE }), { ...HAND, bypass: true, clean: false });
+// no foreign site opens and no server answers: with any other sign of life there is internet
+for (const more of [{ freeze: { verdict: 'blocked' } }, { route: { verdict: 'ok' } }, { nat: { verdict: 'open' } }]) is('silent', JSON.stringify(more), OFF, sub(), diag({ ...NO_NET, ...more }));
+is('', 'there was no network, and now there is', OFF, sub(), { ...failed('offline'), other_network: true }); is('key', 'and the error of now is seen', err('auth_rejected'), sub(), { ...failed('offline', result()), other_network: true });
+// by a clock that is ahead the subscription has ended
+is('clock', 'the clock is a month ahead', err('cert_rejected'), sub({ expire_unix: now - 20 * DAY }), diag({ clock_off_s: 30 * DAY })); is('expired', 'it is ahead, and the subscription has ended too', err('auth_rejected'), sub({ expire_unix: now - 40 * DAY }), diag({ clock_off_s: 30 * DAY }));
+is('old', 'the check is of the future: the clock was put back', OFF, sub(), diag({ at_unix: now + 2 * DAY, clock_off_s: 2 * DAY }));
 // not blocked for certain: nothing is promised
 for (const field of ['cannot_close', 'perhaps_closed']) assert.notEqual(see(st('blocked', 'kill_switch', { [field]: true }), sub(), diag()).id, 'ks', `${field}: "the internet is blocked"`);
 // another VPN: only one whose tunnel is up; a driver is not its name
@@ -118,6 +125,10 @@ is('ok', 'the chosen server is gone from the subscription: it is Auto', OFF, sub
 const before = { since_unix: at - 60 };
 for (const error of ['auth_rejected', 'no_server_answers', 'offline']) is('nothing', `${error}, and a later check in which the servers answer`, err(error, before), sub(), diag());
 for (const [error, id] of [['tunnel_failed', 'start'], ['verify_failed', 'noflow'], ['cert_rejected', 'cert'], ['no_ipv6', 'ipv6']]) is(id, `${error}: no check can disprove it`, err(error, before), sub(), diag());
+for (const [error, id] of [['offline', 'offline'], ['auth_rejected', 'key']]) is(id, `${error} while it reconnects is of now, whatever since_unix says`, st('reconnecting', error, before), sub(), diag());
+is('key', 'an error that the window saw come', err('auth_rejected', before), sub(), diag(), { failed: at + 5 });
+for (const error of ['cert_rejected', 'tunnel_failed']) is('nothing', `${error}, and what hindered is gone since`, err(error, before), sub(), diag(), { gone: true });
+is('ok', 'the error of a server of another subscription', err('auth_rejected', { server: 'u2s1' }), sub(), diag(), { others: ['u2s1'] });
 is('ok', 'the error of the server chosen before', err('auth_rejected', { server: 's2' }), sub(), diag(), HAND);
 is('nothing', 'the attempt of the server chosen before goes on', st('reconnecting', 'auth_rejected', { server: 's2' }), sub(), diag(), HAND);
 // the sign-in: over when a later check gets through a network that was opened for it
@@ -151,7 +162,7 @@ const drawing = async (lang, name) => (await import('data:text/javascript;charse
   .replace(/^import .*$/m, 'class DCLogic { state = {}; constructor(props = {}) { this.props = props; } setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
 const says = (r) => { const v = r.renderVals(), html = seen(CARD, v), one = (cls) => { const m = html.match(new RegExp(`<(\\w+) class="[^"]*\\b${cls}\\b[\\s\\S]*?</\\1>`)); return m ? fill(m[0], v) : ''; }; return { on: v.W.on, t: v.W.t, s: v.W.s, b: one('wd-go'), note: one('wd-n'), tip: one('wd-tip'), more: one('wd-m'), v }; };
 const press = async (r, how = click) => { const v = r.renderVals(); buttons(CARD, v).find(([text]) => text === v.W.b)[1](how); await settle(); };
-const emit = async (name, payload) => { for (const f of events[name] ?? []) f?.({ event: name, id: 0, payload }); await settle(); };
+const emit = async (name, payload) => { if (name === 'mg://diag') answer['diag.get'] = payload; if (name === 'mg://status') answer.status = payload; for (const f of events[name] ?? []) f?.({ event: name, id: 0, payload }); await settle(); };
 let Screen;
 // the screen as the window opens it, over what the service says; the last visit is over
 const open = async ({ status = OFF, subs = sub(), d = diag(), pick = 'auto', ...more } = {}) => {
@@ -161,7 +172,7 @@ const open = async ({ status = OFF, subs = sub(), d = diag(), pick = 'auto', ...
   r.componentDidMount(); await settle(); calls = [];
   return r;
 };
-const close = (r) => { r.componentWillUnmount(); drop(); Object.assign(work, { tried: [], failed: 0, at: 0, undone: null }); };
+const close = (r) => { r.componentWillUnmount(); drop(); onResult(result({ at_unix: 1 })); Object.assign(work, { tried: [], failed: 0, at: 0, gone: false, undone: null }); };
 const refuse = (code) => () => { throw { code }; }, later = () => { let give; const wait = new Promise((yes) => { give = yes; }); return [() => wait, give]; };
 const isOf = (r, want, title) => { const c = says(r); assert.deepEqual(Object.keys(want).map((k) => c[k]), Object.values(want), title); };
 const silentOne = { status: err('no_server_answers', MINE), d: diag({ servers: ONE }), pick: 's1' }, GOING = st('connecting', '', { step: 'resolve', server: 's3' });
@@ -272,6 +283,55 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // the session's own error, newer than the check: its server is silent; the one VPN is on now is not
   await beside({ status: err('no_server_answers', MINE), pick: 's1' }, ([, , one]) => assert.equal(one, W.silentOne));
   work.tried = ['s1']; work.at = at; await beside({ status: ON('s1') }, ([, , one]) => assert.notEqual(one, W.silentOne));
+  // "Cancel" must not open a network that is held closed, may be, or is open for a sign-in only: nothing is disconnected
+  for (const status of [st('blocked', 'auth_rejected'), st('blocked', 'tunnel_failed'), st('connecting', 'tunnel_failed'), err('tunnel_failed', { cannot_close: true }), err('tunnel_failed', { perhaps_closed: true })]) {
+    r = await open({ status }); const v = r.renderVals(); v.W.b ? await press(r) : void (await (await import('../src/live-what.ts')).start({ how: 'connect', from: '', card: { id: '' }, at }, status, diag())); await settle(); calls = [];
+    cancel(); await settle(); assert.deepEqual(calls, [], `${status.state}, ${status.error}: "Cancel" has opened the network`); close(r);
+  }
+  r = await open({ ...silentOne, status: st('sign_in', '', MINE) }); await press(r); calls = []; cancel(); await settle(); assert.deepEqual([calls, kept.server], [['connect s1'], 's1'], 'open for a sign-in'); close(r);
+  // cancelled, and pressed again before the first answer: the late one does not end the second
+  { const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING; await press(r); calls = []; g1(GOING); await settle(); assert.deepEqual(calls, []); isOf(r, { t: W.checking }); close(r); }
+  // what the attempt before the press says of its own server is not about ours
+  r = await open({ ...silentOne, status: st('reconnecting', 'no_server_answers', MINE), connect: later()[0] }); await press(r);
+  await emit('mg://status', st('reconnecting', '', { ...MINE, step: 'resolve' })); await emit('mg://status', st('reconnecting', 'no_server_answers', MINE)); isOf(r, { t: W.checking }); assert.deepEqual(work.tried, []); close(r);
+  // no answer, "Try again", "Cancel": the choice is the one before the first press
+  r = await open(silentOne); await press(r); await emit('mg://service', { up: false }); isOf(r, { t: W.fail }); await press(r); assert.equal(kept.server, 's3'); await press(r); assert.equal(kept.server, 's1'); close(r);
+  // the clock is right again: VPN is tried, for nobody has since; and only then it is told whether it helped. Not when the person had not asked for VPN
+  const LATE = { status: err('cert_rejected', { since_unix: at - 60 }), d: diag({ clock_off_s: -2 * DAY }) }, HINDER = { status: err('tunnel_failed', { since_unix: at - 60 }), d: diag(VPN) };
+  for (const [scene, presses] of [[LATE, 2], [HINDER, 1]]) {
+    r = await open(scene); for (let i = 0; i < presses; i++) await press(r); assert.equal(calls.at(-1), 'diag.run'); await emit('mg://diag', { ...diag(NEW), state: 'running' }); await emit('mg://diag', diag(NEW));
+    assert.equal(calls.at(-1), 'connect auto'); isOf(r, { t: W.checking }); await emit('mg://status', { ...GOING, server: 'auto' }); await emit('mg://status', ON()); isOf(r, { t: W.helped, s: 'Amsterdam answers, VPN is on' }); close(r);
+    r = await open(scene); for (let i = 0; i < presses; i++) await press(r); await emit('mg://diag', diag({ ...scene.d.result, ...NEW })); assert.equal(calls.at(-1), 'diag.run', 'it is as it was'); isOf(r, { note: W.no }); close(r);
+    r = await open({ status: OFF, d: diag({ ...scene.d.result, servers: all('no_answer') }) }); for (let i = 0; i < presses; i++) await press(r); assert.equal(calls.at(-1), 'diag.run'); await emit('mg://diag', diag(NEW)); assert.equal(calls.at(-1), 'diag.run', 'VPN was off, and it was switched on'); isOf(r, { t: W.helped }); close(r);
+  }
+  // the subscription: only what the panel says of it. Not another card, not VPN switched off
+  r = await open(ended); await press(r); await press(r); isOf(r, { note: W.no }); await emit('mg://status', st('connecting', '', { step: 'resolve' })); assert.notEqual(says(r).t, W.helped); await emit('mg://status', OFF); assert.notEqual(says(r).t, W.helped);
+  close(r); r = await open(ended); await press(r); await press(r); const used = sub({ used_bytes: 5, total_bytes: 5 }); answer['subs.list'] = { subs: [used] }; await emit('mg://subs', { subs: [used] }); isOf(r, { t: W.traffic }, 'renewed, and used up'); close(r);
+  // it did not help, and VPN was switched on some other way: not the button's doing
+  r = await open(silentOne); await press(r); await emit('mg://status', GOING); await emit('mg://status', err('no_server_answers', { server: 's3', since_unix: now })); isOf(r, { note: 'That didn’t help: Bucharest doesn’t answer either' }); await emit('mg://status', ON('s4')); isOf(r, { note: '' }); assert.equal(work.job, null); assert.notEqual(says(r).t, W.helped); close(r);
+  r = await open(quiet); await press(r); await emit('mg://diag', diag({ ...NEW, servers: all('no_answer') })); isOf(r, { note: W.nomore }); await emit('mg://status', ON('s4')); assert.notEqual(says(r).t, W.helped, 'the same after a check'); close(r);
+  // a server that has answered since is silent no more
+  r = await open(silentOne); await press(r); await emit('mg://status', GOING); await emit('mg://status', err('no_server_answers', { server: 's3', since_unix: now })); assert.deepEqual(work.tried, ['s3']); await emit('mg://status', ON('s3')); assert.deepEqual(work.tried, []); close(r);
+  // the same findings, and VPN in the same trouble: nothing has helped
+  r = await open({ status: err('no_answer'), d: diag(FOUND) }); await (await import('../src/live-what.ts')).start({ how: 'check', from: '', card: { id: '' }, at }, err('no_answer'), diag(FOUND)); await emit('mg://diag', diag({ ...NEW, ...FOUND })); assert.notEqual(says(r).t, W.helped); close(r);
+  // a new check, made by its own button: the server that was silent is asked anew, and the error of the clock that was wrong is not told
+  r = await open(silentOne); await press(r); await emit('mg://status', GOING); await emit('mg://status', err('no_server_answers', { server: 's3', since_unix: at - 9 })); await emit('mg://diag', diag({ ...NEW, servers: ONE })); assert.deepEqual(work.tried, []); close(r);
+  r = await open(LATE); await emit('mg://diag', diag(NEW)); isOf(r, { t: W.nothing }); close(r);
+  r = await open({ status: err('tunnel_failed'), 'settings.get': { mode: 'bypass' } }); assert.notEqual(says(r).t, W.start, 'the error of the bypass'); close(r);
+  // the bypass is on: the screen as it was, and no button that turns it into VPN
+  r = await open({ ...silentOne, status: ON(''), 'settings.get': { mode: 'bypass' } }); assert.equal(says(r).on, false, 'a card in the bypass'); close(r);
+  // an error that comes while the screen is open is newer than the check, though the attempt began before it
+  r = await open({ status: st('connecting', '', { since_unix: at - 60 }) }); await emit('mg://status', err('auth_rejected', { since_unix: at - 60 })); isOf(r, { t: W.key }); close(r);
+  // the time limits, and the end of what is left on the screen
+  r = await open(quiet); await press(r); mock.timers.tick(179_000); await settle(); isOf(r, { t: W.checking }); mock.timers.tick(2_000); await settle(); isOf(r, { t: W.fail }); mock.timers.tick(31 * 60_000); assert.notEqual(says(r).t, W.fail); mock.timers.reset(); mock.timers.enable({ apis: ['setTimeout', 'Date'], now: now * 1000 }); close(r);
+  // switched off elsewhere while it works: nothing is told
+  r = await open(silentOne); await press(r); await emit('mg://status', GOING); await emit('mg://status', OFF); assert.equal(work.job, null); isOf(r, { note: '' }); close(r);
+  // Esc closes the window over the screen first
+  r = await open(silentOne); await press(r); document.querySelector = (q) => (q === '.sheet' ? {} : null); for (const f of keys) f({ key: 'Escape' }); assert.equal(work.job?.phase, 'checking'); document.querySelector = () => null; close(r);
+  // the network has changed: with the status, and after a check during which it did; an answer older than an event is dropped
+  r = await open({}); answer['diag.get'] = { ...diag(), other_network: true }; for (const f of events['mg://status']) f?.({ payload: OFF }); await settle(); isOf(r, { t: 'Checked 2\u00a0minutes ago' }); close(r);
+  r = await open({}); answer['diag.get'] = { ...diag(NEW), other_network: true }; for (const f of events['mg://diag']) f?.({ payload: diag(NEW) }); await settle(); assert.equal(says(r).v.W.b, W.again, 'the check has ended in another network'); close(r);
+  { r = await open({}); const [w1, g1] = later(); answer['diag.get'] = w1; r.look(); await settle(); for (const f of events['mg://diag']) f?.({ payload: { ...diag(NEW), state: 'running' } }); g1(failed('offline')); await settle(); assert.equal(r.diag.state, 'running'); close(r); }
   // to other screens
   for (const [scene, want] of [[STATES.cert, 'to Main'], [STATES.removed, 'to Main'], [STATES.nothing, 'to Routes']]) { r = await open(scene); await press(r); assert.deepEqual(calls, [want]); close(r); }
   assert.equal(session['mg.add'], '1', '"Add a subscription" does not open its form');
@@ -280,6 +340,9 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   const again = async (status) => { Object.assign(answer, { status }); const x = new Screen(); x.context = none; x.componentDidMount(); await settle(); return x; };
   r = await again(GOING); isOf(r, { t: W.checking }); r.componentWillUnmount(); await emit('mg://status', ON('s3')); r = await again(ON('s3')); isOf(r, { t: W.helped }); close(r);
   r = await open(silentOne); await press(r); mock.timers.tick(150_000); await settle(); isOf(r, { t: W.fail, b: W.retry }); await emit('mg://status', GOING); isOf(r, { t: W.fail }); close(r);
+  // the end is known to the button before the screen has the status: it is drawn in between
+  r = await open(silentOne); await press(r); r.componentWillUnmount(); r = await again(GOING); await emit('mg://status', GOING);
+  for (const f of events['mg://status']) { f?.({ payload: ON('s3') }); says(r); } isOf(r, { t: W.helped }); close(r);
   // the service is gone while it checks
   r = await open(silentOne); await press(r); await emit('mg://service', { up: false }); isOf(r, { t: W.fail }); close(r);
   cancel(); assert.equal(work.job, null);

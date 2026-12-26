@@ -62,17 +62,21 @@ func TestNeighboursDedupeByProductAndCap(t *testing.T) {
 
 // Up is said of a VPN whose tunnel is up, not of a program that only runs.
 func TestNeighbourIsUpWithItsTunnel(t *testing.T) {
+	if got := neighbours(nil, nil, []string{"Example Company Tunnel"}); len(got) != 1 || got[0].Up {
+		t.Errorf("an adapter that nobody can name: %+v", got)
+	}
 	for name, c := range map[string]struct {
 		processes, adapters []string
 		up                  string
 	}{
 		"only the window is open":          {[]string{"wireguard.exe"}, nil, ""},
 		"its own adapter":                  {[]string{"openvpn.exe", "wireguard.exe"}, []string{"WireGuard Tunnel"}, "WireGuard"},
-		"an adapter without the program":   {nil, []string{"Tailscale Tunnel"}, "Tailscale"},
+		"an adapter without the program":   {nil, []string{"WireGuard Tunnel"}, "WireGuard"},
 		"a shared driver, one VPN runs":    {[]string{"happ.exe", "winws.exe"}, []string{"Wintun Userspace Tunnel"}, "Happ"},
 		"a shared driver, two of them run": {[]string{"happ.exe", "hiddify.exe"}, []string{"Wintun Userspace Tunnel"}, "Wintun"},
-		"no name, one VPN runs":            {[]string{"outline.exe"}, []string{"Example Tunnel"}, "Outline"},
-		"zapret is no VPN":                 {[]string{"winws.exe"}, []string{"Wintun Userspace Tunnel"}, "Wintun"},
+		"no name, one VPN runs":            {[]string{"happ.exe"}, []string{"Example Company Tunnel"}, ""},
+		"lives beside another VPN":         {nil, []string{"Tailscale Tunnel"}, ""},
+		"a shared driver, nobody's":        {[]string{"winws.exe"}, []string{"Wintun Userspace Tunnel"}, ""},
 		"an ordinary adapter":              {[]string{"happ.exe"}, []string{"Intel(R) Ethernet"}, ""},
 	} {
 		up := ""

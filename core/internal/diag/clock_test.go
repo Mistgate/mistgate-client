@@ -2,8 +2,14 @@ package diag
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"io"
+	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,14 +55,31 @@ func TestClockAgainstAnAnswer(t *testing.T) {
 // The downloads failed because every certificate looks out of date: the time is asked once more. The name and the chain
 // still have to be right.
 func TestClockIsAskedPastTheCertificatesDates(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	year := 365 * 24 * time.Hour
+	form := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"example.com"}, NotBefore: time.Now().Add(-3 * year), NotAfter: time.Now().Add(-2 * year), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, form, form, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
 	asked := 0
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		asked++
-		w.Header().Set("Date", time.Now().Add(400*24*time.Hour).UTC().Format(http.TimeFormat))
+		w.Header().Set("Date", time.Now().Add(-2*year).UTC().Format(http.TimeFormat))
 	}))
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
 	defer server.Close()
 	roots := x509.NewCertPool()
-	roots.AddCert(server.Certificate())
+	roots.AddCert(leaf)
 	client := func(config *tls.Config, name string) *http.Client {
 		config.ServerName = name
 		return &http.Client{Transport: &http.Transport{TLSClientConfig: config, DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -64,12 +87,11 @@ func TestClockIsAskedPastTheCertificatesDates(t *testing.T) {
 		}}}
 	}
 	urls := []string{"https://example.com/"}
-	late := &tls.Config{RootCAs: roots, Time: func() time.Time { return server.Certificate().NotAfter.Add(time.Hour) }}
-	if _, err := client(late, "example.com").Get(urls[0]); err == nil {
+	if _, err := client(&tls.Config{RootCAs: roots}, "example.com").Get(urls[0]); err == nil {
 		t.Fatal("an ordinary client took the certificate past its date")
 	}
 	off := checkClock(context.Background(), []transfer{{}}, client(clockTLS(roots), "example.com"), urls)
-	if want := int64(-400 * 24 * 3600); off < want-60 || off > want+60 {
+	if want := int64(2 * year / time.Second); off < want-60 || off > want+60 {
 		t.Fatalf("off %d, want about %d", off, want)
 	}
 	for what, c := range map[string]*http.Client{"a stranger's chain": client(clockTLS(x509.NewCertPool()), "example.com"), "another name": client(clockTLS(roots), "example.org")} {
@@ -80,5 +102,18 @@ func TestClockIsAskedPastTheCertificatesDates(t *testing.T) {
 	before := asked
 	if off := checkClock(context.Background(), []transfer{{Dated: true}}, client(clockTLS(roots), "example.com"), urls); off != 0 || asked != before {
 		t.Fatalf("the time was known, and it was asked again: %d", off)
+	}
+}
+
+// The downloads of the freeze test tell the time by themselves.
+func TestADownloadTellsTheTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Date", time.Now().Add(-48*time.Hour).UTC().Format(http.TimeFormat))
+		w.WriteHeader(http.StatusForbidden) // a refusal has the time too
+	}))
+	defer server.Close()
+	got := fetch(context.Background(), server.Client(), server.URL, 1, 5*time.Second, 5*time.Second)
+	if off, known := clockOff([]transfer{got}); !known || off < 48*3600-60 || off > 48*3600+60 {
+		t.Fatalf("off %d, known %v", off, known)
 	}
 }

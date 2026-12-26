@@ -7,7 +7,8 @@ import "strings"
 type Neighbour struct {
 	Kind string `json:"kind"` // process, driver or adapter
 	Name string `json:"name"` // the product's name as a user knows it
-	// Up: a VPN whose tunnel adapter is up now. A program that only runs (its window is open) is not that.
+	// Up: a VPN that may be in Mistgate's way now, for its tunnel adapter is up. Not a program that only runs, not an
+	// adapter that nobody can name (a company's own, say), and not Tailscale, which lives beside another VPN.
 	Up bool `json:"up,omitempty"`
 }
 
@@ -34,8 +35,8 @@ var neighbourAdapters = []struct{ part, product string }{
 // dpiTools are no VPN: they have no tunnel that could be up.
 var dpiTools = map[string]bool{"zapret": true, "GoodbyeDPI": true, "ByeDPI": true}
 
-// anyVPNs: adapter names that do not tell whose the tunnel is.
-var anyVPNs = map[string]bool{"Wintun": true, "TAP-Windows": true, "VPN adapter": true}
+// sharedDrivers: adapters of a driver that many VPNs use, which do not tell whose the tunnel is.
+var sharedDrivers = map[string]bool{"Wintun": true, "TAP-Windows": true}
 
 func processProduct(exe string) string {
 	exe = strings.ToLower(exe)
@@ -92,8 +93,12 @@ func neighbours(processes, drivers, adapters []string) []Neighbour {
 		if product != "VPN adapter" || len(found) == 0 {
 			add("adapter", product)
 		}
-		// Whose tunnel is up: the product the adapter names, else (a driver many VPNs share) the one VPN that runs.
-		if anyVPNs[product] && len(vpns) == 1 {
+		// Whose tunnel is up: the product the adapter names; for a shared driver the one VPN that runs, and with several of
+		// them the driver's own entry says that it is one of these.
+		switch {
+		case product == "VPN adapter" || product == "Tailscale" || sharedDrivers[product] && len(vpns) == 0:
+			continue
+		case sharedDrivers[product] && len(vpns) == 1:
 			found[vpns[0]].Up = true
 			continue
 		}
