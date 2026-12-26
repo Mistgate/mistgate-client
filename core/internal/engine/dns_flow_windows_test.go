@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/geo"
+	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -61,6 +63,14 @@ var (
 	testResolver = netip.MustParseAddrPort("77.88.8.8:53")
 	testTarget   = netip.MustParseAddrPort("1.1.1.1:53")
 )
+
+// The tests do not ask the PC which resolver its network has.
+var testOwnDNS atomic.Value
+
+func init() {
+	testOwnDNS.Store(netip.MustParseAddr("192.168.1.1"))
+	ownDNS = func() netip.Addr { return testOwnDNS.Load().(netip.Addr) }
+}
 
 type dnsRig struct {
 	flow   *udpFlow
@@ -376,6 +386,118 @@ func TestUDPFlowStubAnswersStayInTheVPNModes(t *testing.T) {
 	rig.direct.recv <- scriptPacket{answer, testResolver}
 	if string(rig.heard(t)) != string(answer) {
 		t.Fatal("a VPN mode changed what the regional resolver said")
+	}
+}
+
+// The resolver of the person's network blocks names and does not know some: what it cannot say is asked through the VPN at
+// once, and the app does not see it. A real answer is the app's.
+func TestUDPFlowAsksTheVPNWhatTheOwnResolverCannotSay(t *testing.T) {
+	own := netip.AddrPortFrom(ownDNS(), 53)
+	names := func(string) (bool, netip.AddrPort) { return false, own }
+	query := dnsQuery(t, 0x0D01, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	failed := func(code byte) []byte {
+		answer := append([]byte(nil), query...)
+		answer[2] |= 0x80
+		answer[3] = 0x80 | code
+		return answer
+	}
+	for name, answer := range map[string][]byte{
+		"unspecified": replyFor(t, query, 0x0D01, [4]byte{0, 0, 0, 0}), "loopback": replyFor(t, query, 0x0D01, [4]byte{127, 0, 0, 1}),
+		"private": replyFor(t, query, 0x0D01, [4]byte{10, 1, 2, 3}), "no such name": failed(3), "refused": failed(5), "server failure": failed(2),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newDNSRig(t, names)
+			rig.ask(t, query)
+			recvPacket(t, rig.direct)
+			rig.direct.recv <- scriptPacket{answer, own}
+			select {
+			case got := <-rig.vpn.sent:
+				<-rig.vpn.targets
+				if string(got) != string(query) {
+					t.Fatal("another question went through the VPN")
+				}
+			case <-time.After(dnsDirectWait / 2):
+				t.Fatal("the question did not go through the VPN at once")
+			}
+			rig.silent(t)
+			if rig.flow.down.Load() != 0 {
+				t.Fatal("one such answer rested the resolver")
+			}
+			said := replyFor(t, query, 0x0D01, [4]byte{93, 184, 215, 14})
+			rig.vpn.recv <- scriptPacket{said, testTarget}
+			if string(rig.heard(t)) != string(said) {
+				t.Fatal("the app did not get the VPN's answer")
+			}
+		})
+	}
+	rig := newDNSRig(t, names)
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	answer := replyFor(t, query, 0x0D01, [4]byte{93, 184, 215, 14})
+	rig.direct.recv <- scriptPacket{answer, own}
+	if string(rig.heard(t)) != string(answer) {
+		t.Fatal("the app got another answer")
+	}
+	nothingSent(t, rig.vpn)
+}
+
+// With the preset's DoH the second question goes there, as every question of the VPN does.
+func TestUDPFlowAsksTheDoHWhatTheOwnResolverCannotSay(t *testing.T) {
+	own := netip.AddrPortFrom(ownDNS(), 53)
+	query := dnsQuery(t, 0x0D02, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	said := replyFor(t, query, 0x0D02, [4]byte{93, 184, 215, 14})
+	rig := newDNSRigDoH(t, func(string) (bool, netip.AddrPort) { return false, own }, doHSaying(said))
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	rig.direct.recv <- scriptPacket{replyFor(t, query, 0x0D02, [4]byte{0, 0, 0, 0}), own}
+	if string(rig.heard(t)) != string(said) {
+		t.Fatal("the app did not get the answer of the DoH")
+	}
+	nothingSent(t, rig.vpn)
+}
+
+type doHSaying []byte
+
+func (d doHSaying) ready() bool                        { return true }
+func (d doHSaying) rest()                              {}
+func (d doHSaying) close()                             {}
+func (d doHSaying) ask(context.Context, []byte) []byte { return d }
+
+// The person moves to another network: a program that asks from the same socket gets its answer through the VPN, and the
+// resolver of the network that was left hears nothing more.
+func TestUDPFlowLeavesTheResolverOfTheOldNetwork(t *testing.T) {
+	store, err := geo.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Real{geo: store, getSettings: func() settings.Settings {
+		s := settings.Defaults()
+		s.RouteMode, s.RouteRegion = "smart", "ru"
+		return s
+	}}
+	home := ownDNS()
+	defer testOwnDNS.Store(home)
+	rig := newDNSRig(t, r.nameRoute)
+	first := dnsQuery(t, 0x0D03, "one.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, first)
+	if _, to := recvPacket(t, rig.direct); to != netip.AddrPortFrom(home, 53) {
+		t.Fatalf("asked %v, want the resolver of the network", to)
+	}
+	answer := replyFor(t, first, 0x0D03, [4]byte{93, 184, 215, 14})
+	rig.direct.recv <- scriptPacket{answer, netip.AddrPortFrom(home, 53)}
+	rig.heard(t)
+
+	testOwnDNS.Store(netip.MustParseAddr("10.20.0.1"))
+	second := dnsQuery(t, 0x0D04, "two.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, second)
+	if got, _ := recvPacket(t, rig.vpn); string(got) != string(second) {
+		t.Fatal("another question went through the VPN")
+	}
+	nothingSent(t, rig.direct)
+	later := newDNSRig(t, r.nameRoute)
+	later.ask(t, second)
+	if _, to := recvPacket(t, later.direct); to != netip.MustParseAddrPort("10.20.0.1:53") {
+		t.Fatalf("a new socket asked %v, want the resolver of the new network", to)
 	}
 }
 

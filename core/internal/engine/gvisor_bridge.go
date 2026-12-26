@@ -806,6 +806,7 @@ func (f *udpFlow) send(payload []byte) error {
 // readDirect hands the app the answers of the regional resolver. An answer counts only for a pending question: same
 // id and same question section.
 func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
+	own := resolver.Addr() == ownDNS() // the network's own resolver, not one the panel chose
 	for {
 		payload, source, err := flow.ReadFrom()
 		if err != nil {
@@ -819,6 +820,13 @@ func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
 		ask := f.pending[id]
 		f.mu.Unlock()
 		if ask == nil || len(payload) < ask.end || !bytes.Equal(payload[12:ask.end], ask.payload[12:ask.end]) || !f.settle(id, ask) {
+			continue
+		}
+		// The network's own resolver may block a name or not know it: the VPN is asked at once.
+		if own && gradeAnswer(payload) != dnsGood {
+			if !f.askDoH(ask.payload) {
+				_ = f.send(ask.payload)
+			}
 			continue
 		}
 		// With no server the provider's resolver is the one that blocks: a stub address is no answer, and the question

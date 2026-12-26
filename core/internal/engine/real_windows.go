@@ -442,7 +442,7 @@ func (r *Real) DebugRoutes() []DebugRoute {
 	doh := bridge.doh != nil && bridge.doh.ready()
 	var result []DebugRoute
 	for _, site := range debugSites {
-		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), doh, directDNS)
+		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), doh, directDNS, ownDNS)
 		result = append(result, DebugRoute{site.label, decision.Route, decision.Why, decision.DNS})
 	}
 	return result
@@ -464,7 +464,7 @@ func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {
 	case geo.NameDirect:
 		// With programs on the VPN list the question is asked by the system's DNS service, not by the program, so a
 		// name that is not on the list cannot be told from the program's own. Everything goes through the VPN then;
-		// a direct name resolved in the clear at a regional resolver would leak the program's.
+		// a direct name resolved in the clear outside the tunnel would leak the program's.
 		if configured.RouteMode == "selected" && appsListed("selected", rules) {
 			return false, netip.AddrPort{}
 		}
@@ -479,7 +479,7 @@ func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.A
 	if p := r.panelSplit.Load(); p != nil {
 		split = *p
 	}
-	return nameResolver(name, region, split, func(collection string) bool { return rules.InPanelSite(collection, name) })
+	return nameResolver(name, region, split, func(collection string) bool { return rules.InPanelSite(collection, name) }, ownDNS)
 }
 
 // CheckSite is routes.check: where the forwarder would send a site now, by the code the flows use.
