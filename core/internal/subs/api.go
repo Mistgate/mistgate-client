@@ -69,6 +69,10 @@ const (
 	retryAfterRefusal = 24 * time.Hour
 	// A blocked device that has a key asks with it whether it is unblocked: 70 to 130 % of this, by chance.
 	retryAfterBlock = 6 * time.Hour
+	// A dead link without a key: the first wait, twice as long after each such answer, up to deadLinkMost. It may be dead for
+	// a moment only, so it is asked again soon, and a day apart after about a day and a half of nothing else.
+	deadLinkFirst = 30 * time.Minute
+	deadLinkMost  = 24 * time.Hour
 )
 
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
@@ -79,11 +83,13 @@ type apiState struct {
 	Key       string        `json:"key,omitempty"`
 	ETag      string        `json:"etag,omitempty"`
 	SyncEvery int64         `json:"sync_every_s,omitempty"`
-	NextUnix  int64         `json:"next_unix,omitempty"` // no automatic sync before this
+	NextUnix  int64         `json:"next_unix,omitempty"` // no automatic sync before this; without a key, see Dead
 	Halt      bool          `json:"halt,omitempty"`      // no automatic refresh at all
 
 	// With Halt: the one automatic attempt that is still made, after a refusal the owner can undo (retryCodes).
 	RetryUnix int64 `json:"retry_unix,omitempty"`
+	// Without a key: how many times in a row the link was dead, each asked after the wait of the one before (until NextUnix).
+	Dead int `json:"dead,omitempty"`
 	// The panel's plain resolvers: the tunnel's DNS, and per region the ones its own people use. Not secret.
 	DNS      []netip.Addr       `json:"dns,omitempty"`
 	DNSSplit []profile.DNSSplit `json:"dns_split,omitempty"`
