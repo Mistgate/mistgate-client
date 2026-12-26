@@ -85,6 +85,19 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     assert.equal(box.H.t, v.csT, `${where}: the tray names another reason`);
     assert.ok(want === 'ks' || box.tipTxt.endsWith(v.csT), `${where}: the hint at the tray's icon`);
   }
+  // a link was added and nothing answered: only the subscription's own silence is said to be its server's
+  {
+    const silent = Object.assign(new Main(), { state: { ...new Main().state, add: 'offline' } }).renderVals().ad.et, w = words();
+    for (const [code, title] of [['fetch_failed', silent], ['timeout', silent], ['offline', w.addTitle.offline], ['service_down', w.addTitle.service_down]]) {
+      const h = home(); h.addFailed({ code });
+      const { ad } = h.renderVals();
+      assert.deepEqual([ad.isErr, ad.et], [true, title], `${lang}, a link and ${code}: another title`);
+      assert.ok(ad.ep && !ad.ep.startsWith(ad.et), `${lang}, a link and ${code}: the line under the title is empty or repeats it: ${ad.ep}`);
+      assert.ok(title === silent || w.addErr[code] === ad.ep, `${lang}, a link and ${code}: another line`);
+    }
+    assert.equal(new Set([silent, w.addTitle.offline, w.addTitle.service_down]).size, 3, `${lang}: titles of a failed link are the same`);
+    assert.ok(!/\s\s|undefined/.test(w.tgAdd('') + w.tgAdd('X')) && w.tgAdd('X').includes('X') && w.tgAdd('') !== w.tgAdd('X'), `${lang}: the label of a Telegram proxy's button: ${w.tgAdd('')}`);
+  }
   // the service is not there: the tray says so, and its big button opens Home instead of a connect that cannot be
   {
     answer = { status: () => { throw { code: 'service_down' }; }, 'subs.list': { subs: [sub] } }; calls = [];
