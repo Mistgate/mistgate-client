@@ -91,6 +91,7 @@ type BypassResult struct {
 	Strategy int    `json:"strategy,omitempty"`
 	AtUnix   int64  `json:"at_unix,omitempty"`
 	Checking bool   `json:"checking,omitempty"`
+	Short    bool   `json:"short,omitempty"` // the last check read only the start of the page
 }
 
 // bypassRun is what a run of the bypass knows in RAM: the network it is on and the check made on it. The window's
@@ -154,9 +155,12 @@ func (r *bypassRun) record(gen uint64, found flow.Found) {
 	if r.found == nil {
 		r.found = map[flow.Target]flow.Found{}
 	}
-	r.found[found.Target] = found
-	if found.Target.Service != "" {
-		r.tcpResultLocked(found.Target, found.Outcome, r.checkStart, found.At)
+	// A short look sees the start of the page, which comes from a target that stalls too: it does not take that away.
+	if opened := found.Outcome == flow.OutSelf || found.Outcome == flow.OutBypass; !opened || !found.Short || r.found[found.Target].Outcome != flow.OutStalls {
+		r.found[found.Target] = found
+		if found.Target.Service != "" {
+			r.tcpResultLocked(found.Target, found.Outcome, r.checkStart, found.At)
+		}
 	}
 	if _, waiting := r.checking[found.Target]; waiting {
 		delete(r.checking, found.Target)
@@ -329,7 +333,8 @@ func bypassHasWays(set *sets.Set, country string, sv *sets.Service) bool {
 // target (the memory's time moves at most once an hour, and on disk it is a day); a tie goes to the check.
 //
 // A target that stalls is the exception: the ladder calls a connection open at its first bytes, and those come here too,
-// so neither the memory nor the ladder is a witness against it. It stands until the next check or another network.
+// so neither the memory nor the ladder is a witness against it. It stands until a check has another result for the
+// target, or until setNetwork or the end of the run forgets it with the rest.
 func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rules, parts []flow.PartResult, site func(string) (strategy int, at time.Time, ok bool), run *bypassRun) BypassState {
 	state := BypassState{
 		Active:   active,
@@ -361,6 +366,7 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 			if out.Outcome == "" || f.Outcome == flow.OutStalls || (!opened && !at.After(f.At) && !snap.opened[openedKey(key)].After(f.At)) {
 				out = BypassResult{Outcome: f.Outcome, Strategy: f.Strategy, AtUnix: unixOf(f.At)}
 			}
+			out.Short = f.Short
 		}
 		if out.Outcome == "" {
 			out.Outcome = outUnchecked

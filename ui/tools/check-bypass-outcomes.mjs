@@ -1,6 +1,7 @@
 // What this checks: every outcome of the bypass that docs/ipc.md names is drawn with words on the Bypass and its
 // Routes; and a service that the check found closed (or whose
-// download freezes: `stalls`) is never said to open, nor counted among those that do. It runs the app's own code
+// download freezes: `stalls`) is not said to open, nor counted among those that do. The design goes by the first part of a
+// service, so that is what the check looks at: a freeze of another part is told in the row of that part only. It runs the app's own code
 // (ui/src/live-bypass.ts over the design's logic) against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
 import assert from 'node:assert/strict';
@@ -49,6 +50,7 @@ const state = (outcome) => {
     catalog: { categories: ['popular'], services: [{ id: 'wa', name: 'WhatsApp', icon: 'chat-bubble', categories: ['popular'], ways: true }] } };
 };
 const rules = { bypass: { collections: ['service:wa'], sites: ['example.com'] }, direct: { collections: [], sites: [] } };
+const part = (home) => home.svcs[0].parts[1].c; // the row of a part that is not the first
 for (const lang of ['ru', 'en']) {
   document.documentElement.lang = lang;
   const Home = liveBypass(screen(lang, 'Bypass')), Routes = liveRoutesBypass(screen(lang, 'RoutesBypass'));
@@ -67,8 +69,12 @@ for (const lang of ['ru', 'en']) {
     assert.equal(s.chipC, 'bad', `${of}: the service is said to open`);
     assert.match(String(h.sumN), /^0\D/, `${of}: the service is counted as open`);
     assert.match(r.tiles[0].cls, /bp-t-bad/, `${of}: the tile on Routes says that it opens`);
+    assert.match(r.sites[0].wayC, /bp-w-bad/, `${of}: the site on Routes is not said to be closed`);
+    assert.ok(r.sites[0].way, `${of}: no words for the site on Routes`);
     assert.equal(h.sites[0].chipC, 'bad', `${of}: the site is said to open, or not to be checked`);
     assert.ok(h.sites[0].sub, `${of}: an empty line under the site`);
+    b.services[0].parts = [{ id: 'service', outcome: 'self', at_unix }, { ...b.services[0].parts[0], id: 'other' }];
+    assert.match(part(home.renderVals()), /p-bad/, `${of}: the second part of a service is not said to be closed`);
   }
 }
 console.log(`ok: ${OUTCOMES.length} outcomes`);

@@ -1034,7 +1034,8 @@ a check starts nothing and answers with the state. A request is not held to the 
   kilobytes, and no strategy helped), `no_address` (the name did not resolve),
   `unchecked`, `quic_off` (QUIC to the part is refused while TCP is open or unknown, so that the app falls to TCP; only a part that the set
   refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first seven come
-  from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` when it is `false`.
+  from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` and `short` when they are `false`.
+  `short` is `true` when the last check read only the start of the page: it opens, and nothing is known of a download.
 - A part or a site has one answer out of two: the last check of this run, and what the memory of the ladder holds for
   the network (`1` is `self`, a larger number is `bypass` with that strategy). A check that opened a target (`self`,
   `bypass`) has written it to the memory itself, so the memory has the last word on it (a connection of the ladder made
@@ -1042,8 +1043,10 @@ a check starts nothing and answers with the state. A request is not held to the 
   check's own answer is shown only when the memory has none. A check that found a target closed (`address_closed`,
   `allowlist`, `exhausted`, `no_address`) writes nothing: its answer is shown unless the memory's result is newer, or
   the ladder has opened the target since (a tie goes to the check). The ladder is heard only when a result is new or it ran a ladder, so a win that changes nothing is not seen: the answer
-  of a check can then stay until the memory's time moves, an hour at most. `stalls` writes nothing either, and stands until the next check or another
-  network whatever the memory and the ladder say: the ladder calls a connection open at its first bytes, which come here too. The time of a result from the memory moves once an
+  of a check can then stay until the memory's time moves, an hour at most. `stalls` writes nothing either, and stands until a check has
+  another result for the target, whatever the memory and the ladder say: the ladder calls a connection open at its first bytes, which come here too.
+  Like every answer of a check it is gone when the network changes, also when the same one comes back (sleep, a lost connection), and when the bypass is
+  turned off; the memory may then say `self` for the same target. The time of a result from the memory moves once an
   hour at most, and is to the day once the service has been restarted. With neither, `unchecked`.
   `checking` is `true` for a target of the check under way that is not ready yet; its `outcome` is still the previous one.
 - The event `bypass` is sent at most twice a second: changes make one event, half a second after the first of them,
@@ -1060,8 +1063,11 @@ a check starts nothing and answers with the state. A request is not held to the 
   (the new network gets its own, if it needs one), when the bypass is turned off and when the service stops; what it
   still reported after that is not in the state.
 - Limits of a check: 4 connections at a time, two targets worked on at once (the services that are on before the person's
-  sites), 4 seconds for a connection to answer and 12 more for its page (6 without a byte end it), 90 seconds for the whole check; a target not done by then has no result.
-  A page counts as open when 64 KiB of it, or all of a shorter one, has come. `stalls` is said only when another target or one of
+  sites), 4 seconds for a connection to answer and up to 18 more for its page, 90 seconds for the whole check; a target not done by then has no result, and
+  those that freeze are worked on last. A page counts as open when 64 KiB of it, or all of a shorter one, has come, or when it is still coming after 12 seconds;
+  6 seconds without a byte are a freeze.
+  A check reads about 2 MB in all at the most: whole pages (up to 64 KiB) until about 1.5 MB have come, and after that only their start (`short`). In a network that Windows counts
+  as metered it reads only the start of each page. A look at the start alone does not say `stalls`, and does not take an earlier `stalls` away. `stalls` is said only when another target or one of
   three public pages (`www.wikipedia.org`, `publicsuffix.org`, `curl.se`, asked only when something froze) brought its 64 KiB on the
   same line; without that the target has no result. The
   names are looked up as the Go resolver does on Windows, the hosts file first and then the chain of resolvers the bypass

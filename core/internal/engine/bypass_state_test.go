@@ -198,6 +198,41 @@ func TestBuildBypassStateStallsOutlastsTheLadder(t *testing.T) {
 	want("the next check opened both", "self", "bypass")
 }
 
+// A short look says so in the state. It does not take "stalls" away, a check that has read the page does.
+func TestBuildBypassStateShortLook(t *testing.T) {
+	part, own := flow.Target{Service: "xs", Part: "video"}, flow.Target{Site: "example.com"}
+	run := &bypassRun{}
+	run.setNetwork("wifi", false, t0)
+	rules := rulesOn("xs")
+	rules.Bypass.Sites = []string{"example.com"}
+	check := func(video, site flow.Found) (BypassPart, BypassSite) {
+		t.Helper()
+		gen, ok := run.begin(false, []flow.Target{part, own})
+		if !ok {
+			t.Fatal("a check is under way")
+		}
+		video.Target, site.Target = part, own
+		run.record(gen, video)
+		run.record(gen, site)
+		run.finish(gen, t0, false)
+		state := buildBypassState(true, testSet(t), "*", rules, nil, nil, run)
+		if state.Check.Done != 2 {
+			t.Fatalf("check = %+v", state.Check)
+		}
+		p, _ := partOf(state, "xs", "video")
+		return p, state.Sites[0]
+	}
+	if p, s := check(flow.Found{Outcome: flow.OutStalls}, flow.Found{Outcome: flow.OutSelf, Strategy: 1, Short: true}); p.Outcome != "stalls" || p.Short || s.Outcome != "self" || !s.Short {
+		t.Fatalf("video = %+v, site = %+v", p, s)
+	}
+	if p, _ := check(flow.Found{Outcome: flow.OutSelf, Strategy: 1, Short: true}, flow.Found{Outcome: flow.OutSelf, Strategy: 1}); p.Outcome != "stalls" || !run.tcpClosed(part) {
+		t.Fatalf("video = %+v after a short look, TCP closed = %v", p, run.tcpClosed(part))
+	}
+	if p, s := check(flow.Found{Outcome: flow.OutSelf, Strategy: 1}, flow.Found{Outcome: flow.OutAddressClosed}); p.Outcome != "self" || p.Short || s.Outcome != "address_closed" || s.Short {
+		t.Fatalf("video = %+v, site = %+v after a whole look", p, s)
+	}
+}
+
 // Over TCP that freezes the app gets no further, so its QUIC is let go, as with a part no strategy opened.
 func TestBypassCheckThatStallsClosesTCP(t *testing.T) {
 	key := flow.Target{Service: "xs", Part: "video"}
