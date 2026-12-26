@@ -528,7 +528,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 	if code := replyCode(r.body); noRetryCodes[code] || code == "device_removed" {
 		return "", &Error{Code: code}
 	}
-	return "", &Error{Code: statusCode(r.status)}
+	return "", &Error{Code: "server_error"} // no silence, though it tells as little of the subscription: unanswered
 }
 
 // manage enrols this device on a panel that announced the Client API and takes the first sync. If anything fails the
@@ -708,8 +708,8 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
 		baseCode = s.fetchCode(err)
-	} else {
-		baseCode = statusCode(r.status)
+	} else if r.status != http.StatusOK {
+		baseCode = "server_error"
 	}
 	verdict := mirrors.Verdict{}
 	if err == nil {
@@ -751,10 +751,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		if d := mirrors.RetryAfter(r.header); !fromMirror && d > 0 && (r.status == 429 || r.status >= 500) {
 			st.NextUnix = now.Unix() + int64(d/time.Second)
 		}
-		if fromMirror && r.status >= 400 { // its own address may have been silent, and the panel was not
-			baseCode = statusCode(r.status)
-		}
-		return fail(baseCode)
+		return fail("server_error") // also through a mirror: its own address may have been silent, and the panel was not
 	}
 	var b syncBody
 	if json.Unmarshal(r.body, &b) != nil {

@@ -1,0 +1,54 @@
+// What this checks: the notification that Auto has moved the VPN says why only when the service has said why of this very
+// move; else it names the new way and claims nothing of the old one. It runs ui/src/live-notify.ts against a stand-in of
+// the app's events. Run: node --experimental-strip-types tools/check-notify.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+
+// as in check-why.mjs: what Vite does for the app's sources
+registerHooks({
+  resolve: (name, from, next) => next(name.startsWith('.') && from.parentURL?.endsWith('.ts') && !/\.(ts|json|css)$/.test(name) ? name + (name === './dc' ? '.tsx' : '.ts') : name, from),
+  load(url, from, next) {
+    const source = url.endsWith('/src/flags.ts') ? 'export const FLAG = {};' : url.endsWith('/src/dc.tsx') ? 'export class DCLogic {} export const register = () => {};' : url.endsWith('.css') ? ''
+      : url.endsWith('.json') ? `const j = ${readFileSync(new URL(url), 'utf8')}; export default j; export const version = j.version;` : null;
+    return source === null ? next(url, from) : { format: 'module', source, shortCircuit: true };
+  },
+});
+const none = () => {}, kept = {}, handlers = [], events = {}, told = [];
+globalThis.document = { documentElement: { lang: 'en' }, hidden: true, addEventListener: none, querySelector: () => null };
+globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); } };
+globalThis.window = { addEventListener: none, dispatchEvent: none, setTimeout: () => 1, clearTimeout: none, setInterval: none, __TAURI_INTERNALS__: {
+  transformCallback: (f) => handlers.push(f) - 1,
+  invoke: async (cmd, a) => {
+    if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
+    if (cmd === 'notify') told.push([a.title, a.body]);
+    return cmd === 'rpc' && a.method === 'subs.list' ? { subs: [] } : {};
+  },
+} };
+const settle = () => new Promise(setImmediate);
+const { startNotify } = await import('../src/live-notify.ts');
+startNotify(); await settle();
+const say = async (s) => { events['mg://status'].forEach((f) => f({ payload: { state: 'connected', ...s } })); await settle(); };
+const now = Math.floor(Date.now() / 1000), A = { server_id: 'a', protocol: 'hysteria2' }, B = { server_id: 'b', protocol: 'awg' };
+const note = (unix) => ({ switched: { from_protocol: 'hysteria2', from_server: 'Germany', reason: 'no_server_answers', unix } });
+
+// title and text without a reason; title with one, and what the text with one has in it
+const WORDS = {
+  en: ['Switched to another path', 'Mistgate moved you to AmneziaWG.', 'Switched to a backup way', 'no answer'],
+  ru: ['Перешли на другой путь', 'Mistgate перевёл вас на AmneziaWG.', 'Перешли на резервный путь', 'не ответил'],
+  zh: ['已切换到其他线路', 'Mistgate 已将您切换到 AmneziaWG。', '已切换到备用线路', '无响应'],
+  fa: ['به مسیر دیگری جابه‌جا شد', 'Mistgate شما را به AmneziaWG منتقل کرد.', 'به مسیر پشتیبان جابه‌جا شد', 'پاسخ نداد'],
+  tr: ['Başka bir yola geçildi', 'Mistgate sizi AmneziaWG yoluna geçirdi.', 'Yedek yola geçildi', 'yanıt vermedi'],
+};
+for (const [lang, [title, text, backup, why]] of Object.entries(WORDS)) {
+  document.documentElement.lang = lang;
+  for (const [what, extra] of [['no note', {}], ['the note of an earlier move', note(now - 3600)]]) {
+    await say(A); told.length = 0; await say({ ...B, ...extra });
+    assert.deepEqual(told, [[title, text]], `${lang}, ${what}`);
+    await say({ ...B, ...extra }); assert.equal(told.length, 1, `${lang}, ${what}: said again for the same path`);
+  }
+  await say(A); told.length = 0; await say({ ...B, ...note(now) });
+  assert.equal(told.length, 1); assert.equal(told[0][0], backup, `${lang}: the title with a reason`);
+  assert.ok(told[0][1].includes('AmneziaWG') && told[0][1].includes('Germany') && told[0][1].includes(why), `${lang}: the text with a reason: ${told[0][1]}`);
+}
+console.log('the notification of a move: a reason only when there is one of this move, in 5 languages');

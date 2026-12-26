@@ -837,13 +837,13 @@ is left out of `rtt`; the whole call stops after 20 seconds. An unknown `sub` an
 Subscription errors use `bad_link`, `insecure_link`, `no_servers`, `unsupported_format`, `refused`, `offline`,
 `fetch_failed`, `server_error`, `service_error`, `unknown_subscription`, and `no_link` (`subs.link` only); `subs.add` can also answer with
 the enrol codes below (a link that moves a subscription to a rotated link). `too_many_requests` is never a subscription's
-`error`: a `429` from the panel's sync or enrol is `server_error` (its `Retry-After` moves the next sync), and the code
+`error`: a `429` from the panel's sync or enrol is `server_error` (that of a sync moves the next one by its `Retry-After`), and the code
 itself comes only from `debug.send` and `report.send`. `no_servers` carries two more optional fields in the RPC error,
 so that the window can say what the link holds instead of calling it a bad link: `unsupported` (how many links or proxies
 were left out) and `unsupported_kinds` (kind -> count, the same as `Subscription.unsupported_kinds`; see there). The
 other errors have neither. `offline` is said only when the PC has no network: a server that refuses, breaks the connection or
-whose name is not found is `fetch_failed`. `server_error` is an answer with an HTTP error (400 and above) that says nothing of the link (`401`, `403`,
-`404` and `410` of a link that is not managed are `bad_link`) or of the device. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
+whose name is not found is `fetch_failed`, and so is a `200` that a sync cannot read (a page of the network, say). `server_error` is an answer with any
+other status that says nothing of the link (`401`, `403`, `404` and `410` of a link that is not managed are `bad_link`) or of the device. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
 no `proxies` list) have no more fields: the code says it. Managed subscriptions add the codes below. `connect` returns `no_subscription` if the selected subscription or
 server is no longer present. Removing a subscription does not stop an active tunnel; a later reconnect or connect
 must select a server that still exists.

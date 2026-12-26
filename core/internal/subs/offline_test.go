@@ -37,7 +37,7 @@ func TestOfflineIsSaidOnlyWithoutTheNetwork(t *testing.T) {
 	}
 }
 
-// A server that answers with an error is not silent, and an answer that is no error and no subscription is not one either.
+// A server that answers with anything but a subscription is not silent.
 func TestAnErrorOfTheServerIsNoSilence(t *testing.T) {
 	var status int
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
@@ -57,7 +57,7 @@ func TestAnErrorOfTheServerIsNoSilence(t *testing.T) {
 			return err
 		},
 	} {
-		for code, want := range map[int]string{204: "fetch_failed", 400: "server_error", 429: "server_error", 500: "server_error", 503: "server_error", 522: "server_error"} {
+		for code, want := range map[int]string{204: "server_error", 302: "server_error", 400: "server_error", 429: "server_error", 500: "server_error", 503: "server_error", 522: "server_error"} {
 			status = code
 			if got := errorCode(ask()); got != want {
 				t.Errorf("%s, %d: %s, want %s", name, code, got, want)
@@ -74,8 +74,10 @@ func TestAnErrorThroughAMirror(t *testing.T) {
 	p, m := newPanel(t, false), newMirrorTestServer(t)
 	s := mirrorTestStore(t, p, m)
 	s.state.Subscriptions[0].Base = "https://127.0.0.1:1"
-	m.status, m.body = 500, `{"error":"internal"}`
-	if _, err := s.Refresh(context.Background(), "test"); errorCode(err) != "server_error" || m.count.Load() == 0 {
-		t.Errorf("%v, %d requests to the mirror", err, m.count.Load())
+	for i, status := range []int{500, 429} {
+		m.status, m.body = status, `{"error":"internal"}`
+		if _, err := s.Refresh(context.Background(), "test"); errorCode(err) != "server_error" || int(m.count.Load()) <= i {
+			t.Errorf("%d: %v, %d requests to the mirror", status, err, m.count.Load())
+		}
 	}
 }
