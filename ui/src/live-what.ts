@@ -2,7 +2,8 @@
 // person goes to another screen and comes back. what.ts says whether it helped; live-diag.ts draws it.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { asks, connectVPN, pref } from './live-settings';
+import { asks } from './asks';
+import { connectVPN, pref } from './live-settings';
 import type { Card, Cause, Diag, Result } from './what';
 
 type Status = { state: string; error?: string; step?: string; server?: string; server_id?: string; cannot_close?: boolean; perhaps_closed?: boolean };
@@ -33,7 +34,7 @@ export const work = {
 };
 let spoiled = false, latest: Status | null = null; // the last check saw a wrong clock or another VPN; the last status
 let ours: { foreign: boolean } | null = null; // an attempt of ours that may still run, though its job is gone
-let seq = 0, timer: ReturnType<typeof setTimeout> | undefined, moved = false, sent = false, foreign = false, was = '', undo: (() => void) | null = null;
+let seq = 0, timer: ReturnType<typeof setTimeout> | undefined, moved = false, sent = false, foreign = false, was = '', count = 0, undo: (() => void) | null = null;
 const show = (job: Job | null) => { work.job = job; work.draw(); };
 export function drop() { seq++; clearTimeout(timer); work.job = null; }
 function end(phase: 'done' | 'fail', more?: Partial<Job>) {
@@ -101,6 +102,7 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
   foreign = ['reconnecting', 'connecting'].includes(status?.state ?? '') && (ours?.foreign ?? true) || status?.state === 'sign_in'
     || status?.state === 'blocked' && status.error !== 'kill_switch' || !!status?.cannot_close || !!status?.perhaps_closed;
   was = job.back ?? pref.get('server');
+  count = asks();
   undo = null;
   work.undone = null;
   timer = setTimeout(() => { if (alive()) end('fail'); }, LIMIT[job.how]);
@@ -124,18 +126,18 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
     }
     if (job.to) pref.set('server', job.to);
     const back = was, theirs = foreign, to = job.to;
-    let mineAsk = -1; // the number of our connect, once it is sent
-    // Whoever has asked for a connection after us, on Home or in the tray, wants it: it is theirs now
+    let mineAsk = -1; // the number of our connect
+    // Whoever has switched VPN on or off after us, on Home or in the tray, wants it so: it is not ours to stop now
     const stop = () => {
       const last = asks();
-      if (mineAsk < 0 || last !== mineAsk && last !== gaveUp) return;
+      if (last !== mineAsk && last !== gaveUp) return;
       gaveUp = last;
-      void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
+      void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }, () => asks() === last) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
     };
     const s = await connectVPN({ server: pref.get('server') || 'auto', sub }, () => {
       if (!alive()) return false; // cancelled before it was sent
       ours = { foreign };
-      mineAsk = asks() + 1;
+      mineAsk = count = asks() + 1;
       return true;
     }) as Status | null;
     if (alive()) {
@@ -144,7 +146,7 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
       const now = await rpc<Status>('status'); // it may have ended before the answer came. The error of `reconnecting` may be the one of before: the next is waited for
       if (alive() && (s?.state !== 'reconnecting' || now.state !== 'reconnecting')) onStatus(now);
     }
-    else if (cancelled.delete(mine)) stop(); // cancelled while the service was answering: only now is there something to stop
+    else if (cancelled.delete(mine) && s) stop(); // cancelled while the service was answering: only now is there something to stop
   } catch { if (alive()) end('fail'); }
 }
 
@@ -156,6 +158,6 @@ export function cancel() {
   cancelled.add(seq);
   const asked = sent, stop = undo;
   drop();
-  if (j.how === 'check') { if (asked) void rpc('diag.cancel').catch(() => {}); } else { if (j.to) pref.set('server', was); stop?.(); }
+  if (j.how === 'check') { if (asked) void rpc('diag.cancel').catch(() => {}); } else { if (j.to && asks() <= count && pref.get('server') === j.to) pref.set('server', was); stop?.(); }
   work.draw();
 }

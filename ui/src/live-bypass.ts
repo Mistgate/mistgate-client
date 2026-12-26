@@ -11,7 +11,8 @@ import type { DCLogic } from './dc';
 import { words } from './live-i18n';
 import { withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
-import { noteAsk, pref } from './live-settings';
+import { disconnectVPN, noteAsk } from './asks';
+import { pref } from './live-settings';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -181,7 +182,7 @@ function withStore(Base: any) {
     doneN() { return 0; }
     toggle() {
       const m = phase();
-      if (m !== 'err') void (m === 'off' ? enable() : rpc('disconnect')).catch(() => {});
+      if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e); void loadBypass(); }); }
