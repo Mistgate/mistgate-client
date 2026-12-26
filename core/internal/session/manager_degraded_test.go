@@ -172,7 +172,9 @@ func testSwitchGame(t *testing.T) {
 }
 
 func testSwitchLimits(t *testing.T) {
-	r := newRig(t, "FSS", "p1", "p2", "p3", "p4", "p5", "p6")
+	// Half fail, not a third: a new connection may begin with "SS", and a third is then under the 30% of a poor one while
+	// its probes are few, so on a busy PC the last look before a move said that it got better.
+	r := newRig(t, "FS", "p1", "p2", "p3", "p4", "p5", "p6")
 	r.connect(t)
 	for i, to := range []string{"p2", "p3", "p4", "p5"} {
 		r.fake.SetFastest(to)

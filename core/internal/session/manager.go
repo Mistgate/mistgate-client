@@ -219,8 +219,9 @@ type attemptResult struct {
 	server     string // the server the attempt picked for itself ("fastest"), "" if it did not
 	// what the memory of Auto was asked: the network's key and kind, and the path the attempt was told to go to
 	net, kind, prefer string
-	refused           refusal // the subscription as the attempt found it
-	hold              bool    // the attempt closed the network, whatever the settings have become since
+	refused           refusal           // the subscription as the attempt found it
+	hold              bool              // the attempt closed the network, whatever the settings have become since
+	settings          settings.Settings // as the engine found them
 }
 type probeResult struct {
 	generation uint64
@@ -1001,7 +1002,7 @@ func (m *Manager) run() {
 					if state.status.Route == "" && m.routes.Effective != nil {
 						state.status.Route = m.routes.Effective(m.currentSettings())
 					}
-					state.attemptPath = m.routePath(m.currentSettings(), state.target, state.status.Protocol)
+					state.attemptPath = m.routePath(request.settings, state.target, state.status.Protocol)
 					state.status.SinceUnix = time.Now().Unix()
 					if state.renewed {
 						state.renewed, state.status.RenewedUnix = false, state.status.SinceUnix
@@ -1025,6 +1026,10 @@ func (m *Manager) run() {
 						resetTimer(&proofTimer, &proofC, m.proofDelay())
 					} else {
 						clearTimer(&proofTimer, &proofC)
+					}
+					// The routes changed as it came up, or for a protocol that only Auto's pick has made known.
+					if m.routePath(m.currentSettings(), state.target, state.status.Protocol) != state.attemptPath {
+						m.settingsChanged(&state)
 					}
 				}
 				m.publishRoutes(&state)
@@ -1513,6 +1518,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 		if m.SubState != nil {
 			found.SubState = m.SubState(home)
 		}
+		configured := m.currentSettings()
 		info, err := m.engine.Start(ctx, target, func(step engine.Step) {
 			select {
 			case m.commands <- attemptStep{generation: generation, step: step}:
@@ -1521,7 +1527,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 			}
 		})
 		select {
-		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found, hold: target.Hold}:
+		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found, hold: target.Hold, settings: configured}:
 		case <-m.done:
 		}
 	}()

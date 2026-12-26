@@ -992,6 +992,13 @@ func TestPauseFailedInTime(t *testing.T) {
 	if manager.notePause(actor); !actor.status.Pause.Failed {
 		t.Fatal("no word of a first attempt that takes too long")
 	}
+	// an attempt ended in an error, and the service begins another: the word stays until the VPN is up
+	actor = &actorState{status: Status{State: "error"}, pausing: pausing{state: "ended", seen: r.time.boot}}
+	manager.notePause(actor)
+	actor.status.State = "reconnecting"
+	if manager.notePause(actor); !actor.status.Pause.Failed {
+		t.Fatal("the word of the failure went with the next attempt")
+	}
 }
 
 // The kill switch was turned to "always" while no service ran: nobody has agreed to an open network.
