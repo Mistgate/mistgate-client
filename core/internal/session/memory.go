@@ -80,14 +80,37 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
-		if l := state.left; l.id != "" && l.id != path {
-			state.status.Switched = &Switched{FromProtocol: l.protocol, FromServer: l.server, Reason: l.reason, Unix: time.Now().Unix()}
+		if l := state.left; l.ID != "" && l.ID != path {
+			state.status.Switched = &Switched{FromProtocol: l.Protocol, FromServer: l.Name, Reason: l.reason, Unix: time.Now().Unix()}
 		}
 		if state.nextReason == "upgrade" {
 			state.status.Switched = nil // a move by choice: nothing failed, and the old note is of an older path
 		}
 	}
+	m.noteMove(state, r.info)
 	state.nextReason, state.deadPath, state.left = "", "", leftPath{}
+}
+
+// noteMove puts the move to the path that is up now into the history: from the path that failed first, or, when none did or
+// that very one is up after all, from the one that was up before. A first connect that nothing went wrong with is no move.
+func (m *Manager) noteMove(state *actorState, info engine.Info) {
+	if info.Route == "bypass" || info.ServerID == "" { // no server
+		state.up = MovePath{}
+		return
+	}
+	from, by := state.left, "service"
+	if from.ID == "" || from.ID == info.ServerID || state.nextReason == "upgrade" {
+		from = leftPath{MovePath: state.up}
+		if state.nextReason == "upgrade" {
+			from.reason = "upgrade"
+		} else if state.person {
+			by = "person"
+		}
+	}
+	state.up, state.person = m.history.pathOf(info.ServerID, info.Server, info.Protocol), false
+	if from.ID != "" && from.ID != info.ServerID {
+		m.history.add(from.MovePath, state.up, from.reason, by, state.status.Auto)
+	}
 }
 
 // noteRTT: the first good probe of a connection that came up, by when the engine has measured the path's round trip.

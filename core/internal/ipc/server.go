@@ -474,6 +474,11 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			s.Proxy.Reload()
 		}
 		return configured, nil, nil
+	case "history.get":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		return s.Manager.Moves(), nil, nil
 	case "proxy.get", "proxy.password":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
