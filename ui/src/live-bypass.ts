@@ -154,8 +154,9 @@ const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i <
 // For that walk the services with nothing left to check go first: the service works on the parts that freeze last, wherever
 // they stand, and all after such a part would be drawn as being checked until the end.
 const readyFirst = <T>(all: T[], parts: (x: T) => P[]) => [...all.filter((x) => !parts(x).some((p) => p.chk)), ...all.filter((x) => parts(x).some((p) => p.chk))];
-// A service that is not ready yet can have a part that is: its row is taken from a drawing in which nothing is being checked.
-const readyRows = (rows: any[], ready: any[] | undefined, all: P[]) => rows.map((r, i) => (ready?.[i] && all[i] && !all[i].chk ? ready[i] : r));
+// A service that is not ready yet can have a part that is: where the design draws it as being checked, its row is taken from
+// a drawing in which nothing is. The others stay, the one that has just come with its motion.
+const readyRows = (rows: any[], ready: any[] | undefined, all: P[]) => rows.map((r, i) => (ready?.[i] && all[i] && !all[i].chk && /p-(chk|re)\b/.test(r.c) ? ready[i] : r));
 // "3 of 6" with the number of all the parts that are ready, not only of those the walk has passed
 const counted = (text: unknown, all: P[]) => { const n = readyN(all); return n === all.length ? String(text) : String(text).replace(new RegExp(`(?<!\\d)${n}(?!\\d)`), String(all.filter((p) => !p.chk).length)); };
 
@@ -276,6 +277,8 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         // "Voice is checked on your first call" is said of a part that is not drawn
         ...(this.rows[i]?.cut && s.noteI === 'info-circle' ? { hasNote: false } : {}),
         parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
+        // the line under the name is that of the first part
+        ...(running() && this.rows[i] && !this.rows[i].parts[0].chk ? { sub: this.rows[i].parts[0].froze ? words().stalls[1] : (ready?.svcs[i] ?? s).sub } : {}),
         ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
       const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service

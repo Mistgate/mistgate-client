@@ -136,6 +136,22 @@ for (const lang of ['ru', 'en']) {
         assert.match(chat.c, first ? /p-chk/ : /p-re/, `${at}: a part that is not ready is drawn as ready on ${where}`);
         assert.match(voice.c, /^p-bad$/, `${at}: a part that is ready is drawn as being checked on ${where}`);
       }
+      // the one that has just come keeps the motion of the design (one that froze before is walked first, so there is none)
+      b.services = [svc('dc', ['chat', 'self'], ['voice', old, true])];
+      for (const f of events['mg://bypass']) f({ payload: b });
+      if (old !== 'stalls') for (const [where, [chat]] of [['the Bypass', home.renderVals().svcs[0].parts], ['Routes', routes.renderVals().dt.parts]]) assert.match(chat.c, /p-in/, `${at}: the motion of a part that has just come on ${where}`);
+      // a download that freezes is told so in its row and under the name, while another part of the service is not ready
+      for (const before of [[], [svc('yt', ['site', old, true])]]) {
+        b.services = [...before, svc('dc', ['chat', 'stalls'], ['voice', old, true])];
+        for (const f of events['mg://bypass']) f({ payload: b });
+        const d = home.renderVals().svcs.at(-1);
+        assert.equal(d.sub, line, `${at}: the line of a service that freezes, ${before.length} before it`);
+        for (const [where, [chat]] of [['the Bypass', d.parts], ['Routes', routes.renderVals().dt.parts]]) assert.equal(chat.o, mark, `${at}: the row of a part that freezes on ${where}, ${before.length} before it`);
+      }
+      b.services = [svc('yt', ['site', old, true]), svc('dc', ['chat', 'address_closed'], ['voice', old, true])];
+      for (const f of events['mg://bypass']) f({ payload: b });
+      const closed = home.renderVals().svcs[1];
+      assert.equal(closed.sub, closed.parts[0].o, `${at}: the line of a service whose first part is ready`);
       if (!first) continue;
       assert.equal(y.svcs[2].chipC, 'bad', `${at}: a closed service waits for the end of the check`);
       assert.match(z.tiles.find((v) => v.name === 'wa').cls, /bp-t-bad/, `${at}: the tile of a closed service waits for the end of the check`);
