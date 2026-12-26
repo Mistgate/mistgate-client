@@ -60,6 +60,21 @@ func (s *SiteSet) add(domain string) {
 	s.domains[domain] = struct{}{}
 }
 
+// openZones are the zones where anyone anywhere registers names. Such a zone alone in a downloaded list would send a large
+// part of the internet one way, so the line is left out. The zones of a country, a city or a company (.ua, .рф, .moscow)
+// are what lists name on purpose. A person's own entry is not asked about here.
+var openZones = func() map[string]bool {
+	zones := make(map[string]bool)
+	for _, zone := range strings.Fields(`com net org info biz name pro mobi
+		app dev xyz online site website shop store club top vip icu fun space cloud tech live life world today news blog
+		media digital agency group network systems services solutions email link click host page work win bid loan men
+		stream download games game chat social video art design studio one zone center company global plus run
+		xn--j1aef xn--c1avg xn--80asehdb xn--80aswg xn--tckwe xn--mk1bu44c xn--fhbei xn--11b4c3d xn--42c2d9a xn--9dbq2a xn--pssy2u`) {
+		zones[zone] = true
+	}
+	return zones
+}()
+
 func parseSites(data []byte) (*SiteSet, error) {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 4096), maxFileBytes)
@@ -81,7 +96,7 @@ func parseSites(data []byte) (*SiteSet, error) {
 		case strings.HasPrefix(line, "+") || strings.HasPrefix(line, "*"):
 			continue
 		}
-		if domain, ok := normalizeSiteDomain(line); ok {
+		if domain, ok := normalizeSiteDomain(line); ok && !openZones[domain] {
 			set.add(domain)
 		}
 	}
