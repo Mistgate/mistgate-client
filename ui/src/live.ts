@@ -678,7 +678,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         return this.take(endPause<Status>(), true, true);
       }
       // off, failed, held closed after a retry that cannot succeed, or a sign-in is wanted: the button connects; otherwise it stops
-      const idle = !this.live || pauseLost(this.live) && !!this.live.pause!.open && this.cs !== 'offline' || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
+      const idle = !this.live || pauseLost(this.live) && !!this.live.pause!.open && !['offline', 'rec'].includes(this.cs) || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
       if (!idle) return this.ask('disconnect');
       this.setState({ phase: 'ing', cs: '', cstep: 0, wave: false }); // the button answers at once; the service confirms
       this.connect();

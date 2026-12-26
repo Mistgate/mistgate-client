@@ -179,12 +179,21 @@ for (const lang of Object.keys(SAY)) {
 
     // Enter held down is one press, whatever has the focus and whatever is shown
     for (const s of [status('connected'), PAUSED(sec() + 900), status('connecting')]) { x.apply(s); assert.deepEqual([key('Enter', { repeat: true }), key('Enter'), key('a', { repeat: true })], [true, false, false], `${on}, ${s.state}: Enter held down`); }
-    // a click beside the list closes it, one on it does not; the settings and a newer service are heard
+    // a click beside the list closes it, one on it does not
     x.apply(status('connected')); await press(x, say.pause); const click = (hit) => x.pzAway({ target: { closest: () => (hit ? {} : null) } }); click(true); assert.equal(x.pzUi(), 'open', `${on}: a click on the list`); click(false); assert.equal(x.pzUi(), 'none', `${on}: a click beside the list`);
     if (Kind === Tray) { await press(x, say.pause); x.shown(); assert.equal(x.pzUi(), 'none', `${on}: shown again with the list of last time`); await settle(); x.apply(status('connected')); }
     // the answer comes after the pause was ended in the other window
     x = await make(Kind, status('connected')); let give; const late = PAUSED(sec() + 900), now2 = status('connecting', { step: 'resolve' }); answer = { ...knows, status: now2, pause: () => new Promise((yes) => { give = yes; }) };
     await press(x, say.pause); await pick(0); x.apply(late); x.apply(now2); give(late); await settle(); assert.deepEqual([x.live.state, x.pzUi()], ['connecting', 'none'], `${on}: a late answer brings the pause back`); x.count(false);
+    x = await make(Kind, status('connected')); answer = { ...knows, pause: () => new Promise((yes) => { give = yes; }) }; await press(x, say.pause); await pick(0); x.apply(late); x.apply(now2); x.apply(PAUSED(sec() + 3600)); give(late); await settle(); assert.equal(x.live.pause.until_unix, sec() + 3600, `${on}: a late answer brings the pause before back`); x.count(false);
+    if (Kind === Tray) for (const [how, end] of [['answer', (yes) => yes(late)], ['refusal', (_, no) => no({ code: 'service_down' })]]) {
+      x = await make(Kind, late); let done; answer = { ...knows, status: () => new Promise((yes, no) => { done = () => end(yes, no); }) }; x.sync(); await settle(); x.apply(now2); done(); await settle(); assert.equal(x.live.state, 'connecting', `${on}: a late ${how} brings the pause back`); x.count(false);
+    }
+    // the settings and another version of the service are heard, and not after the screen is gone
+    x = await make(Kind, status('connected')); events['mg://settings'] = []; events['mg://service'] = []; x.componentDidMount(); await settle(); const say2 = (name, payload) => { for (const f of events[name]) f({ payload }); };
+    say2('mg://settings', { kill_switch: 'always' }); assert.equal(x.pz().always, true, `${on}: "always" was set meanwhile`);
+    answer = { ...knows, status: status('connected'), pause: refuse('unknown_method') }; say2('mg://service', { up: true }); await settle(); assert.equal(x.pz().can, false, `${on}: an older service came, and the button stays`); x.componentWillUnmount(); x.count(false);
+    x = await make(Kind, status('connected'));
     x = await make(Kind, status('connected')); answer = { ...knows, status: late, pause: () => new Promise((yes) => { give = yes; }) }; await press(x, say.pause); await pick(0); tick(0); x.apply(late); let to = ''; document.querySelector = (q) => (q.startsWith('.pz-on') ? { focus: () => { to = q; } } : null); give(late); await settle(); tick(0); assert.ok(to, `${on}: the event came before the answer, and the focus is nowhere`); document.querySelector = () => null; x.count(false);
     x = await make(Kind, status('connected')); answer = { ...knows, status: now2, pause: () => new Promise((_, no) => { give = no; }) };
     await press(x, say.pause); await pick(0); x.apply(now2); give({ code: 'needs_confirm' }); await settle(); x.apply(status('connected')); assert.equal(x.pzUi(), 'none', `${on}: the question of a connection that is gone`);
@@ -251,6 +260,8 @@ for (const lang of Object.keys(SAY)) {
   // "No internet" waits: its button cancels, as it says. When the service does not say it any more, it is an attempt again
   h = await make(Home, ENDED('reconnecting', true, true, 'offline')); answer = { ...knows, disconnect: status('off') }; h.renderVals().toggle({ detail: 1 }); await settle(); assert.deepEqual(asks(), ['disconnect'], `${lang}: the big button without internet after a pause`);
   h = await make(Home, ENDED('reconnecting', true, true, 'offline')); h.apply(ENDED('connecting', true, true)); assert.equal(h.renderVals().csT, REC, `${lang}: "No internet" when nobody says so`);
+  answer = { ...knows, disconnect: status('off') }; calls = []; h.renderVals().toggle({ detail: 1 }); await settle(); assert.deepEqual(asks(), ['disconnect'], `${lang}: the big button of an attempt after "No internet"`);
+  h = await make(Home, { ...ENDED('connecting', true, true), pause: { state: 'ended', until_unix: 5, open: true, failed: true } }); assert.equal(h.renderVals().csT, REC, `${lang}: a reason the service has not named`); h.count(false);
   // it could not be closed, and may be closed all the same: neither is said
   h = await make(Home, { ...ENDED('reconnecting', true, true, 'no_server_answers'), cannot_close: true, perhaps_closed: true }); assert.deepEqual([has(h, say.open), has(h, say.shut)], [false, false], `${lang}: perhaps closed after a pause`);
   // a new attempt has no code yet: the card with its reason stays, and its big button connects, it does not switch off

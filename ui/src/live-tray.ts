@@ -145,7 +145,8 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     open() { void invoke('show_main', this.down ? { screen: 'Main' } : {}); }
     shown = () => { if (this.pzUi() !== 'busy') this.setState({ pzUi: 'none' }); this.sync(); }; // not with the list of last time
     sync = () => {
-      rpc<Status>('status').then((s) => this.apply(s), (e) => this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)));
+      const before = this.live, late = () => this.live !== before; // an event that came meanwhile is newer than the answer
+      rpc<Status>('status').then((s) => late() || this.apply(s), (e) => late() || this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)));
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = r; this.paintRoute(); }, () => {});
       try { this.pings = JSON.parse(pref.get('pings') || '{}'); } catch { this.pings = {}; }

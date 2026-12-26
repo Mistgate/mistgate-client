@@ -52,12 +52,12 @@ export function pauseOf(s?: Status | null, can = true, always = false) {
 export const toMidnight = () => Math.min(60_000, new Date().setHours(24, 0, 0, 50) - Date.now());
 
 // Why the VPN does not come back. The code may be gone while the service tries again, and the card must not change with each
-// attempt. "No internet" is said only while the service says so: null, when it did and does not any more.
+// attempt. "No internet" is said only while the service says so. null: it has named no reason that still holds.
 let last = { until: 0, error: '' };
 export function pauseError(s: Status): string | null {
   if (s.pause!.until_unix !== last.until) last = { until: s.pause!.until_unix, error: '' };
   if (s.error) last.error = s.error;
-  return s.error || (last.error === 'offline' ? null : last.error);
+  return s.error || (last.error === 'offline' ? null : last.error || null);
 }
 
 export const endPause = <T>() => { noteAsk(); return rpc<T>('pause.end'); };
@@ -125,7 +125,7 @@ export function withPause(Base: any) {
       try {
         const s = await rpc<Status>('pause', { for: TERMS[k], confirmed });
         this.setState({ pzUi: 'none' });
-        if (this.live === before || paused(this.live)) this.apply(s); else return this.sync(); // the pause is over already, ended elsewhere
+        if (this.live === before) this.apply(s); else if (!paused(this.live)) return; // an event that came meanwhile is newer than the answer
         this.pzFocus('.pz-on .fw-b .cta, .pz-b2 .acts:not(.hide) .pri');
       } catch (e: any) {
         if (e?.code === 'needs_confirm') { always = true; return this.live?.state === 'connected' ? this.pzAsk(k) : this.setState({ pzUi: 'none' }); }
