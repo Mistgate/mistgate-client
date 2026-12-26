@@ -856,7 +856,7 @@ func (s *Store) Run(ctx context.Context) {
 				continue
 			}
 			_, err := s.RefreshInBackground(ctx, id)
-			if err == nil || !online() {
+			if err == nil || !had || !online() { // no network, before it or after
 				delete(silent, id)
 				continue
 			}

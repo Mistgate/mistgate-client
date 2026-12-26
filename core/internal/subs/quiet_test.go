@@ -47,6 +47,10 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 			w.online.Store(false)
 			time.AfterFunc(5*time.Minute, func() { w.online.Store(true) })
 		}, 75, []int{0, 10, 20, 40}},
+		{"the network came during the first request", 3600, 0, func(w *world) {
+			w.online.Store(false)
+			time.AfterFunc(3*time.Second/2, func() { w.online.Store(true) }) // the other one is asked in the first second
+		}, 75, []int{0, 10, 20, 40}},
 		{"a person got through", 3600, 71, func(w *world) { w.person.Store(true) }, 200, []int{0, 10, 30, 70, 71, 140, 150, 170}},
 		// a person got through, and the PC slept until the next time was over: no turn has seen it "not due"
 		{"a success that no turn has seen", 3600, 75, func(w *world) {
@@ -55,7 +59,7 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 			w.s.mu.Unlock()
 		}, 125, []int{0, 10, 30, 70, 80, 90, 110}},
 		// the network goes while the one before it is asked, and is back before the next turn
-		{"the network went between two requests", 3600, 65, func(w *world) { w.breaks.Store(true) }, 125, []int{0, 10, 30, 70, 80, 90, 110}},
+		{"the network went between two requests", 3600, 75, func(w *world) { w.breaks.Store(true) }, 125, []int{0, 10, 30, 70, 80, 90, 100, 120}},
 		{"the network went during the request", 3600, 65, func(w *world) { w.breaksLate.Store(true) }, 125, []int{0, 10, 30, 70, 80, 90, 110}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
