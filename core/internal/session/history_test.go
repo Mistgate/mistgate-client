@@ -285,7 +285,7 @@ func ids(moves Moves) (out []uint64) {
 
 func TestHistoryOnTheDisk(t *testing.T) {
 	dir, c := t.TempDir(), newClock()
-	h := testHistory(t, dir, c)
+	h := testHistory(t, dir, newClock()) // a clock of its own, which stands still: a late Flush of this one has nothing to write
 	h.add(MovePath{ID: "a", Name: "Frankfurt"}, MovePath{ID: "b"}, "degraded", "service", true)
 	h.Flush()
 	c.advance(historyKeep - time.Hour)
@@ -337,16 +337,17 @@ func TestHistoryKeepsAHundred(t *testing.T) {
 func TestHistoryGoesWithTheSubscription(t *testing.T) {
 	dir := t.TempDir()
 	h := testHistory(t, dir, newClock())
-	live := []string{"one", "two"}
+	var live atomic.Value // a late Flush of an earlier move asks too
+	live.Store([]string{"one", "two"})
 	h.SubOf = func(path string) string { return map[string]string{"a": "one", "b": "one", "c": "two"}[path] }
-	h.Subs = func() []string { return live }
+	h.Subs = func() []string { return live.Load().([]string) }
 	h.add(h.pathOf("a", "A", ""), h.pathOf("b", "B", ""), "", "service", false)
 	h.add(h.pathOf("b", "B", ""), h.pathOf("c", "C", ""), "", "person", false)
 	h.add(h.pathOf("c", "C", ""), h.pathOf("c", "C2", ""), "", "service", false)
 	h.add(h.pathOf("c", "C", ""), h.pathOf("a", "A", ""), "", "service", false)
 	from := h.pathOf("a", "A", "")
 	h.Flush()
-	live = []string{"two"}
+	live.Store([]string{"two"})
 	h.Flush() // no window asks and nothing moves
 	if data, _ := os.ReadFile(filepath.Join(dir, historyFile)); strings.Contains(string(data), `"one"`) {
 		t.Fatalf("the file after the subscription was removed: %s", data)
