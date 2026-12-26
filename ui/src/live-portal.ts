@@ -25,9 +25,9 @@ export function portalCard(s?: Status | null, mine = false): string {
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
 // Whether the service says that traffic goes out beside the VPN now. Not what a kill switch setting would mean: the status
-// of an attempt (connecting, reconnecting) does not say whether the attempt holds the network, and where the firewall
-// refuses (cannot_close) nobody knows for sure. `gone`: the service does not answer.
-export const knownOpen = (s?: Status | null) => !!s && !s.gone && !s.cannot_close && !s.perhaps_closed
+// of an attempt (connecting, reconnecting) does not say whether the attempt holds the network. Where the firewall refuses
+// (`cannot_close`) it is open, unless the rules before may be there still (`perhaps_closed`). `gone`: the service does not answer.
+export const knownOpen = (s?: Status | null) => !!s && !s.gone && !s.perhaps_closed
   && (['off', 'error', 'sign_in'].includes(s.state) || s.state === 'connected' && s.route === 'bypass');
 // The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
 // switch wants it closed: nothing to press, the service goes on trying. maybe: the same, but the network may be closed all

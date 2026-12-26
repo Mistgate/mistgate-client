@@ -137,7 +137,7 @@ const read = (lang, file) => readFileSync(new URL(`../src/screens/${lang}/${file
 const drawing = async (lang, name) => (await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(read(lang, name + '.logic.js')
   .replace(/^import .*$/m, 'class DCLogic { state = {}; constructor(props = {}) { this.props = props; } setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
 for (const css of ['app', 'app.fa', 'app.zh'].map((f) => readFileSync(new URL(`../src/design/${f}.css`, import.meta.url), 'utf8')))
-  assert.match(css, /\.sch\.idle \.bypl\{display:block[\s\S]*\n\.sch\.idle\.shut \.byp,\.sch\.idle\.shut \.pkd,\.sch\.idle\.shut \.bypl\{display:none\}/, 'the line past the VPN is drawn with the network closed');
+  assert.match(css, /\.sch\.idle \.bypl\{display:block[\s\S]*\n\.sch\.idle\.shut \.byp,\.sch\.idle\.shut \.pkd,\.sch\.idle\.shut \.bypl\{display:none\}\r?\n\.sch\.idle\.shut \.fan\{display:inline\}/, 'the line past the VPN is drawn with the network closed');
 for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   document.documentElement.lang = lang;
   const say = SAY[lang], Main = await drawing(lang, 'Main'), Home = liveHome(Main), Tray = liveTray(await drawing(lang, 'Tray')), MAIN = read(lang, 'Main.html'), TRAY = read(lang, 'Tray.html');
@@ -358,10 +358,13 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   {
     const r = new (liveRoutes(await drawing(lang, 'Routes')))(), cls = () => r.renderVals().schCls, GONE = { state: 'off', server: '', gone: true };
     const why = ['', 'no_server_answers', 'auth_rejected', 'offline'];
-    const line = [status('off'), ...why.map((error) => status('error', null, { error })), OPEN(), CANNOT, status('connected', null, { route: 'bypass' }), status('error', { state: 'found', held: false }, { error: 'no_server_answers' })];
+    // the firewall refuses: without an attempt (off, error), or during one
+    const stuck = (field, idle) => STUCK.filter(([of]) => ['off', 'error'].includes(of) === idle).map(([of, error]) => status(of, null, { error, ...field }));
+    const line = [status('off'), ...why.map((error) => status('error', null, { error })), OPEN(), CANNOT, status('connected', null, { route: 'bypass' }), status('error', { state: 'found', held: false }, { error: 'no_server_answers' }),
+      ...stuck(OPEN_YET, true)];
     const shut = [GONE, ...['kill_switch', 'no_subscription', ...why].map((error) => status('blocked', null, { error })), ...why.flatMap((error) => ['connecting', 'reconnecting'].map((of) => status(of, null, { error }))),
       status('blocked', { state: 'found' }), status('reconnecting', { state: 'passed' }), status('connecting', null, { route: 'bypass' }), status('a_state_of_later'),
-      ...STUCK.flatMap(([of, error]) => [OPEN_YET, PERHAPS].map((field) => status(of, null, { error, ...field })))];
+      ...stuck(OPEN_YET, false), ...stuck(PERHAPS, true), ...stuck(PERHAPS, false)];
     for (const [list, want] of [[line, 'idle'], [shut, 'idle shut'], [[status('connected')], '']]) for (const s of list) { r.status(s); assert.equal(cls(), want, `${lang}, the scheme on Routes: ${JSON.stringify(s)}`); }
     // the service does not answer when the screen opens, and goes away later
     r.mounted = none; answer = { status: refuse('service_down') }; r.componentDidMount(); await settle(); assert.equal(cls(), 'idle shut', `${lang}, the scheme on Routes: no service`);
