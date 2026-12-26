@@ -27,9 +27,10 @@ type VLESS struct {
 	// field does for both.
 	Mode        string
 	XPadding    [2]int32
-	XMux        *XMux  // xhttp; nil: every value is the default of StreamConfig
-	ServiceName string // grpc; the name in the path "/<name>/Tun"
-	Security    string // "reality", "tls" or "none" (no outer encryption: only what the sites themselves encrypt is hidden)
+	XMux        *XMux       // xhttp; nil: every value is the default of StreamConfig
+	XHTTP       *XHTTPExtra // xhttp; nil: all at their defaults. A panel's path has none
+	ServiceName string      // grpc; the name in the path "/<name>/Tun"
+	Security    string      // "reality", "tls" or "none" (no outer encryption: only what the sites themselves encrypt is hidden)
 	SNI         string
 	// Fingerprint is the uTLS ClientHello to imitate.
 	Fingerprint string

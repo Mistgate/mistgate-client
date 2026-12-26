@@ -864,8 +864,13 @@ outer encryption at all (`security=none`, as some providers give it: the network
 (`type=tcp`), `xhttp`, `ws`, `httpupgrade` or `grpc`, with `sni`, `fp`, `pbk`, `sid`, `spx`, `flow` (Vision, on raw with
 TLS or REALITY), `path`, `host`, `mode`, `alpn`, and from xhttp's `extra` the padding and the `xmux` (`maxConcurrency`,
 `maxConnections`, `cMaxReuseTimes`, `hMaxRequestTimes`, `hMaxReusableSecs`: a number or `from-to`; `hKeepAlivePeriod` in
-seconds; what the link does not give stays at the client's default; the rest of `extra` is not read, and an `xmux` the
-client cannot read is left out without refusing the link). gRPC takes `serviceName` (required, at most 128 printable
+seconds; what the link does not give stays at the client's default, and an `xmux` the client cannot read is left out
+without refusing the link). Of `extra` are also read the fields a server insists on: `headers`, `noGRPCHeader`,
+`xPaddingObfsMode` with `xPaddingKey`, `xPaddingHeader`, `xPaddingPlacement` and `xPaddingMethod`, `uplinkHTTPMethod`,
+`sessionIDPlacement` and `sessionIDKey` (also `sessionPlacement`, `sessionKey`), `seqPlacement`, `seqKey`,
+`uplinkDataPlacement`, `uplinkDataKey`, `uplinkChunkSize`, `scMaxEachPostBytes`; a Mihomo proxy has them in `xhttp-opts`
+under Mihomo's names, with `x-padding-bytes`. A value the client cannot carry refuses the link (`transport`).
+`downloadSettings` is not used: the download goes the way of the upload. gRPC takes `serviceName` (required, at most 128 printable
 characters), `mode=gun|multi` (`gun` by default) and `authority` (the HTTP/2 `:authority`; `host` is taken when there is
 no `authority`); in a Mihomo proxy it is `network: grpc` with `grpc-opts: {grpc-service-name}`. As in Xray, gRPC needs no
 TLS, and REALITY carries only raw, xhttp and gRPC (not ws or httpupgrade). HTTP upgrade takes `path` and `host`; in a
@@ -883,8 +888,9 @@ kinds, and whatever does not fit (a name that does not look like a kind, a thirt
 is counted in `other`. Nothing of a server is in it: no address, name, key, id or path. The key is left out when nothing
 is unsupported, on a managed subscription (its servers come from `sync`), and on a subscription saved by an older build
 until its next refresh; `subs.preview`, `subs.add`, `subs.refresh` and `subs.list` carry it like `unsupported`.
-Port hopping is accepted from Hysteria2 `ports: "from-to"` profiles and the `mport` or `host:from-to` link forms;
-`hop-interval` is in seconds. If every profile proxy uses a refusal endpoint (`0.0.0.0`, `127.0.0.1`, `::`, or port
+Port hopping is accepted from Hysteria2 `ports` of a profile, with or without `port`, and from the `mport` and
+`host:ports` link forms. Ports are a list of ports and `from-to` ranges, separated by commas (or `/`); in a link
+`host:port,from-to` is the server's port and its range. `hop-interval` is in seconds; of `"15-30"` the shorter is taken. If every profile proxy uses a refusal endpoint (`0.0.0.0`, `127.0.0.1`, `::`, or port
 0/1), the refresh fails with `refused`, its first proxy name becomes `notice`, and existing servers are kept. A first
 add also fails with `refused`; the RPC error message carries the notice.
 
