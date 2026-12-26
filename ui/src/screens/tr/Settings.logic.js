@@ -79,8 +79,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: '2 gün içinde bitiyor, verinin %92’si kullanıldı', s: 'VPN’in çalışmaya devam etmesi için abonelik sayfasından yenileyin', b: 'Yenile' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: '5 cihazın tümü kullanımda', s: 'Başka bir bilgisayar veya telefon eklemek için abonelik sayfasından birini kaldırın', b: 'Sayfayı aç' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: 'Bu bilgisayar abonelikten kaldırıldı', s: 'Abonelik sayfasında kaldırıldı. Yeniden ekleyene kadar VPN bağlanmaz', b: 'Yeniden ekle' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'Sağlayıcıya ulaşılamıyor', s: 'Mistgate kayıtlı kopyayla çalışıyor. Sunucular ve plan güncel olmayabilir', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'Sağlayıcınızın paneli daha eski', s: 'Paneli güncelleyene kadar engel bulma ve yönetici yardımı kullanılamaz. Diğer her şey çalışır', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'Abonelik sunucusu yanıt vermiyor', s: 'Mistgate kayıtlı kopyayla çalışıyor. Sunucular ve plan güncel olmayabilir', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'VPN sahibinin paneli daha eski', s: 'Paneli güncelleyene kadar engel bulma ve VPN sahibinin yardımı kullanılamaz. Diğer her şey çalışır', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: '“Aboneliğim”den · bugün', s: '14 Kasım 02:00–04:00 arası bakım. Almanya’daki sunucular bir kez yeniden başlayabilir', b: 'Destek' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -142,7 +142,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', 'Sağlayıcının', PANEL], ['mint', 'Nane', '#7dd3a0'], ['lavender', 'Lavanta', '#b8acf2'], ['sky', 'Gök', '#8ec8ea'], ['sand', 'Kum', '#dcc68c'], ['rose', 'Gül', '#e6a6b0'], ['sage', 'Adaçayı', '#b3cc8f']];
+    const ACC = [['panel', 'VPN sahibinin', PANEL], ['mint', 'Nane', '#7dd3a0'], ['lavender', 'Lavanta', '#b8acf2'], ['sky', 'Gök', '#8ec8ea'], ['sand', 'Kum', '#dcc68c'], ['rose', 'Gül', '#e6a6b0'], ['sage', 'Adaçayı', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -168,7 +168,7 @@ class Component extends DCLogic {
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'Yeniden dene' : (syncing ? 'Güncelleniyor' : 'Şimdi güncelle'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? 'Bu aboneliği kaldır' : 'Bu bilgisayarda çıkış yap', outS: basic ? 'Sunucuları Mistgate’ten kaybolur. Bağlantıyı sonra yeniden ekleyebilirsiniz' : 'Bir cihaz yeri boşalır. Geri dönmek için bağlantıya yeniden ihtiyacınız olur', outB: basic ? 'Kaldır' : 'Çıkış yap',
-      repSub: basic ? 'Bağlantı aboneliklerinde kullanılamaz' : (sb === 'old' ? 'Sağlayıcınızın paneli bunu henüz desteklemiyor' : 'Anonim · “Aboneliğim”e gider'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? 'Bağlantı aboneliklerinde kullanılamaz' : (sb === 'old' ? 'VPN sahibinin paneli bunu henüz desteklemiyor' : 'Anonim · “Aboneliğim”e gider'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? 'Son gönderim bugün 13:58 · bu hafta 4 kez' : 'Bu bilgisayardan hiçbir şey gönderilmedi',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? 'Temizlendi' : 'Günlüğü temizle', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),

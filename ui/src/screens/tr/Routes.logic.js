@@ -100,11 +100,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "Sağlayıcınızdan", "Mistgate seçer ve güncel tutar", true], ["itdog", "itdoginfo/allow-domains", "Topluluk listeleri, her gün güncellenir", false], ["hoax", "hoaxisr/rulesets", "sing-box kural setleri", false], ["url", "Özel URL", "Kendi liste bağlantınız", false]];
+    const SRC = [["prov", "VPN sahibinden", "Mistgate seçer ve güncel tutar", true], ["itdog", "itdoginfo/allow-domains", "Topluluk listeleri, her gün güncellenir", false], ["hoax", "hoaxisr/rulesets", "sing-box kural setleri", false], ["url", "Özel URL", "Kendi liste bağlantınız", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate sağlayıcısı", "shield-check", "lav", 52140, "2 sa önce güncellendi", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 sa önce güncellendi", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Dün güncellendi", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Bağlantınız · 2 sa önce güncellendi", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Güncellenemedi · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN sahibi", "shield-check", "lav", 52140, "2 sa önce güncellendi", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 sa önce güncellendi", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Dün güncellendi", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Bağlantınız · 2 sa önce güncellendi", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Güncellenemedi · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('tr-TR');
@@ -163,7 +163,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? 'az önce' : '2 sa önce'),
+      updTxt: upd === 'busy' ? 'güncelleniyor' : (upd === 'done' ? 'az önce' : '2 sa önce'),
       updLong: upd === 'busy' ? '88 koleksiyon güncelleniyor…' : (upd === 'done' ? 'Az önce güncellendi · 88 koleksiyon' : '2 saat önce güncellendi · 88 koleksiyon'),
       updBtn: upd === 'busy' ? 'Güncelleniyor…' : 'Şimdi güncelle', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? 'Güncelleniyor…' : (upd === 'done' ? 'Güncellendi' : 'Tümünü güncelle'),

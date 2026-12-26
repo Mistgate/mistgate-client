@@ -100,11 +100,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "От вашего провайдера", "Подбирает и обновляет Mistgate", true], ["itdog", "itdoginfo/allow-domains", "Списки сообщества, обновляются ежедневно", false], ["hoax", "hoaxisr/rulesets", "наборы правил sing-box", false], ["url", "Своя ссылка", "Ссылка на свой список", false]];
+    const SRC = [["prov", "От владельца VPN", "Подбирает и обновляет Mistgate", true], ["itdog", "itdoginfo/allow-domains", "Списки сообщества, обновляются ежедневно", false], ["hoax", "hoaxisr/rulesets", "наборы правил sing-box", false], ["url", "Своя ссылка", "Ссылка на свой список", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Провайдер Mistgate", "shield-check", "lav", 52140, "Обновлено 2 ч назад", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "Обновлено 2 ч назад", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Обновлено вчера", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Ваша ссылка · 2 ч назад", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Не удалось обновить · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "Владелец VPN", "shield-check", "lav", 52140, "Обновлено 2 ч назад", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "Обновлено 2 ч назад", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Обновлено вчера", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Ваша ссылка · 2 ч назад", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Не удалось обновить · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('ru-RU');
@@ -163,7 +163,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? 'только что' : '2 ч назад'),
+      updTxt: upd === 'busy' ? 'обновляется' : (upd === 'done' ? 'только что' : '2 ч назад'),
       updLong: upd === 'busy' ? 'Обновляем 88 подборок…' : (upd === 'done' ? 'Обновлено только что · 88 подборок' : 'Обновлено 2 часа назад · 88 подборок'),
       updBtn: upd === 'busy' ? 'Обновляем…' : 'Обновить сейчас', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? 'Обновляем…' : (upd === 'done' ? 'Обновлено' : 'Обновить все'),

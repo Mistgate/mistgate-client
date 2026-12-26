@@ -109,8 +109,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: '2 روز دیگر تمام می‌شود، 92% حجم مصرف شده', s: 'در صفحه اشتراک تمدید کنید تا VPN کار کند', b: 'تمدید' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: 'هر 5 دستگاه در حال استفاده‌اند', s: 'برای افزودن رایانه یا گوشی دیگر، یکی را در صفحه اشتراک حذف کنید', b: 'بازکردن صفحه' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: 'این رایانه از اشتراک حذف شده', s: 'در صفحه اشتراک حذف شده است. تا دوباره اضافه نشود VPN وصل نمی‌شود', b: 'افزودن دوباره' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'دسترسی به ارائه‌دهنده ممکن نیست', s: '‏Mistgate با نسخه ذخیره‌شده کار می‌کند. سرورها و طرح ممکن است قدیمی باشند', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'پنل ارائه‌دهنده شما قدیمی‌تر است', s: 'تا وقتی پنل را به‌روز نکنند، یافتن مسدودی‌ها و کمک مدیر در دسترس نیست. بقیه چیزها کار می‌کند', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'سرور اشتراک پاسخ نمی‌دهد', s: '‏Mistgate با نسخه ذخیره‌شده کار می‌کند. سرورها و طرح ممکن است قدیمی باشند', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'پنل صاحب VPN قدیمی‌تر است', s: 'تا وقتی پنل را به‌روز نکنند، یافتن مسدودی‌ها و کمک او در دسترس نیست. بقیه چیزها کار می‌کند', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: 'از «اشتراک من» · امروز', s: 'تعمیرات در 14 نوامبر، 02:00 تا 04:00. سرورهای آلمان ممکن است یک بار راه‌اندازی مجدد شوند', b: 'پشتیبانی' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -172,7 +172,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', 'رنگ ارائه‌دهنده', PANEL], ['mint', 'نعنایی', '#7dd3a0'], ['lavender', 'اسطوخودوس', '#b8acf2'], ['sky', 'آسمانی', '#8ec8ea'], ['sand', 'شنی', '#dcc68c'], ['rose', 'رز', '#e6a6b0'], ['sage', 'مریم‌گلی', '#b3cc8f']];
+    const ACC = [['panel', 'رنگ صاحب VPN', PANEL], ['mint', 'نعنایی', '#7dd3a0'], ['lavender', 'اسطوخودوس', '#b8acf2'], ['sky', 'آسمانی', '#8ec8ea'], ['sand', 'شنی', '#dcc68c'], ['rose', 'رز', '#e6a6b0'], ['sage', 'مریم‌گلی', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -198,7 +198,7 @@ class Component extends DCLogic {
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'تلاش دوباره' : (syncing ? 'در حال به‌روزرسانی' : 'به‌روزرسانی اکنون'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? 'حذف این اشتراک' : 'خروج از این رایانه', outS: basic ? 'سرورهای آن از Mistgate حذف می‌شوند. بعداً می‌توانید لینک را دوباره اضافه کنید' : 'یک جای دستگاه آزاد می‌شود. برای بازگشت دوباره به لینک نیاز دارید', outB: basic ? 'حذف' : 'خروج',
-      repSub: basic ? 'برای اشتراک‌های لینکی در دسترس نیست' : (sb === 'old' ? 'پنل ارائه‌دهنده شما هنوز از این پشتیبانی نمی‌کند' : 'ناشناس · برای «اشتراک من» ارسال می‌شود'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? 'برای اشتراک‌های لینکی در دسترس نیست' : (sb === 'old' ? 'پنل صاحب VPN هنوز از این پشتیبانی نمی‌کند' : 'ناشناس · برای «اشتراک من» ارسال می‌شود'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? 'آخرین ارسال امروز 13:58 · 4 بار در این هفته' : 'چیزی از این رایانه ارسال نشده',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? 'پاک شد' : 'پاک‌کردن گزارش', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),

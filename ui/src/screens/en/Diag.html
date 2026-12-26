@@ -38,7 +38,7 @@
         <h1 class="h1x">Diagnostics</h1>
         <p class="rt-sub">Find out why something doesn’t work</p>
         <sc-if value="{{asked}}" hint-placeholder-val="{{false}}">
-          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>Your admin asked for diagnostics</b><span>To help with your connection</span></span><button class="addb sm2" onClick="{{openRep}}">Review</button></div>
+          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>The VPN owner asked for diagnostics</b><span>To help with your connection</span></span><button class="addb sm2" onClick="{{openRep}}">Review</button></div>
         </sc-if>
 
         <div class="ck">
@@ -87,7 +87,7 @@
         <sc-if value="{{isMg}}" hint-placeholder-val="{{true}}">
         <div class="anon {{anonBox}}">
           <span class="tx"><b>Help find blocks</b><span>{{anonTxt}}<sc-if value="{{anonMore}}" hint-placeholder-val="{{false}}"> <a class="anon-l" href="Settings.dc.html">What’s sent</a></sc-if></span></span>
-          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data with My subscription"></button>
+          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data"></button>
         </div>
         </sc-if>
       </section>
@@ -192,7 +192,7 @@
 
   <sc-if value="{{repShown}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{closeRep}}"></div>
-    <div class="sheet" role="dialog" aria-label="Ask your admin for help">
+    <div class="sheet" role="dialog" aria-label="Ask the VPN owner for help">
       <sc-if value="{{repForm}}" hint-placeholder-val="{{true}}">
         <div class="sh-h"><div class="tx"><b>{{shTitle}}</b><span>{{shSub}}</span></div><button class="back" onClick="{{closeRep}}" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
         <p class="sh-p">{{shP}}</p>
@@ -206,15 +206,15 @@
         <div class="sh-f">
           <button class="lnk2"><span class="gl g-eye" aria-hidden="true"></span>Show contents</button>
           <span class="sz">{{repSize}}</span>
-          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>Send to admin</button></sc-if>
+          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>Send to the owner</button></sc-if>
           <sc-if value="{{intakeOff}}" hint-placeholder-val="{{false}}"><button class="addb" onClick="{{closeRep}}"><span class="gl g-download" aria-hidden="true"></span>Save as file</button></sc-if>
         </div>
-        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>Your admin doesn’t accept diagnostics in the app yet. Save the file and send it to them</p></sc-if>
+        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>The VPN owner doesn’t accept diagnostics in the app yet. Save the file and send it to them</p></sc-if>
       </sc-if>
       <sc-if value="{{repSent}}" hint-placeholder-val="{{false}}">
         <div class="sent rise">
           <span class="sent-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg></span>
-          <b>Sent to your admin</b>
+          <b>Sent to the VPN owner</b>
           <p>Give this code to support so they can find your diagnostics</p>
           <div class="code"><span>MG-7K3F</span><button class="lsb {{copyCls}}" onClick="{{copy}}"><span class="gl g-copy" aria-hidden="true"></span><span>{{copyTxt}}</span></button></div>
           <button class="lsb" onClick="{{closeRep}}">Done</button>
