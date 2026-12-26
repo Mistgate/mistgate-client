@@ -182,15 +182,15 @@ named server.
 
 A move is noted when the path it goes to is up, before the `status` with `connected` goes out: a window that reads the
 history again at that event has it. `from` is the path that was up before. When none was, it is the first path that failed:
-a first connect that went from a path that did not answer to another one is a move too, with a named server as with Auto.
-So it is when the server the person picked did not come up and the session went on to another (`on_server_down`): from the
-one they picked, by the service. A session that ended by itself (`error`, `blocked`) still counts as where the VPN was, until
-`disconnect`: the person never switched it off. The same path again is none, nor is a `connect` after `disconnect`, nor anything in the
-bypass, nor attempts that all failed.
+a first connect that went from a path that did not answer to another one is a move too, with a named server as with Auto (not
+one whose server had not heard of a new device yet: that is asked again). So it is when the server the person picked did
+not come up and the session went on to another (`on_server_down`): from the one they picked, by the service. A session that
+ended by itself (`error`, `blocked`) still counts as where the VPN was, until the status is `off` or the person disconnects.
+The same path again is none, nor is a `connect` after `disconnect`, nor anything in the bypass, nor attempts that all failed.
 
 - `reason`: why `from` was left: a code as in `switched`, or `upgrade` (to a quicker path, or back from the path for
   allowlists). Empty when it did not fail (the person's connect, a changed setting, a path that is no longer in the
-  subscription) or when it is not known any more.
+  subscription) or when it is not known any more. With `person` it is there when Auto tried that very path first and it failed.
 - `by`: `person` when they connected while the session was there, `service` otherwise. `auto`: Auto picked the path in `to`, so
   `person` with `auto` is a press on Connect that landed elsewhere, not a pick of that server.
 - `from` and `to` may have the same name: a provider that changes a server's key makes another path of it.
