@@ -185,6 +185,16 @@ var slowMethods = map[string]bool{
 	"servers.ping": true, "servers.hosts": true, "subs.preview": true, "subs.add": true, "subs.refresh": true, "subs.remove": true, "apps.list": true, "debug.send": true, "debug.decline": true, "report.send": true,
 }
 
+// sessionError is the session's own code, where it has one.
+func sessionError(err error, message string) *RPCError {
+	code := "service_error"
+	var codeError *session.CodeError
+	if errors.As(err, &codeError) {
+		code = codeError.Code
+	}
+	return &RPCError{Code: code, Message: message}
+}
+
 // dispatch answers one call; a panic in it is that call's error, not the end of the service.
 func (s *Server) dispatch(ctx context.Context, request Request, trusted bool) (result any, sub *session.Subscription, rpcError *RPCError) {
 	defer func() {
@@ -269,12 +279,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		}
 		status, err := s.Manager.Connect(ctx, target)
 		if err != nil {
-			code := "service_error"
-			var codeError *session.CodeError
-			if errors.As(err, &codeError) {
-				code = codeError.Code
-			}
-			return nil, nil, &RPCError{Code: code, Message: "connection could not be started"}
+			return nil, nil, sessionError(err, "connection could not be started")
 		}
 		return status, nil, nil
 	case "disconnect":
@@ -289,18 +294,35 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "connection could not be stopped"}
 		}
 		return status, nil, nil
+	case "pause":
+		var params struct {
+			For       string `json:"for"`
+			Confirmed bool   `json:"confirmed"`
+		}
+		if !decodeParams(request.Params, &params) || params.For != "15m" && params.For != "1h" && params.For != "tomorrow" {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.Pause(ctx, params.For, params.Confirmed)
+		if err != nil {
+			return nil, nil, sessionError(err, "the VPN could not be paused")
+		}
+		return status, nil, nil
+	case "pause.end":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.EndPause(ctx)
+		if err != nil {
+			return nil, nil, sessionError(err, "connection could not be started")
+		}
+		return status, nil, nil
 	case "portal.open":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
 		}
 		status, err := s.Manager.OpenLogin(ctx)
 		if err != nil {
-			code := "service_error"
-			var codeError *session.CodeError
-			if errors.As(err, &codeError) {
-				code = codeError.Code
-			}
-			return nil, nil, &RPCError{Code: code, Message: "the network could not be opened for a sign-in"}
+			return nil, nil, sessionError(err, "the network could not be opened for a sign-in")
 		}
 		return status, nil, nil
 	case "portal.close":

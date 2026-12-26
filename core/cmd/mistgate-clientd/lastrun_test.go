@@ -246,3 +246,28 @@ func TestACrashWithTheDeviceRemovedTriesOnce(t *testing.T) {
 		t.Fatalf("%+v after %d attempts, last_up %v", status, fake.StartCount(), store.Get().LastUp)
 	}
 }
+
+type pausedBefore struct {
+	target      engine.Target
+	on, connect bool
+}
+
+func (p *pausedBefore) PauseAtStart(_ context.Context, target engine.Target, on, connect bool) bool {
+	p.target, p.on, p.connect = target, on, connect
+	return on
+}
+
+func TestAPauseGoesOnAtStart(t *testing.T) {
+	s := settings.Settings{LastServer: "a", LastSub: "s", LastOn: true} // neither autoconnect nor restore
+	var p pausedBefore
+	if !goOnWithPause(context.Background(), &p, s, crash{}) || p.target.Server != "a" || p.target.Sub != "s" || !p.on || !p.connect {
+		t.Fatalf("%+v", p)
+	}
+	if goOnWithPause(context.Background(), &p, s, crash{often: true}); p.connect {
+		t.Fatal("connects in a loop of crashes")
+	}
+	s.LastOn = false
+	if goOnWithPause(context.Background(), &p, s, crash{}) || p.on {
+		t.Fatal("a pause after the person had disconnected")
+	}
+}

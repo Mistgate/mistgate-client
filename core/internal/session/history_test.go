@@ -264,7 +264,7 @@ func TestHistoryOfMovesByChoice(t *testing.T) {
 	settle()
 	r.c.advance(2 * time.Second)
 	waitForStatus(t, r.events.C, connected)
-	wantMoves(t, r.manager, "p1>wl session_lost service", "wl>p1 upgrade service auto")
+	wantMoves(t, r.manager, "p1>wl session_lost service", "wl>p1 return service auto")
 }
 
 func testHistory(t *testing.T, dir string, c *clock) *History {

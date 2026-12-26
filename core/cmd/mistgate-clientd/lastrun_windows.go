@@ -56,3 +56,21 @@ func beginServiceRun() (*lastRun, crash) {
 }
 
 func sinceBoot() time.Duration { return windows.DurationSinceBoot() }
+
+// systemZone is the time zone of Windows now: Go's own is that of the start of the service.
+// ponytail: one offset, so 6:00 is an hour off in the two nights a year when the clocks change.
+func systemZone() *time.Location {
+	var zone windows.Timezoneinformation
+	id, err := windows.GetTimeZoneInformation(&zone)
+	if err != nil {
+		return time.Local
+	}
+	bias := zone.Bias
+	switch id {
+	case 1: // TIME_ZONE_ID_STANDARD
+		bias += zone.StandardBias
+	case 2: // TIME_ZONE_ID_DAYLIGHT
+		bias += zone.DaylightBias
+	}
+	return time.FixedZone("", int(-bias)*60)
+}
