@@ -454,7 +454,12 @@ func (s *Store) Remove(id string) error {
 		if sub.ID == id {
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			delete(candidate.Pending, sub.URL)
+			// The spare goes first: whatever stops the service between the writes, no file is left that brings it back.
+			s.dropSpare()
 			if err := s.save(candidate); err != nil {
+				if data, readErr := os.ReadFile(s.path); readErr == nil { // it is not removed: the others need their spare
+					s.keepSpare(data)
+				}
 				s.mu.Unlock()
 				return err
 			}
@@ -1266,8 +1271,13 @@ func (s *Store) keepSpare(data []byte) {
 	if s.replace(s.sparePath(), data) == nil {
 		return
 	}
+	slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be written", "removed", s.dropSpare())
+}
+
+// dropSpare says whether the spare is gone. One that another program holds stays until the next write or start.
+func (s *Store) dropSpare() bool {
 	err := os.Remove(s.sparePath())
-	slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be written", "removed", err == nil || errors.Is(err, os.ErrNotExist))
+	return err == nil || errors.Is(err, os.ErrNotExist)
 }
 
 // replace writes a file whole or not at all.

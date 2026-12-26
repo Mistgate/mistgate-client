@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -96,6 +97,120 @@ func TestARemovedSubscriptionIsNotInTheSpare(t *testing.T) {
 	}
 	if list := spareStore(t, dir).List(); len(list) != 0 {
 		t.Fatalf("it came back: %v", list)
+	}
+}
+
+// crash copies the files as they are now: what a start finds when the service was stopped at this moment.
+func crash(t *testing.T, dir string) string {
+	t.Helper()
+	copied := t.TempDir()
+	for _, name := range []string{fileName, spareName} {
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			if err := os.WriteFile(filepath.Join(copied, name), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return copied
+}
+
+// Stopped between any two of the three writes of a removal, and with the store damaged besides: what was removed does not
+// come back, and with a store that is whole nothing else is lost.
+func TestAStopWhileASubscriptionIsRemoved(t *testing.T) {
+	dir := t.TempDir()
+	store := spareStore(t, dir)
+	gone, err := store.Add(context.Background(), "hy2://auth@one.example:443#one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := store.Add(context.Background(), "hy2://auth@two.example:443#two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeStore string
+	store.protect = func(data []byte) ([]byte, error) {
+		beforeStore = crash(t, dir)
+		// no file can be put over a directory with something in it, nor can it be deleted: the spare is not written
+		if err := os.MkdirAll(filepath.Join(store.sparePath(), "x"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return flip(data)
+	}
+	if err := store.Remove(gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	beforeSpare := crash(t, dir)
+	ids := func(dir string) (ids []string) {
+		for _, sub := range spareStore(t, dir).List() {
+			ids = append(ids, sub.ID)
+		}
+		if !bytes.Equal(fileOf(t, dir, fileName), fileOf(t, dir, spareName)) {
+			t.Error("the start left no spare, or an old one")
+		}
+		return ids
+	}
+	for name, at := range map[string]struct {
+		dir  string
+		want []string
+	}{"before the store is written": {beforeStore, []string{gone.ID, other.ID}}, "before the new spare": {beforeSpare, []string{other.ID}}} {
+		damaged := crash(t, at.dir)
+		if got := ids(at.dir); !slices.Equal(got, at.want) {
+			t.Errorf("%s: %v, want %v", name, got, at.want)
+		}
+		if err := os.WriteFile(filepath.Join(damaged, fileName), []byte("damaged"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := ids(damaged); slices.Contains(got, gone.ID) {
+			t.Errorf("%s, and the store is damaged: it came back", name)
+		}
+	}
+}
+
+// The store cannot be written: nothing is removed, and the spare is there again.
+func TestARemovalThatFailedKeepsTheSpare(t *testing.T) {
+	dir := t.TempDir()
+	store := spareStore(t, dir)
+	added, err := store.Add(context.Background(), "hy2://auth@one.example:443#one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.protect = func([]byte) ([]byte, error) { return nil, errors.New("no") }
+	if err := store.Remove(added.ID); err == nil || len(store.List()) != 1 {
+		t.Fatalf("removed: %v", err)
+	}
+	if !bytes.Equal(fileOf(t, dir, fileName), fileOf(t, dir, spareName)) {
+		t.Fatal("the spare is not the store")
+	}
+}
+
+// Another program lets nobody delete or replace the spare: the subscription is removed, and the next start makes the spare
+// right.
+func TestASpareThatIsHeldDoesNotStopARemoval(t *testing.T) {
+	dir := t.TempDir()
+	store := spareStore(t, dir)
+	added, err := store.Add(context.Background(), "hy2://auth@one.example:443#one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fileOf(t, dir, spareName)
+	if err := os.Remove(store.sparePath()); err != nil {
+		t.Fatal(err)
+	}
+	held := filepath.Join(store.sparePath(), "x")
+	if err := os.MkdirAll(held, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Remove(added.ID); err != nil || len(store.List()) != 0 {
+		t.Fatalf("not removed: %v", err)
+	}
+	if err := os.RemoveAll(store.sparePath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.sparePath(), old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if list := spareStore(t, dir).List(); len(list) != 0 || !bytes.Equal(fileOf(t, dir, fileName), fileOf(t, dir, spareName)) {
+		t.Fatalf("after a start: %v", list)
 	}
 }
 
