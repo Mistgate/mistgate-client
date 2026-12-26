@@ -150,12 +150,16 @@ func newSession(eng engine.Engine, store *subs.Store, configured func() settings
 			return
 		}
 		// Auto among all: a dead link that works again could stay unknown for a day, so each of them is asked
-		ctx, cancel := context.WithTimeout(ctx, deadLinksWait)
-		defer cancel()
-		for _, sub := range list {
-			if sub.Error == "bad_link" && ctx.Err() == nil {
-				store.RefreshBeforeConnect(ctx, sub.ID)
+		list = slices.DeleteFunc(list, func(sub subs.Subscription) bool { return sub.Error != "bad_link" })
+		end := time.Now().Add(deadLinksWait)
+		for i, sub := range list {
+			if ctx.Err() != nil {
+				return
 			}
+			// an equal share of the time that is left: one that does not answer must not take it from the others
+			share, cancel := context.WithTimeout(ctx, time.Until(end)/time.Duration(len(list)-i))
+			store.RefreshBeforeConnect(share, sub.ID)
+			cancel()
 		}
 	}
 	manager.SubState = func(target engine.Target) (state session.SubState) {

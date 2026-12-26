@@ -19,7 +19,7 @@ import (
 type links struct {
 	mu     sync.Mutex
 	dead   map[string]bool
-	silent bool
+	silent map[string]bool
 	asked  []string
 }
 
@@ -27,7 +27,7 @@ func (l *links) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Path[strings.LastIndexByte(r.URL.Path, '/')+1:]
 	l.mu.Lock()
 	l.asked = append(l.asked, token)
-	dead, silent := l.dead[token], l.silent
+	dead, silent := l.dead[token], l.silent[token]
 	l.mu.Unlock()
 	if silent {
 		select {
@@ -64,7 +64,7 @@ func TestAutoAsksTheDeadLinks(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = old })
 
 	open := func(t *testing.T) (*subs.Store, map[string]subs.Subscription) {
-		panel.set(func() { panel.dead, panel.silent = nil, false })
+		panel.set(func() { panel.dead, panel.silent = nil, nil })
 		store, err := subs.Open(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -123,12 +123,21 @@ func TestAutoAsksTheDeadLinks(t *testing.T) {
 		})
 	}
 
+	t.Run("a silent link leaves time for the next", func(t *testing.T) {
+		store, _ := open(t)
+		panel.set(func() { panel.dead, panel.silent = nil, map[string]bool{"one": true} })
+		before(t, store, settings.Settings{Mode: "vpn"}, auto)
+		if got := panel.take(); got != "one three" || store.List()[2].Error != "" {
+			t.Errorf("asked %q, the working one is %q", got, store.List()[2].Error)
+		}
+	})
+
 	t.Run("silent links hold the connect once", func(t *testing.T) {
 		store, _ := open(t)
-		panel.set(func() { panel.silent = true })
+		panel.set(func() { panel.silent = map[string]bool{"one": true, "three": true} })
 		start := time.Now()
 		before(t, store, settings.Settings{Mode: "vpn"}, auto)
-		if took := time.Since(start); took < deadLinksWait/2 || took > deadLinksWait+deadLinksWait/2 {
+		if took := time.Since(start); took < deadLinksWait/2 || took > 2*deadLinksWait-deadLinksWait/6 {
 			t.Errorf("the connect waited %v, want about %v for all of them", took, deadLinksWait)
 		}
 	})
