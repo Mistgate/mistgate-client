@@ -337,6 +337,18 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     if (then === 'again') void press(r); else if (then === 'Home') { kept.server = 's2'; void connectVPN({ server: 's2', sub: 'u1' }); } else if (then === 'off') void disconnectVPN();
     await settle(); g1(GOING); await settle(); g2(list); await settle(); assert.deepEqual([calls, kept.server], [want, choice], `cancelled, then ${then}`); close(r);
   }
+  // two attempts, both cancelled before an answer. The first is answered, the second never, or it is refused: the first is stopped all the same
+  for (const second of ['nothing', 'refused']) {
+    const [w1, g1] = later(), [w2, g2] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = () => w2().then(refuse('tunnel_failed')); await press(r); await press(r);
+    calls = []; g1(GOING); await settle(); assert.deepEqual(calls, ['disconnect'], `the first of two, the second: ${second}`); if (second === 'refused') { g2(); await settle(); assert.deepEqual(calls, ['disconnect']); } close(r);
+  }
+  // the second is not cancelled and has come up; a check after it is: the late answer to the first stops nothing
+  { const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING; answer.status = GOING; await press(r); await emit('mg://status', st('connected', '', { server: 's3' }));
+    assert.notEqual(work.job?.phase, 'checking'); answer['diag.run'] = later()[0]; void (await import('../src/live-what.ts')).start({ how: 'check', from: '', card: { id: '' }, at }, silentOne.status, silentOne.d); await settle(); cancel(); await settle();
+    calls = []; g1(GOING); await settle(); assert.deepEqual(calls, [], 'a wanted connection is stopped'); close(r); await emit('mg://status', OFF); }
+  // over to another server after a refresh, and meanwhile the person has gone over to a third: the choice is theirs
+  { const [w1, g1] = later(); r = await open({ ...silentOne, 'subs.refresh': w1 }); calls = []; void (await import('../src/live-what.ts')).start({ how: 'connect', from: 'server', card: { id: 'server' }, to: 's3', refresh: true, at }, silentOne.status, silentOne.d); await settle(); assert.deepEqual(calls, ['subs.refresh']);
+    kept.server = 's2'; await connectVPN({ server: 's2', sub: 'u1' }); g1({}); await settle(); assert.deepEqual([calls, kept.server], [['subs.refresh', 'connect s2'], 's2'], 'the choice made meanwhile'); kept.server = 's1'; close(r); }
   // the panel is slow to answer "Refresh", and the person opens the network, switches VPN off, or on, on Home: that stands
   for (const [how, want] of [['unblock', ['disconnect']], ['off', ['disconnect']], ['on', ['connect s2']]]) {
     const [w1, g1] = later(); r = await open({ status: st('blocked', 'auth_rejected') }); answer['subs.refresh'] = w1; await press(r); assert.deepEqual(calls, ['subs.refresh']); calls = [];

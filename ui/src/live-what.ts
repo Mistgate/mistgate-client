@@ -34,7 +34,7 @@ export const work = {
 };
 let spoiled = false, latest: Status | null = null; // the last check saw a wrong clock or another VPN; the last status
 let ours: { foreign: boolean } | null = null; // an attempt of ours that may still run, though its job is gone
-let seq = 0, timer: ReturnType<typeof setTimeout> | undefined, moved = false, sent = false, foreign = false, was = '', count = 0, undo: (() => void) | null = null;
+let seq = 0, timer: ReturnType<typeof setTimeout> | undefined, moved = false, sent = false, foreign = false, was = '', count = 0, number = -1, undo: (() => void) | null = null;
 const show = (job: Job | null) => { work.job = job; work.draw(); };
 export function drop() { seq++; clearTimeout(timer); work.job = null; }
 function end(phase: 'done' | 'fail', more?: Partial<Job>) {
@@ -103,6 +103,7 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
     || status?.state === 'blocked' && status.error !== 'kill_switch' || !!status?.cannot_close || !!status?.perhaps_closed;
   was = job.back ?? pref.get('server');
   const from = count = asks();
+  number = -1; // of our connect, once it is sent
   undo = null;
   work.undone = null;
   timer = setTimeout(() => { if (alive()) end('fail'); }, LIMIT[job.how]);
@@ -124,20 +125,18 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
       if (!alive()) return;
       if (job.how === 'sub') return end('done');
     }
-    if (job.to) pref.set('server', job.to);
+    if (job.to && asks() === from) pref.set('server', job.to);
     const back = was, theirs = foreign, to = job.to;
-    let mineAsk = -1; // the number of our connect
     // Whoever has switched VPN on or off after us, on Home or in the tray, wants it so: it is not ours to stop now
     const stop = () => {
       const last = asks();
-      if (last !== mineAsk && last !== gaveUp) return;
-      gaveUp = last;
+      if (last !== gaveUp) return;
       void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }, () => asks() === last) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
     };
     const s = await connectVPN({ server: pref.get('server') || 'auto', sub }, () => {
       if (!alive() || asks() !== from) return false; // cancelled, or VPN was switched on or off elsewhere, before it was sent
       ours = { foreign };
-      mineAsk = count = asks() + 1;
+      number = count = asks() + 1;
       return true;
     }) as Status | null;
     if (!s && alive()) return show((drop(), null));
@@ -152,11 +151,12 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
 }
 
 const cancelled = new Set<number>(); // the jobs, by `seq`
-let gaveUp = -1; // the last connect that was stopped, by its number: while nobody asks again, a late answer to an older one is stopped too
+let gaveUp = -1; // the last connect that was cancelled, by its number: while nobody asks again, whatever of ours is answered late is stopped
 export function cancel() {
   const j = work.job;
   if (j?.phase !== 'checking') return;
   cancelled.add(seq);
+  if (number >= 0) gaveUp = number;
   const asked = sent, stop = undo;
   drop();
   if (j.how === 'check') { if (asked) void rpc('diag.cancel').catch(() => {}); } else { if (j.to && asks() <= count && pref.get('server') === j.to) pref.set('server', was); stop?.(); }
