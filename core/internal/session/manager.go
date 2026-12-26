@@ -1002,7 +1002,8 @@ func (m *Manager) run() {
 					if state.status.Route == "" && m.routes.Effective != nil {
 						state.status.Route = m.routes.Effective(m.currentSettings())
 					}
-					state.attemptPath = m.routePath(request.settings, state.target, state.status.Protocol)
+					used := settingsUsed(request.settings, request.info.Route)
+					state.attemptPath = m.routePath(used, state.target, state.status.Protocol)
 					state.status.SinceUnix = time.Now().Unix()
 					if state.renewed {
 						state.renewed, state.status.RenewedUnix = false, state.status.SinceUnix
@@ -1029,9 +1030,9 @@ func (m *Manager) run() {
 					}
 					// The routes changed as it came up. Word of that may have come before this, when it did nothing: the protocol
 					// that Auto picks was not known, and the start of the engine clears the region that it found.
-					state.routeSettings.RouteMode, state.routeSettings.RouteRegion = request.settings.RouteMode, request.settings.RouteRegion
+					state.routeSettings.RouteMode, state.routeSettings.RouteRegion = used.RouteMode, used.RouteRegion
 					configured := m.currentSettings()
-					if configured.RouteMode != request.settings.RouteMode || configured.RouteRegion != request.settings.RouteRegion ||
+					if configured.RouteMode != used.RouteMode || configured.RouteRegion != used.RouteRegion ||
 						m.routePath(configured, state.target, state.status.Protocol) != state.attemptPath {
 						m.settingsChanged(&state)
 					}
@@ -2107,6 +2108,18 @@ func (m *Manager) fastest(ctx context.Context, home engine.Target, except string
 	}
 	server, _ := m.engine.Next(home, except)
 	return server
+}
+
+// settingsUsed: the engine reads the settings itself, moments after the session did, and the route it came up with tells
+// the mode it found ("all", "selected", "smart", "smart:<region>", "bypass"). An engine that tells none has the session's.
+func settingsUsed(configured settings.Settings, route string) settings.Settings {
+	switch mode, _, _ := strings.Cut(route, ":"); mode {
+	case "bypass":
+		configured.Mode = "bypass"
+	case "all", "selected", "smart":
+		configured.Mode, configured.RouteMode = "vpn", mode
+	}
+	return configured
 }
 
 func (m *Manager) publishRoutes(state *actorState) {

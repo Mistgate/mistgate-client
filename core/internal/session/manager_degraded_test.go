@@ -193,7 +193,9 @@ func testSwitchLimits(t *testing.T) {
 	r.connect(t)
 	for i, to := range []string{"p2", "p3", "p4", "p5"} {
 		r.fake.SetFastest(to)
-		r.c.advance(4 * time.Minute) // the 3 minutes between two moves
+		if i > 0 { // nothing holds the first search back, so it may have begun already
+			r.c.advance(4 * time.Minute) // the 3 minutes between two moves
+		}
 		r.quietUntil(t, uint64(i+2))
 		r.moved(t, to)
 		if searches := r.fake.FastestCount(); searches != uint64(i+1) {
