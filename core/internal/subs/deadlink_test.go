@@ -228,7 +228,7 @@ func TestNoAnswerIsNoDeadLink(t *testing.T) {
 	for ticks(panel, store, now, 10*time.Minute) == 0 { // the day begins
 	}
 	panel.plainAnswers(http.StatusBadGateway)
-	if _, err := store.Refresh(context.Background(), id); errorCode(err) != "fetch_failed" {
+	if _, err := store.Refresh(context.Background(), id); errorCode(err) != "server_error" {
 		t.Error(err)
 	}
 	if n := ticks(panel, store, now, 23*time.Hour); n != 0 {
@@ -264,7 +264,7 @@ func TestNoAnswerLiftsNoStop(t *testing.T) {
 			}
 			store.state.Subscriptions[0].Error, store.state.Subscriptions[0].apiState = code, stop
 			panel.plainAnswers(http.StatusBadGateway)
-			if _, err := store.Refresh(context.Background(), id); errorCode(err) != "fetch_failed" {
+			if _, err := store.Refresh(context.Background(), id); errorCode(err) != "server_error" {
 				t.Errorf("the person is not told: %v", err)
 			}
 			if got := store.List()[0].Error; got != code {

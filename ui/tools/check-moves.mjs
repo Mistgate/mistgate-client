@@ -336,11 +336,11 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
   assert.deepEqual(await told(ON('f2', { switched: Sw('f1', { unix: now - 5, reason: 'session_lost' }) })), ['Mistgate moved you to VLESS. The Hysteria2 connection dropped.'], 'only the protocol has changed');
   assert.deepEqual(await told(ON('f3', { switched: Sw('f2', { unix: now - 5 }) })), ['New path to Frankfurt. Frankfurt didn’t answer.'], 'the server stayed');
   assert.deepEqual(await told(ON('f2', { switched: Sw('f2', { unix: now - 500 }) })), ['New path to Frankfurt.'], 'and no reason is known');
-  await told(ON('f1')); await told(ON('a1', fresh)); assert.deepEqual(await told(ON('f2', fresh)), ['The previous way stopped answering, so Mistgate moved you to Frankfurt.'], 'a minute has not gone, and the note is of the move before');
-  for (const other of [{ from_server: 'Elsewhere' }, { from_protocol: 'trojan' }]) { await told(ON('f1')); assert.deepEqual(await told(ON('a1', { switched: { ...fresh.switched, ...other } })), ['The previous way stopped answering, so Mistgate moved you to Amsterdam.'], `not the way it was on: ${JSON.stringify(other)}`); }
+  await told(ON('f1')); await told(ON('a1', fresh)); assert.deepEqual(await told(ON('f2', fresh)), ['Mistgate moved you to Frankfurt.'], 'a minute has not gone, and the note is of the move before');
+  for (const other of [{ from_server: 'Elsewhere' }, { from_protocol: 'trojan' }]) { await told(ON('f1')); assert.deepEqual(await told(ON('a1', { switched: { ...fresh.switched, ...other } })), ['Mistgate moved you to Amsterdam.'], `not the way it was on: ${JSON.stringify(other)}`); }
   await told(ON('f2'));
-  assert.deepEqual(await told(ON('a1', { switched: Sw('f1', { unix: now - 500 }) })), ['The previous way stopped answering, so Mistgate moved you to Amsterdam.'], 'the reason is of an earlier move');
-  for (const reason of ['upgrade', 'return']) { await told(ON('a1')); assert.deepEqual(await told(ON('f1', { reason })), [], `${reason}: the last way did not stop answering`); }
+  assert.deepEqual(await told(ON('a1', { switched: Sw('f1', { unix: now - 500 }) })), ['Mistgate moved you to Amsterdam.'], 'the reason is of an earlier move');
+  for (const reason of ['upgrade', 'return']) { await told(ON('a1')); assert.deepEqual(await told(ON('f1', { reason })), ['Mistgate moved you to Frankfurt.'], `${reason}: a move by choice, and nothing is said of the last way`); }
 }
 
 // ---- five languages: every word is there, and the counts

@@ -475,7 +475,10 @@ func (s *Store) call(ctx context.Context, method, target, bearer string, body []
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if err != nil || len(data) > maxBodyBytes {
-		return reply{}, errors.New("unreadable answer")
+		if response.StatusCode == http.StatusOK || ctx.Err() != nil {
+			return reply{}, errors.New("unreadable answer")
+		}
+		data = nil // the status says enough: the server has answered with an error
 	}
 	return reply{response.StatusCode, response.Header, data}, nil
 }
@@ -528,7 +531,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 	if code := replyCode(r.body); noRetryCodes[code] || code == "device_removed" {
 		return "", &Error{Code: code}
 	}
-	return "", &Error{Code: "fetch_failed"}
+	return "", &Error{Code: "server_error"} // no silence, though it tells as little of the subscription: unanswered
 }
 
 // manage enrols this device on a panel that announced the Client API and takes the first sync. If anything fails the
@@ -665,9 +668,9 @@ func (s *Store) dropPending(link string) {
 	_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
 }
 
-// unanswered says whether a code means that the panel has said nothing.
+// unanswered says whether a code means that the panel has said nothing of the subscription.
 func unanswered(code string) bool {
-	return code == "fetch_failed" || code == "offline" || code == "service_error"
+	return code == "fetch_failed" || code == "server_error" || code == "offline" || code == "service_error"
 }
 
 // askedInEarnest says whether a request that got no answer counts as the one that was due: not the short one of a connect,
@@ -708,6 +711,8 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
 		baseCode = s.fetchCode(err)
+	} else if r.status != http.StatusOK {
+		baseCode = "server_error"
 	}
 	verdict := mirrors.Verdict{}
 	if err == nil {
@@ -732,6 +737,9 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	if r.status == http.StatusOK && !verdict.Accept {
 		return fail(baseCode)
 	}
+	if r.status == 0 { // a mirror brought an answer too large to read: no error of the server's
+		return fail(baseCode)
+	}
 	now := time.Now()
 	switch {
 	case r.status == http.StatusNotModified:
@@ -749,7 +757,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		if d := mirrors.RetryAfter(r.header); !fromMirror && d > 0 && (r.status == 429 || r.status >= 500) {
 			st.NextUnix = now.Unix() + int64(d/time.Second)
 		}
-		return fail(baseCode)
+		return fail("server_error") // also through a mirror: its own address may have been silent, and the panel was not
 	}
 	var b syncBody
 	if json.Unmarshal(r.body, &b) != nil {

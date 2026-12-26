@@ -259,7 +259,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // the kill switch; the key: the subscription first, and with no answer from it nothing is connected
   r = await open({ status: st('blocked', 'kill_switch') }); await press(r); assert.deepEqual(calls, ['connect auto']); close(r);
   r = await open({ status: err('auth_rejected') }); await press(r); assert.deepEqual(calls, ['subs.refresh', 'connect auto']); close(r);
-  r = await open({ status: err('auth_rejected'), 'subs.refresh': refuse('fetch_failed') }); await press(r); assert.deepEqual(calls, ['subs.refresh']); isOf(r, { t: W.fail, b: W.retry });
+  for (const code of ['server_error', 'fetch_failed']) { r = await open({ status: err('auth_rejected'), 'subs.refresh': refuse(code) }); await press(r); assert.deepEqual(calls, ['subs.refresh'], code); isOf(r, { t: W.fail, b: W.retry }); if (code === 'server_error') close(r); }
   await press(r); assert.deepEqual(calls, ['subs.refresh', 'subs.refresh'], '"Try again"'); close(r);
   r = await open({ status: err('auth_rejected'), 'subs.refresh': refuse('device_removed') }); await press(r); assert.deepEqual(calls, ['subs.refresh', 'connect auto'], 'a refusal is an answer'); close(r);
   // the check: helped, not helped, cancelled (the result of before is back), not made. VPN is not switched on by it

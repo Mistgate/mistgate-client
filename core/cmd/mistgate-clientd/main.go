@@ -522,10 +522,20 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	manager.Portal = &session.Portal{Ask: diag.AskLogin, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }}
 	// a sync says it leaves outside the tunnel only with the VPN off: connecting, a held network and a tunnel that is up
 	// or coming back all send it through the tunnel or not at all
-	store.Direct = func() bool {
+	way := func() string {
 		status, err := manager.Status(ctx)
-		return err == nil && (status.State == "off" || status.State == "error" || status.State == "paused")
+		switch {
+		case err != nil:
+			return ""
+		case status.State == "off" || status.State == "error" || status.State == "paused":
+			return "direct"
+		case status.State == "connected":
+			return "tunnel"
+		}
+		return "held"
 	}
+	store.Direct = func() bool { return way() == "direct" }
+	store.Way = func() string { key, _ := diag.NetworkKey(memory.Salt()); return way() + " " + key }
 	// a path whose address is IPv6 is marked for the window when the device has none
 	store.IPv6 = engine.HasIPv6
 	store.Online = func() bool { _, kind := diag.NetworkKey(memory.Salt()); return kind != "" || engine.HasIPv6() }
