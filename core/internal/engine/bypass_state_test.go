@@ -212,6 +212,7 @@ func TestBuildBypassStateShortLook(t *testing.T) {
 			t.Fatal("a check is under way")
 		}
 		video.Target, site.Target = part, own
+		video.At, site.At = time.Now(), time.Now() // an opening of now would say that TCP is not closed
 		run.record(gen, video)
 		run.record(gen, site)
 		run.finish(gen, t0, false)

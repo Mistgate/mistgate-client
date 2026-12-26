@@ -33,14 +33,15 @@ func TestMeteredHint(t *testing.T) {
 
 // The call of Windows: it takes the structure as it is laid out here, and knows the cost of this machine's network.
 func TestMeteredOfThisMachine(t *testing.T) {
-	if size := unsafe.Sizeof(connectivityHint{}); size != 12 {
-		t.Fatalf("the structure is %d bytes", size)
+	var hint connectivityHint
+	at := [...]uintptr{unsafe.Offsetof(hint.level), unsafe.Offsetof(hint.cost), unsafe.Offsetof(hint.nearDataLimit), unsafe.Offsetof(hint.overLimit), unsafe.Offsetof(hint.roaming), unsafe.Sizeof(hint)}
+	if at != [...]uintptr{0, 4, 8, 9, 10, 12} { // nldef.h
+		t.Fatalf("the structure is laid out as %v", at)
 	}
 	index, err := netcfg.PhysicalInterfaceIndex4()
 	if err != nil || index == 0 || getConnectivityHintForInterface.Find() != nil {
 		t.Skip("no network, or a Windows without the call")
 	}
-	var hint connectivityHint
 	if status, _, _ := getConnectivityHintForInterface.Call(uintptr(index), uintptr(unsafe.Pointer(&hint))); status != 0 {
 		t.Fatalf("status %d", status)
 	}

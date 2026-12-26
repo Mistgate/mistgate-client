@@ -1055,6 +1055,7 @@ a check starts nothing and answers with the state. A request is not held to the 
   refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first seven come
   from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` and `short` when they are `false`.
   `short` is `true` when the last check read only the start of the page: nothing is known of a download, and `exhausted` may be a page that froze.
+  It is left out when such a look left an earlier `stalls` as it was.
 - A part or a site has one answer out of two: the last check of this run, and what the memory of the ladder holds for
   the network (`1` is `self`, a larger number is `bypass` with that strategy). A check that opened a target (`self`,
   `bypass`) has written it to the memory itself, so the memory has the last word on it (a connection of the ladder made

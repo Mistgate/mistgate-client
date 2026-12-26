@@ -91,7 +91,7 @@ type BypassResult struct {
 	Strategy int    `json:"strategy,omitempty"`
 	AtUnix   int64  `json:"at_unix,omitempty"`
 	Checking bool   `json:"checking,omitempty"`
-	Short    bool   `json:"short,omitempty"` // the last check read only the start of the page
+	Short    bool   `json:"short,omitempty"` // the last check read only the start of the page (not said of a `stalls` that it left as it was)
 }
 
 // bypassRun is what a run of the bypass knows in RAM: the network it is on and the check made on it. The window's

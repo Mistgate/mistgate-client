@@ -151,6 +151,11 @@ const capital = (s: string) => s[0].toLocaleUpperCase(words().locale) + s.slice(
 const frozenNote = () => ({ hasNote: true, noteC: '', noteI: 'prohibition', noteT: words().stalls[2] });
 // the parts that are ready, counted from the first: the design walks its parts in order, the service checks several at once
 const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i < 0 ? all.length : i; };
+// For that walk the services with nothing left to check go first: the service works on the parts that freeze last, wherever
+// they stand, and all after such a part would be drawn as being checked until the end.
+const readyFirst = <T>(all: T[], parts: (x: T) => P[]) => [...all.filter((x) => !parts(x).some((p) => p.chk)), ...all.filter((x) => parts(x).some((p) => p.chk))];
+// "3 of 6" with the number of all the parts that are ready, not only of those the walk has passed
+const counted = (text: unknown, all: P[]) => { const n = readyN(all); return n === all.length ? String(text) : String(text).replace(new RegExp(`(?<!\\d)${n}(?!\\d)`), String(all.filter((p) => !p.chk).length)); };
 
 // A site's row in the design's words: the row the design draws for its code, with the real name, number and time.
 function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
@@ -207,7 +212,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
     prev = '';
     seen = -1;
     wv = 0;
-    rows: { cut: boolean; parts: P[] }[] = [];
+    rows: { id: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
     componentDidMount() { super.componentDidMount(); this.prev = phase(); }
     componentWillUnmount() { super.componentWillUnmount(); window.clearTimeout(this.wv); }
     // the design's motion: a pulse for each part done, and the wave when the first search ends
@@ -230,9 +235,10 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         const meta = S.cat?.services.find((x) => x.id === s.id), parts = partsOf(sm, s);
         if (!s.on || !meta || !parts.length) continue;
         out.push({ id: s.id, name: meta.name, ic: meta.icon, tone: sm.tone[s.id] ?? 'neu', parts });
-        this.rows.push({ cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
+        this.rows.push({ id: s.id, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
       }
-      return out;
+      this.rows = readyFirst(this.rows, (r) => r.parts);
+      return readyFirst(out, (d) => d.parts);
     }
     total() { return this.data().reduce((n: number, d: any) => n + d.parts.length, 0); }
     doneN() { return readyN(this.data().flatMap((d: any) => d.parts)); }
@@ -247,8 +253,10 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       if (b && !b.network.known) Object.assign(tile, { s: String(sm.net.mobile.s).split(sm.old).join(since(sm, b.network.changed_unix)), newC: 'new' });
       else Object.assign(tile, { s: sm.net.home.s, newC: '' });
       v.net = tile;
-      v.headS = when(v.headS).replace(was, () => tile.t);
-      v.reS = when(v.reS);
+      const all = this.rows.flatMap((r) => r.parts);
+      v.headS = counted(when(v.headS).replace(was, () => tile.t), all);
+      v.reS = counted(when(v.reS), all);
+      v.stepN = counted(v.stepN, all);
       v.allN = n;
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
@@ -261,6 +269,9 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         parts: drawn(s.parts, this.rows[i]?.parts ?? []),
         ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
+      const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service
+      v.svcs = own.map((i) => v.svcs[i]);
+      v.segs = own.map((i) => v.segs[i]);
       v.sites = (b?.sites ?? []).map((s) => {
         const { r, text, none } = siteRow(sm, s, running(), at);
         return { ...r, host: s.site, sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
@@ -312,7 +323,9 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const parts = svc ? partsOf(sm, svc) : [];
       return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false, froze: false, at: 0 }];
     }
-    doneN() { return readyN((this.ids() as string[]).flatMap((id) => this.parts(id))); }
+    ids() { return readyFirst(super.ids() as string[], (id) => this.parts(id)); }
+    all() { return this.ids().flatMap((id) => this.parts(id)); }
+    doneN() { return readyN(this.all()); }
 
     // ---- the rules: what the service has is put into the design's state, what the person changes there is sent
     apply() {
@@ -365,7 +378,8 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b);
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
-      v.reS = when(v.reS);
+      v.reS = counted(when(v.reS), this.all());
+      v.stepN = counted(v.stepN, this.all());
       v.tbs = { ...v.tbs, go: () => this.toggle() };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
