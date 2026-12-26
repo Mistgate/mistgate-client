@@ -810,20 +810,54 @@ func (s *Store) noteKey(id, had, key string) {
 	s.enrolled[id] = time.Now() // not the store's clock: this one goes on when the PC's time is changed
 }
 
+const refreshTick = 10 * time.Minute
+
+// quiet is a panel that gives nothing: how many automatic requests in a row, how many ticks to leave it alone now, and
+// whether the requests went outside the tunnel.
+type quiet struct {
+	failed, skip int
+	direct       bool
+}
+
+// Run asks for the subscriptions that are due. A panel that stays silent is asked after 10 minutes, then after 20, 40 and
+// so on, up to the subscription's usual interval (longestQuiet). Only these requests wait: a person, a connect and the
+// session ask as ever, and the count is kept in memory only. It starts anew when somebody's request goes through, when the
+// PC has no network, and when the VPN is switched on or off, for the requests take another way then.
 func (s *Store) Run(ctx context.Context) {
+	silent := make(map[string]quiet)
 	refreshDue := func() {
-		for _, id := range s.due(time.Now().Unix()) {
+		due := s.due(time.Now().Unix())
+		maps.DeleteFunc(silent, func(id string, _ quiet) bool { return !slices.Contains(due, id) })
+		online, direct := s.Online == nil || s.Online(), s.Direct != nil && s.Direct()
+		for _, id := range due {
 			if ctx.Err() != nil {
 				return
 			}
-			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
-			if slices.Contains(s.due(time.Now().Unix()), id) {
-				_, _ = s.RefreshInBackground(ctx, id)
+			was := silent[id]
+			if !online || was.direct != direct {
+				was = quiet{direct: direct}
 			}
+			if was.skip > 0 {
+				was.skip--
+				silent[id] = was
+				continue
+			}
+			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
+			if !slices.Contains(s.due(time.Now().Unix()), id) {
+				continue
+			}
+			_, err := s.RefreshInBackground(ctx, id)
+			if err == nil || !online {
+				delete(silent, id)
+				continue
+			}
+			was.failed++
+			was.skip = min(1<<min(was.failed-1, 10), s.longestQuiet(id)) - 1
+			silent[id] = was
 		}
 	}
 	refreshDue()
-	ticker := time.NewTicker(10 * time.Minute)
+	ticker := time.NewTicker(refreshTick)
 	defer ticker.Stop()
 	for {
 		select {
@@ -833,6 +867,19 @@ func (s *Store) Run(ctx context.Context) {
 			refreshDue()
 		}
 	}
+}
+
+// longestQuiet is the usual interval of a subscription, a day at most, in ticks of Run.
+func (s *Store) longestQuiet(id string) int {
+	sub, _ := s.stored(id)
+	seconds := sub.SyncEvery
+	if sub.Key == "" || seconds < 1 {
+		seconds = min(sub.IntervalHours, 24) * 3600
+		if seconds < 1 {
+			seconds = defaultIntervalHours * 3600
+		}
+	}
+	return max(int(min(seconds, 24*3600)/int64(refreshTick/time.Second)), 1)
 }
 
 // due lists the URL subscriptions whose automatic refresh is due. Subscriptions stopped by the panel's answer wait for
