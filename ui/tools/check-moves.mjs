@@ -257,7 +257,10 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   await shut(r);
 }
 // midnight, with the tab open
-{ const r = await open([M('f1', 'a1')]); r.renderVals(); const n = drawn; mock.timers.tick(61_000); assert.equal(drawn, n); mock.timers.setTime(unix(2026, 11, 27, 0, 0, 30) * 1000); mock.timers.tick(61_000); assert.ok(drawn > n); assert.equal(r.renderVals().mv.days[0].t, 'Yesterday'); await shut(r); mock.timers.setTime(now * 1000); }
+{ const r = await open([M('f1', 'a1')]); r.renderVals(); const n = drawn; mock.timers.tick(61_000); assert.equal(drawn, n); mock.timers.setTime(unix(2026, 11, 27, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.ok(drawn > n); assert.equal(r.renderVals().mv.days[0].t, 'Yesterday');
+  // the service has left out what is over 7 days old by the next one; nothing is asked between two midnights
+  const was = asked(); mock.timers.tick(300_000); await settle(); assert.equal(asked(), was, 'asked without need'); answer['history.get'] = hist([]);
+  mock.timers.setTime(unix(2026, 11, 28, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.list, r.renderVals().mv.empty], [was + 1, false, true], 'the week is over, and the move stays'); await shut(r); mock.timers.setTime(now * 1000); }
 
 // ---- Home's line
 const Sw = (from, more) => ({ from_protocol: P(from).protocol, from_server: P(from).name, reason: 'no_server_answers', unix: T(14, 32), ...more });

@@ -86,7 +86,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(listen('mg://subs', () => this.read()), listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.read(); }));
       // Home's line about a move led here
       try { if (sessionStorage.getItem('mg.tab') === 'mv') this.setState({ tab: 'mv' }); sessionStorage.removeItem('mg.tab'); } catch { /* the tab is there to press */ }
-      this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.drawn !== new Date().toDateString()) this.forceUpdate(); }, 60_000); // "Today" is over at midnight
+      this.clock = window.setInterval(() => { const day = new Date().toDateString(); if (this.tab() === 'mv' && this.drawn !== day) { this.drawn = day; this.read(); } }, 60_000); // midnight: "Today" is over, and so may be the week of the oldest moves
       this.read();
     }
     componentWillUnmount() {
