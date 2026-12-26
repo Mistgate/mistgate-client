@@ -113,6 +113,10 @@ blocked = false; answer = { autostart: () => { throw 'no'; } }; calls = []; s.re
 assert.deepEqual([asked(), shown(s)], [1, false], 'the command that switches it on failed: not asked, or an old answer is shown');
 leave(s);
 
+// switched off here, and the service refused: the line is still drawn, and goes when Windows has nothing to say any more
+s = await open(); answer = { 'settings.set': () => { throw { code: 'service_down' }; } }; s.renderVals().tg.auto(); await settle();
+blocked = false; { const drawn = s.drawn; back(); await settle(); assert.ok(!shown(s) && s.drawn > drawn, 'the line stays on the screen'); } leave(s);
+
 // ---- answers out of order, and after the screen was left
 s = await open({ blocked: false });
 const [first, tellFirst] = later(); answer = { autostart_blocked: first }; back();
@@ -156,6 +160,8 @@ assert.ok(reads.includes(String.raw`(wide(r"Software\Microsoft\Windows\CurrentVe
 assert.match(reads, /RRF_RT_REG_SZ, .*\) } != 0 \{\n\s+return false;/, 'without a Run value there is nothing to switch on in Windows');
 assert.ok(reads.includes('return read == 0 && size > 0 && value[0] & 1 == 1;'), 'an odd first byte is off');
 assert.ok(command('open_startup_settings').includes('shell_open("ms-settings:startupapps")'), 'the page of the Windows settings');
+for (const [key, type] of [['run', 'RRF_RT_REG_SZ'], ['key', 'RRF_RT_REG_BINARY']]) assert.ok(reads.includes(`RegGetValueW(HKEY_CURRENT_USER, ${key}.as_ptr(), name.as_ptr(), ${type}, `), `the read of ${key}`);
+assert.ok(rust.includes('"add", KEY, "/v", "Mistgate", "/t", "REG_SZ"'), 'the value that is written');
 for (const name of ['autostart_blocked', 'open_startup_settings']) assert.match(rust, new RegExp(`generate_handler!\\[[^\\]]*\\b${name}\\b`), `the window cannot ask for ${name}`);
 assert.deepEqual(lost, [], 'a refusal that nobody took');
 console.log('autostart: switched off in Windows is said under our switch, only while it is so, in 5 languages');

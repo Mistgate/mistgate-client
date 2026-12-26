@@ -340,7 +340,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         this.setState((old: any) => ({ on: Object.assign({}, old?.on, { [key]: !shell[key] }) }));
       };
       // what is shown is the service's setting: flip that, and bring the window's own half in line with it
-      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); const set = applyShell('auto'); this.startOff = false; if (next) void set.then(this.askStartup); this.save({ autoconnect: next }); };
+      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); const set = applyShell('auto'); if (next) { this.startOff = false; void set.then(this.askStartup); } this.save({ autoconnect: next }); };
       v.startOff = on.auto === true && this.startOff;
       v.openStartup = () => void invoke('open_startup_settings').catch(() => {});
       // notifications: the window's own switches (live-notify reads them when something happens)
