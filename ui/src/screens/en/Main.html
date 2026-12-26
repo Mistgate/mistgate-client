@@ -39,7 +39,7 @@
           <div class="onb">
             <div class="onb-logo rise" aria-hidden="true"><i></i><i></i><img src="{{logo}}" alt="" width="54" height="54"></div>
             <h2 class="onb-t rise d1">Add your subscription</h2>
-            <p class="onb-s rise d1">Paste the link from your VPN provider — servers appear right away</p>
+            <p class="onb-s rise d1">Paste the link from the VPN owner — servers appear right away</p>
             <label class="onb-in rise d2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><input type="text" placeholder="https://…, vless://… or tt://…" aria-label="Subscription link" spellcheck="false"><button class="onb-go" onClick="{{addSub}}" aria-label="Add subscription"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></label>
             <button class="clip rise d2" onClick="{{addSub}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="12" height="16" rx="2.5"/><path d="M9.5 4.5V3.5h5v1"/><path d="M9.5 11h5M9.5 14.5h3"/></svg><span>Link found in clipboard</span><b>Use it</b></button>
             <p class="onb-alt rise d3"><button onClick="{{addFile}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/><path d="M12 11.5v5M9.5 14l2.5 2.5 2.5-2.5"/></svg>Import from file</button><i aria-hidden="true"></i><a href="https://vpn.example.com" target="_blank" rel="noopener">Where do I get a link?</a></p>
@@ -260,7 +260,7 @@
                 </div>
               </sc-for>
               <div class="sp2" role="separator"></div>
-              <button class="so add" onClick="{{toggleSubs}}"><span class="sav add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tx"><b>Add subscription</b><span>Paste a link from your provider</span></span></button>
+              <button class="so add" onClick="{{toggleSubs}}"><span class="sav add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tx"><b>Add subscription</b><span>Paste a link from the VPN owner</span></span></button>
             </div>
           </sc-if>
         </div>
@@ -298,7 +298,7 @@
           <input type="search" placeholder="Country or city" aria-label="Find a server">
           <kbd>Ctrl K</kbd>
         </label>
-        <button class="icb ping {{allBusy}}" aria-label="Test speed of all servers" title="Test ping of all servers" onClick="{{pingAll}}"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 18.5a9.2 9.2 0 1 1 16.8 0"/><path d="M12 6.2v1.6M5.9 9.3l1.1 1M18.1 9.3l-1.1 1"/><path class="ndl" d="M12 14.2 16.3 9.6"/><circle cx="12" cy="14.2" r="1.6"/></svg></button>
+        <button class="icb ping {{allBusy}}" aria-label="Test speed of all servers" title="Test latency of all servers" onClick="{{pingAll}}"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 18.5a9.2 9.2 0 1 1 16.8 0"/><path d="M12 6.2v1.6M5.9 9.3l1.1 1M18.1 9.3l-1.1 1"/><path class="ndl" d="M12 14.2 16.3 9.6"/><circle cx="12" cy="14.2" r="1.6"/></svg></button>
         <button class="icb sync {{refCls}}" aria-label="Update subscription" title="{{updT}}" onClick="{{refreshSub}}"><svg class="i s16 rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg></button>
       </div>
 
@@ -416,7 +416,7 @@
           <div class="ad-dev"><span class="ad-slots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="me"></i><i></i><i></i></span><span class="tx"><b>This PC will be device 3 of 5</b><span>You can remove devices on the subscription page</span></span></div>
         </sc-if>
         <sc-if value="{{ad.isBasic}}" hint-placeholder-val="{{false}}">
-          <p class="ad-note"><span class="gl g-info-circle" aria-hidden="true"></span>Works without a provider’s panel, so block reports and help from an admin aren’t available</p>
+          <p class="ad-note"><span class="gl g-info-circle" aria-hidden="true"></span>Works without a Mistgate panel, so block reports and help from the VPN owner aren’t available</p>
         </sc-if>
         <div class="ad-a"><button class="lsb" onClick="{{ad.close}}">Not now</button><button class="addb" onClick="{{ad.go}}">{{ad.goT}}</button></div>
         <p class="ad-n">Nothing is added until you press the button</p>
@@ -429,7 +429,7 @@
       </sc-if>
       <sc-if value="{{ad.isConsent}}" hint-placeholder-val="{{false}}">
         <div class="ad-cs-h"><span class="mono lav"><span class="gl g-shield-search" aria-hidden="true"></span></span><span class="tx"><b>Help find blocks?</b><span>Optional. You can change it later in Settings</span></span></div>
-        <div class="ad-cs-t"><span class="tx"><b>Send anonymous block reports</b><span>Your provider sees what gets blocked and fixes servers faster</span></span><button class="sw {{ad.consentCls}}" role="switch" aria-checked="{{ad.consentAria}}" aria-label="Send anonymous block reports" onClick="{{ad.toggleConsent}}"></button></div>
+        <div class="ad-cs-t"><span class="tx"><b>Send anonymous block reports</b><span>The VPN owner sees what gets blocked and fixes servers faster</span></span><button class="sw {{ad.consentCls}}" role="switch" aria-checked="{{ad.consentAria}}" aria-label="Send anonymous block reports" onClick="{{ad.toggleConsent}}"></button></div>
         <ul class="ad-cs-l">
           <li class="y"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Which servers and protocols don’t work on your network</li>
           <li class="y"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Your internet provider and region</li>

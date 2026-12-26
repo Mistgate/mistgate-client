@@ -100,11 +100,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "来自您的服务商", "由 Mistgate 挑选并保持更新", true], ["itdog", "itdoginfo/allow-domains", "社区列表，每日更新", false], ["hoax", "hoaxisr/rulesets", "sing-box 规则集", false], ["url", "自定义 URL", "您自己的列表链接", false]];
+    const SRC = [["prov", "来自 VPN 所有者", "由 Mistgate 挑选并保持更新", true], ["itdog", "itdoginfo/allow-domains", "社区列表，每日更新", false], ["hoax", "hoaxisr/rulesets", "sing-box 规则集", false], ["url", "自定义 URL", "您自己的列表链接", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate 服务商", "shield-check", "lav", 52140, "2 小时前更新", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 小时前更新", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "昨天更新", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "您的链接 · 2 小时前更新", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "更新失败 · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN 所有者", "shield-check", "lav", 52140, "2 小时前更新", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 小时前更新", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "昨天更新", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "您的链接 · 2 小时前更新", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "更新失败 · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('en-US');
@@ -163,7 +163,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? '刚刚' : '2 小时前'),
+      updTxt: upd === 'busy' ? '正在更新' : (upd === 'done' ? '刚刚' : '2 小时前'),
       updLong: upd === 'busy' ? '正在更新 88 个合集…' : (upd === 'done' ? '刚刚更新 · 88 个合集' : '2 小时前更新 · 88 个合集'),
       updBtn: upd === 'busy' ? '正在更新…' : '立即更新', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? '正在更新…' : (upd === 'done' ? '已更新' : '全部更新'),

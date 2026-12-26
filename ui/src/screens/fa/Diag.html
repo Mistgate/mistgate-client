@@ -1,7 +1,7 @@
 <div dir="rtl" class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
+  <nav class="rail" aria-label="بخش‌ها">
     <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="Main.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">خانه</span></a>
     <a class="rb" href="Routes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">مسیرها</span></a>
@@ -23,13 +23,13 @@
     <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
     </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="Main.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="Main.dc.html" title="باز کردن خانه"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="کوچک کردن به سینی سیستم"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="بزرگ کردن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="بستن پنجره"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -38,7 +38,7 @@
         <h1 class="h1x">عیب‌یابی</h1>
         <p class="rt-sub">بفهمید چرا چیزی کار نمی‌کند</p>
         <sc-if value="{{asked}}" hint-placeholder-val="{{false}}">
-          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>مدیر شما داده‌های عیب‌یابی خواسته است</b><span>برای کمک به اتصال شما</span></span><button class="addb sm2" onClick="{{openRep}}">مشاهده</button></div>
+          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>صاحب VPN داده‌های عیب‌یابی خواسته است</b><span>برای کمک به اتصال شما</span></span><button class="addb sm2" onClick="{{openRep}}">مشاهده</button></div>
         </sc-if>
 
         <div class="ck">
@@ -87,13 +87,13 @@
         <sc-if value="{{isMg}}" hint-placeholder-val="{{true}}">
         <div class="anon {{anonBox}}">
           <span class="tx"><b>کمک به یافتن مسدودی‌ها</b><span>{{anonTxt}}<sc-if value="{{anonMore}}" hint-placeholder-val="{{false}}"> <a class="anon-l" href="Settings.dc.html">چه چیزی ارسال می‌شود</a></sc-if></span></span>
-          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data with My subscription"></button>
+          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="کمک به یافتن مسدودی‌ها: دادهٔ ناشناس"></button>
         </div>
         </sc-if>
       </section>
 
       <section class="lcard dg-r" aria-label="نتایج">
-        <div class="utabs" role="tablist" aria-label="View">
+        <div class="utabs" role="tablist" aria-label="نما">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>نتایج</button>
           <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>گزارش رویدادها</button>
         </div>
@@ -114,7 +114,7 @@
                   <div class="dr-act {{x.actC}}"><button class="addb sm {{x.actBtnC}}" onClick="{{x.actGo}}">{{x.actT}}</button><span class="dr-ok {{x.actOkC}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg>{{x.actDone}}</span></div>
                   <sc-if value="{{x.isOpen}}" hint-placeholder-val="{{false}}">
                     <div class="dr-d {{x.ddc}}">
-                      <div class="hops {{x.hpc}}" aria-label="Route hops"><span class="hop {{x.hc.0}}"><i></i><small>1</small></span><span class="hop {{x.hc.1}}"><i></i><small>2</small></span><span class="hop {{x.hc.2}}"><i></i><small>3</small></span><span class="hop {{x.hc.3}}"><i></i><small>4</small></span><span class="hop {{x.hc.4}}"><i></i><small>5</small></span><span class="hop {{x.hc.5}}"><i></i><small>6</small></span><span class="hop {{x.hc.6}}"><i></i><small>7</small></span><span class="hop {{x.hc.7}}"><i></i><small>8</small></span><span class="hop {{x.hc.8}}"><i></i><small>9</small></span><span class="hop {{x.hc.9}}"><i></i><small>10</small></span><span class="hop {{x.hc.10}}"><i></i><small>11</small></span></div>
+                      <div class="hops {{x.hpc}}" aria-label="گره‌های مسیر"><span class="hop {{x.hc.0}}"><i></i><small>1</small></span><span class="hop {{x.hc.1}}"><i></i><small>2</small></span><span class="hop {{x.hc.2}}"><i></i><small>3</small></span><span class="hop {{x.hc.3}}"><i></i><small>4</small></span><span class="hop {{x.hc.4}}"><i></i><small>5</small></span><span class="hop {{x.hc.5}}"><i></i><small>6</small></span><span class="hop {{x.hc.6}}"><i></i><small>7</small></span><span class="hop {{x.hc.7}}"><i></i><small>8</small></span><span class="hop {{x.hc.8}}"><i></i><small>9</small></span><span class="hop {{x.hc.9}}"><i></i><small>10</small></span><span class="hop {{x.hc.10}}"><i></i><small>11</small></span></div>
                       <div class="pths {{x.ppc}}"><p class="pths-h">مسیرهای این سرور</p><div class="pth {{x.p0.c}}"><span class="pth-n">{{x.p0.n}}</span><span class="pth-m">{{x.p0.m}}</span><span class="vchip sm {{x.p0.vc}}"><span class="gl g-{{x.p0.vi}}" aria-hidden="true"></span>{{x.p0.vt}}</span></div><div class="pth {{x.p1.c}}"><span class="pth-n">{{x.p1.n}}</span><span class="pth-m">{{x.p1.m}}</span><span class="vchip sm {{x.p1.vc}}"><span class="gl g-{{x.p1.vi}}" aria-hidden="true"></span>{{x.p1.vt}}</span></div><div class="pth {{x.p2.c}}"><span class="pth-n">{{x.p2.n}}</span><span class="pth-m">{{x.p2.m}}</span><span class="vchip sm {{x.p2.vc}}"><span class="gl g-{{x.p2.vi}}" aria-hidden="true"></span>{{x.p2.vt}}</span></div><div class="pth {{x.p3.c}}"><span class="pth-n">{{x.p3.n}}</span><span class="pth-m">{{x.p3.m}}</span><span class="vchip sm {{x.p3.vc}}"><span class="gl g-{{x.p3.vi}}" aria-hidden="true"></span>{{x.p3.vt}}</span></div></div>
                       <p class="dl-l {{x.l0c}}">{{x.l0}}</p><p class="dl-l {{x.l1c}}">{{x.l1}}</p>
                       <p class="conf {{x.cc}}"><span class="gl g-community" aria-hidden="true"></span>{{x.conf}}</p>
@@ -136,7 +136,7 @@
                   <div class="dr-act {{x.actC}}"><button class="addb sm {{x.actBtnC}}" onClick="{{x.actGo}}">{{x.actT}}</button><span class="dr-ok {{x.actOkC}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg>{{x.actDone}}</span></div>
                   <sc-if value="{{x.isOpen}}" hint-placeholder-val="{{false}}">
                     <div class="dr-d {{x.ddc}}">
-                      <div class="hops {{x.hpc}}" aria-label="Route hops"><span class="hop {{x.hc.0}}"><i></i><small>1</small></span><span class="hop {{x.hc.1}}"><i></i><small>2</small></span><span class="hop {{x.hc.2}}"><i></i><small>3</small></span><span class="hop {{x.hc.3}}"><i></i><small>4</small></span><span class="hop {{x.hc.4}}"><i></i><small>5</small></span><span class="hop {{x.hc.5}}"><i></i><small>6</small></span><span class="hop {{x.hc.6}}"><i></i><small>7</small></span><span class="hop {{x.hc.7}}"><i></i><small>8</small></span><span class="hop {{x.hc.8}}"><i></i><small>9</small></span><span class="hop {{x.hc.9}}"><i></i><small>10</small></span><span class="hop {{x.hc.10}}"><i></i><small>11</small></span></div>
+                      <div class="hops {{x.hpc}}" aria-label="گره‌های مسیر"><span class="hop {{x.hc.0}}"><i></i><small>1</small></span><span class="hop {{x.hc.1}}"><i></i><small>2</small></span><span class="hop {{x.hc.2}}"><i></i><small>3</small></span><span class="hop {{x.hc.3}}"><i></i><small>4</small></span><span class="hop {{x.hc.4}}"><i></i><small>5</small></span><span class="hop {{x.hc.5}}"><i></i><small>6</small></span><span class="hop {{x.hc.6}}"><i></i><small>7</small></span><span class="hop {{x.hc.7}}"><i></i><small>8</small></span><span class="hop {{x.hc.8}}"><i></i><small>9</small></span><span class="hop {{x.hc.9}}"><i></i><small>10</small></span><span class="hop {{x.hc.10}}"><i></i><small>11</small></span></div>
                       <div class="pths {{x.ppc}}"><p class="pths-h">مسیرهای این سرور</p><div class="pth {{x.p0.c}}"><span class="pth-n">{{x.p0.n}}</span><span class="pth-m">{{x.p0.m}}</span><span class="vchip sm {{x.p0.vc}}"><span class="gl g-{{x.p0.vi}}" aria-hidden="true"></span>{{x.p0.vt}}</span></div><div class="pth {{x.p1.c}}"><span class="pth-n">{{x.p1.n}}</span><span class="pth-m">{{x.p1.m}}</span><span class="vchip sm {{x.p1.vc}}"><span class="gl g-{{x.p1.vi}}" aria-hidden="true"></span>{{x.p1.vt}}</span></div><div class="pth {{x.p2.c}}"><span class="pth-n">{{x.p2.n}}</span><span class="pth-m">{{x.p2.m}}</span><span class="vchip sm {{x.p2.vc}}"><span class="gl g-{{x.p2.vi}}" aria-hidden="true"></span>{{x.p2.vt}}</span></div><div class="pth {{x.p3.c}}"><span class="pth-n">{{x.p3.n}}</span><span class="pth-m">{{x.p3.m}}</span><span class="vchip sm {{x.p3.vc}}"><span class="gl g-{{x.p3.vi}}" aria-hidden="true"></span>{{x.p3.vt}}</span></div></div>
                       <div class="dnsx {{x.dxc}}">
                         <div class="dx-map vp-{{x.dx.vpk}} {{x.dx.cmpC}}"><span class="dx-you">{{x.dx.you}}</span><i class="dx-fk" aria-hidden="true"><i class="dx-sb"></i></i><span class="dx-tr a" aria-hidden="true"><i class="dx-w"></i><em class="dx-pv">{{x.dx.prov}}</em><i class="dx-w cut"></i><i class="dx-en"></i></span><span class="dx-tx a"><b><span class="gl g-xmark-circle" aria-hidden="true"></span>{{x.dx.cmpAv}}</b><small>{{x.dx.cmpA}}<i class="dx-now {{x.dx.laC}}">{{x.dx.now}}</i></small></span><span class="dx-tr b" aria-hidden="true"><i class="dx-w"></i><i class="dx-en"></i></span><span class="dx-tx b"><b><span class="gl g-check-circle" aria-hidden="true"></span>{{x.dx.cmpBv}}</b><small>{{x.dx.cmpBt}}<i class="dx-now {{x.dx.lbC}}">{{x.dx.now}}</i></small></span></div>
@@ -166,7 +166,7 @@
         <sc-if value="{{isLog}}" hint-placeholder-val="{{false}}">
           <div class="lgbar">
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در گزارش" aria-label="جست‌وجو در گزارش"></label>
-            <div class="lgf" role="tablist" aria-label="Level">
+            <div class="lgf" role="tablist" aria-label="سطح">
               <button class="{{lfCls.all}}" onClick="{{lfPick.all}}">همه</button>
               <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>هشدارها<sc-if value="{{lfN.warn}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.warn}}</span></sc-if></button>
               <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>خطاها<sc-if value="{{lfN.error}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.error}}</span></sc-if></button>
@@ -192,7 +192,7 @@
 
   <sc-if value="{{repShown}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{closeRep}}"></div>
-    <div class="sheet" role="dialog" aria-label="از مدیر خود کمک بخواهید">
+    <div class="sheet" role="dialog" aria-label="از صاحب VPN کمک بخواهید">
       <sc-if value="{{repForm}}" hint-placeholder-val="{{true}}">
         <div class="sh-h"><div class="tx"><b>{{shTitle}}</b><span>{{shSub}}</span></div><button class="back" onClick="{{closeRep}}" aria-label="بستن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
         <p class="sh-p">{{shP}}</p>
@@ -202,19 +202,19 @@
           </sc-for>
         </div>
         <p class="never"><span class="gl g-lock" aria-hidden="true"></span>هرگز شامل نمی‌شود: نام رایانه، سایت‌هایی که باز می‌کنید، کلیدها، IP شما</p>
-        <label class="ta"><textarea placeholder="چه اتفاقی افتاد؟ اختیاری" aria-label="What happened"></textarea></label>
+        <label class="ta"><textarea placeholder="چه اتفاقی افتاد؟ اختیاری" aria-label="چه اتفاقی افتاد"></textarea></label>
         <div class="sh-f">
           <button class="lnk2"><span class="gl g-eye" aria-hidden="true"></span>نمایش محتوا</button>
           <span class="sz">{{repSize}}</span>
-          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>ارسال برای مدیر</button></sc-if>
+          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>ارسال برای صاحب VPN</button></sc-if>
           <sc-if value="{{intakeOff}}" hint-placeholder-val="{{false}}"><button class="addb" onClick="{{closeRep}}"><span class="gl g-download" aria-hidden="true"></span>ذخیره در فایل</button></sc-if>
         </div>
-        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>مدیر شما هنوز داده‌ها را در برنامه نمی‌پذیرد. فایل را ذخیره و برایش بفرستید</p></sc-if>
+        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>صاحب VPN هنوز داده‌ها را در برنامه نمی‌پذیرد. فایل را ذخیره و برایش بفرستید</p></sc-if>
       </sc-if>
       <sc-if value="{{repSent}}" hint-placeholder-val="{{false}}">
         <div class="sent rise">
           <span class="sent-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg></span>
-          <b>برای مدیر ارسال شد</b>
+          <b>برای صاحب VPN ارسال شد</b>
           <p>این کد را به پشتیبانی بدهید تا داده‌های شما را پیدا کنند</p>
           <div class="code"><span>MG-7K3F</span><button class="lsb {{copyCls}}" onClick="{{copy}}"><span class="gl g-copy" aria-hidden="true"></span><span>{{copyTxt}}</span></button></div>
           <button class="lsb" onClick="{{closeRep}}">تمام</button>

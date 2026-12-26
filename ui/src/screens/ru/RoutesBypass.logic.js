@@ -84,9 +84,9 @@ class Component extends DCLogic {
         if (bad) { st = 'bad'; way = 'Не открывается'; } else if (deep) { st = 'deep'; way = 'Ищем способ'; } else if (anySlow) { st = 'slow'; way = 'Медленно'; meta = '1,4 Мбит/с'; } else if (main === 'self') { st = 'self'; way = 'Открывается сам'; } else { st = 'ok'; way = 'С обходом'; meta = src[0].m.replace(/^.*· /, ''); }
         if ((bad || deep || anySlow) && hasSub) act = { t: 'Через VPN', go: () => this.setState({ vpn: Object.assign({}, vpn, { [id]: true }) }) };
         if (main === 'wl') note = { c: '', i: 'prohibition', t: 'Сеть пускает только разрешённое. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
-        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
+        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у интернет-провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
         else if (deep) note = { c: '', i: 'timer', t: 'Быстрый подбор не помог, ищем глубже в фоне. Это минуты' + (hasSub ? ', пока можно через VPN' : '') };
-        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
+        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Интернет-провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
         else if (id === 'tg') note = { c: '', i: 'info-circle', t: 'Работает, пока Mistgate запущен' };
         else if (id === 'dc') note = { c: '', i: 'info-circle', t: 'Голос проверим при первом звонке: для этого нужен вход в аккаунт' };
         else if (main === 'self') note = { c: '', i: 'info-circle', t: 'Работает без всякого обхода, клиент ничего не меняет' };
@@ -113,7 +113,7 @@ class Component extends DCLogic {
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Мобильная' : 'Wi‑Fi', s: mode === 're' ? 'новая, только что' : mobile ? 'новая, 2 мин назад' : 'способ запомнен', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Не скрывает адрес и не шифрует', a: 'Подробнее', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедлен провайдером', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедляет интернет-провайдер', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Ищем способ для ' + deepName + ' в фоне', a: 'Подробнее', go: () => this.setState({ tab: 'svc', cat: 'popular', dt: 'dc' }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};
