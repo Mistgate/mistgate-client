@@ -1066,7 +1066,7 @@ a check starts nothing and answers with the state. A request is not held to the 
   sites), 4 seconds for a connection to answer and up to 18 more for its page, 90 seconds for the whole check; a target not done by then has no result, and
   those that freeze are worked on last. A page counts as open when 64 KiB of it, or all of a shorter one, has come, or when it is still coming after 12 seconds;
   6 seconds without a byte are a freeze.
-  A check reads about 2 MB in all at the most: whole pages (up to 64 KiB) until about 1 MB has come, and after that only their start (`short`). In a network that Windows counts
+  A check usually reads about 2 MB in all, and a little over 3 MB when many targets need a strategy: whole pages (up to 64 KiB) until about 1 MB has come, and after that only their start (`short`). In a network that Windows counts
   as metered it reads only the start of each page. A look at the start alone does not say `stalls`, and does not take an earlier `stalls` away. `stalls` is said only when another target or one of
   three public pages (`www.wikipedia.org`, `publicsuffix.org`, `curl.se`, asked only when something froze) brought its 64 KiB on the
   same line; without that the target has no result. The
