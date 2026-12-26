@@ -80,6 +80,8 @@ at home or on the same PC is a real case.
 | `status` | — | Status |
 | `connect` | `{"server": "auto" \| "<server id>", "protocol": "auto" \| "hysteria2" \| "awg" \| "vless" \| "trusttunnel" \| "mist", "sub": "<subscription id>"}` (all optional) | Status |
 | `disconnect` | — | Status |
+| `pause` | `{"for": "15m" \| "1h" \| "tomorrow", "confirmed": false}` (`confirmed` optional) | Status; `needs_confirm`, `not_on`, `pause_not_saved` (see "Pause") |
+| `pause.end` | — | Status; connects now, does nothing without a pause (see "Pause") |
 | `portal.open` | — | Status; `no_portal` when no sign-in page was found or the network is not held (see "A network that asks to sign in") |
 | `portal.close` | `signed_in` (bool, `false` when left out) | Status |
 | `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}` | `{}`; the events then arrive on this connection |
@@ -322,7 +324,7 @@ the application as a connection that closes right after it opens.
 {"state": "off", "step": "", "since_unix": 0, "server": "", "server_id": "", "protocol": "", "route": "", "error": ""}
 ```
 
-`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked` · `sign_in` (the network is open for a sign-in page, see "A network that asks to sign in").
+`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked` · `sign_in` (the network is open for a sign-in page, see "A network that asks to sign in") · `paused` (see "Pause").
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
 (absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
 its session needs to come up. `error`: a code such as `no_server_answers`,
@@ -1050,6 +1052,49 @@ The fake engine runs the checks with no network (below).
 `mistgate-clientd run -fake` takes the bypass mode too: with `MG_FAKE_BYPASS` set in the environment its checks end as
 `allowlist`, `closed` (`address_closed`) or `exhausted`; unset, `yt` is `bypass` with strategy 6 and the rest `self`. Each
 target takes 600 ms.
+
+## Pause
+
+`pause` takes the VPN down, opens the network and brings the VPN back by itself: in 15 minutes (`15m`), in an hour (`1h`), or
+at 6:00 (`tomorrow`: the nearest 6:00 by the clock of the PC, or the one after it when that is an hour away or less). It works in
+`connected`, `connecting` and `reconnecting`, and in `paused`, where the time begins anew; elsewhere and in the bypass it
+answers `not_on`. When the promise cannot be written down it answers `pause_not_saved` and the VPN stays as it was.
+
+With the kill switch `always` the network is not open without the VPN, so there `pause` needs `confirmed: true`, the
+person's yes to this one pause; without it the answer is `needs_confirm` and nothing changes. The setting stays `always`. Turned
+to `always` during a pause that was not confirmed, it ends the pause at once.
+
+The status carries `pause` during a pause, and after it until the VPN is up again:
+
+```json
+{"state": "paused", "server": "auto", "pause": {"state": "on", "until_unix": 1766760000, "open": true}}
+```
+
+- `state`: `on`, or `ended`: the time is over and the VPN is not up yet. Gone when it is up, and when the person connects or
+  disconnects.
+- `until_unix`: when it ends, or ended.
+- `open`: the network is open, without the VPN.
+- `failed`: `true` when it has `ended` and the VPN did not come back: the session ended, or it is not up after 30 seconds. It
+  stays until the VPN is up. This is the moment to tell the person; attempts go on all the same where the state is
+  `reconnecting`.
+
+At the end the service connects to what the person had chosen. With `off` and `while` the network stays open until the VPN is up,
+as in a first `connect`, also when the server does not answer; with `always` it is closed at the end. Attempts go on
+as in `reconnecting`, except after a refusal that ends any session (`auth_rejected`, `no_subscription`, `unsupported_os`).
+
+`connect`, with any server, and `pause.end` end the pause and connect; `disconnect` ends it and leaves the VPN off (in
+`always`: the network closed). Changed settings take effect when it ends. A subscription is refreshed directly
+meanwhile, as in `off`. A pause is no move in `history.get`.
+
+The pause is in `pause.json` in the data directory, so it outlives a restart, an update and a reboot, in `always` too. If its time ran out
+meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after too many crashes in a row (see
+"After a crash of the service").
+
+A pause ends when the clock reaches its end or when its whole length has passed, whichever is first, sleep included: a PC that
+wakes up after the end connects at once. So a clock set back does not make it longer; `until_unix` then moves with the
+clock. After a reboot nothing tells how long the PC was off but its clock. When that is more than a minute before the
+beginning of the pause, the pause is over. Set back by less than has passed, it adds at most that, and what is left is never more than
+was left when the service last counted it. A new time zone does not move the end.
 
 ## A network that asks to sign in
 

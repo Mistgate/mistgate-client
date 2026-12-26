@@ -105,6 +105,20 @@ func whatConnectsAtStart(configured settings.Settings, last crash, profiles func
 	}
 }
 
+type pauser interface {
+	PauseAtStart(ctx context.Context, target engine.Target, on, connect bool) bool
+}
+
+// goOnWithPause: a pause comes before what would connect now, and its end connects whatever autoconnect and restore say, as
+// the person was promised. After too many crashes in a row an end that has passed does not.
+func goOnWithPause(ctx context.Context, manager pauser, configured settings.Settings, last crash) bool {
+	return manager.PauseAtStart(ctx, startTarget(configured), configured.LastOn, !last.often)
+}
+
+func startTarget(configured settings.Settings) engine.Target {
+	return engine.Target{Server: configured.LastServer, Protocol: "auto", Sub: configured.LastSub}
+}
+
 type starter interface {
 	Resume(context.Context, engine.Target) (session.Status, error)
 	ConnectAtStart(context.Context, engine.Target) (session.Status, error)
@@ -117,7 +131,7 @@ func beginAtStart(ctx context.Context, manager starter, begin string, forget boo
 		store.SetLastUp(false)
 	}
 	configured := store.Get()
-	target := engine.Target{Server: configured.LastServer, Protocol: "auto", Sub: configured.LastSub}
+	target := startTarget(configured)
 	if begin != "" {
 		run.up(configured.Mode == "bypass")
 	}
