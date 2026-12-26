@@ -75,9 +75,9 @@ class Component extends DCLogic {
           if (bad) { chipC = 'bad'; chipT = 'не открывается'; } else if (deep) { chipC = 'lav'; chipT = 'ищем способ'; } else if (anySlow) { chipC = 'warn'; chipT = 'медленно'; } else { chipC = 'ice'; chipT = 'открывается'; }
           if ((bad || deep || anySlow) && hasSub) act = { t: 'Через VPN', c: '', go: () => this.setState({ vpn: Object.assign({}, vpn, { [d.id]: true }) }) };
           if (main === 'wl') note = null;
-          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
+          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у интернет-провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
           else if (deep) note = { c: '', i: 'timer', t: 'Быстрый подбор не помог, ищем глубже в фоне. Это минуты' + (hasSub ? ', пока можно через VPN' : '') };
-          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
+          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Интернет-провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
           else if (d.id === 'tg') note = { c: '', i: 'info-circle', t: 'Работает, пока Mistgate запущен' };
           else if (d.id === 'dc') note = { c: '', i: 'info-circle', t: 'Голос проверим при первом звонке: для этого нужен вход в аккаунт' };
         }
@@ -100,12 +100,12 @@ class Component extends DCLogic {
     const sites = [['forum.example.com', 'self', ''], ['video.example.com', 'by', 'способ 3'], ['files.example.com', 'ip', '']].map((r) => {
       const o = off ? 'none' : vpn[r[0]] ? 'vpn' : net === 'mobile' ? 'wl' : r[1], bad = o === 'ip' || o === 'wl';
       const chip = { none: ['neu', 'не проверялся'], vpn: ['lav', 'через VPN'], self: ['neu', 'открывается сам'], by: ['ice', 'с обходом'], ip: ['bad', 'закрыт'], wl: ['bad', 'закрыт'] }[o]; if (o === 'vpn') chip[1] = 'через VPN';
-      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · проверено ' + ago : o === 'none' ? 'обход выключен' : o === 'vpn' ? 'идёт через сервер' : o === 'ip' ? 'адрес закрыт у провайдера' : o === 'wl' ? 'сеть пускает только разрешённое' : 'проверено ' + ago, chipC: chip[0], chipT: chip[1],
+      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · проверено ' + ago : o === 'none' ? 'обход выключен' : o === 'vpn' ? 'идёт через сервер' : o === 'ip' ? 'адрес закрыт у интернет-провайдера' : o === 'wl' ? 'сеть пускает только разрешённое' : 'проверено ' + ago, chipC: chip[0], chipT: chip[1],
         hasAct: (bad && hasSub) || o === 'vpn', actT: o === 'vpn' ? 'Вернуть' : 'Через VPN', go: () => this.setState({ vpn: Object.assign({}, vpn, { [r[0]]: o !== 'vpn' }) }) };
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Мобильная' : 'Wi‑Fi', s: mode === 're' ? 'новая, только что' : mobile ? 'новая, 2 мин назад' : 'способ запомнен', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Не скрывает адрес и не шифрует', a: 'Подробнее', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедлен провайдером', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедляет интернет-провайдер', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Ищем способ для ' + deepName + ' в фоне', a: 'Подробнее', go: () => this.setState({ tab: 'svc', about: true }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};

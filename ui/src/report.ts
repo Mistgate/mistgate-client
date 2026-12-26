@@ -30,8 +30,8 @@ export function named(text: string, name: string) {
 const OFF: Record<string, string> = {
   en: 'The owner of this server hasn’t turned app reports on',
   ru: 'Владелец сервера не включил приём отчётов от приложения',
-  zh: '服务器的管理者尚未开启应用报告',
-  fa: 'مدیر این سرور دریافت گزارش از برنامه را روشن نکرده است',
+  zh: '服务器的所有者尚未开启应用报告',
+  fa: 'صاحب این سرور دریافت گزارش از برنامه را روشن نکرده است',
   tr: 'Bu sunucunun sahibi uygulama raporlarını açmadı',
 };
 export const reportOff = () => OFF[document.documentElement.lang] ?? OFF.en;

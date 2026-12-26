@@ -15,7 +15,7 @@
 <div class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
+  <nav class="rail" aria-label="Разделы">
     <img class="rlogo" src="{{logoS}}" alt="mistgate" width="32" height="32">
     <a class="rb on" href="RuMain.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">Главная</span></a>
     <a class="rb" href="RuRoutesBypass.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Маршруты</span></a>
@@ -31,9 +31,9 @@
     <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="RuMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
     </sc-if>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="Свернуть в трей"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="Закрыть окно"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -214,7 +214,7 @@
           <p class="y"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Способ подбирается сам под вашу сеть</p>
           <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>Не скрывает адрес и не шифрует трафик</p>
           <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>Бессилен, если закрыт сам адрес или сеть пускает только разрешённое</p>
-          <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>Не гарантирует скорость и может перестать работать после изменений у провайдера</p>
+          <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>Не гарантирует скорость и может перестать работать после изменений у интернет-провайдера</p>
         </div>
         <div class="bp-col" style="--c:var(--mint)">
           <b><i></i>VPN</b>
@@ -322,9 +322,9 @@ class Component extends DCLogic {
           if (bad) { chipC = 'bad'; chipT = 'не открывается'; } else if (deep) { chipC = 'lav'; chipT = 'ищем способ'; } else if (anySlow) { chipC = 'warn'; chipT = 'медленно'; } else { chipC = 'ice'; chipT = 'открывается'; }
           if ((bad || deep || anySlow) && hasSub) act = { t: 'Через VPN', c: '', go: () => this.setState({ vpn: Object.assign({}, vpn, { [d.id]: true }) }) };
           if (main === 'wl') note = null;
-          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
+          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у интернет-провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
           else if (deep) note = { c: '', i: 'timer', t: 'Быстрый подбор не помог, ищем глубже в фоне. Это минуты' + (hasSub ? ', пока можно через VPN' : '') };
-          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
+          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Интернет-провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
           else if (d.id === 'tg') note = { c: '', i: 'info-circle', t: 'Работает, пока Mistgate запущен' };
           else if (d.id === 'dc') note = { c: '', i: 'info-circle', t: 'Голос проверим при первом звонке: для этого нужен вход в аккаунт' };
         }
@@ -347,12 +347,12 @@ class Component extends DCLogic {
     const sites = [['forum.example.com', 'self', ''], ['video.example.com', 'by', 'способ 3'], ['files.example.com', 'ip', '']].map((r) => {
       const o = off ? 'none' : vpn[r[0]] ? 'vpn' : net === 'mobile' ? 'wl' : r[1], bad = o === 'ip' || o === 'wl';
       const chip = { none: ['neu', 'не проверялся'], vpn: ['lav', 'через VPN'], self: ['neu', 'открывается сам'], by: ['ice', 'с обходом'], ip: ['bad', 'закрыт'], wl: ['bad', 'закрыт'] }[o]; if (o === 'vpn') chip[1] = 'через VPN';
-      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · проверено ' + ago : o === 'none' ? 'обход выключен' : o === 'vpn' ? 'идёт через сервер' : o === 'ip' ? 'адрес закрыт у провайдера' : o === 'wl' ? 'сеть пускает только разрешённое' : 'проверено ' + ago, chipC: chip[0], chipT: chip[1],
+      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · проверено ' + ago : o === 'none' ? 'обход выключен' : o === 'vpn' ? 'идёт через сервер' : o === 'ip' ? 'адрес закрыт у интернет-провайдера' : o === 'wl' ? 'сеть пускает только разрешённое' : 'проверено ' + ago, chipC: chip[0], chipT: chip[1],
         hasAct: (bad && hasSub) || o === 'vpn', actT: o === 'vpn' ? 'Вернуть' : 'Через VPN', go: () => this.setState({ vpn: Object.assign({}, vpn, { [r[0]]: o !== 'vpn' }) }) };
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Мобильная' : 'Wi‑Fi', s: mode === 're' ? 'новая, только что' : mobile ? 'новая, 2 мин назад' : 'способ запомнен', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Не скрывает адрес и не шифрует', a: 'Подробнее', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедлен провайдером', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедляет интернет-провайдер', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Ищем способ для ' + deepName + ' в фоне', a: 'Подробнее', go: () => this.setState({ tab: 'svc', about: true }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};

@@ -15,7 +15,7 @@
 <div class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
+  <nav class="rail" aria-label="Разделы">
     <img class="rlogo" src="{{logoS}}" alt="mistgate" width="32" height="32">
     <a class="rb" href="RuBypass.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">Главная</span></a>
     <a class="rb on" href="RuRoutesBypass.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Маршруты</span></a>
@@ -31,13 +31,13 @@
     <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="RuMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
     </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="RuBypass.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="RuBypass.dc.html" title="Открыть главную"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="Свернуть в трей"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="Закрыть окно"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -246,9 +246,9 @@ class Component extends DCLogic {
         if (bad) { st = 'bad'; way = 'Не открывается'; } else if (deep) { st = 'deep'; way = 'Ищем способ'; } else if (anySlow) { st = 'slow'; way = 'Медленно'; meta = '1,4 Мбит/с'; } else if (main === 'self') { st = 'self'; way = 'Открывается сам'; } else { st = 'ok'; way = 'С обходом'; meta = src[0].m.replace(/^.*· /, ''); }
         if ((bad || deep || anySlow) && hasSub) act = { t: 'Через VPN', go: () => this.setState({ vpn: Object.assign({}, vpn, { [id]: true }) }) };
         if (main === 'wl') note = { c: '', i: 'prohibition', t: 'Сеть пускает только разрешённое. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
-        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
+        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у интернет-провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
         else if (deep) note = { c: '', i: 'timer', t: 'Быстрый подбор не помог, ищем глубже в фоне. Это минуты' + (hasSub ? ', пока можно через VPN' : '') };
-        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
+        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Интернет-провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
         else if (id === 'tg') note = { c: '', i: 'info-circle', t: 'Работает, пока Mistgate запущен' };
         else if (id === 'dc') note = { c: '', i: 'info-circle', t: 'Голос проверим при первом звонке: для этого нужен вход в аккаунт' };
         else if (main === 'self') note = { c: '', i: 'info-circle', t: 'Работает без всякого обхода, клиент ничего не меняет' };
@@ -275,7 +275,7 @@ class Component extends DCLogic {
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Мобильная' : 'Wi‑Fi', s: mode === 're' ? 'новая, только что' : mobile ? 'новая, 2 мин назад' : 'способ запомнен', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Не скрывает адрес и не шифрует', a: 'Подробнее', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедлен провайдером', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедляет интернет-провайдер', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Ищем способ для ' + deepName + ' в фоне', a: 'Подробнее', go: () => this.setState({ tab: 'svc', cat: 'popular', dt: 'dc' }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};

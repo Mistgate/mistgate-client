@@ -1976,6 +1976,12 @@ sc-if,sc-for{display:contents}
 .sx-ls .ok .i{color:var(--ok-text);stroke-width:2.4}
 .sx-ls .no .i{color:var(--tone-rose);stroke-width:2.4}
 .sx-ls .tm{color:var(--muted)}
+/* под строкой: настройка включена, а сработает не вся */
+.sx-wn{display:flex;align-items:center;gap:9px;padding:0 0 14px 48px;font-size:12.5px;line-height:1.45;color:color-mix(in oklab,var(--text) 78%,transparent)}
+.sx-wn>.gl{width:15px;height:15px;flex:none;align-self:flex-start;margin-top:2px;color:var(--warning-text)}
+.sx-wn>.tx{flex:1;min-width:0}
+.sx-wn>.lsb{flex:none;height:34px;margin-inline-start:7px;padding:0 12px;border-radius:10px;font-size:12.5px}
+.sx-wn>.lsb .ext{width:14px;height:14px;margin-inline-start:-2px;color:var(--muted)}
 /* вид */
 .sx-row.tmr .pick{flex:none;width:200px}
 .sx-row.acc{gap:14px}

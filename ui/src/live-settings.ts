@@ -12,6 +12,7 @@ import { words } from './live-i18n';
 import { knownOpen, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
+import { disconnectVPN, noteAsk } from './asks';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
@@ -42,10 +43,10 @@ export const shellPrefs = () => ({ auto: flag('auto', false), min: flag('min', t
 function applyShell(changed?: 'auto' | 'min' | 'tray') {
   const p = shellPrefs();
   void invoke('shell_prefs', { closeToTray: p.tray });
-  if (changed === 'auto' || changed === 'min') void invoke('autostart', { enabled: p.auto, minimized: p.min }).catch(() => {});
+  return changed === 'auto' || changed === 'min' ? invoke('autostart', { enabled: p.auto, minimized: p.min }).catch(() => {}) : Promise.resolve();
 }
 export function startShell() {
-  applyShell();
+  void applyShell();
   startNotify();
   void listen<string>('mg://nav', (e) => window.dispatchEvent(new CustomEvent('mg-nav', { detail: e.payload })));
   // "Subscription page" in the side bar, "Renew subscription", the plan's cards on Home, Settings > Subscription: the
@@ -99,14 +100,18 @@ export function startShell() {
 // What a press on "connect" does on the VPN's screens. The service takes its mode from the setting, and the setting stays
 // `bypass` after the bypass was switched off, so the VPN's own button puts it back first. A chosen server that the
 // subscription has no more is Auto here too: only Home corrects the kept choice, and it may not be open.
-export async function connectVPN(params: { server: string; sub: string }) {
+// may: asked at the last moment, for the person may have cancelled since; false sends nothing.
+export async function connectVPN(params: { server: string; sub: string }, may = () => true) {
   if (params.server !== 'auto') {
     const list = await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]);
     const servers = list.find((u) => u.id === params.sub)?.servers ?? [];
     if (servers.length && !servers.some((x) => x.id === params.server)) params = { ...params, server: 'auto' };
   }
   const s = await rpc<{ mode?: string }>('settings.get').catch(() => null);
+  if (!may()) return null;
   if (s?.mode === 'bypass') await rpc('settings.set', { mode: 'vpn' });
+  if (!may()) return null;
+  noteAsk();
   return rpc('connect', params);
 }
 
@@ -153,7 +158,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
         const off = (this.state?.vp ?? 'on') === 'off';
         Object.assign(v.tbs, {
           m: this.server, mc: this.server ? '' : 'hide',
-          go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : rpc('disconnect')).catch(() => {}),
+          go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
       }
       return v;
@@ -189,7 +194,27 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     loadProxy = () => rpc<Proxy>('proxy.get').then((p) => { this.proxy = p; this.setState({ px: !p.on ? 'off' : p.lan ? 'lan' : 'on' }); }, () => {});
     // the proxy starts and stops a moment after the setting changes: ask again once it has
     setProxy(patch: object) { void rpc('settings.set', patch).then(this.loadProxy).then(() => setTimeout(this.loadProxy, 700), () => {}); }
+    // Windows has its own switch for what starts with it: off there, our window does not open whatever ours says. That
+    // choice is the person's and is only told. They may change it in Windows and come back, so each return asks again.
+    startOff = false;
+    startAsk = 0;
+    left = false;
+    // the line goes with its button: the keyboard's place moves to the switch above it
+    keepFocus() { document.activeElement?.closest?.('.sx-wn')?.parentElement?.previousElementSibling?.querySelector<HTMLElement>('.sw')?.focus({ preventScroll: true }); }
+    askStartup = () => {
+      if (this.left || document.hidden) return;
+      const mine = ++this.startAsk;
+      void invoke<boolean>('autostart_blocked').then((off) => off === true, () => false).then((off) => {
+        if (this.left || mine !== this.startAsk || off === this.startOff) return;
+        if (!off) this.keepFocus();
+        this.startOff = off;
+        this.forceUpdate();
+      });
+    };
     mounted() {
+      this.askStartup();
+      window.addEventListener('focus', this.askStartup);
+      document.addEventListener('visibilitychange', this.askStartup);
       void this.loadProxy();
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs)));
@@ -209,6 +234,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     runUpd() { /* the design plays an update here; the real one is in updates.ts */ }
     componentWillUnmount() {
       super.componentWillUnmount();
+      this.left = true;
+      window.removeEventListener('focus', this.askStartup);
+      document.removeEventListener('visibilitychange', this.askStartup);
       document.removeEventListener('click', this.onPage, true);
     }
     componentDidUpdate(...a: unknown[]) {
@@ -290,6 +318,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     // into the design's own switches, so its notes and summaries follow
     apply(s: Settings) {
+      if (!s.autoconnect) this.keepFocus();
       this.setState((old: any) => ({
         ks: s.kill_switch, ksAsk: false, pr: PR_BACK[s.protocol] ?? 'auto',
         on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, min: shellPrefs().min, tray: shellPrefs().tray,
@@ -312,11 +341,13 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const shell = shellPrefs();
       const flip = (key: 'auto' | 'min' | 'tray') => {
         pref.set(key, shell[key] ? '0' : '1');
-        applyShell(key);
+        void applyShell(key);
         this.setState((old: any) => ({ on: Object.assign({}, old?.on, { [key]: !shell[key] }) }));
       };
       // what is shown is the service's setting: flip that, and bring the window's own half in line with it
-      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); applyShell('auto'); this.save({ autoconnect: next }); };
+      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); const set = applyShell('auto'); if (next) { this.startOff = false; this.startAsk++; void set.then(this.askStartup); } this.save({ autoconnect: next }); };
+      v.startOff = on.auto === true && this.startOff;
+      v.openStartup = () => void invoke('open_startup_settings').catch(() => {});
       // notifications: the window's own switches (live-notify reads them when something happens)
       for (const key of ['nt', 'n0', 'n1', 'n2', 'n3', 'n4'] as NotifyKey[]) {
         v.tg[key] = () => {

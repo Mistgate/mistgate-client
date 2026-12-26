@@ -44,6 +44,8 @@ type transfer struct {
 	Done    bool          // all of freezeBytes arrived
 	Stalled bool          // it ended because nothing arrived for the idle limit
 	Replied bool          // the host answered with an HTTP status, good or bad
+	Dated   bool          // the answer said what time it is
+	Off     time.Duration // how far this machine's clock is ahead of that
 }
 
 // transferVerdict: ok (complete), freeze (stalled inside the window), blocked (nothing arrived and the host never
@@ -103,6 +105,7 @@ func fetch(ctx context.Context, client *http.Client, url string, want int, conne
 	}
 	defer response.Body.Close()
 	t.Replied = true
+	t.Off, t.Dated = clockAgainst(response.Header, time.Now())
 	if response.StatusCode/100 != 2 {
 		return t
 	}
@@ -152,8 +155,8 @@ type FreezeTarget struct {
 }
 
 // checkFreeze downloads from the control and all targets at once, in freezeTotal at most. facts is the log line:
-// bytes and idle time per download, control first; no hosts.
-func checkFreeze(ctx context.Context, client *http.Client) (overall string, targets []FreezeTarget, facts string) {
+// bytes and idle time per download, control first; no hosts. clock is what the answers said about the time (checkClock).
+func checkFreeze(ctx context.Context, client *http.Client) (overall string, targets []FreezeTarget, facts string, clock []transfer) {
 	ctx, cancel := context.WithTimeout(ctx, freezeTotal)
 	defer cancel()
 	urls := []string{freezeControl}
@@ -178,7 +181,7 @@ func checkFreeze(ctx context.Context, client *http.Client) (overall string, targ
 	for _, t := range results {
 		facts += fmt.Sprintf(" %dB/%dms", t.Bytes, t.Idle.Milliseconds())
 	}
-	return overall, targets, facts
+	return overall, targets, facts, results
 }
 
 // Proof is the session's own check that data goes through a tunnel it has just built: the first 128 KiB of the first

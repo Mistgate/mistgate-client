@@ -101,8 +101,11 @@ jobs:
       - run: node --experimental-strip-types tools/check-why.mjs
       - run: node --experimental-strip-types tools/check-moves.mjs
       - run: node --experimental-strip-types tools/check-portal.mjs
+      - run: node --experimental-strip-types tools/check-autostart.mjs
+      - run: node --experimental-strip-types tools/check-what.mjs
       - run: node tools/check-home-lines.mjs
       - run: node tools/check-inner-words.mjs
+      - run: node tools/check-owner-words.mjs
       - run: node --experimental-strip-types tools/check-no-samples.mjs
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
