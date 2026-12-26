@@ -70,7 +70,7 @@ let has: boolean | undefined; // whether the service knows the method: an older 
 
 export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
   return class LiveMoves extends (Base as any) {
-    book: { history: History; subs: Sub[] } | null = null; // the list of servers comes with the history: its names are of the same moment
+    book: { history: History; subs: Sub[] } | null = null; // the list of servers is asked for together with the history
     failed = false;
     slow = false;
     wait = 0;
@@ -87,9 +87,11 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(listen('mg://subs', () => this.read()), listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.read(); }));
       // Home's line about a move led here
       try { if (sessionStorage.getItem('mg.tab') === 'mv') this.setState({ tab: 'mv' }); sessionStorage.removeItem('mg.tab'); } catch { /* the tab is there to press */ }
-      this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.book && !this.wait && this.fresh !== new Date().toDateString()) this.read(); }, 60_000); // midnight: "Today" is over, and so may be the week of the oldest moves. Or the last reading failed: what is on the screen may be old
+      this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.book && !this.wait && this.past(this.book.history.moves)) this.read(); }, 60_000);
       this.read();
     }
+    // what is on the screen may be old: "Today" is over, the oldest move is more than a week old, or the last reading failed
+    past(moves: History['moves']) { return this.fresh !== new Date().toDateString() || moves.some((m) => m.unix < Date.now() / 1000 - 7 * 86400); }
     componentWillUnmount() {
       this.asked++; // an answer that is still on its way finds nobody
       clearTimeout(this.wait);

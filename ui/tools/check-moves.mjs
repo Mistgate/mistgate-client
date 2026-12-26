@@ -257,6 +257,9 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   r.setState({ tab: 'mv', ck: 'run' }); calls = []; r.renderVals().mv.check(); await settle(); assert.deepEqual([r.state.tab, calls.includes('diag.run')], ['res', false], 'one check at a time');
   await shut(r);
 }
+// a move is a week old at three in the afternoon, not at midnight
+{ const r = await open([{ ...M('f1', 'a1'), unix: now - 7 * D + 90 }]), was = asked(); mock.timers.tick(60_000); await settle(); assert.equal(asked(), was, 'asked for before the week was over');
+  answer['history.get'] = hist([]); mock.timers.tick(60_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.list], [was + 1, false], 'a move of more than a week ago stays until midnight'); mock.timers.tick(120_000); await settle(); assert.equal(asked(), was + 1); await shut(r); mock.timers.setTime(now * 1000); }
 // midnight, with the tab open
 { const r = await open([M('f1', 'a1')]); r.renderVals(); const n = drawn; mock.timers.tick(61_000); assert.equal(drawn, n); mock.timers.setTime(unix(2026, 11, 27, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.ok(drawn > n); assert.equal(r.renderVals().mv.days[0].t, 'Yesterday');
   // the service has left out what is over 7 days old by the next one; nothing is asked between two midnights
