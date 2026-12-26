@@ -632,33 +632,36 @@ the link, the token, a host or port, the ASN or the body. See `client-api.md`, "
 ### Regional DNS
 
 In `smart` and `selected` the forwarder reads every UDP DNS question (port 53) once: one question, class IN, type A,
-AAAA or HTTPS, no answer records, a name of letters, digits and hyphens. Any other packet (other types, TCP, a name
-with `_`, junk) travels as before. A question whose name *goes direct* is sent outside the tunnel to the panel's
-resolver or to the one of the user's own network instead of the address the app asked, so that a site of the user's own region gets an address chosen for the
-user's own network and not for the VPN's exit country. The answer returns to the app on the same flow, as if from
-the address it asked, and is remembered like any other answer (the names learned from DNS for QUIC and other ports).
+AAAA or HTTPS, no answer records, a name of letters, digits and hyphens. Any other packet (other types, TCP, a name with
+`_`, junk) travels as before. A question whose name *goes direct* is sent outside the tunnel to the panel's resolver or
+to the one of the user's own network instead of the address the app asked, so that a site of the user's own region gets
+an address chosen for the user's own network and not for the VPN's exit country. The answer returns to the app on the
+same flow, as if from the address it asked, and is remembered like any other answer (the names learned from DNS for QUIC
+and other ports).
 
 A name goes direct when: in `smart`, it matches `rules.direct`, or the effective region has its own top-level domains
 and the name is under one; in `selected`, it does not match `rules.vpn`. Block wins over both (below). The
 decision is the same code that routes flows (`rules` by name), with no address.
 
 Regions and their top-level domains: `ru` (`ru`, `su`, `рф`, `москва`, `дети`), `by` (`by`, `бел`), `cn` (`cn`, `中国`),
-`ir` (`ir`), `tr` (`tr`). A resolver given by the panel for the name or for the region is asked first. Without one, `ru`, `by` and
-`cn` ask the DNS resolver of the network the computer is in: the first IPv4 one of the network's adapter that is not on
-this computer (`127.0.0.1`). It is read again after every change of routes or interfaces, and at the latest 2 seconds
-after the last reading. No public resolver is built in. When there is nobody to ask (`none`, an unknown region, `ir`, `tr`,
-`auto` not yet detected, a `selected` mode whose `route_region` is `auto` and not detected, a network with no such resolver),
-and with `all`, the question goes through the VPN. In `selected` the region is the configured `route_region` (or the
-detected one), used only to pick the resolver.
+`ir` (`ir`), `tr` (`tr`). A resolver given by the panel for the name or for the region is asked first. Without one,
+`ru`, `by` and `cn` ask the DNS resolver of the network the computer is in: the first IPv4 one of the network's adapter
+that is not on this computer (`127.0.0.1`). It is read again after every change of routes or interfaces, and at the
+latest 2 seconds after the last reading. No public resolver is built in. When there is nobody to ask (`none`, an unknown
+region, `ir`, `tr`, `auto` not yet detected, a `selected` mode whose `route_region` is `auto` and not detected, a
+network with no such resolver), and with `all`, the question goes through the VPN. In `selected` the region is the
+configured `route_region` (or the detected one), used only to pick the resolver.
 
-If the resolver does not answer within 2 seconds, the same question is sent through the VPN, so the app never loses
-DNS to a resolver that is blocked on this network; after one such silence, or a failed send, direct resolvers rest for 30
+If the resolver does not answer within 2 seconds, the same question is sent through the VPN, so the app never loses DNS
+to a resolver that is blocked on this network; after one such silence, or a failed send, direct resolvers rest for 30
 seconds and every question goes through the VPN. The network's own resolver may block names or not know them: when it
 answers with an address no public site has (`0.0.0.0`, loopback, private), with "no such name" or with a failure, the
-question goes through the VPN at once, and the app sees only that answer. An address of a page of the provider's cannot be
-told from a true one. An answer of the panel's resolver is taken as it is. An answer counts only with the same id and the same question; a late
-answer after the fallback is dropped. A socket that has asked one resolver never asks another: after a change of the network its questions go through the VPN. The kill switch limits DNS to the tunnel's resolvers for other programs; the service's own
-sockets are exempt in every kill switch mode, and in a console run there is no firewall.
+question goes through the VPN at once, and the app sees only that answer. An address of a page of the provider's cannot
+be told from a true one. An answer of the panel's resolver is taken as it is. An answer counts only with the same id and
+the same question; a late answer after the fallback is dropped. A socket that has asked one resolver never asks another:
+after a change of the network its questions go through the VPN. The kill switch limits DNS to the tunnel's resolvers for
+other programs; the service's own sockets are exempt in every kill switch mode, and in a console run there is no
+firewall.
 
 Privacy: questions and names are not logged, not stored and not put into errors.
 
