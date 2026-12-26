@@ -1122,7 +1122,8 @@ The State shape is:
 
 `state` is `idle`, `running`, `done`, or `failed`. While running, `step` is 0 (`servers`) through 4 (`foreign`);
 step 1 (`route`) is skipped in this slice. `pct` advances through the check. A failed state has `error` `offline`,
-`no_subscription`, or `cancelled`.
+`no_subscription`, or `cancelled`. `other_network` (absent when false) is `true` when `result` was made on another network than the
+one this machine is on now. Only the answer of `diag.get` has it: ask again when the session status changes.
 
 A completed `result` has this shape:
 
@@ -1139,7 +1140,8 @@ A completed `result` has this shape:
   "path_mtu": {"verdict":"ok","mtu":1492,"need":1340,"reason":""},
   "freeze": {"verdict":"ok","targets":[{"name":"cloudflare","bytes":131072,"verdict":"ok"}]},
   "speed": {"verdict":"ok","down_mbps":42.5,"up_mbps":18.3,"first_mbps":44.1,"last_mbps":41.0,"server":"server name"},
-  "neighbours": [{"kind":"process","name":"zapret"},{"kind":"driver","name":"WinDivert"},{"kind":"adapter","name":"WireGuard"}]
+  "neighbours": [{"kind":"process","name":"zapret"},{"kind":"driver","name":"WinDivert"},{"kind":"adapter","name":"WireGuard","up":true}],
+  "clock_off_s": -172800
 }
 ```
 
@@ -1204,7 +1206,14 @@ the verdict and the five numbers only.
 `process` (a known DPI-bypass tool, VPN or proxy core is running), `driver` (the WinDivert packet-interception driver
 is running) or `adapter` (another VPN's tunnel adapter, such as WireGuard, Wintun or TAP, is up). `name` is the
 product's name as a user knows it; a product appears once, at most 10 entries, the list is empty when nothing is
-found and on non-Windows builds. It carries no paths, process ids or command lines. It is read when the run starts.
+found and on non-Windows builds. `up` (absent when false) is `true` for a VPN whose tunnel adapter is up now; a program that
+only runs has none. An adapter of a driver that many VPNs share (Wintun, TAP) counts for the one VPN that runs, and has its own
+entry with `up` when it cannot be told whose it is. It carries no paths, process ids or command lines. It is read when the run starts.
+
+`clock_off_s` is how many seconds this machine's clock is ahead (behind: negative) of the time that the freeze test's hosts
+tell in their answers. It is absent under an hour, or when no host told it. When none of the downloads worked, two of the hosts are
+asked once more by a client that checks the certificate's name and chain but not its dates: with a clock that is years off
+every certificate looks out of date. With this value present, `foreign` without an open host does not mean that there is no internet.
 
 “Outside the tunnel” means each diagnostic socket selects the physical IPv4 default-route interface, even while a
 VPN tunnel is active. AmneziaWG handshake sockets and the sockets of a VLESS check use the same interface. The check does not add tunnel routes; the

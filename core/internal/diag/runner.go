@@ -79,6 +79,9 @@ type Result struct {
 	PathMTU PathMTU `json:"path_mtu"`
 	// Speed: a download and an upload through the tunnel; "skipped" when the VPN is down.
 	Speed Speed `json:"speed"`
+	// ClockOff: seconds this machine's clock is ahead of the time that hosts of the internet tell (negative: behind);
+	// absent under an hour, or when no host told it.
+	ClockOff int64 `json:"clock_off_s,omitempty"`
 	// Neighbours: other VPNs, DPI-bypass tools and packet-interception drivers on this machine.
 	Neighbours []Neighbour `json:"neighbours"`
 }
@@ -89,6 +92,8 @@ type State struct {
 	Pct    int     `json:"pct"`
 	Error  string  `json:"error"`
 	Result *Result `json:"result"`
+	// OtherNetwork: the result was made on another network than the one the machine is on now. Told by Get only.
+	OtherNetwork bool `json:"other_network,omitempty"`
 }
 
 type Config struct {
@@ -96,7 +101,9 @@ type Config struct {
 	// Tunnel reports whether the VPN is up: then names can be resolved through it, which the network cannot touch.
 	Tunnel func() bool
 	// Connected names the server the VPN is connected to, as the session status does ("" when it does not know).
-	Connected      func() string
+	Connected func() string
+	// NetworkKey names the network the machine is on (see NetworkKey); "" when it cannot be told.
+	NetworkKey     func() string
 	Logger         *slog.Logger
 	STUNServers    []string
 	DNSNames       []string
@@ -117,6 +124,7 @@ type Runner struct {
 	publish  func(State)
 	mu       sync.Mutex
 	state    State
+	network  string // the network of state.Result
 	cancel   context.CancelFunc
 	next     *string // a start asked for while a cancelled run is still winding down: its subscription
 	pending  []State
@@ -216,11 +224,24 @@ func (r *Runner) Cancel() State {
 
 func (r *Runner) Get() State {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return cloneState(r.state)
+	state, network := cloneState(r.state), r.network
+	r.mu.Unlock()
+	if state.Result != nil && network != "" {
+		now := r.networkNow()
+		state.OtherNetwork = now != "" && now != network // no network at all is not another one
+	}
+	return state
+}
+
+func (r *Runner) networkNow() string {
+	if r.config.NetworkKey == nil {
+		return ""
+	}
+	return r.config.NetworkKey()
 }
 
 func (r *Runner) run(ctx context.Context, sub string) {
+	network := r.networkNow() // as the check begins: a change during it makes the result another network's
 	result, err := r.check(ctx, sub)
 	r.mu.Lock()
 	if r.next != nil { // cancelled, and a new run is waiting for this one to leave
@@ -246,7 +267,7 @@ func (r *Runner) run(ctx context.Context, sub string) {
 		r.state.State, r.state.Error = "failed", errorCode(err)
 	default:
 		r.state.State, r.state.Step, r.state.Pct, r.state.Error = "done", 4, 100, ""
-		r.state.Result = result
+		r.state.Result, r.network = result, network
 	}
 	r.cancel = nil
 	flush := r.queueLocked()
@@ -351,12 +372,13 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	}
 	// the download runs beside the foreign check (it is the slower one), so the steps stay the same
 	var facts string
+	var answers []transfer
 	var wait sync.WaitGroup
 	wait.Add(1)
 	go func() {
 		defer wait.Done()
 		defer safe.Recover("diag")
-		result.Freeze.Verdict, result.Freeze.Targets, facts = checkFreeze(ctx, freezeClient(physical))
+		result.Freeze.Verdict, result.Freeze.Targets, facts, answers = checkFreeze(ctx, freezeClient(physical))
 	}()
 	result.Foreign.Total, result.Foreign.Open = checkForeign(ctx, physical, r.config)
 	wait.Wait()
@@ -364,6 +386,8 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 		return nil, err
 	}
 	r.log("freeze", fmt.Sprintf("verdict=%s bytes/idle (control, targets):%s", result.Freeze.Verdict, facts))
+	result.ClockOff = checkClock(ctx, answers, clockClient(physical), []string{freezeControl, freezeTargets[0].url})
+	r.log("clock", fmt.Sprintf("off_s=%d", result.ClockOff))
 	// after the freeze downloads: they use the same link, and would eat into the measurement
 	result.Speed.Verdict = "skipped"
 	if r.config.Tunnel != nil && r.config.Tunnel() {

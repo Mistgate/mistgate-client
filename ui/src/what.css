@@ -1,0 +1,43 @@
+/* "What to do" on Diagnostics (screens/index.ts, live-diag.ts): the design's block, one file for LTR and RTL. */
+.wd-n{display:flex;align-items:center;gap:8px;margin:0;padding:8px 10px;border-radius:10px;background:color-mix(in oklab,var(--text) 5%,transparent);font-size:12.5px;line-height:16px;color:color-mix(in oklab,var(--text) 82%,transparent)}
+.wd-n .gl{width:16px;height:16px;flex:none;color:var(--muted)}
+.wd-n>span+span{min-width:0;overflow-wrap:anywhere}
+.wd-h{display:flex;align-items:flex-start;gap:12px;min-height:44px}
+.wd-ic{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:12px;background:color-mix(in oklab,var(--text) 7%,transparent);color:color-mix(in oklab,var(--text) 80%,transparent)}
+.wd-ic .gl{width:20px;height:20px}
+.wd-h.warn .wd-ic{background:color-mix(in oklab,var(--warning) 14%,transparent);color:var(--warning-text)}
+.wd-h.bad .wd-ic{background:color-mix(in oklab,var(--tone-rose) 14%,transparent);color:var(--tone-rose)}
+.wd-h.ok .wd-ic{background:color-mix(in oklab,var(--mint) 14%,transparent);color:var(--ok-text)}
+.wd-h.wd-spin .wd-ic .gl{animation:mg-rot .9s linear infinite}
+.wd-h .tx{flex:1;min-width:0;min-height:40px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.wd-h b{text-wrap:balance;font-size:16px;line-height:20px;font-weight:600;letter-spacing:-.01em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.wd-h .tx>span{text-wrap:pretty;font-size:12.5px;line-height:18px;color:var(--muted);overflow-wrap:anywhere}
+.wd-h .tx>span:empty{display:none}
+.ck:has(.wd){min-height:0}
+.wd .wd-go{height:44px;flex:none;border-radius:12px;font-size:14px;padding:0 14px}
+/* a long server name: the button keeps one line and its own words, the name is cut; whole, it is in the title */
+.wd-go>span{display:flex;min-width:0;white-space:pre;line-height:1.3}
+.wd-go bdi{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* a line that starts with a name in Latin letters is still a line in Farsi (app.fa.css goes by the first letter) */
+[dir=rtl] .wd .wd-h .tx>*,[dir=rtl] .wd .wd-n>span,[dir=rtl] .wd .wd-tip>span{unicode-bidi:isolate}
+.wd-tip{display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border-radius:12px;background:var(--accent-soft);font-size:12.5px;line-height:18px;color:color-mix(in oklab,var(--text) 88%,transparent)}
+.wd-tip .gl{width:16px;height:16px;flex:none;margin-top:1px;color:var(--accent-text)}
+.wd-tip>span{text-wrap:pretty}
+.wd .sum{padding:0 12px}
+.wd .sm-r{height:30px}
+.sum.was{opacity:.55}
+.wd-f{display:flex;align-items:center;gap:4px;height:28px}
+.wd-f.hide,.wd-f>button.hide{display:none}
+.wd-f>span{margin-inline-end:4px;font-size:12px;color:var(--muted);white-space:nowrap}
+.wd-f>span:empty{display:none}
+.wd-f>span:empty+button{margin-inline-start:-7px}
+.wd-f>button{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:8px;background:none;color:var(--muted);transition:background .15s ease,color .15s ease}
+.wd-f>button.done{color:var(--ok-text)}
+.wd-f>button:hover{background:color-mix(in oklab,var(--text) 7%,transparent);color:var(--text)}
+.wd-f .gl{width:14px;height:14px}
+.wd-f>.wd-m{display:flex;align-items:center;gap:2px;width:auto;margin-inline-start:auto;padding-inline:8px 4px;color:var(--accent-text);font:500 12.5px/1 var(--sans,Onest,sans-serif);white-space:nowrap}
+.wd-f>.wd-m:hover{color:var(--accent-text)}
+.wd-m .i{width:14px;height:14px}
+[dir=rtl] .wd-m .i{transform:scaleX(-1)}
+.dg-l>*{flex-shrink:0}
+@media (prefers-reduced-motion:reduce){.wd-h.wd-spin .gl{animation:none!important}}

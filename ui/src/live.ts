@@ -304,6 +304,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       onFixStep(() => this.forceUpdate());
       rpc<{ whitelist_auto?: boolean }>('settings.get').then((r) => this.setState({ wlAuto: !!r.whitelist_auto }), () => {});
       this.takeLink();
+      // Diagnostics' "Add a subscription" led here: the form is open
+      try { if (sessionStorage.getItem('mg.add')) { sessionStorage.removeItem('mg.add'); this.addMode(true); } } catch { /* the button is in the list of subscriptions */ }
       document.addEventListener('paste', this.onPaste, true);
       document.addEventListener('click', this.onWhere, true);
       document.addEventListener('keydown', this.onKeyDown, true);

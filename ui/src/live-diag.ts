@@ -10,7 +10,11 @@ import { FLAG } from './flags';
 import { askMark, askOf, askSay, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
 import { words } from './live-i18n';
+import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
+import { ask as askLater, cancel as cancelWork, drop, onResult, start as startWork, work, type Job } from './live-what';
+import { isCause, what, type Card } from './what';
+import './what.css';
 
 type Verdict = 'ok' | 'blocked' | 'down' | 'config' | 'app' | 'slow';
 type Result = {
@@ -23,14 +27,16 @@ type Result = {
   foreign: { verdict: string; total: number; open: number };
   path_mtu?: { verdict: string; mtu: number; need: number; reason: string };
   freeze?: { verdict: string; targets: { name: string; bytes: number; verdict: string }[] };
-  neighbours?: { kind: string; name: string }[];
+  neighbours?: { kind: string; name: string; up?: boolean }[];
+  clock_off_s?: number; // this PC's clock against the real time, from an hour on; ahead: above zero
   // measured through the tunnel, only when the VPN was up during the check
   speed?: { verdict: string; down_mbps: number; up_mbps: number; first_mbps: number; last_mbps: number; server: string };
 };
-type State = { state: 'idle' | 'running' | 'done' | 'failed'; step: number; pct: number; error: string; result: Result | null };
+type State = { state: 'idle' | 'running' | 'done' | 'failed'; step: number; pct: number; error: string; result: Result | null; other_network?: boolean };
+type Session = { state: string; error?: string; server: string; server_id?: string; since_unix?: number; route?: string; portal?: Portal; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean };
 type LogEntry = { t_unix_ms: number; level: string; src?: string; msg: string };
 // what a Mistgate panel says about diagnostics: it takes them, the person may send unasked, support asked for them
-type DSub = ReportSub & { host: string; servers: Server[]; debug?: { intake: boolean; unasked?: boolean; request?: Ask } };
+type DSub = ReportSub & { host: string; kind: string; error: string; servers: Server[]; debug?: { intake: boolean; unasked?: boolean; request?: Ask } };
 // the design's six parts by position; this build has data for three of them
 // ponytail: Timeline, Paths and Network come with the data for them
 const PART: Record<number, string> = { 0: 'system', 3: 'checks', 5: 'log' };
@@ -59,8 +65,16 @@ function samples(Base: typeof DCLogic) {
     row.paths.forEach((p: any, k: number) => { look[p.v] ??= { vt: row['p' + k].vt, vi: row['p' + k].vi, vc: row['p' + k].vc }; });
   }
   for (const row of Object.values(dns)) if (row) look[row.v] ??= { vt: row.vt, vi: row.vi, vc: row.vc };
+  // the rows of "What to do": what was found besides the check's verdicts, and what could not be checked
+  look.hit = { vt: '', vi: 'warning-circle', vc: 'sand' };
+  look.mute = { vt: '', vi: 'cloud-xmark', vc: 'warn' };
+  look.skip = { vt: '', vi: 'clock', vc: 'neu' };
   return { I, G, look, dns };
 }
+
+const REASONS = ['no_answer', 'udp_no_answer', 'not_found']; // of a server that is silent
+// a finding: spoofing with the VPN up is a note, "can't check" is not a verdict
+const isFound = (x: { v: string }) => !['ok', 'spoofc', 'skip'].includes(x.v);
 
 const toPrivacy = (e: MouseEvent) => { if ((e.target as Element | null)?.closest?.('.anon-l')) try { sessionStorage.setItem('mg.sec', 'priv'); } catch { /* opens on its first section */ } };
 
@@ -76,11 +90,20 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     snap: Snap | null = null;
     busy = false;
     sentId = '';
+    raw: Session | null = null; // the status as the service gives it: the chip keeps the VPN's half only
+    known = { diag: false, subs: false }; // what the service has answered since this screen was opened
+    other = false; // the result is of another network: only diag.get says it
+    heard = 0;
+    reading = false;
+    again = false;
+    held = false; // the focus was in the card at the last press
+    draw = () => this.forceUpdate();
 
     mounted() {
       S ??= samples(Base);
       this.off.push(
         listen<State>('mg://diag', (e) => this.applyDiag(e.payload)),
+        listen('mg://status', () => this.reread()), // the network may be another one now
         // a burst of lines draws once a frame, not once a line
         listen<LogEntry>('mg://log', (e) => {
           this.log = [...this.log.slice(-499), e.payload];
@@ -88,11 +111,14 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           this.logFrame = requestAnimationFrame(() => { this.logFrame = 0; this.forceUpdate(); });
         }),
       );
-      rpc<State>('diag.get').then((s) => this.applyDiag(s), () => {});
+      this.reread();
+      work.draw = this.draw;
+      document.addEventListener('keydown', this.onEsc);
       // Home's message led here: the request's window opens at once, or not at all once the person has left this screen
       let led = false;
       try { led = !!sessionStorage.getItem('mg.ask'); sessionStorage.removeItem('mg.ask'); } catch { /* the message with its button is on the screen */ }
       const subs = (list: DSub[]) => {
+        this.known.subs = true;
         this.subs = list; this.bySub = new Map(list.map((u) => [u.id, u.servers])); this.servers = list.flatMap((u) => u.servers);
         // only a panel that takes diagnostics gets the design's full variant; a link subscription has nobody to send to
         // block reports: the design's states of the switch, from the subscription's own
@@ -117,9 +143,35 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const text = line && [...line.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
       if (text && at && text.nodeValue !== words().time(at)) text.nodeValue = words().time(at);
       this.paintHelp();
+      this.keepFocus();
+    }
+    status(s: Session) { this.raw = s; super.status(s); }
+    // the answer is older than an event that came while it was awaited: then the event is what is true
+    reread() {
+      if (this.diag.state === 'running') return;
+      if (this.reading) { this.again = true; return; }
+      this.reading = true;
+      const heard = this.heard;
+      const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(); } };
+      rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); done(); }, done);
+    }
+    // Esc is the card's "Cancel" while it checks, unless a window is open over the screen
+    onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || work.job?.phase !== 'checking' || document.querySelector('.sheet')) return;
+      this.held = true;
+      cancelWork();
+    };
+    // the pressed button is gone with its card: the focus goes to what took the place, and is not lost to the page
+    keepFocus() {
+      if (!this.held) return;
+      const at = document.activeElement;
+      if (at && at !== document.body) { this.held = !!at.closest('.ck'); return; }
+      document.querySelector<HTMLElement>('.wd .wd-go, .wd .wd-f > button:not(.hide), .ck .cta, .ck button')?.focus({ preventScroll: true });
     }
     componentWillUnmount() {
       document.removeEventListener('click', this.onShow);
+      document.removeEventListener('keydown', this.onEsc);
+      if (work.draw === this.draw) work.draw = () => {};
       super.componentWillUnmount();
     }
 
@@ -214,7 +266,13 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const lines = asText(snap.lines);
       if (box.textContent !== lines) box.textContent = lines;
     }
-    applyDiag(s: State) {
+    applyDiag(s: State, asked = false) {
+      this.known.diag = true;
+      if (!asked) this.heard++;
+      if (asked) this.other = !!s.other_network;
+      else if (s.result?.at_unix !== this.diag.result?.at_unix) this.other = false;
+      if (s.state === 'failed' && s.error === 'cancelled' && work.undone) s = { ...s, ...work.undone } as State; // the card's own check, cancelled: as before it
+      onResult(s.result);
       this.diag = s;
       const r = s.result;
       const clean = !!r && this.findings(r).every((f) => f.v === 'ok');
@@ -252,22 +310,23 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         const channel = channels.get(n.id);
         if (channel) {
           const m = n.verdict === 'ok' ? w.wl[1] : w.wl[2];
-          return { kind: 'srv', flag: wlFlag(channel), name: `${w.wl[0]} · ${wlName(channel)}`, v: n.verdict, alt: '', meta: m, paths: [{ n: w.wl[0], v: n.verdict, m }], lines: [] as string[], hops: [] as any[], g: '', tone: '', term: '', act: [] as string[], hasFlag: true };
+          return { id: n.id, kind: 'srv', flag: wlFlag(channel), name: `${w.wl[0]} · ${wlName(channel)}`, v: n.verdict, alt: '', meta: m, paths: [{ n: w.wl[0], v: n.verdict, m }], lines: [] as string[], hops: [] as any[], g: '', tone: '', term: '', act: [] as string[], hasFlag: true };
         }
         const { flag, text } = named.get(n.id) ?? flagOf(n.name);
         // (by id; the result names the server, and a name is shared by the servers of one country)
         const fast = sp && (sp.server === n.id || (this.serverId ? this.serverId === n.id : sp.server === n.name)) ? ` · ${sp.down_mbps.toFixed(1)} ${unit}` : ''; // the server the VPN is on
         const m = n.verdict === 'ok' ? `${n.rtt_ms} ms${fast}` : why[n.reason] ?? '';
         const meta = n.verdict === 'ok' ? `${way(n.protocol).split(' · ')[0]} · ${n.rtt_ms} ms${fast}` : n.verdict === 'down' ? I.srvRows[3].meta : n.verdict === 'config' ? I.srvRows[4].meta : m;
-        return { kind: 'srv', flag, name: text, v: n.verdict, alt: '', meta, paths: [{ n: way(n.protocol), v: n.verdict, m }], lines: [] as string[], hops: [] as any[], g: '', tone: '', term: '', act: [] as string[], hasFlag: true };
+        return { id: n.id, kind: 'srv', flag, name: text, v: n.verdict, alt: '', meta, paths: [{ n: way(n.protocol), v: n.verdict, m }], lines: [] as string[], hops: [] as any[], g: '', tone: '', term: '', act: [] as string[], hasFlag: true };
       });
-      const net: any[] = [];
+      const net: any[] = []; // `is`: which row, where "What to do" has to know it
       const row = (sample: any, over: object) => net.push({ kind: 'net', flag: '', paths: [], hasFlag: false, conf: '', hops: [], act: [], ...sample, dx: undefined, ...over }); // a sample's dx is the design's empty one
       // the design draws eleven hops: a longer path keeps its last cells for the end
       const cells = (bad: number) => Array.from({ length: 11 }, (_, i) => ({ n: String(i + 1), c: bad && i + 1 === Math.min(bad, 11) ? 'bad' : bad && i + 1 > Math.min(bad, 11) ? 'off' : 'ok' }));
-      if (r.route?.verdict === 'ok') row(G.netRows[0], { lines: [nums(G.netRows[0].lines[0], r.route.total)], hops: cells(0) });
+      if (r.clock_off_s) row(I.netRows[3], { is: 'clock', name: w.wd.pc, v: 'hit', alt: (r.clock_off_s < 0 ? w.wd.pcBehind : w.wd.pcAhead).replace('{t}', w.long(Math.abs(r.clock_off_s))), meta: '', lines: [], g: 'clock', tone: 'sand' });
+      if (r.route?.verdict === 'ok') row(G.netRows[0], { is: 'route', lines: [nums(G.netRows[0].lines[0], r.route.total)], hops: cells(0) });
       else if (r.route?.verdict === 'blocked') row(I.netRows[0], { alt: nums(I.netRows[0].alt, r.route.hop), meta: firstSentence(I.netRows[0].meta), lines: [nums(I.netRows[0].lines[0], r.route.hop, r.route.total), I.netRows[0].lines[1]], hops: cells(r.route.hop) });
-      if (r.udp.verdict === 'ok') row(G.netRows[1], { lines: [] });
+      if (r.udp.verdict === 'ok') row(G.netRows[1], { is: 'fast', lines: [] });
       else if (r.udp.verdict === 'blocked') row(I.netRows[1], { meta: firstSentence(I.netRows[1].meta), lines: [I.netRows[1].lines[0]], conf: '' });
       if (r.nat.verdict === 'open') row(G.netRows[2], {});
       else if (r.nat.verdict === 'limited' || r.udp.verdict === 'blocked') row(I.netRows[2], { conf: '' });
@@ -303,8 +362,111 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       if (pm?.verdict === 'ok') pmRow({ meta: w.pathMtu.ok(pm.mtu) });
       else if (pm?.verdict === 'warn') pmRow({ v: 'slow', alt: '', meta: w.pathMtu.warn(pm.mtu) });
       else if (pm?.verdict === 'unknown' && pm.reason === 'no_reply') pmRow({ alt: '—', meta: w.pathMtu.unknown });
-      if (r.neighbours?.length) row(I.netRows[3], { name: w.neighbours[0], v: 'slow', alt: w.neighbours[1], meta: w.neighbours[2], lines: [r.neighbours.map((n) => n.name).join(' · ')], g: I.netRows[6].g, tone: 'neu' });
+      if (r.neighbours?.length) row(I.netRows[3], { is: 'other', name: w.neighbours[0], v: 'slow', alt: w.neighbours[1], meta: w.neighbours[2], lines: [r.neighbours.map((n) => n.name).join(' · ')], g: I.netRows[6].g, tone: 'neu' });
       return [...servers, ...net];
+    }
+
+    // ---- "What to do": the reason (what.ts), what was done about it (live-what.ts), in words
+    // a server in a sentence: its city where that is enough to tell it, else as Home names it; way: with the protocol
+    nameOf(id: string, way = false) {
+      const list = this.cur()?.servers ?? [], x = list.find((q) => q.id === id);
+      if (!x) return flagOf(this.raw?.server ?? '').text;
+      const nodes = nodesOf(list), node = nodes.find((n) => n.entries.some((e) => e.s.id === id));
+      const name = !node ? wlName(x) : x.node && x.city && nodes.filter((n) => n.entries.some((e) => e.s.city === x.city)).length === 1 ? x.city : node.name + sufOf(node);
+      return way ? `${name} · ${PROTO[x.protocol]?.[2] ?? x.protocol}` : name;
+    }
+    card(clean: boolean): Card {
+      const cu = this.cur() ?? null, nodes = nodesOf(cu?.servers ?? []);
+      return what(this.raw, cu as any, { ...this.diag, other_network: this.other }, Date.now() / 1000, {
+        server: pref.get('server') || 'auto', portal: portalCard(this.raw), clean, tried: work.tried, failed: work.failed,
+        node: (id) => nodes.find((n) => n.entries.some((e) => e.s.id === id))?.key ?? id,
+      });
+    }
+    // what is left of the last press, now that the card is this: whether it helped is read off the service's own state
+    job(card: Card): Job | null {
+      const j = work.job, s = this.raw, at = this.diag.result?.at_unix ?? 0;
+      if (!j || j.phase === 'checking' || !s || !this.known.diag || !this.known.subs) return j;
+      const on = s.state === 'connected' && s.route !== 'bypass';
+      const helped = j.phase === 'ask' ? false : on && j.how !== 'sub' ? true
+        : j.phase === 'fail' || j.how === 'connect' ? false
+        : j.how === 'sub' ? card.id !== j.from && !this.cur()?.error
+        : card.answers && !isCause(card.id) && !['silent', 'old'].includes(card.id);
+      const over = Date.now() > j.until
+        || (j.phase === 'ask' ? on || card.id !== j.from && !(j.from === 'clock' && card.id === 'old') // the clock was set: the check looks old by it
+          : j.helped && !helped || j.how === 'check' && at !== j.at || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
+      if (over) { drop(); return null; }
+      j.helped = helped;
+      return j;
+    }
+    // the card's words and its button. `now`: the title and the line of the card as it was before there were reasons
+    wd(card: Card, j: Job | null, now: { title: string; sub: string }) {
+      const w = words(), T = w.wd, cu = this.cur(), r = this.diag.result, ago = (unix: number) => w.ago(Math.max(0, Date.now() / 1000 - unix));
+      const put = (text: string, name: string) => text.replace(/\{[nt]\}/, () => name);
+      const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, ...more }, this.raw, this.diag);
+      const later = (how: Job['how']) => () => askLater({ how, from: card.id, card, at: r?.at_unix ?? 0 });
+      const page = () => void rpc<{ url: string }>('subs.link', { id: cu?.id }).then((x) => invoke('open_url', { url: x.url })).then(later('sub'), () => {});
+      const signIn = () => {
+        if (['cpa', 'cpd'].includes(portalCard(this.raw))) void openNet<Session>().then((s) => { this.status(s); later('check')(); }, () => rpc<Session>('status').then((s) => this.status(s), () => {}));
+        else { openPage(); later('check')(); }
+      };
+      const toHome = (key = '') => () => { if (key) try { sessionStorage.setItem(key, '1'); } catch { /* Home opens as it is */ } this.context('Main'); };
+      const from = card.from ? this.nameOf(card.from, card.sameNode) : '', to = card.to ? this.nameOf(card.to, card.sameNode) : '';
+      const paged = cu?.kind === 'url' ? T.page : ''; // pasted servers and a config have no page
+      type Say = [icon: string, tone: string, title: string, line: string, button?: string, go?: () => void];
+      const SAY: Record<Card['id'], () => Say> = {
+        expired: () => ['calendar', 'warn', card.unix ? put(T.endedAt, ago(card.unix)) : T.ended, T.endedS, paged, page],
+        traffic: () => ['hard-drive', 'warn', T.traffic, T.trafficS, paged, page],
+        removed: () => ['laptop', 'warn', T.removed, T.removedS, T.add, toHome('mg.add')],
+        portal: () => ['wifi', 'warn', T.portal, T.portalS, T.signIn, signIn],
+        ks: () => ['lock', 'bad', T.ks, T.ksS, T.connect, act('connect')],
+        offline: () => ['wifi-off', 'warn', T.offline, T.offlineS, T.again, act('check')],
+        clock: () => ['clock', 'warn', put(card.off! < 0 ? T.behind : T.ahead, w.long(Math.abs(card.off!))), T.clockS, T.time, () => void invoke('open_time_settings').then(later('check'), () => {})],
+        other: () => ['network', 'warn', card.name ? put(T.other, card.name) : T.otherAny, T.otherS, T.again, act('check')],
+        key: () => ['key', 'warn', T.key, T.keyS, T.refresh, act('connect', { refresh: true })],
+        server: () => ['server', 'warn', put(T.server, from), put(T.serverS, to), put(T.to, to), act('connect', { to: card.to, name: to })],
+        start: () => ['warning-circle', 'warn', T.start, T.startS, T.retry, act('connect')],
+        noflow: () => ['internet', 'warn', T.noflow, T.noflowS, T.pick, toHome()],
+        cert: () => ['shield-xmark', 'warn', T.cert, T.certS, T.pick, toHome()],
+        ipv6: () => ['network', 'warn', T.ipv6, from && put(T.ipv6S, from), T.pick, toHome()],
+        silent: () => ['cloud-xmark', 'warn', T.silent, T.silentS, T.again, act('check')],
+        nothing: () => ['shield-search', 'neu', T.nothing, T.nothingS, T.routes, () => this.context('Routes')],
+        ok: () => ['check-circle', 'ok', T.ok, T.okS],
+        old: () => ['clock', 'neu', put(T.old, ago(r!.at_unix)), T.oldS, T.again, () => this.check()],
+        '': () => ['warning-circle', 'neu', now.title, now.sub, T.again, act('check')], // only after a press that did not help
+      };
+      const phase = j?.phase, helped = !!j?.helped, wait = phase === 'checking';
+      let [i, tone, t, s, b = '', go = () => {}] = SAY[card.id]();
+      let note = '';
+      if (wait) [i, tone, t, s, b, go] = ['refresh', 'neu wd-spin', T.checking, '', T.cancel, cancelWork];
+      else if (helped) {
+        const on = this.raw?.state === 'connected', line = j!.how === 'sub' ? T.subOk : on ? put(T.helpedS, this.nameOf(this.raw?.server_id ?? '')) : now.sub;
+        [i, tone, t, s, b, go] = ['check-circle', 'ok', T.helped, line, T.done, () => { drop(); this.forceUpdate(); }];
+      } else if (phase === 'ask') {
+        [tone, t, s] = ['neu', j!.how === 'sub' ? T.renewed : j!.from === 'clock' ? T.fixed : T.signed, ''];
+        [b, go] = [j!.how === 'sub' ? T.renewedB : T.check, act(j!.how)];
+      } else if (phase === 'fail') {
+        [i, tone, t, s, b] = ['warning-circle', 'warn', T.fail, '', T.retry];
+        go = () => void startWork(j!, this.raw, this.diag);
+      } else if (phase === 'done') note = j!.to && work.tried.includes(j!.to) && (isCause(card.id) || card.id === 'old') ? put(T.also, j!.name ?? '') : isCause(card.id) || card.id === 'old' ? T.no : T.nomore;
+      const named = !!to && b === put(T.to, to), [b0, b1 = ''] = named ? T.to.split('{n}') : [b];
+      return {
+        on: true, i, tone, t, s, b, b0, bn: named ? to : '', b1, note, tip: card.id === 'silent' && (!phase || phase === 'done') && !helped ? T.tip : '', bC: wait ? 'ghost' : '', bT: named ? b : undefined,
+        go: once(() => { this.held = true; go(); }), ftC: wait ? 'hide' : '', reC: b === T.again ? 'hide' : '', re: T.recheck, sumC: card.old && !helped ? 'was' : '', when: r ? w.time(r.at_unix) : '',
+      };
+    }
+    // "Also found": the first of them, on the tab with the results
+    toFinding(i: number) {
+      this.setState({ tab: 'res' }, () => setTimeout(() => {
+        const b = document.querySelectorAll('.dres .dlist')[1]?.querySelectorAll<HTMLElement>('.dr > .dr-b')[i];
+        b?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+        b?.focus({ preventScroll: true });
+      }));
+    }
+    // the whole check, as its own button starts it
+    check() {
+      drop();
+      work.undone = null;
+      void rpc<State>('diag.run', { sub: pref.get('sub') }).then((s) => this.applyDiag(s), () => {});
     }
 
     renderVals() {
@@ -329,7 +491,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const open = this.state?.open ?? {};
       const acted = this.state?.acted ?? {};
 
-      v.start = () => void rpc<State>('diag.run', { sub: pref.get('sub') }).then((s) => this.applyDiag(s), () => {});
+      v.start = () => { this.held = true; this.check(); };
       v.cancel = () => void rpc<State>('diag.cancel').then((s) => this.applyDiag(s), () => {});
       // help from the admin: only where the panel takes diagnostics, and unasked only where it lets the person
       const u = this.cur(), q = this.ask(), rep = this.state?.rep ?? 'closed';
@@ -349,14 +511,20 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
 
       // a check that could not start (no subscription, no network) says so where the results would be
       const fail = d.state === 'failed' && !r ? words().diagFail[d.error] : undefined;
+      const emT = v.emT;
       if (fail) [v.emT, v.emS] = fail;
+      const T = words().wd, all = r ? this.findings(r) : [];
+      const card = this.card(!!r && !all.some(isFound)), job = this.job(card);
+      const about = job?.phase === 'checking' ? job.card : card; // the facts stay while the press is looked into
+      const shown = !!job || !!card.id && d.state !== 'running'; // a whole check has the screen's own progress
+      const offline = about.id === 'offline';
+      let more: number[] = [];
       if (d.state === 'running') {
         v.runPct = d.pct + '%';
         v.runTime = '';
         v.steps = v.steps.map((s: any, i: number) => ({ ...s, note: i < d.step ? '' : s.note, c: i === 1 ? 'sdone' : s.c }));
       }
-      if (r && d.state !== 'running') {
-        const all = this.findings(r);
+      if (r && (d.state !== 'running' || shown)) {
         const dress = (x: any, id: string) => {
           const L = look[x.v] ?? look.ok;
           const o = open[id] ?? (!!x.dx && !this.state?.open); // the design opens the DNS row that has spoofing
@@ -376,31 +544,72 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
             tog: () => hasD && this.setState({ open: { ...open, [id]: !o } }),
           };
         };
-        const srv = all.filter((x) => x.kind === 'srv'), net = all.filter((x) => x.kind === 'net');
+        const srv = all.filter((x) => x.kind === 'srv');
+        let net = all.filter((x) => x.kind === 'net');
+        // every server is silent: neither "nothing blocks" nor "the fast protocols work" can be told
+        const dead = srv.length > 0 && r.servers.every((x) => x.verdict !== 'ok' && REASONS.includes(x.reason)), cant = dead && r.route?.verdict !== 'blocked';
+        if (dead) net = net.filter((x) => x.is !== 'fast' && x.is !== 'route');
+        if (cant) net.unshift({ ...G.netRows[0], kind: 'net', flag: '', paths: [], hops: [], act: [], lines: [], dx: undefined, conf: '', v: 'skip', alt: T.cant, meta: T.cantS });
+        const hit = ({ portal: ['wifi', 'sand'], ks: ['lock', 'rose'], offline: ['internet', 'sand'] } as Record<string, string[]>)[about.id];
+        if (hit) {
+          const [name, alt, meta] = T.rows[about.id as 'portal'];
+          net.unshift({ kind: 'net', is: about.id, flag: '', name, v: 'hit', alt, meta, paths: [], hops: [], act: [], lines: [], conf: '', hasFlag: false, term: '', g: hit[0], tone: hit[1] });
+        }
+        // beside a reason a server's row says what happened and no more: whose fault it is, the card says or cannot tell
+        // A server that did not answer a connect made after the check is silent too, whatever the check saw.
+        const onNow = this.raw?.state === 'connected' ? this.raw.server_id : '';
+        const quiet = (id: string) => id !== onNow && (work.tried.includes(id) || about.id === 'server' && id === about.from);
+        if (shown) r.servers.forEach((x, i) => {
+          if (x.verdict === 'ok' && quiet(x.id)) Object.assign(srv[i], { v: 'mute', alt: T.silentOne, meta: T.silentOneS, paths: srv[i].paths.map((q: any) => ({ ...q, v: 'mute', m: T.silentOne })) });
+          if (x.reason === 'auth_rejected') Object.assign(srv[i], { alt: T.refused, meta: T.refusedS });
+          else if (dead || x.verdict === 'down' && REASONS.includes(x.reason)) Object.assign(srv[i], { v: 'mute', alt: T.silentOne, meta: T.silentOneS });
+        });
+        const okSrv = srv.filter((x) => x.v === 'ok').length;
+        // what the session knows of the chosen server and the check does not
+        const mine = srv.find((x) => x.id === about.from);
+        if (mine && about.id === 'cert') Object.assign(mine, { v: 'config', alt: T.badCert, meta: T.badCertS });
+        if (mine && about.id === 'ipv6' && mine.v !== 'ok') mine.meta = T.needV6;
         v.srvRows = srv.map((x, i) => dress(x, 'srv' + i));
         v.netRows = net.map((x, i) => dress(x, 'net' + i));
-        const okSrv = srv.filter((x) => x.v === 'ok').length;
-        // spoofing with the VPN up is a note, not a problem: the design keeps "All good" for it
-        const bad = (x: any) => x.v !== 'ok' && x.v !== 'spoofc';
-        const badNet = net.filter(bad);
-        const worst = all.find(bad);
+        // the design keeps "All good" for a note
+        const badNet = net.filter(isFound);
+        const worst = all.find(isFound);
         const blocking = net.some((x) => x.v === 'blocked'); // the network's, not one server's
         const games = net.find((x) => x.term === 'NAT');
         const kind = r.network.kind === 'wifi' ? G.R.facts[0][2].split(' · ')[0] : r.network.kind === 'mobile' ? I.R.facts[0][2].split(' · ')[0] : r.network.kind === 'ethernet' ? 'Ethernet' : '—';
-        const srvSum = nums(I.R.srvSum, okSrv, srv.length);
+        const noKey = srv.length > 0 && r.servers.every((x) => x.reason === 'auth_rejected');
+        const srvSum = noKey ? T.accepted.replace('{n}', nums(I.R.srvSum, 0, srv.length).match(/^\d+\D+\d+/)?.[0] ?? '0') : nums(I.R.srvSum, okSrv, srv.length);
         v.R = {
           ...v.R, title: worst ? `${worst.name}: ${worst.alt || (look[worst.v] ?? look.ok).vt}` : G.R.title, sub: worst ? worst.meta : G.R.sub,
           srvSum, netSum: badNet.length ? nums(I.R.netSum, badNet.length) : G.R.netSum, best: '',
         };
         v.netCls = badNet.length ? 'warn' : 'okc';
         v.facts = [
-          { g: I.R.facts[0][0], k: I.R.facts[0][1], v: kind, c: '' },
-          { g: I.R.facts[1][0], k: I.R.facts[1][1], v: srvSum, c: okSrv === srv.length ? 'ok' : 'warn' },
-          { g: I.R.facts[2][0], k: I.R.facts[2][1], v: blocking ? I.R.facts[2][2] : G.R.facts[2][2], c: blocking ? 'bad' : 'ok' },
+          { g: I.R.facts[0][0], k: I.R.facts[0][1], v: offline ? T.noNet : about.id === 'portal' ? `${kind} · ${T.waits}` : kind, c: offline || about.id === 'portal' ? 'warn' : '' },
+          { g: I.R.facts[1][0], k: I.R.facts[1][1], v: srvSum, c: okSrv === srv.length ? 'ok' : okSrv ? 'warn' : 'bad' },
+          { g: I.R.facts[2][0], k: I.R.facts[2][1], v: blocking ? I.R.facts[2][2] : cant ? T.cant : G.R.facts[2][2], c: blocking ? 'bad' : cant ? '' : 'ok' },
           ...(games ? [{ g: I.R.facts[3][0], k: I.R.facts[3][1], v: games.v === 'ok' ? G.R.facts[3][2] : I.R.facts[3][2], c: games.v === 'ok' ? 'ok' : 'warn' }] : []),
         ];
         v.ovTxt = words().time(r.at_unix);
+        // findings of the network that are not the reason itself; with no internet all of them are its doing
+        if (!about.old && isCause(about.id) && !['portal', 'ks', 'offline'].includes(about.id)) more = net.flatMap((x, i) => (isFound(x) && x.is !== about.id ? [i] : []));
+      } else if (shown) {
+        v.facts = I.R.facts.map((f: string[], i: number) => ({ g: i ? f[0] : offline ? 'wifi-off' : G.R.facts[0][0], k: f[1], v: i || !offline ? T.notRun : T.noNet, c: i || !offline ? '' : 'warn' }));
+        if (about.id === 'portal') [v.emT, v.emS] = [emT, T.rows.portal[2]];
+        else if (u && d.error === 'no_subscription') v.emS = ''; // there is one, and it gives no servers
       }
+      if (offline && v.facts?.[0]) v.facts[0].g = 'wifi-off';
+      if (shown) {
+        const [title, sub] = r ? [v.R.title, job?.helped ? `${I.R.facts[1][1]}: ${v.R.srvSum}` : v.R.sub] : fail ?? [v.emT, ''];
+        const W = this.wd(card, job, { title, sub }), quiet = job && (job.phase !== 'done' || job.helped);
+        Object.assign(v, {
+          W: { ...W, more: quiet || !more.length ? '' : T.more.replace('{n}', String(more.length)), moreGo: () => this.toFinding(more[0]) },
+          isIdle: false, isRun: false, isDone: false, hasRes: !!r, noRes: !r,
+          showHelp: can && !q && !job?.helped && job?.phase !== 'checking' && !['ok', 'old'].includes(card.id),
+        });
+        if (r) v.R = { ...v.R, title: W.t, sub: W.s };
+        else { v.sumCls = 'hide'; if (W.reC) v.W.ftC = 'hide'; } // no result: nothing to copy
+      } else v.W = { on: false };
 
       // the design's button only says "Copied"
       v.copySum = () => {
