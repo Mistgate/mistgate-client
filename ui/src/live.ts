@@ -22,6 +22,7 @@ type Status = { state: string; step: string; since_unix: number; server: string;
   renewed_unix?: number; // the VPN came back by itself: the subscription was renewed
   portal?: Portal; // the network asks to sign in on its page
   pause?: Pause; // a pause, and after it until the VPN is up
+  perhaps_closed?: boolean; // the network is not known to be open, though it could not be closed
   switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The path Auto left on its own in this session, and why (the service's code)
 export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
@@ -466,7 +467,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         // It tries by itself. When it has not come back in its time, that is a failure with its reason, though it goes on
         // trying; held closed by "always" it stays an attempt (the line under it says that the internet is blocked).
         const error = pauseError(s);
-        Object.assign(next, { phase: 'ing', cs: error === 'offline' ? 'offline' : pauseLost(s) && s.pause!.open ? this.failed({ ...s, error, resync: s.resync === 'same' ? 'same' : '' }) : 'rec' });
+        Object.assign(next, { phase: 'ing', cs: error === 'offline' ? 'offline' : error !== null && pauseLost(s) && s.pause!.open ? this.failed({ ...s, error, resync: s.resync === 'same' ? 'same' : '' }) : 'rec' });
       } else if (s.state === 'connected') {
         Object.assign(next, { phase: 'on', secs: Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix), wave: was === 'connecting' });
         if (next.wave) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }
@@ -677,7 +678,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         return this.take(endPause<Status>(), true, true);
       }
       // off, failed, held closed after a retry that cannot succeed, or a sign-in is wanted: the button connects; otherwise it stops
-      const idle = !this.live || pauseLost(this.live) && !!this.live.pause!.open || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
+      const idle = !this.live || pauseLost(this.live) && !!this.live.pause!.open && this.cs !== 'offline' || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
       if (!idle) return this.ask('disconnect');
       this.setState({ phase: 'ing', cs: '', cstep: 0, wave: false }); // the button answers at once; the service confirms
       this.connect();
@@ -695,8 +696,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
-      // before the first status the design's own default is "connected"
-      this.state = { ...real, pz: this.pz(), phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
+      // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
+      this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
       const q = askOf(this.sub());
@@ -715,7 +716,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       } else if (on) v.down = v.up = '0.0';
       this.pzVals(v);
       v.toggle = once(() => this.toggle()); // it stands where the pause's button was
-      v.nb.close = once(() => (paused(s) ? this.toggle() : this.take(pressStrip(s)))); // on the card "Close now" is one of csB
+      v.nb.close = once(() => this.take(pressStrip(s), true, paused(s))); // on the card "Close now" is one of csB
       v.csUnblock = () => void unblock(s).catch(() => this.ask('status')); // refused: show what is true
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {

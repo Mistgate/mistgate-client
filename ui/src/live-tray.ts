@@ -67,7 +67,7 @@ function tooltip(Tray: typeof DCLogic, state: string, server: string, why: strin
 export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
-  let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
+  let last = '', seq = 0, heard = 0, night: ReturnType<typeof setTimeout> | undefined;
   const show = (s: Status | null, down = false) => {
     clearTimeout(night);
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
@@ -80,9 +80,10 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
     void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
-  void listen<Status>('mg://status', (e) => show(e.payload));
-  const ask = () => void rpc<Status>('status').then((s) => show(s), (e) => show(null, downOf(e)));
-  void listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? ask() : show(null, true)));
+  void listen<Status>('mg://status', (e) => { heard++; show(e.payload); });
+  // an event that came meanwhile is the newer one
+  const ask = () => { const n = ++heard; void rpc<Status>('status').then((s) => n === heard && show(s), (e) => n === heard && show(null, downOf(e))); };
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else { heard++; show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
   ask();
 }

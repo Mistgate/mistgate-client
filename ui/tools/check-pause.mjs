@@ -24,7 +24,7 @@ globalThis.document = { documentElement: { lang: 'en' }, hidden: true, addEventL
 globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); } };
 let answer = {}, calls = [];
 const events = {}, handlers = [];
-globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, setInterval: none, setTimeout: () => 1, clearInterval: none, clearTimeout: (t) => clearTimeout(t), __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
+globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, setInterval: none, setTimeout: (f, ms) => globalThis.setTimeout(f, ms), clearInterval: none, clearTimeout: (t) => clearTimeout(t), __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
   transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
     if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
@@ -99,8 +99,8 @@ const drawing = async (lang, name) => (await import('data:text/javascript;charse
   .replace(/^import .*$/m, 'class DCLogic { state = {}; constructor(props = {}) { this.props = props; } setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }').replace('this.mxBoot();', '')))).default;
 const asks = () => calls.filter(([c]) => ['pause', 'pause.end', 'connect', 'disconnect'].includes(c)).map(([c, p]) => (c === 'pause' ? `pause ${p.for} ${p.confirmed}` : c === 'connect' ? `connect ${p.server}` : c));
 
-// ---- "until tomorrow": the next 6:00, or the one after it when that is an hour away or less (as the service counts it)
-for (const [from, want] of [['2026-12-27T15:25', '2026-12-28T06:00'], ['2026-12-28T00:30', '2026-12-28T06:00'], ['2026-12-28T04:59', '2026-12-28T06:00'], ['2026-12-28T05:00', '2026-12-29T06:00'], ['2026-12-28T06:00', '2026-12-29T06:00'], ['2027-03-27T20:00', '2027-03-28T06:00']])
+// ---- "until tomorrow": the next 6:00, or the one after it when that is an hour away or less (as the service counts it: an hour off in the two nights the clocks change)
+for (const [from, want] of [['2026-12-27T15:25', '2026-12-28T06:00'], ['2026-12-28T00:30', '2026-12-28T06:00'], ['2026-12-28T04:59', '2026-12-28T06:00'], ['2026-12-28T05:00', '2026-12-29T06:00'], ['2026-12-28T06:00', '2026-12-29T06:00'], ['2027-03-27T20:00', '2027-03-28T07:00'], ['2027-10-30T20:00', '2027-10-31T05:00']])
   assert.equal(terms(new Date(from).getTime())[2], unix(want), `"until tomorrow" pressed at ${from}`);
 
 for (const lang of Object.keys(SAY)) {
@@ -166,16 +166,31 @@ for (const lang of Object.keys(SAY)) {
     // the keyboard: arrows go round the list (the other way in Farsi), Esc closes it; the question keeps Tab and Esc is "Cancel"
     x = await make(Kind, status('connected'), 'always'); answer = knows;
     const key = (k, more) => { let held = false; x.pzKey({ key: k, preventDefault: () => { held = true; }, stopImmediatePropagation: none, ...more }); return held; };
-    const items = (n) => { const all = [...Array(n)].map((_, i) => ({ i, focus() { document.activeElement = this; } })); document.activeElement = all[0]; document.querySelectorAll = () => all; };
+    const items = (n, of) => { const all = [...Array(n)].map((_, i) => ({ i, focus() { document.activeElement = this; } })); document.activeElement = all[0]; document.querySelectorAll = (q) => (q.split(', ').includes(of) ? all : []); };
     const rtl = lang === 'fa'; document.querySelector = (q) => (q.includes('rtl') && rtl ? {} : null);
     assert.equal(key('Escape'), false, `${on}: Esc is taken while nothing is open`);
-    await press(x, say.pause); items(3);
+    await press(x, say.pause); items(3, '.pz-op');
     for (const [k, want] of [[rtl ? 'ArrowLeft' : 'ArrowRight', 1], ['End', 2], [rtl ? 'ArrowLeft' : 'ArrowRight', 0], [rtl ? 'ArrowRight' : 'ArrowLeft', 2], ['Home', 0], ['ArrowDown', 1], ['ArrowUp', 0]]) { key(k); assert.equal(document.activeElement.i, want, `${on}: ${k} in the list`); }
     document.activeElement = {}; key('ArrowUp'); assert.equal(document.activeElement.i, 0, `${on}: an arrow with the focus elsewhere`);
     assert.equal(key('Escape'), true); assert.equal(x.pzUi(), 'none', `${on}: Esc leaves the list open`);
-    await press(x, say.pause); await pick(0); items(2); key('Tab'); assert.equal(document.activeElement.i, 1); key('Tab'); assert.equal(document.activeElement.i, 0, `${on}: Tab leaves the question`);
+    await press(x, say.pause); await pick(0); items(2, on.includes('tray') ? '.fy-pzq button' : '.pz-ask .cf-a button'); key('Tab'); assert.equal(document.activeElement.i, 1); key('Tab'); assert.equal(document.activeElement.i, 0, `${on}: Tab leaves the question`);
     key('Escape'); assert.deepEqual([x.pzUi(), asks()], ['none', []], `${on}: Esc in the question`);
     document.querySelector = () => null; document.querySelectorAll = () => [];
+
+    // Enter held down is one press, whatever has the focus and whatever is shown
+    for (const s of [status('connected'), PAUSED(sec() + 900), status('connecting')]) { x.apply(s); assert.deepEqual([key('Enter', { repeat: true }), key('Enter'), key('a', { repeat: true })], [true, false, false], `${on}, ${s.state}: Enter held down`); }
+    // a click beside the list closes it, one on it does not; the settings and a newer service are heard
+    x.apply(status('connected')); await press(x, say.pause); const click = (hit) => x.pzAway({ target: { closest: () => (hit ? {} : null) } }); click(true); assert.equal(x.pzUi(), 'open', `${on}: a click on the list`); click(false); assert.equal(x.pzUi(), 'none', `${on}: a click beside the list`);
+    if (Kind === Tray) { await press(x, say.pause); x.shown(); assert.equal(x.pzUi(), 'none', `${on}: shown again with the list of last time`); await settle(); x.apply(status('connected')); }
+    // the answer comes after the pause was ended in the other window
+    x = await make(Kind, status('connected')); let give; const late = PAUSED(sec() + 900), now2 = status('connecting', { step: 'resolve' }); answer = { ...knows, status: now2, pause: () => new Promise((yes) => { give = yes; }) };
+    await press(x, say.pause); await pick(0); x.apply(late); x.apply(now2); give(late); await settle(); assert.deepEqual([x.live.state, x.pzUi()], ['connecting', 'none'], `${on}: a late answer brings the pause back`); x.count(false);
+    x = await make(Kind, status('connected')); answer = { ...knows, status: late, pause: () => new Promise((yes) => { give = yes; }) }; await press(x, say.pause); await pick(0); tick(0); x.apply(late); let to = ''; document.querySelector = (q) => (q.startsWith('.pz-on') ? { focus: () => { to = q; } } : null); give(late); await settle(); tick(0); assert.ok(to, `${on}: the event came before the answer, and the focus is nowhere`); document.querySelector = () => null; x.count(false);
+    x = await make(Kind, status('connected')); answer = { ...knows, status: now2, pause: () => new Promise((_, no) => { give = no; }) };
+    await press(x, say.pause); await pick(0); x.apply(now2); give({ code: 'needs_confirm' }); await settle(); x.apply(status('connected')); assert.equal(x.pzUi(), 'none', `${on}: the question of a connection that is gone`);
+    // the refusal is said for a while
+    x = await make(Kind, status('connected')); answer = { ...knows, status: status('connected'), pause: refuse('internal') }; const said = Kind === Home ? say.fail : say.failT;
+    await press(x, say.pause); await pick(0); tick(14_000); assert.ok(has(x, said), `${on}: "${said}"`); tick(2_000); assert.equal(has(x, said), false, `${on}: "${said}" stays`); clockAt(DAY);
 
     // it goes with the connection it is about
     await press(x, say.pause); x.apply(status('reconnecting')); x.apply(status('connected')); assert.equal(x.pzUi(), 'none', `${on}: the list is back after the connection was lost`);
@@ -210,6 +225,11 @@ for (const lang of Object.keys(SAY)) {
   }
   h = await make(Home, PAUSED(sec() + 900)); answer = { ...knows, 'pause.end': status('connecting', { step: 'resolve' }) }; h.renderVals().toggle({ detail: 1 }); await settle(); assert.deepEqual(asks(), ['pause.end'], `${lang}: the big button`);
   h = await make(Home, PAUSED(sec() + 900)); answer = { ...knows, connect: status('connecting', { step: 'resolve' }) }; h.choose('s2', true); await settle(); assert.deepEqual(asks(), ['connect s2'], `${lang}: a server chosen in a pause`); h.count(false); delete kept.server;
+  // the card's place is taken by the subscription's: the strip is on Home as well, and its button works
+  for (const [what, more] of [['ended', { si: 4 }], ['removed', { si: 5 }]]) {
+    h = await make(Home, PAUSED(sec() + 900)); h.count(false); answer = { ...knows, 'pause.end': status('connecting', { step: 'resolve' }) }; Object.assign(h.state, more);
+    assert.ok(h.renderVals().nb.pz, `${lang}: no strip, the subscription ${what}`); h.renderVals().nb.close({ detail: 1 }); await settle(); assert.deepEqual([asks(), h.mine], [['pause.end'], true], `${lang}: "${say.now}" in the strip, the subscription ${what}`);
+  }
   // the button pressed goes with the card: the focus goes to the power button, and from anywhere else it is not taken
   for (const [Kind, power, held] of [[Home, '.pw', '.fw-b'], [Home, '.pw', '.pz-orb'], [Tray, '.fy-orb', '.acts']]) for (const [go, left] of [[(x) => x.renderVals().toggle({ detail: 1 }), true], [(x) => x.apply(status('off')), true], [(x) => x.apply(PAUSED(sec() + 60)), false]]) for (const on of [true, false]) {
     h = await make(Kind, PAUSED(sec() + 900)); answer = { ...knows, 'pause.end': status('connecting', { step: 'resolve' }) }; let to = '';
@@ -228,6 +248,11 @@ for (const lang of Object.keys(SAY)) {
     assert.equal(x.renderVals().csT, title, `${it}: the card`);
     assert.deepEqual([has(x, say.open), has(x, say.shut)], [line === say.open, line === say.shut], `${it}: the line`);
   }
+  // "No internet" waits: its button cancels, as it says. When the service does not say it any more, it is an attempt again
+  h = await make(Home, ENDED('reconnecting', true, true, 'offline')); answer = { ...knows, disconnect: status('off') }; h.renderVals().toggle({ detail: 1 }); await settle(); assert.deepEqual(asks(), ['disconnect'], `${lang}: the big button without internet after a pause`);
+  h = await make(Home, ENDED('reconnecting', true, true, 'offline')); h.apply(ENDED('connecting', true, true)); assert.equal(h.renderVals().csT, REC, `${lang}: "No internet" when nobody says so`);
+  // it could not be closed, and may be closed all the same: neither is said
+  h = await make(Home, { ...ENDED('reconnecting', true, true, 'no_server_answers'), cannot_close: true, perhaps_closed: true }); assert.deepEqual([has(h, say.open), has(h, say.shut)], [false, false], `${lang}: perhaps closed after a pause`);
   // a new attempt has no code yet: the card with its reason stays, and its big button connects, it does not switch off
   const START = await like(status('error', { error: 'tunnel_failed' })); assert.notEqual(START, DOWN, `${lang}: this check needs two reasons`);
   h = await make(Home, ENDED('reconnecting', true, true, 'tunnel_failed')); h.apply(ENDED('connecting', true, true)); assert.equal(h.renderVals().csT, START, `${lang}: the reason goes with each new attempt`);
@@ -271,7 +296,8 @@ for (const lang of Object.keys(SAY)) {
   assert.equal(paused.tip, w(say.tip, '15:40'), `${lang}: the hint in a pause`); assert.notEqual(paused.svg, plain.svg, `${lang}: the icon of a pause is that of "off"`);
   assert.equal((await icon(PAUSED(unix('2026-12-28T06:00')))).tip, w(say.tipd, '6:00'), `${lang}: the hint until tomorrow`);
   clockAt('2026-12-27T23:59:50'); await icon(status('off')); await icon(PAUSED(unix('2026-12-28T06:00'))); tick(11_000); await settle(); assert.equal(shown.tip, w(say.tip, '6:00'), `${lang}: the hint after midnight`);
-  await icon(status('off')); clockAt(DAY);
+  // an answer that an event has overtaken is old
+  await icon(status('off')); clockAt(DAY); let tell; answer.status = () => new Promise((yes) => { tell = yes; }); events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); await icon(status('off')); const newest = shown.tip; tell(PAUSED(unix('2026-12-27T15:40'))); await settle(); assert.equal(shown.tip, newest, `${lang}: the icon goes back to the pause`); answer.status = status('off');
   const red = await icon(status('error', { error: 'no_server_answers' })), lost = await icon(ENDED('reconnecting', true, true, 'no_server_answers'));
   assert.deepEqual([lost.tip, lost.svg], ['Mistgate · ' + say.lost, red.svg], `${lang}: the icon and the hint after a pause that did not end well`);
   delete document.createElement;
@@ -282,10 +308,12 @@ for (const [lang, { note: [title, open, shut] }] of Object.entries(SAY)) {
   document.documentElement.lang = lang; clockAt(DAY); delete kept['ntf.pause']; events['mg://status'] = []; answer = { status: status('connected'), 'subs.list': { subs: [] } };
   const told = () => calls.filter(([c]) => c === 'notify').map(([, a]) => [a.title.replace(/^\u200f/, ''), a.body.replace(/^\u200f/, '')]), hear = async (s) => { events['mg://status'].forEach((f) => f({ payload: s })); await settle(); };
   startNotify(); await settle(); calls = [];
-  await hear(status('connected')); await hear(PAUSED(unix('2026-12-27T15:20'))); await hear(ENDED('connecting', true)); await hear(ENDED('reconnecting', true)); clockAt('2026-12-27T15:27'); await settle();
+  await hear(status('connected')); await hear(PAUSED(unix('2026-12-27T15:20'))); await hear(ENDED('connecting', true)); await hear(ENDED('reconnecting', true)); tick(97_000); await settle();
   assert.deepEqual(told(), [], `${lang}: a notification while it still connects`);
   await hear(ENDED('reconnecting', true, true)); await hear(ENDED('connecting', true, true)); assert.deepEqual(told(), [[title, open]], `${lang}: the VPN did not come back`);
   events['mg://status'] = []; answer.status = ENDED('reconnecting', true, true); startNotify(); await settle(); assert.equal(told().length, 1, `${lang}: told again after a restart of the window`);
+  events['mg://status'] = []; calls = []; delete kept['ntf.pause']; startNotify(); await settle(); assert.deepEqual(told(), [[title, open]], `${lang}: the window was opened later`); calls = calls.filter(([c]) => c === 'notify');
+  const perhaps = { ...ENDED('reconnecting', true, true), perhaps_closed: true }; perhaps.pause.until_unix += 30; await hear(perhaps); const body = told()[1]?.[1]; assert.ok(body && open.endsWith(body) && shut.endsWith(body) && body.length < shut.length, `${lang}: perhaps closed: ${body}`); calls.pop();
   const next = ENDED('blocked', false, true, 'auth_rejected'); next.pause.until_unix += 60; await hear(next); assert.deepEqual(told().slice(1), [[title, shut]], `${lang}: the next pause, held closed`);
   calls = []; await hear(status('connected')); await hear(PAUSED(sec())); await hear(status('connecting')); await hear(status('connected', { server: 'Oz', server_id: 's2', protocol: 'awg' })); assert.deepEqual(told(), [], `${lang}: another server after a pause is not a move`);
   kept.n0 = '0'; const off = ENDED('reconnecting', true, true); off.pause.until_unix += 120; await hear(off); assert.deepEqual(told(), [], `${lang}: "Connection lost" is switched off, and it is told`); delete kept.n0;

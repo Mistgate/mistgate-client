@@ -22,12 +22,13 @@ const clock = (unix: number) => { const t = new Date(unix * 1000); return t.getH
 const dayOf = (unix: number) => new Date(unix * 1000).toDateString();
 // tomorrow: by the date. night: the pause until the morning, after midnight. '': any other
 const day = (unix: number) => (dayOf(unix) !== dayOf(Date.now() / 1000) && unix * 1000 > Date.now() ? 'tomorrow' : clock(unix) === '6:00' ? 'night' : '');
-// what the service would answer to each of the three: the next 6:00, or the one after it when that is an hour away or less
+// What the service would answer to each of the three: the next 6:00, or the one after it when that is an hour away or less.
+// It counts with today's offset from UTC, so in the two nights the clocks change it is 7:00 or 5:00, and that is said.
 export function terms(now = Date.now()): number[] {
-  const at = new Date(now);
-  at.setHours(6, 0, 0, 0);
-  while (at.getTime() <= now + 3_600_000) { at.setDate(at.getDate() + 1); at.setHours(6, 0, 0, 0); }
-  return [now / 1000 + 900, now / 1000 + 3600, at.getTime() / 1000];
+  const off = new Date(now).getTimezoneOffset() * 60_000, at = new Date(now - off); // the local time, as if it were UTC
+  at.setUTCHours(6, 0, 0, 0);
+  while (at.getTime() <= now - off + 3_600_000) at.setUTCDate(at.getUTCDate() + 1);
+  return [now / 1000 + 900, now / 1000 + 3600, (at.getTime() + off) / 1000];
 }
 // The status does not tell how long the pause is in all: that is what was left when the app first saw it. Both windows read it.
 function lengthOf(until: number, left: number): number {
@@ -50,12 +51,13 @@ export function pauseOf(s?: Status | null, can = true, always = false) {
 // still while the PC sleeps, so it looks once a minute.
 export const toMidnight = () => Math.min(60_000, new Date().setHours(24, 0, 0, 50) - Date.now());
 
-// Why the VPN does not come back: the service clears the code when it tries again, and the card must not change with each attempt.
+// Why the VPN does not come back. The code may be gone while the service tries again, and the card must not change with each
+// attempt. "No internet" is said only while the service says so: null, when it did and does not any more.
 let last = { until: 0, error: '' };
-export function pauseError(s: Status): string {
+export function pauseError(s: Status): string | null {
   if (s.pause!.until_unix !== last.until) last = { until: s.pause!.until_unix, error: '' };
   if (s.error) last.error = s.error;
-  return last.error;
+  return s.error || (last.error === 'offline' ? null : last.error);
 }
 
 export const endPause = <T>() => { noteAsk(); return rpc<T>('pause.end'); };
@@ -78,6 +80,7 @@ export function withPause(Base: any) {
     componentWillUnmount() {
       super.componentWillUnmount?.();
       clearTimeout(this.pzLate);
+      clearTimeout(this.pzSaid);
       this.pzOff.forEach((p) => void p.then((un) => un()));
       document.removeEventListener('keydown', this.pzKey, true);
       document.removeEventListener('click', this.pzAway);
@@ -98,6 +101,7 @@ export function withPause(Base: any) {
       return ui === 'none' || ui === 'busy' || (ui === 'gone' ? s.state === 'off' : s.state === 'connected') ? {} : { pzUi: 'none' };
     }
     pzLate: ReturnType<typeof setTimeout> | undefined;
+    pzSaid: ReturnType<typeof setTimeout> | undefined; // the two lines of a pause that was not made go by themselves
     // what has the focus next may be drawn a moment later, when it comes with the service's answer
     pzFocus(where: string, left = 5) {
       clearTimeout(this.pzLate);
@@ -117,23 +121,28 @@ export function withPause(Base: any) {
       this.setState({ pzUi: 'busy', pzT: k });
       this.pzFocus('.pz-b');
       noteAsk();
+      const before = this.live;
       try {
         const s = await rpc<Status>('pause', { for: TERMS[k], confirmed });
         this.setState({ pzUi: 'none' });
-        this.apply(s);
+        if (this.live === before || paused(this.live)) this.apply(s); else return this.sync(); // the pause is over already, ended elsewhere
         this.pzFocus('.pz-on .fw-b .cta, .pz-b2 .acts:not(.hide) .pri');
       } catch (e: any) {
-        if (e?.code === 'needs_confirm') { always = true; return this.pzAsk(k); }
+        if (e?.code === 'needs_confirm') { always = true; return this.live?.state === 'connected' ? this.pzAsk(k) : this.setState({ pzUi: 'none' }); }
         if (e?.code === 'unknown_method') can = false;
         // "VPN is still on" is said only when the service says so
         const s = downOf(e) ? null : await rpc<Status>('status').catch(() => null);
         if (s) this.apply(s); else this.sync();
         this.setState({ pzUi: !s || !can || s.route === 'bypass' ? 'none' : s.state === 'connected' ? 'fail' : s.state === 'off' && e?.code === 'not_on' ? 'gone' : 'none' });
+        clearTimeout(this.pzSaid);
+        this.pzSaid = setTimeout(() => { if (['fail', 'gone'].includes(this.pzUi())) this.setState({ pzUi: 'none' }); }, 15_000);
       }
     }
     // a click beside the list closes it (the tray's button is not there any more when its own click arrives)
     pzAway = (e: MouseEvent) => { if (this.pzUi() === 'open' && !(e.target as Element).closest('.pz, .fy-pz, .fy-pzb')) this.setState({ pzUi: 'none' }); };
     pzKey = (e: KeyboardEvent) => {
+      // Enter held down presses again and again, and the focus moves on with each: it would pause, end the pause and switch the VPN off
+      if (e.repeat && e.key === 'Enter') return e.preventDefault();
       const ui = this.pzUi();
       if (this.live?.state !== 'connected' || ui !== 'open' && ui !== 'ask') return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return this.pzNo(); }

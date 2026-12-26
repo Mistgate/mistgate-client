@@ -18,7 +18,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause; perhaps_closed?: boolean };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -45,8 +45,8 @@ function signIn({ portal }: Status) {
 function pauseFailed(s: Status) {
   if (!pauseEnded(s) || !s.pause!.failed || get('ntf.pause') === String(s.pause!.until_unix)) return;
   set('ntf.pause', String(s.pause!.until_unix));
-  const { title, open, closed } = words().notify.pause;
-  show('n0', title, s.pause!.open ? open : closed);
+  const { title, open, closed, maybe } = words().notify.pause;
+  show('n0', title, s.perhaps_closed ? maybe : s.pause!.open ? open : closed);
 }
 
 const LOST_AFTER = 30_000;
@@ -83,7 +83,7 @@ export function startNotify() {
         show('n2', title, text);
       }
       was = s;
-    } else if (s.state === 'reconnecting' && !pauseEnded(s)) {
+    } else if (s.state === 'reconnecting') {
       if (was && !lostTimer) lostTimer = window.setTimeout(() => { const [title, body] = words().notify.lost; show('n0', title, body); }, LOST_AFTER);
     } else {
       // off, a pause, an error the user sees in the window, or a new connect of their own: not "the same session"
