@@ -262,6 +262,19 @@ func TestOpenQuarantinesUnparseableStore(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(dir, "subscriptions.bad")); err != nil || string(got) != string(bad) {
 		t.Fatalf("quarantined file = %q, %v", got, err)
 	}
+	// the second time does not cost the first copy
+	again := []byte("and once more")
+	if err := os.WriteFile(filepath.Join(dir, fileName), again, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openStore(dir, identityProtection, identityProtection, func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]byte{"subscriptions.bad": bad, "subscriptions.bad2": again} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != string(want) {
+			t.Errorf("%s = %q, %v", name, got, err)
+		}
+	}
 }
 
 func openTestStore(t *testing.T, dir string, server *httptest.Server) *Store {

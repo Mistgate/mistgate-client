@@ -15,13 +15,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
-const (
-	fileName    = "settings.json"
-	damagedName = "settings.damaged.json" // the last file that could not be read whole
-)
+const fileName = "settings.json"
 
 type Settings struct {
 	KillSwitch  string `json:"kill_switch"`
@@ -69,7 +67,7 @@ type Store struct {
 	// What the file has and this version does not take: settings of a newer version, and values that it does not know. They
 	// stay in the file until the setting is chosen anew, so that a return to that version finds them.
 	kept    map[string]json.RawMessage
-	damaged []byte // the file as it was, until it is put aside
+	damaged bool // the file is still as it was: a copy of it is kept before it is written over
 	lost    bool
 }
 
@@ -128,7 +126,7 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 	}
 	patch, whole := readWhole(data)
 	if !whole {
-		s.damaged, s.lost = data, true
+		s.damaged, s.lost = true, true
 		slog.Warn("the settings file is damaged: what can be read of it is kept", "settings", len(patch))
 	}
 	// One value that is not known here says nothing about the others. For the kill switch that means "while": it holds the
@@ -235,15 +233,15 @@ func (s *Store) set(patch map[string]json.RawMessage) (Settings, error) {
 	if err != nil {
 		return s.value, errors.New("cannot encode settings")
 	}
-	if s.damaged != nil {
-		if err := save(filepath.Join(filepath.Dir(s.path), damagedName), s.damaged); err != nil {
-			slog.Warn("the damaged settings file could not be put aside")
+	if s.damaged {
+		if err := aside.Keep(s.path); err != nil {
+			slog.Warn("no copy of the damaged settings file", "error", err)
 		}
 	}
 	if err := save(s.path, data); err != nil {
 		return s.value, err
 	}
-	s.value, s.kept, s.damaged = value, kept, nil
+	s.value, s.kept, s.damaged = value, kept, false
 	select {
 	case s.changes <- struct{}{}:
 	default:

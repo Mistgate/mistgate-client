@@ -170,6 +170,7 @@ type Options struct {
 type Store struct {
 	dir             string
 	routesPath      string
+	damaged         bool // routes.json is still as it was found: a copy is kept before it is written over
 	client          *http.Client
 	primaryURL      string
 	fallbackURL     string

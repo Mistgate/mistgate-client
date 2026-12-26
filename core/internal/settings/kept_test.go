@@ -169,7 +169,7 @@ func TestACutFileKeepsWhatIsBeforeTheCut(t *testing.T) {
 func TestADamagedFileIsPutAsideBeforeItIsWrittenOver(t *testing.T) {
 	for _, damaged := range []string{``, `null`, `[]`, `{"lan":false,`, `{"lan":false}}`, "\x00\x00\x00\x00", `{"lan":false,"game":`} {
 		dir, s := written(t, damaged)
-		aside := filepath.Join(dir, damagedName)
+		aside := filepath.Join(dir, "settings.bad")
 		if _, err := os.Stat(aside); err == nil {
 			t.Errorf("%q: a copy before anything is written", damaged)
 		}
