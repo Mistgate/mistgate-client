@@ -99,9 +99,16 @@ func blockedAnswer(msg []byte, end int) []byte {
 // resolver of the person's network, in the regions that ask it. The zero value says there is none, and the question goes
 // through the VPN. The panel does not say whether a name goes direct, only where. ponytail: the first resolver only; when
 // it is down the question falls back to the VPN, and a second one would save that detour.
-func nameResolver(name, region string, split []profile.DNSSplit, inList func(collection string) bool, own func() netip.Addr) netip.AddrPort {
-	address, _ := nameResolverKind(name, region, split, inList, own)
-	return address
+func nameResolver(name, region string, split []profile.DNSSplit, inList func(collection string) bool, own func() netip.Addr) dnsTarget {
+	address, kind := nameResolverKind(name, region, split, inList, own)
+	return dnsTarget{address, kind == "region" && address.IsValid()}
+}
+
+// dnsTarget is where a direct question goes. own: to the resolver of the person's network, for want of one the panel has set;
+// not told by the address, which may be the same.
+type dnsTarget struct {
+	netip.AddrPort
+	own bool
 }
 
 func nameResolverKind(name, region string, split []profile.DNSSplit, inList func(collection string) bool, own func() netip.Addr) (netip.AddrPort, string) {

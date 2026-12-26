@@ -450,7 +450,7 @@ func (r *Real) DebugRoutes() []DebugRoute {
 
 // nameRoute is the bridge's view of a host name: blocked, or the regional resolver its DNS question goes to (zero: the
 // VPN as before). It runs for every DNS question of the machine, so it only reads.
-func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {
+func (r *Real) nameRoute(name string) (block bool, resolver dnsTarget) {
 	configured := r.settings()
 	var rules *geo.SiteRules
 	if r.geo != nil {
@@ -460,21 +460,21 @@ func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {
 	// In "all" DecideName only blocks (the panel's ad list); nothing else applies there.
 	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules, r.bypassOn.Load()); route {
 	case geo.NameBlock:
-		return true, netip.AddrPort{}
+		return true, dnsTarget{}
 	case geo.NameDirect:
 		// With programs on the VPN list the question is asked by the system's DNS service, not by the program, so a
 		// name that is not on the list cannot be told from the program's own. Everything goes through the VPN then;
 		// a direct name resolved in the clear outside the tunnel would leak the program's.
 		if configured.RouteMode == "selected" && appsListed("selected", rules) {
-			return false, netip.AddrPort{}
+			return false, dnsTarget{}
 		}
 		return false, r.directResolver(name, region, rules)
 	}
-	return false, netip.AddrPort{}
+	return false, dnsTarget{}
 }
 
 // directResolver is nameResolver over the panel's split of the profile last started and the lists loaded so far.
-func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.AddrPort {
+func (r *Real) directResolver(name, region string, rules *geo.SiteRules) dnsTarget {
 	var split []profile.DNSSplit
 	if p := r.panelSplit.Load(); p != nil {
 		split = *p
@@ -1913,7 +1913,7 @@ func (t *realTunnel) dnstSnapshot() *dnstOutbound {
 	return t.dnst
 }
 
-func (t *realTunnel) createBridge(ctx context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh dnsAsker) error {
+func (t *realTunnel) createBridge(ctx context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, dnsTarget), apps *appRouter, doh dnsAsker) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {

@@ -3,6 +3,7 @@
 package netcfg
 
 import (
+	"net"
 	"net/netip"
 	"testing"
 	"testing/synctest"
@@ -16,14 +17,24 @@ func TestOwnDNS(t *testing.T) {
 		}
 		return out
 	}
-	defer func(read func() []netip.Addr) { readOwnDNS = read; forgetOwnDNS() }(readOwnDNS)
+	defer func(read func() []netip.Addr, local func() ([]net.Addr, error)) {
+		readOwnDNS, localAddrs = read, local
+		forgetOwnDNS()
+	}(readOwnDNS, localAddrs)
+	localAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.IPv4(192, 168, 1, 5), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.IPv4(10, 8, 0, 2), Mask: net.CIDRMask(32, 32)},
+		}, nil
+	}
 	for _, test := range []struct {
 		servers []netip.Addr
 		want    netip.Addr
 	}{
 		{list("192.168.1.1", "8.8.8.8"), netip.MustParseAddr("192.168.1.1")},
-		{list("127.0.0.1", "192.168.1.1"), netip.MustParseAddr("192.168.1.1")}, // a resolver on this PC is passed over
-		{list("127.0.0.53", "0.0.0.0"), netip.Addr{}},
+		{list("127.0.0.1", "192.168.1.1"), netip.MustParseAddr("192.168.1.1")},   // a resolver on this PC is passed over
+		{list("192.168.1.5", "192.168.1.1"), netip.MustParseAddr("192.168.1.1")}, // and so is one at an address of the PC
+		{list("127.0.0.53", "0.0.0.0", "10.8.0.2"), netip.Addr{}},
 		{nil, netip.Addr{}},
 	} {
 		readOwnDNS = func() []netip.Addr { return test.servers }
@@ -52,4 +63,21 @@ func TestOwnDNS(t *testing.T) {
 			t.Fatalf("the network changed, and the resolver is still %v", got)
 		}
 	})
+	// the network changes while the system is asked: what it says then is of the network that was left
+	forgotten, now := make(chan struct{}), "192.168.1.1"
+	readOwnDNS = func() []netip.Addr {
+		was := list(now)
+		if now == "192.168.1.1" {
+			now = "10.40.0.1"
+			go func() { forgetOwnDNS(); close(forgotten) }()
+			time.Sleep(50 * time.Millisecond)
+		}
+		return was
+	}
+	forgetOwnDNS()
+	OwnDNS()
+	<-forgotten
+	if got := OwnDNS(); got != netip.MustParseAddr("10.40.0.1") {
+		t.Fatalf("an answer of the old network was kept: %v", got)
+	}
 }

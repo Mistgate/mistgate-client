@@ -209,7 +209,7 @@ func TestRegionResolver(t *testing.T) {
 	}
 	for _, test := range tests {
 		got := nameResolver("any.example", test.region, test.split, func(string) bool { return false }, func() netip.Addr { return test.own })
-		if test.want == "" && got.IsValid() || test.want != "" && got != netip.MustParseAddrPort(test.want) {
+		if test.want == "" && got.IsValid() || test.want != "" && got.AddrPort != netip.MustParseAddrPort(test.want) || got.own != (test.want == "192.168.1.1:53") {
 			t.Errorf("nameResolver(%q, own %v) = %v; want %q", test.region, test.own, got, test.want)
 		}
 	}
@@ -244,7 +244,7 @@ func TestNameResolver(t *testing.T) {
 	for _, test := range tests {
 		inList := func(collection string) bool { return slices.Contains(lists[collection], test.name) }
 		got := nameResolver(test.name, test.region, split, inList, func() netip.Addr { return netip.MustParseAddr("192.168.1.1") })
-		if test.want == "" && got.IsValid() || test.want != "" && got != netip.MustParseAddrPort(test.want) {
+		if test.want == "" && got.IsValid() || test.want != "" && got.AddrPort != netip.MustParseAddrPort(test.want) || got.own != (test.want == "192.168.1.1:53") {
 			t.Errorf("nameResolver(%q, %q) = %v; want %q", test.name, test.region, got, test.want)
 		}
 	}

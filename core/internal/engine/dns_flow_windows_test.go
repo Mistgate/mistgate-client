@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/geo"
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -82,19 +83,19 @@ type dnsRig struct {
 }
 
 // newDNSRig runs a udpFlow to 1.1.1.1:53 between a pipe (the app) and two fake exits. names gets every name asked.
-func newDNSRig(t *testing.T, names func(string) (bool, netip.AddrPort)) *dnsRig {
+func newDNSRig(t *testing.T, names func(string) (bool, dnsTarget)) *dnsRig {
 	t.Helper()
 	return newDNSRigDoH(t, names, nil)
 }
 
 // newDNSRigDoH is newDNSRig with the preset's DoH resolver for the questions that go through the VPN.
-func newDNSRigDoH(t *testing.T, names func(string) (bool, netip.AddrPort), doh dnsAsker) *dnsRig {
+func newDNSRigDoH(t *testing.T, names func(string) (bool, dnsTarget), doh dnsAsker) *dnsRig {
 	t.Helper()
 	return newDNSRigWith(t, names, doh, nil)
 }
 
 // newDNSRigWith is newDNSRigDoH in a run with no server when bypass is set.
-func newDNSRigWith(t *testing.T, names func(string) (bool, netip.AddrPort), doh dnsAsker, bypass *bypassDNS) *dnsRig {
+func newDNSRigWith(t *testing.T, names func(string) (bool, dnsTarget), doh dnsAsker, bypass *bypassDNS) *dnsRig {
 	t.Helper()
 	rig := &dnsRig{vpn: newScriptFlow(), direct: newScriptFlow()}
 	rig.out = &countOutbound{flow: rig.direct}
@@ -103,7 +104,7 @@ func newDNSRigWith(t *testing.T, names func(string) (bool, netip.AddrPort), doh 
 	ctx, cancel := context.WithCancel(context.Background())
 	rig.flow = &udpFlow{
 		local: local, remote: rig.vpn, target: testTarget, ctx: ctx, cancel: cancel, dns: &dnsMemory{},
-		names: func(name string) (bool, netip.AddrPort) {
+		names: func(name string) (bool, dnsTarget) {
 			rig.asked.Add(1)
 			return names(name)
 		},
@@ -194,7 +195,7 @@ func replyFor(t *testing.T, query []byte, id uint16, address [4]byte) []byte {
 }
 
 func TestUDPFlowAnswersBlockedNamesItself(t *testing.T) {
-	rig := newDNSRig(t, func(name string) (bool, netip.AddrPort) { return name == "ads.example", testResolver })
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) { return name == "ads.example", dnsTarget{AddrPort: testResolver} })
 	query := dnsQuery(t, 0x0102, "ads.example", dnsmessage.TypeAAAA, dnsmessage.ClassINET)
 	rig.ask(t, query)
 	var parser dnsmessage.Parser
@@ -210,7 +211,7 @@ func TestUDPFlowAnswersBlockedNamesItself(t *testing.T) {
 }
 
 func TestUDPFlowSendsDirectNamesToTheRegionalResolver(t *testing.T) {
-	rig := newDNSRig(t, func(name string) (bool, netip.AddrPort) { return false, testResolver })
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) { return false, dnsTarget{AddrPort: testResolver} })
 	query := dnsQuery(t, 0x0A0B, "yandex.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
 	rig.ask(t, query)
 	got, target := recvPacket(t, rig.direct)
@@ -245,7 +246,7 @@ func TestUDPFlowFallsBackToTheVPNAndPausesTheRegionalResolver(t *testing.T) {
 	oldWait := dnsDirectWait
 	dnsDirectWait = 60 * time.Millisecond
 	t.Cleanup(func() { dnsDirectWait = oldWait })
-	rig := newDNSRig(t, func(name string) (bool, netip.AddrPort) { return false, testResolver })
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) { return false, dnsTarget{AddrPort: testResolver} })
 
 	query := dnsQuery(t, 1, "slow.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
 	rig.ask(t, query)
@@ -278,7 +279,7 @@ func TestUDPFlowFallsBackToTheVPNAndPausesTheRegionalResolver(t *testing.T) {
 }
 
 func TestUDPFlowSendFailureGoesStraightToTheVPN(t *testing.T) {
-	rig := newDNSRig(t, func(name string) (bool, netip.AddrPort) { return false, testResolver })
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) { return false, dnsTarget{AddrPort: testResolver} })
 	rig.direct.fail.Store(true)
 	query := dnsQuery(t, 9, "blocked-network.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
 	rig.ask(t, query)
@@ -291,7 +292,7 @@ func TestUDPFlowSendFailureGoesStraightToTheVPN(t *testing.T) {
 }
 
 func TestUDPFlowLeavesOtherPacketsAlone(t *testing.T) {
-	rig := newDNSRig(t, func(name string) (bool, netip.AddrPort) { return true, testResolver })
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) { return true, dnsTarget{AddrPort: testResolver} })
 	for i, packet := range [][]byte{
 		dnsQuery(t, 1, "a.example", dnsmessage.TypeTXT, dnsmessage.ClassINET), // a type this code does not take
 		dnsQuery(t, 2, "a.example", dnsmessage.TypeA, dnsmessage.ClassCHAOS),
@@ -309,7 +310,7 @@ func TestUDPFlowLeavesOtherPacketsAlone(t *testing.T) {
 }
 
 func TestUDPFlowWithoutRegionalResolverUsesTheVPN(t *testing.T) {
-	rig := newDNSRig(t, func(name string) (bool, netip.AddrPort) { return false, netip.AddrPort{} })
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) { return false, dnsTarget{} })
 	query := dnsQuery(t, 5, "nobody.example", dnsmessage.TypeHTTPS, dnsmessage.ClassINET)
 	rig.ask(t, query)
 	if got, target := recvPacket(t, rig.vpn); string(got) != string(query) || target != testTarget {
@@ -322,7 +323,7 @@ func TestUDPFlowWithoutRegionalResolverUsesTheVPN(t *testing.T) {
 
 // A name that goes through a VPN without IPv6 gets no IPv6 addresses: AAAA is answered here with no data, A goes on.
 func TestUDPFlowAnswersAAAAWithNoDataWhenTheVPNHasNoIPv6(t *testing.T) {
-	rig := newDNSRig(t, func(string) (bool, netip.AddrPort) { return false, netip.AddrPort{} })
+	rig := newDNSRig(t, func(string) (bool, dnsTarget) { return false, dnsTarget{} })
 	rig.flow.noVPN6 = func() bool { return true }
 	rig.ask(t, dnsQuery(t, 0x0C0D, "site.example", dnsmessage.TypeAAAA, dnsmessage.ClassINET))
 	var parser dnsmessage.Parser
@@ -346,7 +347,7 @@ func TestUDPFlowAnswersAAAAWithNoDataWhenTheVPNHasNoIPv6(t *testing.T) {
 }
 
 func TestUDPFlowWithoutServerSendsStubAnswersToTheChain(t *testing.T) {
-	rig := newDNSRigWith(t, func(string) (bool, netip.AddrPort) { return false, testResolver }, nil, &bypassDNS{})
+	rig := newDNSRigWith(t, func(string) (bool, dnsTarget) { return false, dnsTarget{AddrPort: testResolver} }, nil, &bypassDNS{})
 	query := dnsQuery(t, 0x0C0D, "blocked.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 	rig.ask(t, query)
 	recvPacket(t, rig.direct)
@@ -378,7 +379,7 @@ func TestUDPFlowWithoutServerSendsStubAnswersToTheChain(t *testing.T) {
 }
 
 func TestUDPFlowStubAnswersStayInTheVPNModes(t *testing.T) {
-	rig := newDNSRig(t, func(string) (bool, netip.AddrPort) { return false, testResolver })
+	rig := newDNSRig(t, func(string) (bool, dnsTarget) { return false, dnsTarget{AddrPort: testResolver} })
 	query := dnsQuery(t, 0x0C0F, "blocked.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 	rig.ask(t, query)
 	recvPacket(t, rig.direct)
@@ -393,7 +394,7 @@ func TestUDPFlowStubAnswersStayInTheVPNModes(t *testing.T) {
 // once, and the app does not see it. A real answer is the app's.
 func TestUDPFlowAsksTheVPNWhatTheOwnResolverCannotSay(t *testing.T) {
 	own := netip.AddrPortFrom(ownDNS(), 53)
-	names := func(string) (bool, netip.AddrPort) { return false, own }
+	names := func(string) (bool, dnsTarget) { return false, dnsTarget{own, true} }
 	query := dnsQuery(t, 0x0D01, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 	failed := func(code byte) []byte {
 		answer := append([]byte(nil), query...)
@@ -441,12 +442,39 @@ func TestUDPFlowAsksTheVPNWhatTheOwnResolverCannotSay(t *testing.T) {
 	nothingSent(t, rig.vpn)
 }
 
+// The VPN owner may have set the very resolver the network has, for the names of an office: what it says is the app's, a
+// private address too.
+func TestUDPFlowTakesThePanelsResolverAtItsWord(t *testing.T) {
+	split := []profile.DNSSplit{{Suffixes: []string{"corp.ru"}, Servers: []netip.Addr{ownDNS()}}}
+	rig := newDNSRig(t, func(name string) (bool, dnsTarget) {
+		return false, nameResolver(name, "ru", split, func(string) bool { return false }, ownDNS)
+	})
+	resolver := netip.AddrPortFrom(ownDNS(), 53)
+	query := dnsQuery(t, 0x0D05, "wiki.corp.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	answer := replyFor(t, query, 0x0D05, [4]byte{192, 168, 1, 20})
+	rig.direct.recv <- scriptPacket{answer, resolver}
+	if string(rig.heard(t)) != string(answer) {
+		t.Fatal("the app got another answer")
+	}
+	nothingSent(t, rig.vpn)
+	// the next name on the same socket is the network's to answer, and its private address is not taken
+	query = dnsQuery(t, 0x0D06, "other.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
+	rig.ask(t, query)
+	recvPacket(t, rig.direct)
+	rig.direct.recv <- scriptPacket{replyFor(t, query, 0x0D06, [4]byte{192, 168, 1, 20}), resolver}
+	if got, _ := recvPacket(t, rig.vpn); string(got) != string(query) {
+		t.Fatal("another question went through the VPN")
+	}
+}
+
 // With the preset's DoH the second question goes there, as every question of the VPN does.
 func TestUDPFlowAsksTheDoHWhatTheOwnResolverCannotSay(t *testing.T) {
 	own := netip.AddrPortFrom(ownDNS(), 53)
 	query := dnsQuery(t, 0x0D02, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 	said := replyFor(t, query, 0x0D02, [4]byte{93, 184, 215, 14})
-	rig := newDNSRigDoH(t, func(string) (bool, netip.AddrPort) { return false, own }, doHSaying(said))
+	rig := newDNSRigDoH(t, func(string) (bool, dnsTarget) { return false, dnsTarget{own, true} }, doHSaying(said))
 	rig.ask(t, query)
 	recvPacket(t, rig.direct)
 	rig.direct.recv <- scriptPacket{replyFor(t, query, 0x0D02, [4]byte{0, 0, 0, 0}), own}
@@ -502,7 +530,7 @@ func TestUDPFlowLeavesTheResolverOfTheOldNetwork(t *testing.T) {
 }
 
 func TestUDPFlowWithoutServerGivesBypassNamesNoHTTPSRecord(t *testing.T) {
-	rig := newDNSRigWith(t, func(string) (bool, netip.AddrPort) { return false, netip.AddrPort{} }, nil,
+	rig := newDNSRigWith(t, func(string) (bool, dnsTarget) { return false, dnsTarget{} }, nil,
 		&bypassDNS{always: func(name string) bool { return name == "video.example" }})
 	rig.ask(t, dnsQuery(t, 0x0D01, "video.example", dnsmessage.TypeHTTPS, dnsmessage.ClassINET))
 	var parser dnsmessage.Parser
