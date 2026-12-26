@@ -313,6 +313,20 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
 }
 
 // ---- the notification
+// the window started before the service: the list of servers comes with it, and a move on the same server is told as one
+{
+  const own = ['mg://status', 'mg://subs', 'mg://service'], kept = own.map((name) => events[name]), told = async (status) => { calls = []; await emit('mg://status', status); return calls.filter((x) => x.body).map((x) => x.body); };
+  const renamed = sub({ servers: SERVERS.map((s) => ({ ...s, city: s.city && 'New ' + s.city })) }), move = async () => { await told(ON('f2')); return told(ON('f3')); };
+  for (const name of own) events[name] = [];
+  answer = { status: refuse('service_down'), 'subs.list': refuse('service_down') }; startNotify(); await settle();
+  await emit('mg://service', { up: false }); assert.equal(calls.filter((x) => x === 'subs.list').length, 1, 'asked of a service that is not there');
+  const [slow, give] = later(); answer['subs.list'] = slow; await emit('mg://service', { up: true });
+  await emit('mg://subs', { subs: [renamed] }); give({ subs: [sub()] }); await settle(); assert.deepEqual(await move(), ['New path to New Frankfurt.'], 'a late answer replaced a newer list');
+  calls = []; await emit('mg://service', { up: true }); assert.ok(!calls.includes('subs.list'), 'asked with a list at hand');
+  for (const name of own) events[name] = [];
+  answer = { status: refuse('service_down'), 'subs.list': refuse('service_down') }; startNotify(); await settle(); answer['subs.list'] = { subs: [renamed] }; await emit('mg://service', { up: true }); assert.deepEqual(await move(), ['New path to New Frankfurt.'], 'no list after the service came up');
+  own.forEach((name, i) => { events[name] = kept[i]; });
+}
 {
   answer = { status: ON('f1'), 'subs.list': { subs: [sub()] } }; startNotify(); await settle();
   const told = async (status) => { calls = []; await emit('mg://status', status); return calls.filter((x) => x.body).map((x) => x.body); };
