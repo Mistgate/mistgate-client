@@ -52,6 +52,6 @@ require (
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
 
-replace masterdnsvpn-go => github.com/Mistgate/MasterDnsVPN v0.0.0-20261201015347-cb8d620bacc6
+replace masterdnsvpn-go => github.com/Mistgate/MasterDnsVPN v0.0.0-20261225120551-2072170d6da3
 
 replace github.com/xtls/xray-core => github.com/Mistgate/Xray-core v0.0.0-20261123133952-66e16d25229f
