@@ -1049,10 +1049,12 @@ a check starts nothing and answers with the state. A request is not held to the 
   `on` is `true` when `service:<id>` is in `rules.bypass.collections`. `parts` are the parts the set does not hide, in its order.
 - `sites` are `rules.bypass.sites`, in order. The names are the person's own, so they are in the state.
 - `outcome` is one of `self` (it opens as it is), `bypass` (a strategy opens it, `strategy` says which), `address_closed`,
-  `allowlist`, `exhausted` (it connects and no strategy opened it), `no_address` (the name did not resolve),
+  `allowlist`, `exhausted` (it connects and no strategy opened it), `stalls` (it opens, the download freezes after the first
+  kilobytes, and no strategy helped), `no_address` (the name did not resolve),
   `unchecked`, `quic_off` (QUIC to the part is refused while TCP is open or unknown, so that the app falls to TCP; only a part that the set
-  refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first six come
-  from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` when it is `false`.
+  refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first seven come
+  from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` and `short` when they are `false`.
+  `short` is `true` when the last check read only the start of the page: nothing is known of a download, and `exhausted` may be a page that froze.
 - A part or a site has one answer out of two: the last check of this run, and what the memory of the ladder holds for
   the network (`1` is `self`, a larger number is `bypass` with that strategy). A check that opened a target (`self`,
   `bypass`) has written it to the memory itself, so the memory has the last word on it (a connection of the ladder made
@@ -1060,7 +1062,10 @@ a check starts nothing and answers with the state. A request is not held to the 
   check's own answer is shown only when the memory has none. A check that found a target closed (`address_closed`,
   `allowlist`, `exhausted`, `no_address`) writes nothing: its answer is shown unless the memory's result is newer, or
   the ladder has opened the target since (a tie goes to the check). The ladder is heard only when a result is new or it ran a ladder, so a win that changes nothing is not seen: the answer
-  of a check can then stay until the memory's time moves, an hour at most. The time of a result from the memory moves once an
+  of a check can then stay until the memory's time moves, an hour at most. `stalls` writes nothing either, and stands until a check has
+  another result for the target, whatever the memory and the ladder say: the ladder calls a connection open at its first bytes, which come here too.
+  Like every answer of a check it is gone when the network changes, also when the same one comes back (sleep, a lost connection), and when the bypass is
+  turned off; the memory may then say `self` for the same target. The time of a result from the memory moves once an
   hour at most, and is to the day once the service has been restarted. With neither, `unchecked`.
   `checking` is `true` for a target of the check under way that is not ready yet; its `outcome` is still the previous one.
 - The event `bypass` is sent at most twice a second: changes make one event, half a second after the first of them,
@@ -1077,7 +1082,13 @@ a check starts nothing and answers with the state. A request is not held to the 
   (the new network gets its own, if it needs one), when the bypass is turned off and when the service stops; what it
   still reported after that is not in the state.
 - Limits of a check: 4 connections at a time, two targets worked on at once (the services that are on before the person's
-  sites), 4 seconds for one connection, 90 seconds for the whole check; a target not done by then has no result. The
+  sites), 4 seconds for a connection to answer and up to 18 more for its page, 90 seconds for the whole check; a target not done by then has no result, and
+  those that freeze are worked on last. A page counts as open when 64 KiB of it, or all of a shorter one, has come, or when it is still coming after 12 seconds;
+  6 seconds without a byte are a freeze.
+  A check usually reads about 2 MB in all, and a little over 3 MB when many targets need a strategy: whole pages (up to 64 KiB) until about 1 MB has come, and after that only their start (`short`). In a network that Windows counts
+  as metered it reads only the start of each page. A look at the start alone does not say `stalls`, and does not take an earlier `stalls` away. `stalls` is said only when another target or one of
+  three public pages (`www.wikipedia.org`, `publicsuffix.org`, `curl.se`, asked only when something froze) brought its 64 KiB on the
+  same line; without that the target has no result. The
   names are looked up as the Go resolver does on Windows, the hosts file first and then the chain of resolvers the bypass
   answers with (not the system's resolver), the connections leave
   by the physical interface and not by the adapter, and the certificates are checked against the roots of the system.
@@ -1087,7 +1098,7 @@ a check starts nothing and answers with the state. A request is not held to the 
 
 The fake engine runs the checks with no network (below).
 `mistgate-clientd run -fake` takes the bypass mode too: with `MG_FAKE_BYPASS` set in the environment its checks end as
-`allowlist`, `closed` (`address_closed`) or `exhausted`; unset, `yt` is `bypass` with strategy 6 and the rest `self`. Each
+`allowlist`, `closed` (`address_closed`), `exhausted` or `stalls`; unset, `yt` is `bypass` with strategy 6 and the rest `self`. Each
 target takes 600 ms.
 
 ## Pause
@@ -1365,7 +1376,7 @@ selection to one subscription.
 
 The window only talks to a `mistgate-clientd.exe` that sits in its own directory, so for a development run copy the
 service beside the window binary (`ui/src-tauri/target/debug/`). `run -fake -data <directory>` uses the fake engine
-and does not need `wintun.dll`. With `MG_FAKE_BYPASS` in the environment (`allowlist`, `closed` or `exhausted`) the checks of its bypass end that way (see "Bypass state").
+and does not need `wintun.dll`. With `MG_FAKE_BYPASS` in the environment (`allowlist`, `closed`, `exhausted` or `stalls`) the checks of its bypass end that way (see "Bypass state").
 
 ## The kill switch and the Windows service
 

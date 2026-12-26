@@ -6,6 +6,7 @@ type AddCode = 'offline' | 'service_down' | 'timeout' | 'insecure_link' | 'no_se
 type Words = {
   locale: string;
   bypass: string; // the Bypass tab's word on Main.html: the quick panel names the mode with it until the design has the mode's own state
+  stalls: [string, string, string]; // a download that freezes, on the Bypass: the mark, the line of a site, the note of a service
   ethernet: string; // a wired network on the Bypass screen (the design draws Wi-Fi and mobile only)
   days: (n: number) => string;
   left: (days: string) => string;
@@ -83,7 +84,7 @@ const enForm = (n: number, one: string, other: string) => (n === 1 ? one : other
 
 const WORDS: Record<string, Words> = {
   en: {
-    locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
+    locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', stalls: ["downloads freeze", "opens, but downloads freeze", "Your internet provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN"], wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
     lifetime: 'Lifetime', noEnd: 'no end date', noEndCap: 'No end date', expired: 'Expired', expiredOn: (d) => `on ${d}`,
     expiredMeta: (d) => `expired ${d}`, servers: (n) => `${n} ${enForm(n, 'server', 'servers')}`, gb: 'GB',
     leftOf: (t) => `left of ${t}`, used: 'used · no cap', renew: 'renew to use', link: 'Link', file: 'File',
@@ -132,7 +133,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   ru: {
-    locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
+    locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
     lifetime: 'Бессрочно', noEnd: 'бессрочно', noEndCap: 'Бессрочно', expired: 'Истекла', expiredOn: (d) => d,
     expiredMeta: (d) => `истекла ${d}`, servers: (n) => `${n} ${ruForm(n, 'сервер', 'сервера', 'серверов')}`, gb: 'ГБ',
     leftOf: (t) => `осталось из ${t}`, used: 'израсходовано · без лимита', renew: 'продлите, чтобы пользоваться', link: 'Ссылка', file: 'Файл',
@@ -181,7 +182,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   tr: {
-    locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
+    locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "İnternet sağlayıcısı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
     lifetime: 'Süresiz', noEnd: 'süresiz', noEndCap: 'Süresiz', expired: 'Süresi doldu', expiredOn: (d) => d,
     expiredMeta: (d) => `${d} tarihinde bitti`, servers: (n) => `${n} sunucu`, gb: 'GB',
     leftOf: (t) => `kalan / ${t}`, used: 'kullanıldı · sınırsız', renew: 'kullanmak için yenileyin', link: 'Bağlantı', file: 'Dosya',
@@ -230,7 +231,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   zh: {
-    locale: 'zh-CN', bypass: '绕过', ethernet: '以太网', wl: ["白名单专用","有响应","无响应"], trayMenu: ["打开 Mistgate", "退出"], noCert: '未验证', noCertFull: '不验证证书', days: (n) => `${n} 天`, left: (d) => `剩余 ${d}`, until: (d) => `至 ${d}`,
+    locale: 'zh-CN', bypass: '绕过', ethernet: '以太网', stalls: ["下载中断", "能打开，但下载中断", "运营商在传输最初几 KB 后中断下载。绕过没有帮助，请尝试 VPN"], wl: ["白名单专用","有响应","无响应"], trayMenu: ["打开 Mistgate", "退出"], noCert: '未验证', noCertFull: '不验证证书', days: (n) => `${n} 天`, left: (d) => `剩余 ${d}`, until: (d) => `至 ${d}`,
     lifetime: '永久', noEnd: '无到期日', noEndCap: '无到期日', expired: '已到期', expiredOn: (d) => d,
     expiredMeta: (d) => `已于 ${d}到期`, servers: (n) => `${n} 个服务器`, gb: 'GB',
     leftOf: (t) => `剩余 / 共 ${t}`, used: '已用 · 无上限', renew: '续订后可用', link: '链接', file: '文件',
@@ -271,7 +272,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   fa: {
-    locale: 'fa-IR-u-ca-gregory-nu-latn', bypass: 'دور زدن', ethernet: 'اترنت', wl: ["برای لیست‌های سفید","پاسخ می‌دهد","پاسخ نمی‌دهد"], trayMenu: ["بازکردن Mistgate", "خروج"], noCert: 'بدون بررسی', noCertFull: 'بدون بررسی گواهی', days: (n) => `${n} روز`, left: (d) => `${d} مانده`, until: (d) => `تا ${d}`,
+    locale: 'fa-IR-u-ca-gregory-nu-latn', bypass: 'دور زدن', ethernet: 'اترنت', stalls: ["دانلود قطع می‌شود", "باز می‌شود، اما دانلود قطع می‌شود", "اپراتور دانلود را پس از چند کیلوبایت اول قطع می‌کند. دور زدن کمکی نکرد، VPN را امتحان کنید"], wl: ["برای لیست‌های سفید","پاسخ می‌دهد","پاسخ نمی‌دهد"], trayMenu: ["بازکردن Mistgate", "خروج"], noCert: 'بدون بررسی', noCertFull: 'بدون بررسی گواهی', days: (n) => `${n} روز`, left: (d) => `${d} مانده`, until: (d) => `تا ${d}`,
     lifetime: 'مادام‌العمر', noEnd: 'بدون تاریخ پایان', noEndCap: 'بدون تاریخ پایان', expired: 'منقضی‌شده', expiredOn: (d) => d,
     expiredMeta: (d) => `انقضا در ${d}`, servers: (n) => `${n} سرور`, gb: 'گیگابایت',
     leftOf: (t) => `مانده از ${t}`, used: 'مصرف‌شده · بدون سقف', renew: 'برای استفاده تمدید کنید', link: 'لینک', file: 'فایل',
