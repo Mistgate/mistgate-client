@@ -75,7 +75,7 @@ const enForm = (n: number, one: string, other: string) => (n === 1 ? one : other
 
 const WORDS: Record<string, Words> = {
   en: {
-    locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', stalls: ["downloads freeze", "opens, but downloads freeze", "Your provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN"], wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
+    locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', stalls: ["downloads freeze", "opens, but downloads freeze", "Your internet provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN"], wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
     lifetime: 'Lifetime', noEnd: 'no end date', noEndCap: 'No end date', expired: 'Expired', expiredOn: (d) => `on ${d}`,
     expiredMeta: (d) => `expired ${d}`, servers: (n) => `${n} ${enForm(n, 'server', 'servers')}`, gb: 'GB',
     leftOf: (t) => `left of ${t}`, used: 'used · no cap', renew: 'renew to use', link: 'Link', file: 'File',
@@ -104,7 +104,7 @@ const WORDS: Record<string, Words> = {
     lists: { region: (cc) => `Addresses of ${cc}`, entries: (n) => `${n} entries`, updated: (t) => `updated ${t}`, failed: 'Couldn’t update', checking: 'Checking the link…' },
   },
   ru: {
-    locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
+    locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
     lifetime: 'Бессрочно', noEnd: 'бессрочно', noEndCap: 'Бессрочно', expired: 'Истекла', expiredOn: (d) => d,
     expiredMeta: (d) => `истекла ${d}`, servers: (n) => `${n} ${ruForm(n, 'сервер', 'сервера', 'серверов')}`, gb: 'ГБ',
     leftOf: (t) => `осталось из ${t}`, used: 'израсходовано · без лимита', renew: 'продлите, чтобы пользоваться', link: 'Ссылка', file: 'Файл',
@@ -133,7 +133,7 @@ const WORDS: Record<string, Words> = {
     lists: { region: (cc) => `Адреса ${cc}`, entries: (n) => `записей: ${n}`, updated: (t) => `обновлён ${t}`, failed: 'Не удалось обновить', checking: 'Проверяем ссылку…' },
   },
   tr: {
-    locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "Sağlayıcı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
+    locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "İnternet sağlayıcısı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
     lifetime: 'Süresiz', noEnd: 'süresiz', noEndCap: 'Süresiz', expired: 'Süresi doldu', expiredOn: (d) => d,
     expiredMeta: (d) => `${d} tarihinde bitti`, servers: (n) => `${n} sunucu`, gb: 'GB',
     leftOf: (t) => `kalan / ${t}`, used: 'kullanıldı · sınırsız', renew: 'kullanmak için yenileyin', link: 'Bağlantı', file: 'Dosya',

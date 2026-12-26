@@ -51,8 +51,8 @@ const state = (outcome) => {
 };
 const rules = { bypass: { collections: ['service:wa'], sites: ['example.com'] }, direct: { collections: [], sites: [] } };
 const WORDS = { // approved by the owner
-  ru: ['загрузка обрывается', 'открывается, но загрузка обрывается', 'Провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN'],
-  en: ['downloads freeze', 'opens, but downloads freeze', 'Your provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN'],
+  ru: ['загрузка обрывается', 'открывается, но загрузка обрывается', 'Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN'],
+  en: ['downloads freeze', 'opens, but downloads freeze', 'Your internet provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN'],
 };
 const part = (home) => home.svcs[0].parts[1].c; // the row of a part that is not the first
 for (const lang of ['ru', 'en']) {
