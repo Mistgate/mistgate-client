@@ -221,7 +221,7 @@ type attemptResult struct {
 	net, kind, prefer string
 	refused           refusal           // the subscription as the attempt found it
 	hold              bool              // the attempt closed the network, whatever the settings have become since
-	settings          settings.Settings // as the engine found them
+	settings          settings.Settings // read right before the engine began
 }
 type probeResult struct {
 	generation uint64
@@ -1027,8 +1027,12 @@ func (m *Manager) run() {
 					} else {
 						clearTimer(&proofTimer, &proofC)
 					}
-					// The routes changed as it came up, or for a protocol that only Auto's pick has made known.
-					if m.routePath(m.currentSettings(), state.target, state.status.Protocol) != state.attemptPath {
+					// The routes changed as it came up. Word of that may have come before this, when it did nothing: the protocol
+					// that Auto picks was not known, and the start of the engine clears the region that it found.
+					state.routeSettings.RouteMode, state.routeSettings.RouteRegion = request.settings.RouteMode, request.settings.RouteRegion
+					configured := m.currentSettings()
+					if configured.RouteMode != request.settings.RouteMode || configured.RouteRegion != request.settings.RouteRegion ||
+						m.routePath(configured, state.target, state.status.Protocol) != state.attemptPath {
 						m.settingsChanged(&state)
 					}
 				}
