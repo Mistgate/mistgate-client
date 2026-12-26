@@ -6,7 +6,7 @@ import { pref } from './live-settings';
 import { unblock } from './unblock';
 
 export type Portal = { state: string; held: boolean; found_unix: number; until_unix?: number };
-type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean; perhaps_closed?: boolean };
+type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean; perhaps_closed?: boolean; gone?: boolean };
 
 const AWAY = 'portal.away'; // the finding the person has put aside, by its found_unix
 
@@ -24,6 +24,11 @@ export function portalCard(s?: Status | null, mine = false): string {
   return !p.held ? 'cpe' : p.state === 'closed' ? 'cpd' : 'cpa'; // not held: portal.open would refuse, the page is there anyway
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
+// Whether the service says that traffic goes out beside the VPN now. Not what a kill switch setting would mean: the status
+// of an attempt (connecting, reconnecting) does not say whether the attempt holds the network, and where the firewall
+// refuses (cannot_close) nobody knows for sure. `gone`: the service does not answer.
+export const knownOpen = (s?: Status | null) => !!s && !s.gone && !s.cannot_close && !s.perhaps_closed
+  && (['off', 'error', 'sign_in'].includes(s.state) || s.state === 'connected' && s.route === 'bypass');
 // The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
 // switch wants it closed: nothing to press, the service goes on trying. maybe: the same, but the network may be closed all
 // the same (docs/ipc.md, `perhaps_closed`), so there is "Unblock internet".

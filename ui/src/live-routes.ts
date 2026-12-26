@@ -326,6 +326,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const v = super.renderVals();
       const r = this.routes;
+      if (v.schCls && !this.open) v.schCls += ' shut'; // no line for "goes direct" while the network is closed, or may be
       if (this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
       // the server in use instead of the design's sample (off, the design words it itself)
       if (this.server) Object.assign(v, { srvName: flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
