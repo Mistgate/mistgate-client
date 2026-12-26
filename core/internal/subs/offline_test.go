@@ -80,4 +80,10 @@ func TestAnErrorThroughAMirror(t *testing.T) {
 			t.Errorf("%d: %v, %d requests to the mirror", status, err, m.count.Load())
 		}
 	}
+	s.Online = func() bool { return true }
+	asked := m.count.Load()
+	m.status, m.body = 200, strings.Repeat(" ", maxBodyBytes+1)
+	if _, err := s.Refresh(context.Background(), "test"); errorCode(err) != "fetch_failed" || m.count.Load() == asked {
+		t.Errorf("an answer too large to read: %v, %d requests to the mirror", err, m.count.Load()-asked)
+	}
 }

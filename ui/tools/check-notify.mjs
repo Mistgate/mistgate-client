@@ -28,6 +28,7 @@ globalThis.window = { addEventListener: none, dispatchEvent: none, setTimeout: (
 const settle = () => new Promise(setImmediate);
 const { startNotify } = await import('../src/live-notify.ts');
 startNotify(); await settle();
+const own = async (state) => { events['mg://status'].forEach((f) => f({ payload: { state } })); await settle(); };
 const say = async (s) => { events['mg://status'].forEach((f) => f({ payload: { state: 'connected', ...s } })); await settle(); };
 const now = Math.floor(Date.now() / 1000), A = { server_id: 'a', protocol: 'hysteria2' }, B = { server_id: 'b', protocol: 'awg' };
 const note = (unix) => ({ switched: { from_protocol: 'hysteria2', from_server: 'Germany', reason: 'no_server_answers', unix } });
@@ -51,4 +52,9 @@ for (const [lang, [title, text, backup, why]] of Object.entries(WORDS)) {
   assert.equal(told.length, 1); assert.equal(told[0][0], backup, `${lang}: the title with a reason`);
   assert.ok(told[0][1].includes('AmneziaWG') && told[0][1].includes('Germany') && told[0][1].includes(why), `${lang}: the text with a reason: ${told[0][1]}`);
 }
+document.documentElement.lang = 'en';
+for (const state of ['off', 'connecting']) { await say(A); await own(state); told.length = 0; await say(B); assert.deepEqual(told, [], `the person's own connect, after ${state}`); }
+await say(A); await own('reconnecting'); told.length = 0; await say(B); assert.equal(told.length, 1, 'a session that was lost for a moment is the same one');
+await say(A); told.length = 0; await say({ ...A, server_id: 'c' }); assert.equal(told.length, 1, 'another server by the same protocol');
+kept.n1 = '0'; await say(A); told.length = 0; await say(B); assert.deepEqual(told, [], 'its switch in Settings is off');
 console.log('the notification of a move: a reason only when there is one of this move, in 5 languages');

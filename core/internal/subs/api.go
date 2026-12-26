@@ -734,6 +734,9 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	if r.status == http.StatusOK && !verdict.Accept {
 		return fail(baseCode)
 	}
+	if r.status == 0 { // a mirror brought an answer too large to read: no error of the server's
+		return fail(baseCode)
+	}
 	now := time.Now()
 	switch {
 	case r.status == http.StatusNotModified:
