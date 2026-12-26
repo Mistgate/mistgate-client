@@ -297,7 +297,8 @@ func (m *Manager) pauseOver(state *actorState) {
 	if now := m.pauses.now().Unix(); state.pausing.mark.Until > now {
 		state.pausing.mark.Until = now
 	}
-	state.pausing.state, state.pausing.tick, state.pausing.endedAt = "ended", nil, m.pauses.boot()
+	state.pausing.state, state.pausing.endedAt = "ended", m.pauses.boot()
+	state.pausing.tick = time.After(pauseFailed + time.Second) // for syncPause to say it, between two attempts as well
 	_, _ = m.connect(state, state.target, true)
 }
 

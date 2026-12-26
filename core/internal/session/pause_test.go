@@ -525,3 +525,24 @@ func TestPauseStopsAnAttempt(t *testing.T) {
 		t.Fatalf("%+v after %d attempts more, closed %v", s, r.fake.StartCount()-starts, r.fake.isClosed())
 	}
 }
+
+// A pause during a slow first connect: the attempt that runs must not end as a VPN that is up.
+func TestPauseStopsAFirstConnect(t *testing.T) {
+	r := newPauseRig(t, "while")
+	slow := engine.NewFake(engine.FakeConfig{StepDelay: 50 * time.Millisecond})
+	slow.SetProfiles(autoProfiles("p1")...)
+	r.fake.Fake = slow
+	if _, err := r.manager.Connect(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStarts(t, slow, 1)
+	r.pause("1h")
+	for deadline := time.Now().Add(400 * time.Millisecond); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if s := r.until("status", func(Status) bool { return true }); !paused(s) || s.Step != "" {
+			t.Fatalf("%+v", s)
+		}
+	}
+	if slow.StartCount() != 1 {
+		t.Fatalf("%d attempts", slow.StartCount())
+	}
+}
