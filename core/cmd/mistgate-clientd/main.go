@@ -128,6 +128,9 @@ func endedBySubscription(configured settings.Settings, profiles func() ([]profil
 	return configured.LastOn && configured.LastServer != "" && configured.Mode != "bypass" && kept && savedServerGone(configured, profiles)
 }
 
+// deadLinksWait is how long a connect waits for all the dead links together.
+const deadLinksWait = 3 * time.Second
+
 // newSession is the session with its two looks at the subscription a target belongs to.
 func newSession(eng engine.Engine, store *subs.Store, configured func() settings.Settings, routes session.RouteState) *session.Manager {
 	manager := session.NewManager(eng, configured, routes)
@@ -138,8 +141,21 @@ func newSession(eng engine.Engine, store *subs.Store, configured func() settings
 		return configured().LastSub
 	}
 	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
-		if sub := subscriptionOf(store.List(), target.Server, lastSub(target)); sub != "" {
+		list := store.List()
+		if sub := subscriptionOf(list, target.Server, lastSub(target)); sub != "" {
 			store.RefreshBeforeConnect(ctx, sub)
+			return
+		}
+		if configured().Mode == "bypass" { // it uses no subscription
+			return
+		}
+		// Auto among all: a dead link that works again could stay unknown for a day, so each of them is asked
+		ctx, cancel := context.WithTimeout(ctx, deadLinksWait)
+		defer cancel()
+		for _, sub := range list {
+			if sub.Error == "bad_link" && ctx.Err() == nil {
+				store.RefreshBeforeConnect(ctx, sub.ID)
+			}
 		}
 	}
 	manager.SubState = func(target engine.Target) (state session.SubState) {
