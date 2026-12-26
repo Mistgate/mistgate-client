@@ -50,6 +50,8 @@ type Status struct {
 	OtherVPN *OtherVPN `json:"other_vpn,omitempty"`
 	// Portal: the network wants a sign-in on its page first (portal.go sets it, after every command).
 	Portal *PortalStatus `json:"portal,omitempty"`
+	// Pause: the VPN is paused, or was and is not up again yet (pause.go sets it, after every command).
+	Pause *PauseStatus `json:"pause,omitempty"`
 	// CannotClose: the network is open though the kill switch wants it closed: the firewall refuses. The service goes on
 	// trying (closeAgain). While the network is open for a sign-in the error "cannot_close" says it instead.
 	CannotClose bool `json:"cannot_close,omitempty"`
@@ -120,6 +122,8 @@ type RouteState struct {
 	Auto AutoMemory
 	// History keeps the moves between servers; without it the manager keeps them in memory.
 	History *History
+	// Pauses is where a pause is kept; the zero value keeps it in memory.
+	Pauses Pauses
 }
 
 type CodeError struct {
@@ -134,6 +138,7 @@ type Manager struct {
 	routes             RouteState
 	auto               AutoMemory
 	history            *History
+	pauses             Pauses
 	lastRoutes         geo.Routes
 	hasRoutes          bool
 	hub                *Hub
@@ -264,7 +269,8 @@ type actorState struct {
 	roundFailures   map[string]int
 	whitelistManual bool
 	// bootConnect: the connect is the service's own, made at boot (the network may not be there yet). It is a first
-	// connect that keeps trying, so it never holds the network and never moves to another server.
+	// connect that keeps trying, so it never holds the network and never moves to another server, but for
+	// "always", which holds it anyway, and after a pause, where it moves as a reconnect does.
 	bootConnect bool
 	// connectAttempts and connectStarted bound how long a first connect of Auto goes from path to path (see nextPath).
 	connectAttempts int
@@ -319,7 +325,8 @@ type actorState struct {
 	// failure sends back to it (see returnNow).
 	liveSince, whitelistSince time.Time
 	returned                  bool
-	login                     login // portal.go
+	login                     login   // portal.go
+	pausing                   pausing // pause.go
 }
 
 func (s *actorState) noFailures() { s.failures, s.fastest = 0, false }
@@ -479,6 +486,7 @@ func newManagerWithTimings(eng engine.Engine, getSettings func() settings.Settin
 		m.routes = routes[0]
 		m.auto = routes[0].Auto
 		m.history = routes[0].History
+		m.pauses = routes[0].Pauses
 	}
 	if m.history == nil {
 		m.history = OpenHistory("")
@@ -691,7 +699,10 @@ func (m *Manager) run() {
 			sessionDone = nil
 		}
 		m.syncLogin(&state)
+		m.syncPause(&state)
 		select {
+		case <-state.pausing.tick:
+			m.checkPause(&state)
 		case <-state.closeTick:
 			m.closeAgain(&state)
 		case <-state.login.loginTick():
@@ -703,6 +714,7 @@ func (m *Manager) run() {
 			case connectRequest:
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
+				m.dropPause(&state)
 				status, err := m.connect(&state, request.target, request.atStart)
 				state.person = !request.atStart
 				m.syncLogin(&state)
@@ -711,9 +723,28 @@ func (m *Manager) run() {
 			case resumeRequest:
 				m.resume(&state, request.target)
 				request.reply <- state.status
+			case pauseRequest:
+				err := m.pause(&state, request.length, request.confirmed)
+				if err == nil {
+					clearTimer(&healthTimer, &healthC)
+					clearTimer(&retryTimer, &retryC)
+				}
+				request.reply <- connectReply{status: state.status, err: err}
+			case pauseEndRequest:
+				var err error
+				if state.pausing.state == "on" {
+					m.dropPause(&state)
+					_, err = m.connect(&state, state.target, false)
+					state.person = true
+				}
+				request.reply <- connectReply{status: state.status, err: err}
+			case pauseStartRequest:
+				err := m.pauseAtStart(&state, request.target, request.mark)
+				request.reply <- connectReply{status: state.status, err: err}
 			case disconnectRequest:
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
+				m.dropPause(&state)
 				m.stopLogin(&state)
 				m.syncLogin(&state)
 				request.reply <- state.status
@@ -739,6 +770,7 @@ func (m *Manager) run() {
 			case settingsChangedRequest:
 				m.loginSettings(&state)
 				m.settingsChanged(&state)
+				m.checkPause(&state)
 			case subscriptionsChangedRequest:
 				m.subscriptionsChanged(&state)
 			case resyncRequest:
@@ -765,6 +797,7 @@ func (m *Manager) run() {
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
 				m.networkChanged(&state, request.reason, request.asleep, time.Now())
+				m.checkPause(&state) // the PC may have slept through its end
 			case attemptStep:
 				if request.generation == state.generation && state.runHolds {
 					state.unclosed = false // it closes the network before its first step
@@ -841,6 +874,7 @@ func (m *Manager) run() {
 						continue
 					}
 					always := m.currentSettings().KillSwitchNow() == "always"
+					afterPause := state.pausing.state == "ended" // serverDown counts there, and gives the hint in its time
 					retry := false
 					held := request.hold // the network is closed when this attempt has ended the session
 					byRule := state.status.WhitelistByRule
@@ -878,20 +912,22 @@ func (m *Manager) run() {
 							state.status.Purpose = ""
 							clearTimer(&retryTimer, &retryC)
 						}
-						if !fatalReconnectCode(code) {
+						if !fatalReconnectCode(code) && !afterPause {
 							m.offerWhitelist(&state)
 						}
 					case state.bootConnect:
-						// no serverDown here, so nothing would end the round that the paths of a first connect were marked in
-						state.roundFailures = make(map[string]int)
-						if bootRetryCode(code) {
+						if !afterPause {
+							// no serverDown here, so nothing would end the round that the paths of a first connect were marked in
+							state.roundFailures = make(map[string]int)
+						}
+						if bootRetryCode(code) || afterPause && !fatalReconnectCode(code) {
 							retry = true
 						} else {
 							state.status.State = "error"
 							state.status.Error = code
 							state.status.Purpose = ""
 						}
-						if !fatalReconnectCode(code) {
+						if !fatalReconnectCode(code) && !afterPause {
 							m.offerWhitelist(&state)
 						}
 					case state.status.State == "reconnecting":
@@ -921,7 +957,10 @@ func (m *Manager) run() {
 							state.status.SinceUnix = time.Now().Unix()
 						}
 						state.status.Error = code
-						if !state.bootConnect && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
+						// The service's own first connect keeps to its server, but for "always" and after a pause, which goes on with
+						// a session the person had. Without a network it says nothing of a server: the PC has just started or woken up.
+						goRound := !state.bootConnect || code != "offline" && (always || afterPause)
+						if goRound && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
 							failedServer := request.info.ServerID
 							if failedServer == "" {
 								failedServer = state.target.Server
@@ -941,6 +980,7 @@ func (m *Manager) run() {
 							state.status.State = "blocked"
 						}
 					}
+					m.notePause(&state)
 					m.hub.Publish("status", state.status)
 					m.lookForLogin(&state, code)
 					m.missedChange(&state)
@@ -978,6 +1018,7 @@ func (m *Manager) run() {
 					if state.runReapply {
 						m.engine.Reapply()
 					}
+					m.notePause(&state)
 					m.hub.Publish("status", state.status)
 					resetTimer(&healthTimer, &healthC, m.probeInterval)
 					if m.autoLive(&state) && !m.currentSettings().Game {
@@ -1212,6 +1253,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		Purpose:   state.selection.Home.Purpose,
 		OtherVPN:  otherVPN,
 	}
+	m.notePause(state)
 	m.hub.Publish("status", state.status)
 	m.startAttempt(state, target)
 	return state.status, nil
@@ -1680,7 +1722,7 @@ func (m *Manager) hold(state *actorState) bool {
 // wantsClosed is asked while the network is open against the setting: it may have changed, or the session gone.
 func (m *Manager) wantsClosed(state *actorState) bool {
 	switch configured := m.currentSettings(); {
-	case state.status.State == "connected" || state.status.State == "sign_in":
+	case state.status.State == "connected" || state.status.State == "sign_in" || state.status.State == "paused":
 		return false
 	case configured.KillSwitchNow() == "always":
 		return true
@@ -1726,6 +1768,7 @@ func (m *Manager) closeAgain(state *actorState) {
 	case "error":
 		state.status.State = "blocked"
 	}
+	m.notePause(state)
 	m.hub.Publish("status", state.status)
 }
 
@@ -1763,7 +1806,8 @@ func (m *Manager) settingsChanged(state *actorState) {
 	case "connecting", "reconnecting":
 		switched := state.routeSettings.KillSwitchNow() != configured.KillSwitchNow()
 		path := m.routePath(configured, state.target, "")
-		if state.attemptPath != "" && path != state.attemptPath || adapterChanged {
+		// not attemptPath: that is of the server the last attempt went to, and the next one may go to another (serverDown)
+		if state.attemptPath != "" && path != m.routePath(state.routeSettings, state.target, "") || adapterChanged {
 			m.reconnectRoute(state, configured)
 		} else {
 			state.routeSettings = configured
@@ -1821,6 +1865,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.endedBy = state.status.Error
 			}
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
+			m.notePause(state)
 			m.hub.Publish("status", state.status)
 		} else if state.status.State == "error" && configured.KillSwitchNow() != "always" && state.routeSettings.KillSwitchNow() == "always" && m.engine != nil {
 			m.engine.Stop() // a network that "always" held is "blocked", not "error": this only makes sure
@@ -1843,6 +1888,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.generation++
 			if state.endedBy != "" { // the hold only covered the end of the session: the person has not switched the VPN off
 				state.status, state.endedBy = Status{State: "error", SinceUnix: time.Now().Unix(), Error: state.endedBy}, ""
+				m.notePause(state)
 			} else {
 				state.status = Status{State: "off"}
 				state.target, state.up = engine.Target{}, MovePath{}

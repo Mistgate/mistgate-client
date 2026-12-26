@@ -26,6 +26,7 @@ things below. Nothing about the sites you open or the programs you run is sent t
   account.
 - The app's log: no keys, links, server addresses, names of sites or of programs. You can clear it in Settings > Privacy.
 - Your routes, lists and settings.
+- The history of server changes for 7 days (`server-history.json`): the time, the names of the servers, the protocol and the reason. It is not sent anywhere.
 - What the Bypass mode learnt (`bypass-memory.json`): a hash of the network, which strategy opened each part of a service on it and when, and your own sites under a salted hash (this hides them from a glance, it is not a lock: a name that can be guessed can be checked against it). A check writes there what it found open; what it found closed stays in memory until the network changes. A network not seen for 30 days is forgotten. It is not sent anywhere.
 
 ## Third parties

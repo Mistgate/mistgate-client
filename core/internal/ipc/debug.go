@@ -130,7 +130,7 @@ func (s *Server) debugPreview(ctx context.Context, sub subs.Subscription, parts 
 	if s.Manager != nil {
 		routes = s.Manager.DebugRoutes()
 	}
-	if len(routes) == 0 && (in.State == "off" || in.State == "error" || in.State == "blocked") && s.Settings != nil && s.Geo != nil {
+	if len(routes) == 0 && (in.State == "off" || in.State == "error" || in.State == "blocked" || in.State == "paused") && s.Settings != nil && s.Geo != nil {
 		configured := s.Settings.Get()
 		if configured.Mode != "bypass" {
 			routes = engine.OfflineDebugRoutes(configured.RouteMode, configured.RouteRegion, s.Geo.ActiveSiteRules())

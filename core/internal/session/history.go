@@ -48,7 +48,7 @@ type Move struct {
 	Unix int64    `json:"unix"`
 	From MovePath `json:"from"`
 	To   MovePath `json:"to"`
-	// Reason is Switched.Reason, or "upgrade" for a move to a quicker path or back from the path for allowlists; "" when
+	// Reason is Switched.Reason, "upgrade" for a move to a quicker path, "return" for one back from the path for allowlists; "" when
 	// nothing failed or it is not known.
 	Reason string `json:"reason"`
 	// By is "person" (they connected while the session was there) or "service". Auto: Auto picked the path it went to.
