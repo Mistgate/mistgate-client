@@ -227,7 +227,8 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three.slice(0, 2)]); await emit('mg://subs', { subs: [sub()] });
   [m] = rows(r); assert.deepEqual([m.open, m.sub.length, m.sub[0].n], [true, 3, 54], 'a run that grew, and lost its oldest');
   m.tog(); assert.equal(rows(r)[0].open, false); await emit('mg://subs', { subs: [sub()] }); assert.equal(rows(r)[0].open, false, 'closed for good');
-  { const x = await open(three), had = rows(x)[0].n; answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three]); await emit('mg://subs', { subs: [sub()] }); assert.deepEqual([rows(x)[0].k, rows(x)[0].n], [4, had], 'a run that grew keeps its number, and the focus with it'); await shut(x); }
+  { const x = await open(three), had = rows(x)[0].n; answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three]); await emit('mg://subs', { subs: [sub()] }); assert.deepEqual([rows(x)[0].k, rows(x)[0].n], [4, had], 'a run that grew keeps its number, and the focus with it');
+    answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three.slice(0, 2)]); await emit('mg://subs', { subs: [sub()] }); assert.deepEqual([rows(x)[0].k, rows(x)[0].n], [3, had], 'and so does one whose oldest move is over a week old'); await shut(x); }
   for (const [reasons, whyC] of [[['upgrade', 'return', ''], 'hide'], [['upgrade', 'degraded', 'return'], ''], [['new_code', '', ''], '']]) { const x = await open(three.map((m, i) => ({ ...m, reason: reasons[i] }))); assert.equal(rows(x)[0].whyC, whyC, `an unstable connection, by the reasons ${reasons}`); await shut(x); }
   for (const [to, text] of [['f2', 'The path changed 3 times at 09:00'], ['a1', 'The server changed 3 times at 09:00']]) { const x = await open([1, 2, 3].map(() => M('f1', to, T(9)))); assert.equal(rows(x)[0].t, text); await shut(x); }
   answer['history.get'] = hist(three);
@@ -260,7 +261,16 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
 { const r = await open([M('f1', 'a1')]); r.renderVals(); const n = drawn; mock.timers.tick(61_000); assert.equal(drawn, n); mock.timers.setTime(unix(2026, 11, 27, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.ok(drawn > n); assert.equal(r.renderVals().mv.days[0].t, 'Yesterday');
   // the service has left out what is over 7 days old by the next one; nothing is asked between two midnights
   const was = asked(); mock.timers.tick(300_000); await settle(); assert.equal(asked(), was, 'asked without need'); answer['history.get'] = hist([]);
-  mock.timers.setTime(unix(2026, 11, 28, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.list, r.renderVals().mv.empty], [was + 1, false, true], 'the week is over, and the move stays'); await shut(r); mock.timers.setTime(now * 1000); }
+  mock.timers.setTime(unix(2026, 11, 28, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.list, r.renderVals().mv.empty], [was + 1, false, true], 'the week is over, and the move stays');
+  // something else draws the screen right after midnight: the new day is asked for all the same
+  mock.timers.setTime(unix(2026, 11, 29, 0, 0, 10) * 1000); r.renderVals(); mock.timers.tick(61_000); await settle(); assert.equal(asked(), was + 2, 'a drawing took the place of a reading'); await shut(r); mock.timers.setTime(now * 1000); }
+// a reading that failed with a list on the screen is tried again each minute until one succeeds, and only with the tab open
+{ const r = await open([M('f1', 'a1')]); answer['history.get'] = refuse('timeout'); await emit('mg://subs', { subs: [sub()] }); const was = asked();
+  mock.timers.tick(60_000); await settle(); mock.timers.tick(60_000); await settle(); assert.equal(asked(), was + 2, 'an old list, and nobody asks again');
+  r.setState({ tab: 'res' }); mock.timers.tick(60_000); await settle(); assert.equal(asked(), was + 2, 'asked for a tab that is not open'); r.setState({ tab: 'mv' });
+  answer['history.get'] = hist([]); mock.timers.tick(60_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.empty], [was + 3, true]); mock.timers.tick(120_000); await settle(); assert.equal(asked(), was + 3); await shut(r);
+  // the error with its "Try again" stays as it is
+  const e = await open(refuse('timeout')), had = asked(); mock.timers.tick(120_000); await settle(); assert.equal(asked(), had, 'the error card asks by itself'); await shut(e); mock.timers.setTime(now * 1000); }
 
 // ---- Home's line
 const Sw = (from, more) => ({ from_protocol: P(from).protocol, from_server: P(from).name, reason: 'no_server_answers', unix: T(14, 32), ...more });

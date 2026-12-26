@@ -76,8 +76,9 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
     wait = 0;
     asked = 0;
     conn = '';
-    drawn = '';
+    fresh = ''; // the day the history on the screen was read; '' after a failure
     clock = 0;
+    runs = new Map<number, string>(); // the name of the run a move was drawn in: it stays when the run grows, and when its oldest move is a week old and goes
     unfolded = new Set<number>(); // the moves of the runs that are open, by `n`: a run that grows stays open
     tab(): string { return this.state?.tab || this.props?.tab || 'res'; }
 
@@ -86,7 +87,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(listen('mg://subs', () => this.read()), listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.read(); }));
       // Home's line about a move led here
       try { if (sessionStorage.getItem('mg.tab') === 'mv') this.setState({ tab: 'mv' }); sessionStorage.removeItem('mg.tab'); } catch { /* the tab is there to press */ }
-      this.clock = window.setInterval(() => { const day = new Date().toDateString(); if (this.tab() === 'mv' && this.drawn !== day) { this.drawn = day; this.read(); } }, 60_000); // midnight: "Today" is over, and so may be the week of the oldest moves
+      this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.book && !this.wait && this.fresh !== new Date().toDateString()) this.read(); }, 60_000); // midnight: "Today" is over, and so may be the week of the oldest moves. Or the last reading failed: what is on the screen may be old
       this.read();
     }
     componentWillUnmount() {
@@ -112,11 +113,13 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
         has = true;
         const back = keepPlace();
         this.book = { history, subs };
+        this.fresh = new Date().toDateString();
         done(() => { back(); keepFocus(); });
       }, (err) => {
         if (mine !== this.asked) return;
         has = err?.code !== 'unknown_method';
-        this.failed = true; // what is on the screen already stays there
+        this.failed = true; // what is on the screen already stays there, and is asked for again in a minute
+        this.fresh = '';
         if (!has && this.tab() === 'mv') this.setState({ tab: 'res' });
         done(keepFocus);
       });
@@ -124,7 +127,6 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const v = super.renderVals(), w = words(), W = w.mv, on = this.tab() === 'mv', book = this.book;
       const now = Date.now() / 1000, since = book?.history.since_unix ?? 0, any = !!book?.history.moves.length;
-      this.drawn = new Date().toDateString();
       const quiet = on && book && !any ? quietFor(since, now) : 'week';
       v.mv = {
         has: has ?? (on || this.slow), on, // not known yet: an older service refuses at once
@@ -146,9 +148,11 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
         t: d.when ? W[d.when] : w.date(d.unix),
         rows: d.rows.map((run) => {
           if (run.length === 1) return row(run[0]);
+          const name = run.map((r) => this.runs.get(r.n)).find(Boolean) ?? `g${run[run.length - 1].n}`; // not the number of its last row: keepPlace finds each by its own
+          for (const r of run) this.runs.set(r.n, name);
           const open = run.some((r) => this.unfolded.has(r.n)), times = run.map((r) => r.unix);
           return {
-            one: false, many: true, n: `g${run[run.length - 1].n}`, // not the number of its last row: keepPlace finds each by its own
+            one: false, many: true, n: name,
             whyC: run.some((r) => r.about) ? '' : 'hide', // a bad connection is said of moves away from what failed, not of moves to a quicker path
             k: run.length, open, c: open ? 'open' : '', x: open ? 'true' : 'false', sub: open ? run.map(row) : [],
             t: W.many(run.length, w.time(Math.min(...times)), w.time(Math.max(...times)), run.every((r) => !r.same)),
