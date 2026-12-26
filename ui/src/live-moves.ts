@@ -107,7 +107,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       this.conn = conn;
     }
     read() {
-      const mine = ++this.asked; // only the answer to the last question counts
+      const mine = ++this.asked, today = new Date().toDateString(); // only the answer to the last question counts, and it is of the day of the question
       this.wait ||= window.setTimeout(() => { this.slow = true; this.forceUpdate(); }, SLOW);
       const done = (then?: () => void) => { clearTimeout(this.wait); this.wait = 0; this.slow = false; this.forceUpdate(then); };
       Promise.all([rpc<History>('history.get'), rpc<{ subs: Sub[] }>('subs.list')]).then(([history, { subs }]) => {
@@ -115,7 +115,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
         has = true;
         const back = keepPlace();
         this.book = { history, subs };
-        this.fresh = new Date().toDateString();
+        this.fresh = today;
         done(() => { back(); keepFocus(); });
       }, (err) => {
         if (mine !== this.asked) return;

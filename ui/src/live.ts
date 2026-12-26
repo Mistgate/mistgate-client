@@ -74,6 +74,7 @@ export const PROTO: Record<string, [fam: string, label: string, full: string]> =
   trusttunnel: ['vless', 'TT', 'TrustTunnel'],
   mist: ['vless', 'Mist', 'Mist v1'],
 };
+Object.setPrototypeOf(PROTO, null); // a protocol of any name is looked up here: only our own words are found
 // The servers a panel marks as its channel for allowlists: a slow last resort, never a row of the list.
 export const wlOf = (servers: Server[]) => servers.filter((x) => x.purpose === 'whitelist');
 export const wlName = (x: Server) => countryName((x.country ?? '').toLowerCase()) || x.node_label || x.city || flagOf(x.name).text;

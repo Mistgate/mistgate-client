@@ -267,6 +267,11 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   mock.timers.setTime(unix(2026, 11, 28, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.list, r.renderVals().mv.empty], [was + 1, false, true], 'the week is over, and the move stays');
   // something else draws the screen right after midnight: the new day is asked for all the same
   mock.timers.setTime(unix(2026, 11, 29, 0, 0, 10) * 1000); r.renderVals(); mock.timers.tick(61_000); await settle(); assert.equal(asked(), was + 2, 'a drawing took the place of a reading'); await shut(r); mock.timers.setTime(now * 1000); }
+// asked before midnight, answered after it: the answer is of the day before, so the new day asks again
+{ const r = await open([M('f1', 'a1')]); let give; mock.timers.setTime(unix(2026, 11, 26, 23, 59, 59) * 1000); answer['history.get'] = () => new Promise((yes) => { give = yes; }); void emit('mg://subs', { subs: [sub()] }); await settle();
+  mock.timers.setTime(unix(2026, 11, 27, 0, 0, 1) * 1000); give(hist([M('f1', 'a1')])); await settle(); const was = asked(); answer['history.get'] = hist([]); mock.timers.tick(61_000); await settle(); assert.equal(asked(), was + 1, 'the answer of yesterday is taken for that of today'); await shut(r); mock.timers.setTime(now * 1000); }
+// a protocol with the name of something every object has
+for (const odd of ['constructor', '__proto__', 'toString']) { const m = M('f1', 'a1'); m.from = { ...m.from, id: 'gone', protocol: odd }; const r = await open([m]); assert.equal(r.renderVals().mv.days[0].rows.length, 1, odd); await shut(r); }
 // a reading that failed with a list on the screen is tried again each minute until one succeeds, and only with the tab open
 { const r = await open([M('f1', 'a1')]); answer['history.get'] = refuse('timeout'); await emit('mg://subs', { subs: [sub()] }); const was = asked();
   mock.timers.tick(60_000); await settle(); mock.timers.tick(60_000); await settle(); assert.equal(asked(), was + 2, 'an old list, and nobody asks again');
