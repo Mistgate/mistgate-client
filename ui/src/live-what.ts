@@ -102,7 +102,7 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
   foreign = ['reconnecting', 'connecting'].includes(status?.state ?? '') && (ours?.foreign ?? true) || status?.state === 'sign_in'
     || status?.state === 'blocked' && status.error !== 'kill_switch' || !!status?.cannot_close || !!status?.perhaps_closed;
   was = job.back ?? pref.get('server');
-  count = asks();
+  const from = count = asks();
   undo = null;
   work.undone = null;
   timer = setTimeout(() => { if (alive()) end('fail'); }, LIMIT[job.how]);
@@ -135,11 +135,12 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
       void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }, () => asks() === last) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
     };
     const s = await connectVPN({ server: pref.get('server') || 'auto', sub }, () => {
-      if (!alive()) return false; // cancelled before it was sent
+      if (!alive() || asks() !== from) return false; // cancelled, or VPN was switched on or off elsewhere, before it was sent
       ours = { foreign };
       mineAsk = count = asks() + 1;
       return true;
     }) as Status | null;
+    if (!s && alive()) return show((drop(), null));
     if (alive()) {
       sent = true;
       undo = stop;

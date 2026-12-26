@@ -47,7 +47,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(
 const { what, isCause } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
 const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
-const { connectVPN } = await import('../src/live-settings.ts'), { disconnectVPN, noteAsk } = await import('../src/asks.ts');
+const { connectVPN } = await import('../src/live-settings.ts'), { disconnectVPN, noteAsk } = await import('../src/asks.ts'), { unblock } = await import('../src/unblock.ts');
 const { words } = await import('../src/live-i18n.ts');
 
 // ---- the parts: four servers on four nodes, the chosen one is s1
@@ -337,6 +337,12 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     if (then === 'again') void press(r); else if (then === 'Home') { kept.server = 's2'; void connectVPN({ server: 's2', sub: 'u1' }); } else if (then === 'off') void disconnectVPN();
     await settle(); g1(GOING); await settle(); g2(list); await settle(); assert.deepEqual([calls, kept.server], [want, choice], `cancelled, then ${then}`); close(r);
   }
+  // the panel is slow to answer "Refresh", and the person opens the network, switches VPN off, or on, on Home: that stands
+  for (const [how, want] of [['unblock', ['disconnect']], ['off', ['disconnect']], ['on', ['connect s2']]]) {
+    const [w1, g1] = later(); r = await open({ status: st('blocked', 'auth_rejected') }); answer['subs.refresh'] = w1; await press(r); assert.deepEqual(calls, ['subs.refresh']); calls = [];
+    if (how === 'unblock') await unblock({ state: 'blocked', error: 'auth_rejected' }); else if (how === 'off') await disconnectVPN(); else await connectVPN({ server: 's2', sub: 'u1' });
+    g1({}); await settle(); assert.deepEqual([calls, work.job], [want, null], `${how}, while the subscription is asked for`); close(r);
+  }
   // the tray has gone over to another server, or to the same: "Cancel" here leaves its choice
   for (const to of ['s2', 's3']) { r = await open(silentOne); await press(r); kept.server = to; kept.asks = String(+kept.asks + 1); calls = []; await press(r); assert.deepEqual([calls, kept.server], [[], to], `the choice of the tray, ${to}`); close(r); }
   // it has only chosen there, and VPN is as it was
@@ -346,6 +352,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // nothing can be kept: "Cancel" still stops our own
   { const { setItem } = local, had = kept.asks; delete kept.asks; r = await open(silentOne); local.setItem = (key, value) => { if (key === 'asks') throw new Error('full'); setItem(key, value); }; calls = []; await press(r); await press(r); assert.deepEqual(calls, ['connect s3', 'disconnect'], 'no storage'); local.setItem = setItem; kept.asks = had; close(r); }
   // every other way to switch VPN on or off is counted
+  assert.match(readFileSync(new URL('../src/live.ts', import.meta.url), 'utf8'), /method === 'disconnect' \? disconnectVPN<Status>\(\) : rpc\(method, params\)/, 'Home, switched off past the count');
   for (const file of ['live.ts', 'live-tray.ts', 'live-settings.ts', 'live-bypass.ts', 'unblock.ts', 'live-portal.ts', 'live-routes.ts', 'live-diag.ts']) assert.doesNotMatch(readFileSync(new URL('../src/' + file, import.meta.url), 'utf8').replace(/^  noteAsk\(\);\n  return rpc\('connect', params\);$|^.*'exit'.*$|^  if \(!\['connected'.*$/gm, ''), /rpc(<\w+>)?\('(dis)?connect'/, `${file}: switched past the count`);
   assert.match(readFileSync(new URL('../src/live-bypass.ts', import.meta.url), 'utf8'), /noteAsk\(\);[^\n]*\n  if \(S\.mode !== 'bypass'\)/, 'the bypass is asked for too');
   // what the attempt before the press says of its own server is not about ours
