@@ -103,6 +103,33 @@ func TestAnUnknownKillSwitchIsNeverOff(t *testing.T) {
 	}
 }
 
+// What was up in a mode that is not known here is not brought back as a VPN, with the network held for it.
+func TestWhatWasUpInAnUnknownModeIsNotUp(t *testing.T) {
+	const saved = `{"kill_switch":"while","last_server":"auto","last_up":true,"last_on":true`
+	if _, s := written(t, saved+`,"mode":"mesh"}`); s.Get().LastUp || s.Get().LastServer != "auto" {
+		t.Errorf("%+v", s.Get())
+	}
+	if _, s := written(t, saved+`}`); !s.Get().LastUp { // an older version wrote no mode
+		t.Error("the VPN that was up is forgotten")
+	}
+}
+
+func TestAProtocolOfAnotherBuildStaysInTheFile(t *testing.T) {
+	dir, s := written(t, `{"protocol":"mist"}`)
+	set(t, s, "game", "true")
+	if got := file(t, dir); got["protocol"] != `"mist"` {
+		t.Errorf("the file has %v", got)
+	}
+}
+
+func TestACutNumberIsNotTaken(t *testing.T) {
+	dir, s := written(t, `{"lan":false,"future":12`)
+	set(t, s, "game", "true")
+	if got := file(t, dir); got["future"] != "" || got["lan"] != "false" {
+		t.Errorf("the file has %v", got)
+	}
+}
+
 // Whatever the place where the file is cut, what stands before it is kept.
 func TestACutFileKeepsWhatIsBeforeTheCut(t *testing.T) {
 	dir := t.TempDir()

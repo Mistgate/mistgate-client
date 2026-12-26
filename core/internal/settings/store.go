@@ -132,8 +132,7 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 		slog.Warn("the settings file is damaged: what can be read of it is kept", "settings", len(patch))
 	}
 	// One value that is not known here says nothing about the others. For the kill switch that means "while": it holds the
-	// network as firmly as "always" does whenever the VPN was up, and does not close the internet of a person who never
-	// asked for that.
+	// network while a VPN that was up is coming back, and does not close the internet of a person who never asked for that.
 	s.kept = make(map[string]json.RawMessage)
 	for key, raw := range patch {
 		if !apply(&s.value, key, raw) {
@@ -142,6 +141,9 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 				slog.Warn("a saved setting is not known to this version, its default is used", "setting", key)
 			}
 		}
+	}
+	if _, unknown := s.kept["mode"]; unknown {
+		s.value.LastUp = false // it was up in that mode: the VPN is not started in its place, nor the network held for it
 	}
 	if !profile.MistAvailable && s.value.Protocol == "mist" {
 		s.value.Protocol = "auto"
@@ -164,6 +166,9 @@ func readWhole(data []byte) (map[string]json.RawMessage, bool) {
 		var raw json.RawMessage
 		if err != nil || !ok || d.Decode(&raw) != nil {
 			return patch, false
+		}
+		if last := raw[len(raw)-1]; last >= '0' && last <= '9' && d.InputOffset() == int64(len(data)) {
+			return patch, false // the rest of the number may be missing
 		}
 		patch[key] = raw
 	}

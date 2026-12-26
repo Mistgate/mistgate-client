@@ -380,7 +380,8 @@ means the user's original choice, not the one the retries moved to; in `blocked`
 Settings are saved as plain JSON in `<data directory>\settings.json`; a missing file starts with defaults. A value that this
 version does not know, as after a return to an older version, is replaced by its default in the replies and stays in the file
 until that setting is changed; an unknown `kill_switch` counts as `while`. Of a damaged file the settings before the damage
-are kept (`kill_switch` is written first), and the file is copied to `settings.damaged.json` before it is written over.
+are kept (`kill_switch` is written first), and before it is written over the file is copied to `settings.damaged.json`, if
+that can be written. With an unknown `mode` the service does not bring back at its start what was up.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
 the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless`, `trusttunnel` or `mist` (default `auto`); `game` prefers AWG
 when protocol selection is automatic (default `false`); `route_mode` is `all`, `smart`, or `selected` (default `all`), and
