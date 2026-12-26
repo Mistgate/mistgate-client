@@ -100,8 +100,6 @@ export function liveSetup(Base: typeof DCLogic): typeof DCLogic {
         this.code = r.code;
         if (r.state !== 'ok') return this.setState({ step: 'welcome', issue: r.state, p: undefined });
         void invoke('setup_autostart', { path: info.path, enabled: opt.boot });
-        // the app's own switch (Settings) reads these
-        try { localStorage.setItem('auto', opt.boot ? '1' : '0'); } catch { /* the Run key is what counts */ }
         this.setState({ step: 'done', issue: 'none', p: 100 });
       };
       void invoke<Outcome>('setup_install', { path: info.path, desktop: opt.desk }).then(done, () => done({ state: 'failed', code: 0 }));
