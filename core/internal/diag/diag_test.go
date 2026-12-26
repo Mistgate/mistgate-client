@@ -278,7 +278,11 @@ func TestResultOfAnotherNetwork(t *testing.T) {
 	if runner.Get().OtherNetwork {
 		t.Fatal("no result yet, and it is another network's")
 	}
-	runner.keep(&Result{}, "home")
+	runner.look = func(context.Context, string) (*Result, error) {
+		now = "cafe" // the network changes while it checks: the result is of the one it began on
+		return &Result{}, nil
+	}
+	runner.run(context.Background(), "")
 	for key, want := range map[string]bool{"home": false, "cafe": true, "": false} {
 		if now = key; runner.Get().OtherNetwork != want {
 			t.Errorf("on %q: %v, want %v", key, !want, want)

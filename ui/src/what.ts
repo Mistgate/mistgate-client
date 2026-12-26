@@ -54,8 +54,9 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   // the session's error: about the server chosen now, and not disproved by a later check
   const about = status?.server ?? '';
   const elsewhere = about === 'auto' ? !!chosen : about !== chosen && servers.some((x) => x.id === about) || !!prefs.others?.includes(about);
+  const began = (status?.since_unix ?? 0) > now + 5 ? 0 : status?.since_unix ?? 0; // of the future: the clock was put back since
   const newer = !fresh || st === 'reconnecting' || // it tries again and again: its error is of now, though since_unix is not
-    Math.max(status?.since_unix ?? 0, prefs.failed ?? 0) >= fresh.at_unix;
+    Math.max(began, prefs.failed ?? 0) >= fresh.at_unix;
   const bad = ['error', 'blocked', 'reconnecting'].includes(st);
   let error = bad ? status!.error ?? '' : '';
   if (OF_SERVER.includes(error) && (elsewhere || !newer && !LAST[error])) error = '';
@@ -79,17 +80,16 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   const card = (id: Cause, more?: Partial<Card>): Card => ({ id, old, answers, ...more });
   const noNet = diag.state === 'failed' && diag.error === 'offline' && !diag.other_network; // it is over once there is a network
   // something answered besides the servers and the foreign sites: there is internet
-  const online = !!fresh && (fresh.foreign.open > 0 || !!fresh.clock_off_s || !['', 'unknown'].includes(fresh.freeze?.verdict ?? '') || ['ok', 'blocked'].includes(fresh.route?.verdict ?? '') || ['open', 'limited'].includes(fresh.nat?.verdict ?? ''));
+  const online = !!fresh && (fresh.foreign.open > 0 || !!fresh.clock_off_s || all.some((x) => x.verdict === 'ok' || x.reason === REJECTED) || !['', 'unknown'].includes(fresh.freeze?.verdict ?? '') || ['ok', 'blocked'].includes(fresh.route?.verdict ?? '') || ['open', 'limited'].includes(fresh.nat?.verdict ?? ''));
   const notRun = diag.state === 'failed' && ['offline', 'no_subscription'].includes(diag.error) && (diag.error !== 'offline' || noNet) && !!sub;
   if (!r && !notRun) return card(''); // not checked yet: the screen offers the check
-  const trouble = !bypass && st !== 'connected' && (bad && !(st === 'error' && elsewhere) || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
+  if (bypass) return card(''); // the screen as it was: a button here would turn the bypass into VPN
+  const real = now - (fresh?.clock_off_s ?? 0), why = sub ? subCause(sub, real) : ''; // by a clock that is ahead every subscription has ended
+  const trouble = st !== 'connected' && (bad && !(st === 'error' && elsewhere) || !!why || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
   if (!trouble) return card(old ? 'old' : fresh && prefs.clean ? 'ok' : '');
 
   // known without the check: an old one does not take these away
-  if (sub) {
-    const real = now - (fresh?.clock_off_s ?? 0), why = subCause(sub, real); // by a clock that is ahead every subscription has ended
-    if (why) return card(why, why === 'expired' ? { unix: sub.expire_unix > 0 && sub.expire_unix <= real ? sub.expire_unix : 0 } : {});
-  }
+  if (why) return card(why, why === 'expired' ? { unix: sub!.expire_unix > 0 && sub!.expire_unix <= real ? sub!.expire_unix : 0 } : {});
   if (signIn) return card('portal');
   if (st === 'blocked' && error === 'kill_switch' && !status!.cannot_close && !status!.perhaps_closed) return card('ks');
   // with a wrong clock no certificate looks valid: the time came from the internet, so there is internet
@@ -109,6 +109,7 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   // no reason in sight
   if (old) return card('old');
   if (allSilent) return card('silent');
-  if (down && all.some(ok)) return card('old'); // the servers stopped answering after the check: it says nothing about now
+  // the servers stopped answering after the check: it says nothing about now. `reconnecting` fails again after every check
+  if (down && all.some(ok) && (began >= fresh!.at_unix || st !== 'reconnecting' && newer)) return card('old');
   return card(fresh && prefs.clean ? 'nothing' : '');
 }

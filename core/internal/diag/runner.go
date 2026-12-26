@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"runtime"
 	"strconv"
@@ -121,6 +122,7 @@ type Config struct {
 
 type Runner struct {
 	config   Config
+	look     func(ctx context.Context, sub string) (*Result, error) // check; tests put their own here
 	publish  func(State)
 	mu       sync.Mutex
 	state    State
@@ -158,7 +160,9 @@ func NewRunner(config Config, publish func(State)) *Runner {
 	setDuration(&config.DNSTimeout, 2*time.Second)
 	setDuration(&config.DoHTimeout, 4*time.Second)
 	setDuration(&config.ForeignTimeout, 4*time.Second)
-	return &Runner{config: config, publish: publish, state: State{State: "idle"}}
+	r := &Runner{config: config, publish: publish, state: State{State: "idle"}}
+	r.look = r.check
+	return r
 }
 
 func setDuration(value *time.Duration, fallback time.Duration) {
@@ -245,7 +249,7 @@ func (r *Runner) networkNow() string {
 
 func (r *Runner) run(ctx context.Context, sub string) {
 	network := r.networkNow() // as the check begins: a change during it makes the result another network's
-	result, err := r.check(ctx, sub)
+	result, err := r.look(ctx, sub)
 	r.mu.Lock()
 	if r.next != nil { // cancelled, and a new run is waiting for this one to leave
 		sub, r.next = *r.next, nil
@@ -270,7 +274,7 @@ func (r *Runner) run(ctx context.Context, sub string) {
 		r.state.State, r.state.Error = "failed", errorCode(err)
 	default:
 		r.state.State, r.state.Step, r.state.Pct, r.state.Error = "done", 4, 100, ""
-		r.keep(result, network)
+		r.state.Result, r.network = result, network
 	}
 	r.cancel = nil
 	flush := r.queueLocked()
@@ -280,8 +284,28 @@ func (r *Runner) run(ctx context.Context, sub string) {
 	}
 }
 
-// keep takes a result with the network it was made on. mu is held.
-func (r *Runner) keep(result *Result, network string) { r.state.Result, r.network = result, network }
+// downloads fills in the freeze test and the clock. beside runs at the same time as the download (it is the slower one), so
+// the steps stay the same. ask makes the connections that only the time is taken from.
+func (r *Runner) downloads(ctx context.Context, result *Result, load, ask *http.Client, beside func()) error {
+	var facts string
+	var answers []transfer
+	var wait sync.WaitGroup
+	wait.Add(1)
+	go func() {
+		defer wait.Done()
+		defer safe.Recover("diag")
+		result.Freeze.Verdict, result.Freeze.Targets, facts, answers = checkFreeze(ctx, load)
+	}()
+	beside()
+	wait.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.log("freeze", fmt.Sprintf("verdict=%s bytes/idle (control, targets):%s", result.Freeze.Verdict, facts))
+	result.ClockOff = checkClock(ctx, answers, ask, []string{freezeControl, freezeTargets[0].url})
+	r.log("clock", fmt.Sprintf("off_s=%d", result.ClockOff))
+	return nil
+}
 
 func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -376,24 +400,11 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// the download runs beside the foreign check (it is the slower one), so the steps stay the same
-	var facts string
-	var answers []transfer
-	var wait sync.WaitGroup
-	wait.Add(1)
-	go func() {
-		defer wait.Done()
-		defer safe.Recover("diag")
-		result.Freeze.Verdict, result.Freeze.Targets, facts, answers = checkFreeze(ctx, freezeClient(physical))
-	}()
-	result.Foreign.Total, result.Foreign.Open = checkForeign(ctx, physical, r.config)
-	wait.Wait()
-	if err := ctx.Err(); err != nil {
+	if err := r.downloads(ctx, result, freezeClient(physical), clockClient(physical), func() {
+		result.Foreign.Total, result.Foreign.Open = checkForeign(ctx, physical, r.config)
+	}); err != nil {
 		return nil, err
 	}
-	r.log("freeze", fmt.Sprintf("verdict=%s bytes/idle (control, targets):%s", result.Freeze.Verdict, facts))
-	result.ClockOff = checkClock(ctx, answers, clockClient(physical), []string{freezeControl, freezeTargets[0].url})
-	r.log("clock", fmt.Sprintf("off_s=%d", result.ClockOff))
 	// after the freeze downloads: they use the same link, and would eat into the measurement
 	result.Speed.Verdict = "skipped"
 	if r.config.Tunnel != nil && r.config.Tunnel() {

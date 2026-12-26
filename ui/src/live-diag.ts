@@ -12,7 +12,7 @@ import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
-import { ask as askLater, cancel as cancelWork, drop, onResult, start as startWork, work, type Job } from './live-what';
+import { ask as askLater, cancel as cancelWork, drop, hear, onResult, start as startWork, work, type Job } from './live-what';
 import { isCause, subCause, what, type Card } from './what';
 import './what.css';
 
@@ -113,6 +113,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           this.logFrame = requestAnimationFrame(() => { this.logFrame = 0; this.forceUpdate(); });
         }),
       );
+      void hear();
       this.reread();
       this.every = setInterval(this.look, 15_000); // the network may be another one now, and no event says so
       work.draw = this.draw;
@@ -407,7 +408,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const elsewhere = on && j.helped === false && !j.on && j.how !== 'sub'; // it did not help, and then VPN was switched on some other way
       const over = Date.now() > j.until || elsewhere
         || (j.phase === 'ask' ? on || card.id !== j.from && !(j.from === 'clock' && card.id === 'old') // the clock was set: the check looks old by it
-          : j.helped && !helped || j.how === 'check' && at !== j.at || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
+          : j.helped && !helped || j.how === 'check' && (at !== j.at || s.state === 'blocked') // with the internet closed a check alone has not helped
+            || !helped && card.id === 'ok' || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
       if (over) { drop(); return null; }
       j.helped = helped;
       return j;

@@ -117,3 +117,33 @@ func TestADownloadTellsTheTime(t *testing.T) {
 		t.Fatalf("off %d, known %v", off, known)
 	}
 }
+
+type answer func(*http.Request) (*http.Response, error)
+
+func (f answer) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The check of the network has the clock in its result: from its downloads, and when they fail, from the other client.
+func TestTheCheckTellsTheClock(t *testing.T) {
+	dated := func(off time.Duration) *http.Client {
+		return &http.Client{Transport: answer(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody, Header: http.Header{"Date": {time.Now().Add(-off).UTC().Format(http.TimeFormat)}}}, nil
+		})}
+	}
+	fails := &http.Client{Transport: answer(func(*http.Request) (*http.Response, error) { return nil, io.EOF })}
+	for name, c := range map[string]struct {
+		load, ask *http.Client
+		want      int64
+	}{
+		"the downloads tell it":      {dated(48 * time.Hour), dated(96 * time.Hour), 48 * 3600},
+		"they fail: asked once more": {fails, dated(96 * time.Hour), 96 * 3600},
+		"nobody tells it":            {fails, fails, 0},
+	} {
+		result, beside := &Result{}, false
+		if err := NewRunner(Config{}, nil).downloads(context.Background(), result, c.load, c.ask, func() { beside = true }); err != nil || !beside {
+			t.Fatalf("%s: %v, beside %v", name, err, beside)
+		}
+		if off := result.ClockOff - c.want; off < -60 || off > 60 {
+			t.Errorf("%s: off %d, want %d", name, result.ClockOff, c.want)
+		}
+	}
+}
