@@ -22,7 +22,7 @@ func TestSubscriptionUserAgentsUseServiceVersion(t *testing.T) {
 
 // Another host, where a redirect leads, is told neither the device nor the address that led there.
 func TestARedirectedFetchSaysNothingOfTheFirst(t *testing.T) {
-	requests := make(chan *http.Request, 2)
+	requests := make(chan *http.Request, 10) // more than a client follows
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Clone(context.Background())
 		if r.URL.Path == "/moved" {
@@ -39,6 +39,9 @@ func TestARedirectedFetchSaysNothingOfTheFirst(t *testing.T) {
 	}
 	store.client = &http.Client{Transport: transport}
 	_, _ = store.loadURL(context.Background(), server.URL+"/moved", "")
+	if len(requests) != 2 {
+		t.Fatalf("%d requests, want the subscription's own host and the other one", len(requests))
+	}
 	if (<-requests).Header.Get("x-hwid") == "" {
 		t.Error("the subscription's own host was not told the device")
 	}
