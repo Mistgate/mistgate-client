@@ -250,6 +250,42 @@ func TestHistoryOfAPathThatIsGone(t *testing.T) {
 	wantMoves(t, manager, "p1>p2  service auto")
 }
 
+// The status tells why the path that is up now was taken, not why one before it was.
+func TestTheNoteOfAMoveGoesWithItsPath(t *testing.T) {
+	manager, fake, connect, up := historyManager(t, "reconnect", "p1", "p2", "p3")
+	note := func() string {
+		s, err := manager.Status(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Switched == nil {
+			return ""
+		}
+		return s.Switched.FromServer + " " + s.Switched.Reason
+	}
+	fake.SetFailing("p1")
+	connect("auto")
+	up("p2")
+	if got := note(); got != "p1 no_server_answers" {
+		t.Fatalf("after the first path failed: %q", got)
+	}
+	fake.SetFailing("p1", "p3")
+	manager.NetworkChanged("wake", time.Hour)
+	up("p2")
+	if got := note(); got != "p1 no_server_answers" {
+		t.Fatalf("back on the same path: %q", got)
+	}
+	fake.SetFailing()
+	fake.SetProfiles(autoProfiles("p3")...)
+	fake.SetStale(true)
+	manager.SubscriptionsChanged()
+	up("p3")
+	if got := note(); got != "" {
+		t.Fatalf("on another path, which nothing led to but the list: %q", got)
+	}
+	wantMoves(t, manager, "p1>p2 no_server_answers service auto", "p2>p3  service auto")
+}
+
 func TestHistoryOfMovesByChoice(t *testing.T) {
 	r := quickPath(t, nil)
 	r.connect(t)

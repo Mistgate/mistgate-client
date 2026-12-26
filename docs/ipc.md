@@ -167,9 +167,9 @@ is the name of the path as the status gives it in `server`. `reason` is the code
 (`no_server_answers`, `verify_failed`, `server_not_found`, `tunnel_failed`, `cert_rejected`, ...; a failed attempt of a network that is not
 there, `offline`, names no path), or `session_lost` (the connection on it died), `verify_failed` (it carried no data, the
 `freeze` above) or `degraded` (it was poor). When several paths failed in a row, it is the first of them. An `upgrade` move
-and a return to the same path leave it out, and an `upgrade` clears an older one. It stays while the
-session goes on (it is not cleared by a reconnect) and is absent after the person's `connect` or `disconnect`, and for a
-named server.
+and a return to the same path leave it out. It stays while the session goes on on that path (it is not cleared by a
+reconnect), and is absent after the person's `connect` or `disconnect`, and for a named server. A move to another path
+has a note of its own, or none, as when a refresh took the path out of the subscription.
 
 ### Moves between servers
 
