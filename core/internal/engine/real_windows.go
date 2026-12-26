@@ -103,8 +103,7 @@ type realRun struct {
 	firewallDown bool
 	again        bool                // refused rules wait to be tried again
 	bypass       bool                // the run of the bypass: no server, nothing to probe
-	names        map[string]usedName // with Real.mu held, as reached
-	reached      netip.Addr          // where the server has answered
+	names        map[string]usedName // with Real.mu held
 
 	lastRX      uint64
 	lastTX      uint64

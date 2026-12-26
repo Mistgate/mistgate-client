@@ -13,7 +13,7 @@ import (
 type serverName struct {
 	address netip.Addr
 	worked  bool // the server itself answered there, by its handshake
-	ask     bool // the last attempt that held the network and used it failed: the server may have moved
+	ask     bool // the next attempt that holds the network asks for the name: the server may have moved
 }
 
 // usedName is the address a run went to for a name.
@@ -72,7 +72,6 @@ func (r *Real) namesWorked(run *realRun, server netip.Addr) {
 	var reached []string
 	r.mu.Lock()
 	if r.current == run {
-		run.reached = server
 		for key, used := range run.names {
 			known := r.resolved[key]
 			if known.ask = false; used.address == server {
@@ -88,8 +87,9 @@ func (r *Real) namesWorked(run *realRun, server netip.Addr) {
 	}
 }
 
-// namesFailed notes that the run's attempt has failed. The next one that holds the network asks for the names again; when it
-// has asked and failed too, the one after it goes back to the address that worked, and so on in turn.
+// namesFailed notes that the run's attempt has failed. The next one that holds the network asks for all its names again, also
+// when one of them answered and then carried nothing: another may be the one that moved. When it has asked and failed too,
+// the one after it goes back to the address that worked, and so on in turn.
 func (r *Real) namesFailed(run *realRun, err error) {
 	var failed *Failure
 	if !errors.As(err, &failed) {
@@ -109,9 +109,6 @@ func (r *Real) namesFailed(run *realRun, err error) {
 		return
 	}
 	for key, used := range run.names {
-		if run.reached.IsValid() && used.address != run.reached {
-			continue // the server answered elsewhere, and it is that address that carries nothing
-		}
 		if known, ok := r.resolved[key]; ok {
 			known.ask = !used.asked || !known.worked
 			r.resolved[key] = known

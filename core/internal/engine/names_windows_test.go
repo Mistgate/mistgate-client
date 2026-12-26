@@ -313,7 +313,7 @@ func TestSeveralNamesOfOneServer(t *testing.T) {
 		t.Error("the name that did not answer counts as one that did")
 	}
 	r.namesFailed(run, failure("verify_failed", "test"))
-	asks("the one that answered carries nothing", true, false)
+	asks("the one that answered carries nothing", true, true) // the other may have moved
 }
 
 // One name with two ports is one question, and one address for both, whatever a resolver would say the second time.
