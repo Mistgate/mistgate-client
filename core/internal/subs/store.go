@@ -158,6 +158,9 @@ type Store struct {
 	clock   func() time.Time // nil: time.Now (tests)
 	// Direct says that a request now leaves outside the tunnel. Set before Run; nil: never (X-Mistgate-Direct is not sent).
 	Direct func() bool
+	// Way names how a request leaves now: the network, and whether it goes through the tunnel. Set before Run; nil: always
+	// the same way.
+	Way func() string
 	// ASNSeen is called with the subscription's id when a sync that left outside the tunnel brought an ASN: it is the
 	// network the device is in now. It runs in the syncing goroutine and takes no store lock. May be nil.
 	ASNSeen func(sub string)
@@ -812,34 +815,36 @@ func (s *Store) noteKey(id, had, key string) {
 
 const refreshTick = 10 * time.Minute
 
-// quiet is a panel that gives nothing: how many automatic requests in a row, how many ticks to leave it alone now, and
-// whether the requests went outside the tunnel.
+// quiet is a panel that gives nothing: how many automatic requests in a row, until when it is left alone, and the way
+// (Store.Way) the requests went.
 type quiet struct {
-	failed, skip int
-	direct       bool
+	failed int
+	until  time.Time
+	way    string
 }
 
-// Run asks for the subscriptions that are due. A panel that stays silent is asked after 10 minutes, then after 20, 40 and
-// so on, up to the subscription's usual interval (longestQuiet). Only these requests wait: a person, a connect and the
-// session ask as ever, and the count is kept in memory only. It starts anew when somebody's request goes through, when the
-// PC has no network, and when the VPN is switched on or off, for the requests take another way then.
+// Run asks for the subscriptions that are due. A panel that gives nothing of use is asked after 10 minutes, then after 20,
+// 40 and so on, up to the subscription's usual interval (longestQuiet). Only these requests wait: a person, a connect and
+// the session ask as ever, and the count is kept in memory only. It starts anew when somebody's request goes through, when
+// Run's turn comes with no network, and when the requests take another way than before: another network, the VPN up or down.
 func (s *Store) Run(ctx context.Context) {
 	silent := make(map[string]quiet)
 	refreshDue := func() {
 		due := s.due(time.Now().Unix())
 		maps.DeleteFunc(silent, func(id string, _ quiet) bool { return !slices.Contains(due, id) })
-		online, direct := s.Online == nil || s.Online(), s.Direct != nil && s.Direct()
+		online, way := s.Online == nil || s.Online(), ""
+		if s.Way != nil {
+			way = s.Way()
+		}
 		for _, id := range due {
 			if ctx.Err() != nil {
 				return
 			}
 			was := silent[id]
-			if !online || was.direct != direct {
-				was = quiet{direct: direct}
+			if !online || was.way != way {
+				was = quiet{way: way}
 			}
-			if was.skip > 0 {
-				was.skip--
-				silent[id] = was
+			if time.Until(was.until) > refreshTick/2 { // the nearest turn: the timer is not exact
 				continue
 			}
 			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
@@ -852,7 +857,7 @@ func (s *Store) Run(ctx context.Context) {
 				continue
 			}
 			was.failed++
-			was.skip = min(1<<min(was.failed-1, 10), s.longestQuiet(id)) - 1
+			was.until = time.Now().Add(min(refreshTick<<min(was.failed-1, 10), s.longestQuiet(id)))
 			silent[id] = was
 		}
 	}
@@ -869,17 +874,17 @@ func (s *Store) Run(ctx context.Context) {
 	}
 }
 
-// longestQuiet is the usual interval of a subscription, a day at most, in ticks of Run.
-func (s *Store) longestQuiet(id string) int {
+// longestQuiet is the usual interval of a subscription, a day at most.
+func (s *Store) longestQuiet(id string) time.Duration {
 	sub, _ := s.stored(id)
 	seconds := sub.SyncEvery
 	if sub.Key == "" || seconds < 1 {
-		seconds = min(sub.IntervalHours, 24) * 3600
+		seconds = sub.IntervalHours * 3600
 		if seconds < 1 {
 			seconds = defaultIntervalHours * 3600
 		}
 	}
-	return max(int(min(seconds, 24*3600)/int64(refreshTick/time.Second)), 1)
+	return time.Duration(min(seconds, 24*3600)) * time.Second
 }
 
 // due lists the URL subscriptions whose automatic refresh is due. Subscriptions stopped by the panel's answer wait for
