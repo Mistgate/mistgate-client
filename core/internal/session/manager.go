@@ -219,8 +219,9 @@ type attemptResult struct {
 	server     string // the server the attempt picked for itself ("fastest"), "" if it did not
 	// what the memory of Auto was asked: the network's key and kind, and the path the attempt was told to go to
 	net, kind, prefer string
-	refused           refusal // the subscription as the attempt found it
-	hold              bool    // the attempt closed the network, whatever the settings have become since
+	refused           refusal           // the subscription as the attempt found it
+	hold              bool              // the attempt closed the network, whatever the settings have become since
+	settings          settings.Settings // read right before the engine began
 }
 type probeResult struct {
 	generation uint64
@@ -1001,7 +1002,8 @@ func (m *Manager) run() {
 					if state.status.Route == "" && m.routes.Effective != nil {
 						state.status.Route = m.routes.Effective(m.currentSettings())
 					}
-					state.attemptPath = m.routePath(m.currentSettings(), state.target, state.status.Protocol)
+					used := settingsUsed(request.settings, request.info.Route)
+					state.attemptPath = m.routePath(used, state.target, state.status.Protocol)
 					state.status.SinceUnix = time.Now().Unix()
 					if state.renewed {
 						state.renewed, state.status.RenewedUnix = false, state.status.SinceUnix
@@ -1025,6 +1027,14 @@ func (m *Manager) run() {
 						resetTimer(&proofTimer, &proofC, m.proofDelay())
 					} else {
 						clearTimer(&proofTimer, &proofC)
+					}
+					// The routes changed as it came up. Word of that may have come before this, when it did nothing: the protocol
+					// that Auto picks was not known, and the start of the engine clears the region that it found.
+					state.routeSettings.RouteMode, state.routeSettings.RouteRegion = used.RouteMode, used.RouteRegion
+					configured := m.currentSettings()
+					if configured.RouteMode != used.RouteMode || configured.RouteRegion != used.RouteRegion ||
+						m.routePath(configured, state.target, state.status.Protocol) != state.attemptPath {
+						m.settingsChanged(&state)
 					}
 				}
 				m.publishRoutes(&state)
@@ -1513,6 +1523,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 		if m.SubState != nil {
 			found.SubState = m.SubState(home)
 		}
+		configured := m.currentSettings()
 		info, err := m.engine.Start(ctx, target, func(step engine.Step) {
 			select {
 			case m.commands <- attemptStep{generation: generation, step: step}:
@@ -1521,7 +1532,7 @@ func (m *Manager) startAttempt(state *actorState, target engine.Target) {
 			}
 		})
 		select {
-		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found, hold: target.Hold}:
+		case m.commands <- attemptResult{generation: generation, info: info, err: err, server: picked, net: netKey, kind: netKind, prefer: target.Prefer, refused: found, hold: target.Hold, settings: configured}:
 		case <-m.done:
 		}
 	}()
@@ -2097,6 +2108,18 @@ func (m *Manager) fastest(ctx context.Context, home engine.Target, except string
 	}
 	server, _ := m.engine.Next(home, except)
 	return server
+}
+
+// settingsUsed: the engine reads the settings itself, moments after the session did, and the route it came up with tells
+// the mode it found ("all", "selected", "smart", "smart:<region>", "bypass"). An engine that tells none has the session's.
+func settingsUsed(configured settings.Settings, route string) settings.Settings {
+	switch mode, _, _ := strings.Cut(route, ":"); mode {
+	case "bypass":
+		configured.Mode = "bypass"
+	case "all", "selected", "smart":
+		configured.Mode, configured.RouteMode = "vpn", mode
+	}
+	return configured
 }
 
 func (m *Manager) publishRoutes(state *actorState) {
