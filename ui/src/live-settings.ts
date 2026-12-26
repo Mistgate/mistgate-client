@@ -9,10 +9,11 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
+import { withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 
-type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string };
+type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
 type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
@@ -75,6 +76,7 @@ export function startShell() {
     try {
       const [{ subs }, s] = await Promise.all([rpc<{ subs: Sub[] }>('subs.list'), rpc<{ state: string; error: string; route?: string }>('status')]);
       const u = subs.find((x) => x.id === pref.get('sub')) ?? subs[0];
+      if (s.state === 'sign_in') return; // the network is open for its page: nothing goes out beside the VPN on its own
       // this device's own trouble with the panel: a refresh by hand
       if (!u || u.kind !== 'url' || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
       const ended = (s.route === 'bypass' || ['off', 'error', 'blocked'].includes(s.state)) // the bypass is no VPN
@@ -110,7 +112,7 @@ export async function connectVPN(params: { server: string; sub: string }) {
 
 // The chip in the title bar of every screen but Home: connected or not, where to, and a button for it.
 export function liveChip(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveChip extends (Base as any) {
+  return class LiveChip extends (withStrip(Base) as any) {
     off: Promise<UnlistenFn>[] = [];
     server = '';
     proto = '';
@@ -140,6 +142,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       this.proto = s.state === 'connected' ? s.protocol ?? '' : '';
       this.serverId = s.state === 'connected' ? s.server_id ?? '' : '';
       this.setState({ vp: s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing' : 'off' });
+      super.status(s);
     }
     renderVals() {
       const v = super.renderVals();

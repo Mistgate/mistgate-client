@@ -51,6 +51,11 @@ class Component extends DCLogic {
       ks: { k: 'Kill Switch', t: '网络已阻断', tC: '', s: '这台电脑没有任何数据外发', menuT: '网络已阻断', menuS: 'Kill Switch 已开启', menuAct: '连接', tip: 'Mistgate · VPN 开启前网络已阻断', orb: '连接' } };
     if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: '打开 Mistgate 进行修复', menuT: WHY.svc, menuS: '打开 Mistgate 进行修复', menuAct: '打开 Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: '打开 Mistgate' });
+    // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
+    const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpW = '此网络似乎需要登录', cpP = '打开它的登录页面', cpN = why === 'cpf' ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN';
+    HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '互联网将有 5 分钟不经过 VPN', menuT: '网络需要登录', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · 网络需要登录', orb: HX.ks.orb };
+    HX.cpb = { k: '请登录网络', t: cpT, tC: 'tm', s: cpN, menuT: '请登录网络', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = '白名单专用 · 经由 DNS，较慢'; }
@@ -61,7 +66,7 @@ class Component extends DCLogic {
       nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
       go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
-    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide' };
+    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide' };
     const dv = {}, dvSet = {};
     const dvOpt = (k, v, on, f) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = f; };
     ['off', 'ing', 'on', 'error', 'ks'].forEach((v) => dvOpt('st', v, state === v, () => { clearTimeout(this.tk); if (v === 'ing') this.connect(); else this.setState({ ts: v }); }));
@@ -72,7 +77,8 @@ class Component extends DCLogic {
     const tsC = {}; ['n0', 'n1', 'n2', 'n3', 'n4'].forEach((k) => { tsC[k] = k === tk ? '' : 'hide'; });
     return {
       theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], logoS: BR ? BR.logo : small[accent], state: state,
-      brStyle: BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '', brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : '我的订阅', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
+      tsR: state === 'cpa' ? 'off' : state === 'cpb' ? 'off cp-b' : state, cpOpen: () => this.setState({ ts: 'cpb', cpLeft: 300 }), cpDone: () => this.connect(),
+      brStyle: (state === 'cpb' ? '--cp:' + (cpL / 3).toFixed(2) + '%;' : '') + (BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : ''), brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : '我的订阅', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
       unblock: () => this.setState({ ts: 'off' }),
       isFly: view === 'fly', isMenu: view === 'menu', isTip: view === 'tip', isToast: view === 'toast', tsC: tsC,
       mgiC: view === 'fly' || view === 'menu' ? 'act' : (view === 'tip' ? 'hov' : ''), tipTxt: H.tip,

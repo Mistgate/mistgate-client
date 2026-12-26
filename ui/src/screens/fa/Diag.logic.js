@@ -40,6 +40,13 @@ class Component extends DCLogic {
     sc.scrollTop = Math.max(0, r.offsetTop - sc.offsetTop - 44);
   }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
+  }
   start() {
     clearTimeout(this.tk);
     this.setState({ ck: 'run', step: 0, t0: 0 });
@@ -168,7 +175,7 @@ class Component extends DCLogic {
       anonTxt: ANON[anonK] || ANON.off,
       copyTxt2: s0.sumCopied ? 'کپی شد' : 'کپی خلاصه', sumCls: s0.sumCopied ? 'done' : '', copySum: () => this.setState({ sumCopied: true }),
       openRep: () => this.setState({ rep: 'open' }), closeRep: () => this.setState({ rep: 'closed' }), sendRep: () => this.setState({ rep: 'sent', copied: false }),
-      tbs: tbs, rdDiag: 'hide', rdSet: 'hide',
+      tbs: tbs, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
       parts: parts, repSize: 'حدود ' + size + ' KB',
       copyCls: s0.copied ? 'done' : '', copyTxt: s0.copied ? 'کپی شد' : 'کپی', copy: () => this.setState({ copied: true })
     };

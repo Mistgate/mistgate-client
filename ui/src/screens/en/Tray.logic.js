@@ -51,6 +51,11 @@ class Component extends DCLogic {
       ks: { k: 'Kill switch', t: 'Internet is blocked', tC: '', s: 'Nothing leaves this PC', menuT: 'Internet is blocked', menuS: 'Kill switch is on', menuAct: 'Connect', tip: 'Mistgate · Internet is blocked until VPN is on', orb: 'Connect' } };
     if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: 'Mistgate · ' + WHY.kskey });
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Open Mistgate to fix it', menuT: WHY.svc, menuS: 'Open Mistgate to fix it', menuAct: 'Open Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: 'Open Mistgate' });
+    // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
+    const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpW = 'This network seems to want you to sign in', cpP = 'Open its sign-in page', cpN = why === 'cpf' ? 'Couldn’t close the network. Trying again' : 'You’re online without the VPN';
+    HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '5 minutes of internet without the VPN', menuT: 'The network wants you to sign in', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · The network wants you to sign in', orb: HX.ks.orb };
+    HX.cpb = { k: 'Sign in to the network', t: cpT, tC: 'tm', s: cpN, menuT: 'Sign in to the network', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'For allowlists · over DNS, slow'; }
@@ -61,7 +66,7 @@ class Component extends DCLogic {
       nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
       go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
-    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide' };
+    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide' };
     const dv = {}, dvSet = {};
     const dvOpt = (k, v, on, f) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = f; };
     ['off', 'ing', 'on', 'error', 'ks'].forEach((v) => dvOpt('st', v, state === v, () => { clearTimeout(this.tk); if (v === 'ing') this.connect(); else this.setState({ ts: v }); }));
@@ -72,7 +77,8 @@ class Component extends DCLogic {
     const tsC = {}; ['n0', 'n1', 'n2', 'n3', 'n4'].forEach((k) => { tsC[k] = k === tk ? '' : 'hide'; });
     return {
       theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], logoS: BR ? BR.logo : small[accent], state: state,
-      brStyle: BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '', brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'My subscription', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
+      tsR: state === 'cpa' ? 'off' : state === 'cpb' ? 'off cp-b' : state, cpOpen: () => this.setState({ ts: 'cpb', cpLeft: 300 }), cpDone: () => this.connect(),
+      brStyle: (state === 'cpb' ? '--cp:' + (cpL / 3).toFixed(2) + '%;' : '') + (BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : ''), brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'My subscription', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
       unblock: () => this.setState({ ts: 'off' }),
       isFly: view === 'fly', isMenu: view === 'menu', isTip: view === 'tip', isToast: view === 'toast', tsC: tsC,
       mgiC: view === 'fly' || view === 'menu' ? 'act' : (view === 'tip' ? 'hov' : ''), tipTxt: H.tip,

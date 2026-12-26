@@ -80,6 +80,8 @@ at home or on the same PC is a real case.
 | `status` | — | Status |
 | `connect` | `{"server": "auto" \| "<server id>", "protocol": "auto" \| "hysteria2" \| "awg" \| "vless" \| "trusttunnel" \| "mist", "sub": "<subscription id>"}` (all optional) | Status |
 | `disconnect` | — | Status |
+| `portal.open` | — | Status; `no_portal` when no sign-in page was found or the network is not held (see "A network that asks to sign in") |
+| `portal.close` | `signed_in` (bool, `false` when left out) | Status |
 | `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}` | `{}`; the events then arrive on this connection |
 | `subs.list` | — | `{"subs": [Subscription…]}` |
 | `subs.preview` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription, not saved (`id` is empty) |
@@ -283,7 +285,7 @@ the application as a connection that closes right after it opens.
 {"state": "off", "step": "", "since_unix": 0, "server": "", "server_id": "", "protocol": "", "route": "", "error": ""}
 ```
 
-`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked`.
+`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked` · `sign_in` (the network is open for a sign-in page, see "A network that asks to sign in").
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
 (absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
 its session needs to come up. `error`: a code such as `no_server_answers`,
@@ -989,6 +991,55 @@ The fake engine runs the checks with no network (below).
 `mistgate-clientd run -fake` takes the bypass mode too: with `MG_FAKE_BYPASS` set in the environment its checks end as
 `allowlist`, `closed` (`address_closed`) or `exhausted`; unset, `yt` is `bypass` with strategy 6 and the rest `self`. Each
 target takes 600 ms.
+
+## A network that asks to sign in
+
+Hotels, trains and cafes let a device out only after a page of theirs. With the network held by the kill switch the person
+never sees that page, and neither does Windows: its own look gets no answer. So the service looks itself.
+
+**The look.** After an attempt that ended with `no_server_answers`, `server_not_found`, `verify_failed` or `cert_rejected` it asks
+beside the VPN for `http://www.msftconnecttest.com/connecttest.txt`, the file Windows itself asks for (IPv4, the name asked of the
+network's own resolver, no redirect followed, 5 seconds, 1 KiB). The file as it is: the internet is there. A redirect, a 511
+or a 200 with another text: the network wants a sign-in. Anything else says nothing. Not more often than every 30 seconds, and every
+5 minutes in a network that has let a look through; once more after a sign-in. Never while the VPN is up, in the bypass, or after `offline`.
+
+`portal` is in the status only while there is something to say:
+
+```json
+"portal": {"state": "found", "held": true, "found_unix": 1766620000}
+```
+
+| `state` | Status `state` | Meaning |
+|---|---|---|
+| `found` | `reconnecting`, `blocked`, `error` | A sign-in is wanted. `held`: the kill switch keeps the network closed, so the page needs `portal.open`; without it a browser reaches the page as things are |
+| `open` | `sign_in` | The network is open, no attempts are made. `until_unix`: when it closes by itself |
+| `closed` | `reconnecting`, `blocked`, `error` | Closed again without a sign-in, or signed in and the page is there again. `portal.open` works again while `held` |
+| `passed` | `reconnecting` | Closed again after the sign-in, connecting |
+
+`found_unix` stays the same for as long as it is the same network, so the window can tell a finding the person has put aside.
+`portal` goes when the network is another one or none, and when an attempt fails for a reason of its own (`offline`,
+`auth_rejected`, `no_subscription`): that is what there is to say then.
+
+**`portal.open`** lets everything out beside the VPN for 5 minutes. Only this call does: no look, no change of the network or
+the settings and no start of the service opens it, whatever `kill_switch` is; the setting itself is not changed. In another network than the page was found in the answer is `no_portal`. A second call
+while it is open does not make the time longer. While it is open the service looks every 2 seconds. It closes the network:
+
+- when a look gets through, on `portal.close` with `signed_in: true` and on `connect`: then it connects at once, by the
+  person's own choice. If that fails and the page is there again, `portal` is `closed`; the network is not opened again;
+- after the 5 minutes, on `portal.close`, when `kill_switch` becomes `always`, when the PC has slept, and when the connection that called
+  `portal.open` ends (the window is gone): the session goes on as before;
+- when the network is another one (looked at every 2 seconds and whenever Windows tells of a change): `portal` goes, and the
+  attempts go on there.
+
+`disconnect` ends it as it ends any session; with `always` only when the network is closed, and until then only `connect` changes that. With `kill_switch` set to `off`, or in the bypass, the count ends and the network stays open by that setting.
+When the firewall refuses to close, the status stays `sign_in` with `error: "cannot_close"` and the service tries every 2 seconds.
+The addresses of the servers learnt before the sign-in are forgotten: the network may have given its own for them.
+
+Limits: a network that lets Microsoft's address through before the sign-in, and one with IPv6 only, are not found. Networks are
+told apart by their kind and the gateway's address: a move between two that share both is not seen as one. If the second has the
+internet, the next look gets through and closes it, as after a sign-in; if it wants a sign-in too, or answers no look, it stays open
+to the end of the 5 minutes. A service that
+crashes while the network is open leaves it open until it runs again.
 
 ## Link guard, sleep, and adapter DNS
 

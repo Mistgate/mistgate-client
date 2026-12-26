@@ -2,6 +2,13 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad', w = no ? 'Не удалось закрыть сеть. Пробуем ещё раз' : 'Интернет сейчас без VPN', a = no ? w : w + '. Закроется через ', z = no ? '' : '';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -172,7 +179,7 @@ class Component extends DCLogic {
       pxSub: pxOn ? (pxLan ? 'Вкл · открыт устройствам в вашей сети Wi-Fi по паролю' : 'Вкл · доступен только приложениям на этом ПК') : 'Выкл · на этом ПК ничего не слушает порт',
       pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? 'Любой в этой сети Wi-Fi, кто знает пароль, сможет пользоваться вашей подпиской' : 'Выкл · только этот ПК', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Скопировано' : 'Скопировать сведения о версии', copyVer: () => this.setState({ verCopied: true })
     };
   }

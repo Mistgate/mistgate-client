@@ -2,6 +2,13 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad', w = no ? 'Ağ kapatılamadı. Yeniden deneniyor' : 'İnternet şu anda VPN’siz', a = no ? w : w + '. ', z = no ? '' : ' sonra kapanacak';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -172,7 +179,7 @@ class Component extends DCLogic {
       pxSub: pxOn ? (pxLan ? 'Açık · Wi-Fi’nızdaki cihazlara parolayla açık' : 'Açık · yalnızca bu bilgisayardaki uygulamalar kullanabilir') : 'Kapalı · bu bilgisayarda hiçbir şey dinlemiyor',
       pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? 'Bu Wi-Fi’da parolayı bilen herkes aboneliğinizi kullanabilir' : 'Kapalı · yalnızca bu bilgisayar', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Kopyalandı' : 'Sürüm bilgisini kopyala', copyVer: () => this.setState({ verCopied: true })
     };
   }

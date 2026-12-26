@@ -87,6 +87,13 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 	}
 	client := newClient(conn, queueSize)
 	defer client.close()
+	openedLogin := false
+	defer func() {
+		// The window that opened the network for a sign-in is gone, and with it the count the person was shown.
+		if openedLogin {
+			_, _ = s.Manager.CloseLogin(context.Background(), false)
+		}
+	}()
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -144,6 +151,7 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 			default: // all the side lanes are busy: this one waits in line
 			}
 		}
+		openedLogin = openedLogin || trusted && request.Method == "portal.open" // before it runs: it may open and then panic
 		result, nextSubscription, rpcError := s.dispatch(ctx, request, trusted)
 		response := Response{ID: request.ID, Result: result, Error: rpcError}
 		encoded, marshalErr := MarshalResponse(response)
@@ -279,6 +287,32 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		status, err := s.Manager.Disconnect(ctx)
 		if err != nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "connection could not be stopped"}
+		}
+		return status, nil, nil
+	case "portal.open":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.OpenLogin(ctx)
+		if err != nil {
+			code := "service_error"
+			var codeError *session.CodeError
+			if errors.As(err, &codeError) {
+				code = codeError.Code
+			}
+			return nil, nil, &RPCError{Code: code, Message: "the network could not be opened for a sign-in"}
+		}
+		return status, nil, nil
+	case "portal.close":
+		var params struct {
+			SignedIn bool `json:"signed_in"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.CloseLogin(ctx, params.SignedIn)
+		if err != nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the network could not be closed"}
 		}
 		return status, nil, nil
 	case "settings.get":

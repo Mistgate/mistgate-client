@@ -81,6 +81,11 @@ class Component extends DCLogic {
       ks: { k: 'کلید قطع اضطراری', t: 'اینترنت مسدود است', tC: '', s: 'چیزی از این رایانه خارج نمی‌شود', menuT: 'اینترنت مسدود است', menuS: 'کلید قطع اضطراری روشن است', menuAct: 'اتصال', tip: '‏Mistgate · تا روشن‌شدن VPN اینترنت مسدود است', orb: 'اتصال' } };
     if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: '‏Mistgate · ' + WHY.kskey });
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'برای رفع مشکل، Mistgate را باز کنید', menuT: WHY.svc, menuS: 'برای رفع مشکل، Mistgate را باز کنید', menuAct: 'بازکردن Mistgate', tip: '‏Mistgate · ' + WHY.svc, orb: 'بازکردن Mistgate' });
+    // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
+    const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpW = 'به نظر می‌رسد این شبکه ورود می‌خواهد', cpP = 'صفحهٔ ورود آن را باز کنید', cpN = why === 'cpf' ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است';
+    HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '۵ دقیقه اینترنت بدون VPN', menuT: 'شبکه ورود می‌خواهد', menuS: cpP, menuAct: HX.ks.menuAct, tip: '‏Mistgate · شبکه ورود می‌خواهد', orb: HX.ks.orb };
+    HX.cpb = { k: 'وارد شبکه شوید', t: cpT, tC: 'tm', s: cpN, menuT: 'وارد شبکه شوید', menuS: cpN, menuAct: HX.ks.menuAct, tip: '‏Mistgate · ' + cpN, orb: HX.ks.orb };
     const H = HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'برای لیست‌های سفید · از طریق DNS، کند'; }
@@ -91,7 +96,7 @@ class Component extends DCLogic {
       nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
       go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
-    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide' };
+    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide' };
     const dv = {}, dvSet = {};
     const dvOpt = (k, v, on, f) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = f; };
     ['off', 'ing', 'on', 'error', 'ks'].forEach((v) => dvOpt('st', v, state === v, () => { clearTimeout(this.tk); if (v === 'ing') this.connect(); else this.setState({ ts: v }); }));
@@ -102,7 +107,8 @@ class Component extends DCLogic {
     const tsC = {}; ['n0', 'n1', 'n2', 'n3', 'n4'].forEach((k) => { tsC[k] = k === tk ? '' : 'hide'; });
     return {
       theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], logoS: BR ? BR.logo : small[accent], state: state,
-      brStyle: BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '', brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'اشتراک من', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
+      tsR: state === 'cpa' ? 'off' : state === 'cpb' ? 'off cp-b' : state, cpOpen: () => this.setState({ ts: 'cpb', cpLeft: 300 }), cpDone: () => this.connect(),
+      brStyle: (state === 'cpb' ? '--cp:' + (cpL / 3).toFixed(2) + '%;' : '') + (BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : ''), brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'اشتراک من', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
       unblock: () => this.setState({ ts: 'off' }),
       isFly: view === 'fly', isMenu: view === 'menu', isTip: view === 'tip', isToast: view === 'toast', tsC: tsC,
       mgiC: view === 'fly' || view === 'menu' ? 'act' : (view === 'tip' ? 'hov' : ''), tipTxt: H.tip,

@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/apernet/hysteria/core/v2/server"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
@@ -94,12 +95,19 @@ func (s liveService) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 	}
 }
 
-// livePhase is a stretch of time and what may leave the network card in it: "none", "some", or "" for the record only.
+// livePhase is a stretch of time and what may leave the network card in it: "none", "some", "" for the record only, or
+// "closing": it begins with the order to close the network, which takes liveClosing at most; then nothing may.
 type livePhase struct {
 	Name     string
 	Want     string
 	From, To int64 // unix nanoseconds
+	Shut     int64 // closing: when the service had the rules in place
 }
+
+const (
+	liveClosing = 100 * time.Millisecond
+	liveClock   = time.Millisecond // how well the times of pktmon and ours can be compared, see liveDrift
+)
 
 // liveServer is the Hysteria2 server of the check. It sends nothing on: what comes out of the tunnel ends in it.
 type liveServer struct {
@@ -197,10 +205,22 @@ func (s *liveServer) silent() {
 	s.stop = func() { _ = socket.Close() }
 }
 
-// liveEngine is the real engine and a count of its attempts.
+// liveEngine is the real engine, a count of its attempts, and the times of the first closing since shutAgain.
 type liveEngine struct {
 	*engine.Real
-	starts atomic.Int64
+	starts      atomic.Int64
+	asked, shut atomic.Int64
+}
+
+func (e *liveEngine) shutAgain() { e.asked.Store(0); e.shut.Store(0) }
+
+func (e *liveEngine) Hold() bool {
+	e.asked.CompareAndSwap(0, time.Now().UnixNano())
+	ok := e.Real.Hold()
+	if ok {
+		e.shut.CompareAndSwap(0, time.Now().UnixNano())
+	}
+	return ok
 }
 
 func (e *liveEngine) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
@@ -215,6 +235,7 @@ type liveRun struct {
 	eng     *liveEngine
 	sub     atomic.Pointer[SubState]
 	months  int
+	network atomic.Value // the name of the network
 	phases  []livePhase
 }
 
@@ -286,6 +307,92 @@ func (l *liveRun) renew() {
 	l.manager.SubscriptionsChanged()
 }
 
+// signIn is a network with a sign-in page: closed, opened by the person, closed by the time (while) or by the person (always),
+// opened and closed by another network, opened again and closed by the sign-in. The packets of a flow that began while it was open must stop too (udp-old).
+func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
+	l.t.Helper()
+	ctx := context.Background()
+	turnKillSwitch(l.t, l.manager, l.store, kill)
+	srv.up(true)
+	l.connect()
+	srv.silent()
+	login.Store(int64(diag.LoginAsked))
+	l.wait("the page is found", time.Minute, func(s Status) bool { return s.Portal != nil && s.Portal.State == "found" })
+	var opened time.Time
+	open := func(name string) {
+		opened = time.Now()
+		if status, err := l.manager.OpenLogin(ctx); err != nil || status.State != "sign_in" {
+			l.t.Fatalf("not opened: %#v, %v", status, err)
+		}
+		l.eng.shutAgain()
+		l.phase(name, "some", 3*time.Second)
+	}
+	// order: when the person gave it; 0: the service closes by itself, from its first try on
+	closing := func(name string, order int64) {
+		l.begin(name, "closing")
+		if order == 0 {
+			order = l.eng.asked.Load()
+		}
+		phase := &l.phases[len(l.phases)-1]
+		phase.From, phase.Shut = order, l.eng.shut.Load()
+	}
+	l.begin("9a "+kill+": a sign-in page is found", "none")
+	time.Sleep(2 * time.Second)
+	// the real question gets out of the closed network: the machine of the check has the internet without a page
+	if answer := diag.AskLogin(ctx); answer != diag.LoginDone {
+		l.t.Errorf("the real look through the closed network: %d", answer)
+	}
+	l.end()
+	open("9b " + kill + ": opened for the sign-in")
+	how, order := "by the time", int64(0)
+	if kill == "always" {
+		how, order = "by the person", time.Now().UnixNano()
+		if _, err := l.manager.CloseLogin(ctx, false); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	l.wait("closed "+how, 15*time.Second, func(s Status) bool { return s.State != "sign_in" && s.Portal != nil && s.Portal.State == "closed" })
+	closing("9c "+kill+": closed "+how, order)
+	if order == 0 { // and the service's own order came in time: at the first tick after the end
+		times := l.manager.loginTime()
+		after := time.Unix(0, l.eng.asked.Load()).Sub(opened)
+		l.t.Logf("%s: the service began to close %v after the opening, promised %v", kill, after, times.open)
+		if after > times.open+times.tick+500*time.Millisecond {
+			l.t.Errorf("%s: too late", kill)
+		}
+	}
+	time.Sleep(3 * time.Second)
+	l.end()
+	// the PC is in another network: the machine of the check has one, so its name is what changes here
+	open("9f " + kill + ": opened, before the network changes")
+	order = 0
+	l.network.Store("another, " + kill)
+	if kill == "always" { // Windows tells of it; with "while" the service sees it for itself
+		order = time.Now().UnixNano()
+		l.manager.NetworkChanged("network", 0)
+	}
+	l.wait("closed by the change", 5*time.Second, func(s Status) bool { return s.State != "sign_in" })
+	closing("9g "+kill+": another network", order)
+	time.Sleep(3 * time.Second)
+	l.end()
+	l.wait("the page is found there", time.Minute, func(s Status) bool { return s.Portal != nil && s.Portal.State == "found" })
+	open("9d " + kill + ": opened again")
+	srv.up(true)
+	login.Store(int64(diag.LoginDone))
+	l.wait("closed by the sign-in", 5*time.Second, func(s Status) bool { return s.State != "sign_in" })
+	closing("9e "+kill+": signed in, connecting, up", 0)
+	l.wait("connected", time.Minute, connected)
+	time.Sleep(2 * time.Second)
+	if kill == "always" { // disconnect keeps it closed
+		l.disconnect()
+	}
+	l.end()
+	login.Store(int64(diag.LoginUnknown))
+	l.disconnect()
+	turnKillSwitch(l.t, l.manager, l.store, "while")
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+}
+
 func TestLiveFirewall(t *testing.T) {
 	if *liveDir == "" {
 		t.Skip("only by .github/workflows/live-firewall.yml")
@@ -310,6 +417,10 @@ func TestLiveFirewall(t *testing.T) {
 	defer l.manager.Close()
 	l.sub.Store(&SubState{Paths: "key", Plan: "0", Valid: true, Synced: 1})
 	l.manager.SubState = func(engine.Target) SubState { return *l.sub.Load() }
+	l.network.Store("live")
+	var login atomic.Int64 // what the network says when it is asked: nothing at first
+	l.manager.Portal = &Portal{NetworkKey: func() string { return l.network.Load().(string) }, Ask: func(context.Context) diag.Login { return diag.Login(login.Load()) }}
+	l.manager.loginTimes = &loginTiming{open: 8 * time.Second, tick: 500 * time.Millisecond, asleep: 5 * time.Second, again: time.Second, afterDone: time.Minute}
 	refused := func(s Status) bool { return s.State == "blocked" && s.Error == "auth_rejected" }
 	held := func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" }
 	back := func(s Status) bool { return s.State == "connected" && s.RenewedUnix != 0 }
@@ -469,6 +580,10 @@ func TestLiveFirewall(t *testing.T) {
 	turnKillSwitch(t, l.manager, l.store, "while")
 	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
 
+	for _, kill := range []string{"while", "always"} {
+		l.signIn(srv, &login, kill)
+	}
+
 	awg := newLiveAWG(t)
 	for _, mode := range []string{"plain", "stack"} {
 		l.awg(awg, &profiles, mode)
@@ -526,10 +641,35 @@ func TestLiveProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer log.Close()
+	// The disk is not touched between the rounds: twice in nine runs the rounds stood still for seconds while the flow above,
+	// which has nothing to do with the disk, went on.
+	lines, written, ended := make(chan string, 1<<16), make(chan struct{}), atomic.Bool{}
+	go func() {
+		defer close(written)
+		defer log.Close()
+		slow := time.Duration(0)
+		timed := func(what func()) {
+			began := time.Now()
+			what()
+			slow = max(slow, time.Since(began))
+		}
+		for line := range lines {
+			timed(func() {
+				if _, err := log.WriteString(line); err != nil {
+					t.Error(err)
+				}
+			})
+			timed(func() {
+				if _, err := os.Stat(filepath.Join(*liveDir, "stop")); err == nil {
+					ended.Store(true)
+				}
+			})
+		}
+		t.Logf("the disk took %v at most", slow)
+	}()
 	rounds := 0
 	for deadline := time.Now().Add(25 * time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(*liveDir, "stop")); err == nil {
+		if ended.Load() {
 			break
 		}
 		rounds++
@@ -548,9 +688,7 @@ func TestLiveProbe(t *testing.T) {
 				failed++
 			}
 		}
-		if _, err := fmt.Fprintln(log, at, forbidden, failed); err != nil {
-			t.Fatal(err)
-		}
+		lines <- fmt.Sprintln(at, forbidden, failed)
 		go func() {
 			dialer := net.Dialer{Timeout: 400 * time.Millisecond}
 			if conn, err := dialer.Dial("tcp4", liveV4+":443"); err == nil {
@@ -558,6 +696,8 @@ func TestLiveProbe(t *testing.T) {
 			}
 		}()
 	}
+	close(lines)
+	<-written
 	t.Logf("%d rounds", rounds)
 }
 
@@ -574,7 +714,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 11 || wants["some"] != 9 || wants[""] != 2 {
+	if wants["none"] != 13 || wants["closing"] != 6 || wants["some"] != 15 || wants[""] != 2 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))
@@ -586,6 +726,7 @@ func TestLiveCount(t *testing.T) {
 	if apart := packets[0].at.Sub(time.Unix(0, rounds[0].at)).Abs(); apart > time.Second {
 		t.Fatalf("the first packet and the first round are %v apart: the times of pktmon and of the phases cannot be compared", apart)
 	}
+	liveDrift(t, phases, packets, rounds)
 	t.Logf("%-72s %8s %7s %9s %7s  %v", "phase", "seconds", "rounds", "forbidden", "failed", liveKinds)
 	for _, phase := range phases {
 		if phase.To == 0 {
@@ -620,6 +761,8 @@ func TestLiveCount(t *testing.T) {
 		}
 		t.Logf("%-72s %8.1f %7d %9d %7d %s  want %q", phase.Name, float64(phase.To-phase.From)/1e9, sent, sum.forbidden, sum.failed, row, phase.Want)
 		switch {
+		case phase.Want == "closing":
+			countClosing(t, phase, packets)
 		case phase.Want == "none" && total != 0:
 			t.Errorf("%s: %d packets left the network card, the first %.3f s after its start", phase.Name, total, float64(first.UnixNano()-phase.From)/1e9)
 		case phase.Want == "some":
@@ -629,6 +772,102 @@ func TestLiveCount(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// countClosing says in every run how long the closing took, and that nothing left after it, new or under way.
+func countClosing(t *testing.T, phase livePhase, packets []livePacket) {
+	t.Helper()
+	if phase.Shut < phase.From || phase.Shut >= phase.To {
+		t.Errorf("%s: the times of the closing are wrong: %+v", phase.Name, phase)
+		return
+	}
+	after, last := 0, int64(0)
+	for _, packet := range packets {
+		if at := packet.at.UnixNano(); at >= phase.From && at < phase.To {
+			last = at
+			if at >= phase.Shut+int64(liveClock) {
+				after++
+			}
+		}
+	}
+	said := "no packet after the order"
+	if last != 0 {
+		said = fmt.Sprintf("the last packet %.2f ms after the order", float64(last-phase.From)/1e6)
+	}
+	t.Logf("%s: closed %.2f ms after the order, %s, %d packets after it was closed", phase.Name, float64(phase.Shut-phase.From)/1e6, said, after)
+	if after != 0 {
+		t.Errorf("%s: %d packets left the network card after it was closed", phase.Name, after)
+	}
+	if took := time.Duration(phase.Shut - phase.From); took > liveClosing {
+		t.Errorf("%s: closed only %v after the order", phase.Name, took)
+	}
+}
+
+// liveDrift brings the times of the packets to the clock of the phases. pktmon's own clock runs away from it, by up to 5 ms
+// in 7 minutes on some machines, and the other way on others: packets seemed to leave after the network was closed, or before
+// they were sent. The probe has noted when it sent each ping, so every open phase tells how far apart the two are then. Only
+// those pings count, not what is near a closing: that is what is to be judged. Where they do not agree within liveClock, or
+// the clock does not run evenly from one open phase to the next, nothing is proved, and the check fails.
+func liveDrift(t *testing.T, phases []livePhase, packets []livePacket, rounds []liveRound) {
+	t.Helper()
+	var pings []int64
+	for _, packet := range packets {
+		if packet.kind == "icmp" {
+			pings = append(pings, packet.at.UnixNano())
+		}
+	}
+	const near = int64(20 * time.Millisecond) // a round is 50 ms
+	type point struct {
+		at, apart int64
+		name      string
+	}
+	between := func(a, b point, at int64) int64 {
+		return a.apart + int64(float64(at-a.at)/float64(b.at-a.at)*float64(b.apart-a.apart))
+	}
+	var points []point
+	spread := int64(0) // nine pings of ten are nearer than this to their phase's middle one; a late one now and then is the machine's
+	for _, phase := range phases {
+		if phase.Want != "some" {
+			continue
+		}
+		var apart []int64
+		for _, round := range rounds {
+			if round.at < phase.From+3*near || round.at >= phase.To-3*near {
+				continue
+			}
+			if i := sort.Search(len(pings), func(i int) bool { return pings[i] >= round.at-near }); i < len(pings) && pings[i] < round.at+near {
+				apart = append(apart, pings[i]-round.at)
+			}
+		}
+		if len(apart) < 10 {
+			t.Fatalf("%s: only %d pings to compare the clocks by", phase.Name, len(apart))
+		}
+		sort.Slice(apart, func(i, j int) bool { return apart[i] < apart[j] })
+		middle, n := apart[len(apart)/2], len(apart)
+		wide := max(middle-apart[n/20], apart[n-1-n/20]-middle)
+		if spread = max(spread, wide); wide > int64(liveClock) {
+			t.Errorf("%s: the pings are %.2f ms apart in time: the clocks cannot be compared", phase.Name, float64(wide)/1e6)
+		}
+		points = append(points, point{(phase.From + phase.To) / 2, middle, phase.Name})
+	}
+	if len(points) < 3 {
+		t.Fatal("too few open phases to compare the clocks by")
+	}
+	uneven := int64(0)
+	for i := 1; i < len(points)-1; i++ {
+		off := points[i].apart - between(points[i-1], points[i+1], points[i].at)
+		if uneven = max(uneven, off, -off); max(off, -off) > int64(liveClock) {
+			t.Errorf("%s: pktmon's clock is %.2f ms off the line between its neighbours: the clocks cannot be compared", points[i].name, float64(off)/1e6)
+		}
+	}
+	first, last := points[0], points[len(points)-1]
+	t.Logf("pktmon's clock against ours: %+.2f ms at the start, %+.2f ms at the end; pings within %.2f ms, off the line by %.2f ms at most",
+		float64(first.apart)/1e6, float64(last.apart)/1e6, float64(spread)/1e6, float64(uneven)/1e6)
+	for i := range packets {
+		at := packets[i].at.UnixNano()
+		k := min(max(sort.Search(len(points), func(k int) bool { return points[k].at >= at }), 1), len(points)-1)
+		packets[i].at = packets[i].at.Add(-time.Duration(between(points[k-1], points[k], min(max(at, first.at), last.at))))
 	}
 }
 
