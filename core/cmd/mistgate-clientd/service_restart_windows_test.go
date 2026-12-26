@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func executed(t *testing.T, run handler, ask func(requests chan<- svc.ChangeRequ
 	select {
 	case exit := <-code:
 		return exit
-	case <-time.After(10 * time.Second):
+	case <-time.After(5 * time.Second): // a request in the pause ends it at once
 		t.Fatal("the service did not end")
 		return 0
 	}
@@ -89,6 +90,39 @@ func TestAnErrorOfItsOwnEndsWithOneAfterThePause(t *testing.T) {
 	startPeriod, startPause = 0, time.Minute // after work it does not wait
 	if exit := executed(t, func(context.Context, <-chan time.Duration) error { return errors.New("x") }, nil); exit != 1 {
 		t.Errorf("after work: code %d, want 1", exit)
+	}
+}
+
+// An error of its own is no stop: the start after it finds the mark of a crash, brings back what was up and counts the ends.
+func TestAnErrorOfItsOwnIsACrashForTheNextStart(t *testing.T) {
+	pauseOf(t, 0, 0)
+	var mu sync.Mutex
+	var mark runMark
+	save := func(m runMark) { mu.Lock(); defer mu.Unlock(); mark = m }
+	now := func() runMark { mu.Lock(); defer mu.Unlock(); return mark }
+	service := func(own bool) handler { // as run in main.go
+		return func(ctx context.Context, _ <-chan time.Duration) error {
+			run, _ := beginRun(now(), time.Hour, save)
+			defer run.stoppedWith(ctx)()
+			if !own {
+				<-ctx.Done()
+			}
+			return errors.New("x")
+		}
+	}
+	for range maxReturns + 1 {
+		executed(t, service(true), nil)
+		time.Sleep(20 * time.Millisecond) // what is called at the end of the context, is called by now
+		if !now().Alive {
+			t.Fatal("the mark says that the service was told to stop")
+		}
+	}
+	if _, last := beginRun(now(), time.Hour, func(runMark) {}); !last.crashed || !last.often {
+		t.Errorf("the next start finds %+v", last)
+	}
+	executed(t, service(false), func(requests chan<- svc.ChangeRequest) { requests <- svc.ChangeRequest{Cmd: svc.Stop} })
+	if now().Alive {
+		t.Error("a stop that was asked for leaves the mark")
 	}
 }
 

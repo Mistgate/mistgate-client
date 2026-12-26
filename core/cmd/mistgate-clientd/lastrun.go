@@ -75,11 +75,12 @@ func (l *lastRun) up(bypass bool) {
 }
 
 // stoppedWith writes the mark when ctx, which a stop of the service cancels, ends. The returned function is for the end of
-// the run: the process must not be gone before the mark is written.
+// the run: the process must not be gone before the mark is written. A run that ended by an error of its own keeps the mark,
+// as a crash does: ctx is cancelled after it too.
 func (l *lastRun) stoppedWith(ctx context.Context) func() {
-	context.AfterFunc(ctx, l.stopped)
+	late := context.AfterFunc(ctx, l.stopped)
 	return func() {
-		if ctx.Err() != nil {
+		if !late() {
 			l.stopped()
 		}
 	}

@@ -83,8 +83,8 @@ var (
 	startPause  = 10 * time.Second
 )
 
-// stopAsked: a request to stop is on its way. The error and the request may come together, and Windows must not start again
-// a service that was told to stop.
+// stopAsked: a request to stop was on its way when the service said that it is stopping. After that Windows takes no more of
+// them, and it must not start again a service that was told to stop.
 func stopAsked(requests <-chan svc.ChangeRequest) bool {
 	wait := time.After(100 * time.Millisecond)
 	for {
@@ -122,14 +122,16 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 	for {
 		select {
 		case err := <-done:
-			if err == nil || stopping || stopAsked(requests) {
+			if err == nil || stopping {
 				return false, 0
 			}
+			pause := startPause
 			if time.Since(started) >= startPeriod {
-				return true, 1
+				pause = 0
 			}
-			leave = time.After(startPause)
+			leave = time.After(pause)
 		case <-leave:
+			status <- svc.Status{State: svc.StopPending}
 			if stopAsked(requests) {
 				return false, 0
 			}
