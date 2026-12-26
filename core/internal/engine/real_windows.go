@@ -2005,13 +2005,14 @@ func (t *realTunnel) Close() {
 var (
 	startHysteria = startHy2
 	askPublic     = safe.Fallback
+	askWindows    = net.DefaultResolver
 )
 
 // ownResolver asks the network's resolvers from this process, not through Windows' DNS service.
 var ownResolver = &net.Resolver{PreferGo: true}
 
 func resolveServer(ctx context.Context, host string) (netip.Addr, error) {
-	return resolveServerVia(ctx, net.DefaultResolver, host)
+	return resolveServerVia(ctx, askWindows, host)
 }
 
 func resolveServerVia(ctx context.Context, resolver *net.Resolver, host string) (netip.Addr, error) {

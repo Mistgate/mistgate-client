@@ -43,15 +43,15 @@ type movingServer struct {
 
 func newMovingServer(t *testing.T, killSwitch string) *movingServer {
 	m := &movingServer{dns: firstHome, alive: []netip.Addr{firstHome}, rules: newFakeRules(t)}
-	resolver, system, public, hysteria, path := ownResolver, net.DefaultResolver, askPublic, startHysteria, safe.CachePath
+	resolver, system, public, hysteria, path := ownResolver, askWindows, askPublic, startHysteria, safe.CachePath
 	t.Cleanup(func() {
-		ownResolver, net.DefaultResolver, askPublic, startHysteria, safe.CachePath = resolver, system, public, hysteria, path
+		ownResolver, askWindows, askPublic, startHysteria, safe.CachePath = resolver, system, public, hysteria, path
 	})
 	safe.CachePath = filepath.Join(t.TempDir(), "resolved-hosts.json")
 	ownResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("no resolver") // the answers come from askPublic, which is asked next
 	}}
-	net.DefaultResolver = ownResolver
+	askWindows = ownResolver
 	askPublic = func(context.Context, string, func(netip.Addr) bool) ([]netip.Addr, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
