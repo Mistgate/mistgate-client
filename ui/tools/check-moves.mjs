@@ -80,6 +80,9 @@ assert.equal(step(E('', 'Lund', 'Hysteria2'), E('', 'Lund', 'VLESS'))[0], 'proto
 assert.equal(step(E('', 'Germany', 'Hysteria2'), E('nf', 'Frankfurt', 'VLESS', 'Germany'))[0], 'proto', 'one is gone: by the names of that time');
 assert.equal(step(E('nb', 'Berlin 1', 'AmneziaWG', 'Germany'), E('nc', 'Berlin 2', 'AmneziaWG', 'Germany'))[0], 'to', 'two servers of one name');
 
+assert.equal(step({ ...F, sub: 'u1' }, { ...F, sub: 'u2' }, '', 'person', true)[0], 'to', 'two subscriptions have a server of one name');
+assert.equal(step({ ...F, sub: 'u1' }, { ...FV, sub: 'u1' })[0], 'proto');
+
 // ---- the days, the order, the runs
 const end = (p) => E(p.id, p.id, 'VLESS'), days = (moves, at = now, used = '') => daysOf(moves, end, at, used);
 const shape = (moves, at) => days(moves, at).map((d) => [d.when, d.rows.map((run) => run.map((r) => r.n))]);
@@ -169,6 +172,13 @@ const refuse = (code) => () => { throw { code }; }, later = () => { let give; co
   await emit('mg://status', ON('f1')); assert.equal(line(rows(r)[0])[4], '', 'another server is in use');
   await shut(r);
 }
+// two subscriptions: each path is named by its own list, though both lists have a path of that id's name
+{
+  const other = sub({ id: 'u2', servers: [{ ...SERVERS[0], id: 'z1', node: 'nz', city: 'Munich' }] }), z = { ...P('f1'), id: 'z1', sub: 'u2' };
+  const r = await open([{ ...M('a1', 'f1', T(9), { reason: '', by: 'person' }), to: z }, { ...M('z', 'z', T(8), { reason: 'degraded' }), from: { ...P('f1'), sub: 'u1' }, to: { ...P('f1'), id: 'gone', sub: 'u2' } }], { status: st('off') });
+  answer['subs.list'] = { subs: [sub(), other] }; await emit('mg://subs', { subs: [sub(), other] });
+  assert.equal(rows(r)[0].t, 'Switched to Munich', 'the list of another subscription'); assert.match(rows(r)[1].t, /^Switched to /, 'one name in two subscriptions is not one server'); await shut(r);
+}
 // what is read, and when; a late answer and a failure change nothing that is on the screen
 {
   const r = await open([M('f1', 'a1')]);
@@ -185,6 +195,8 @@ const refuse = (code) => () => { throw { code }; }, later = () => { let give; co
   answer['history.get'] = first; await emit('mg://subs', { subs: [sub()] });
   answer['history.get'] = hist([M('f1', 'a1')]); await emit('mg://subs', { subs: [sub()] }); assert.equal(rows(r).length, 1);
   give(hist([])); await settle(); assert.equal(rows(r).length, 1, 'a late answer');
+  { let fail; answer['history.get'] = () => new Promise((_, no) => { fail = no; }); await emit('mg://subs', { subs: [sub()] }); answer['history.get'] = hist([M('f1', 'a1')]); await emit('mg://subs', { subs: [sub()] });
+    fail({ code: 'unknown_method' }); await settle(); assert.deepEqual([r.renderVals().mv.has, r.state.tab], [true, 'mv'], 'a late refusal'); }
   answer['history.get'] = refuse('timeout'); await emit('mg://subs', { subs: [sub()] });
   mock.timers.tick(1000);
   let v = r.renderVals().mv; assert.deepEqual([v.list, v.err, v.load, rows(r).length], [true, false, false, 1], 'a failure leaves the list');
@@ -199,6 +211,7 @@ const refuse = (code) => () => { throw { code }; }, later = () => { let give; co
   r = await open(refuse('timeout')); assert.deepEqual([what(r), r.renderVals().mv.has], ['err', true]);
   answer['history.get'] = hist([M('f1', 'a1')]); focused = 0; r.renderVals().mv.retry(); await settle(); assert.deepEqual([what(r), focused], ['list', 1], 'the pressed button is gone: the focus is on the tab');
   await emit('mg://subs', { subs: [sub()] }); assert.equal(focused, 1, 'the focus is taken by a press only'); await shut(r);
+  r = await open(refuse('timeout')); answer['history.get'] = later()[0]; r.renderVals().mv.retry(); await shut(r); focused = 0; r = await open([M('f1', 'a1')]); assert.equal(focused, 0, 'a press on a screen that was left'); await shut(r);
 }
 // nothing has moved
 for (const [since, text] of [[now - 7 * D, 'The server hasn’t changed in 7 days'], [T(9, 0, 24), 'The server hasn’t changed since Dec 24'], [T(11, 40), 'The server hasn’t changed since 11:40']]) {
@@ -222,7 +235,11 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   list = { scrollTop: 100, getBoundingClientRect: () => ({ top: 0 }), querySelectorAll: () => on };
   const draw = r.forceUpdate; r.forceUpdate = (then) => { on = [row(54, -80), row(53, -20), row(52, 40), row(51, 100)]; draw.call(r, then); };
   await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 160, 'a new row above moves the list, not what is read');
-  on = [row(53, 0), row(52, 60)]; list.scrollTop = 0; await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 0, 'at the top it shows the new row'); r.forceUpdate = draw;
+  // reading inside an open run: its rows are inside its own row, which stays where it is
+  on = [row(99, -300), row(53, -80), row(52, -20), row(51, 40)]; on[0].getBoundingClientRect = () => ({ top: -300, bottom: 400 }); list.scrollTop = 100;
+  r.forceUpdate = (then) => { const run = on[0]; on = [run, row(54, -80), row(53, -20), row(52, 40), row(51, 100)]; draw.call(r, then); };
+  await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 160, 'a new row inside the run that is read');
+  on = [row(53, 0), row(52, 60)]; list.scrollTop = 0; r.forceUpdate = (then) => { on = [row(54, 0), row(53, 60), row(52, 120)]; draw.call(r, then); }; await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 0, 'at the top it shows the new row'); r.forceUpdate = draw;
   // and the focus: the button of that run, wherever the run is now
   let got = ''; const group = { ...row(51, 0), querySelector: (what) => ({ focus: () => { got = what; } }) }, button = { classList: ['mv-gb'], closest: (what) => (what === '.mv-gr' ? group : button) };
   document.activeElement = button; on = [row(54, 0), group]; await emit('mg://subs', { subs: [sub()] }); assert.equal(got, 'button.mv-gb'); document.activeElement = document.body; list = null;
@@ -252,6 +269,9 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
   calls = []; const d = home(ON('a1', { switched: Sw('f1') })); assert.deepEqual([d.on, d.mv], [false, true]); d.go(); assert.deepEqual([calls, session['mg.tab']], [['to Diag'], 'mv']); delete session['mg.tab'];
   const back = home(ON('a1', { switched: Sw('f1'), renewed_unix: now - 10 })); assert.deepEqual([back.on, !!back.mv, back.t], [true, false, words().renewed[0]], 'the newer of the two');
   assert.equal(home(ON('a1', { switched: Sw('f1', { unix: now - 5 }), renewed_unix: now - 10 })).mv, true);
+  // a channel for allowlists was chosen by hand: nothing moved it. The list of another subscription is not the one in use
+  assert.ok(!home(ON('w1', { switched: Sw('f1') }), { state: { ...new Home().state, sel: 'w1' } }).mv, 'the channel for allowlists');
+  assert.match(flat(home(ON('a1', { switched: Sw('f1') }), { subsList: [sub({ id: 'u0', servers: [{ ...SERVERS[0], id: 'q', city: 'Munich' }] }), sub()] }).t), /Amsterdam at 14:32: Frankfurt/, 'by the subscription in use');
   for (const s of [ON(), st('off', { switched: Sw('f1') })]) { const x = home(s); assert.ok(!x.on && !x.mv, 'no line'); }
 }
 
@@ -263,6 +283,8 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
   assert.deepEqual(await told(ON('a1', fresh)), ['Mistgate moved you to Amsterdam. Frankfurt didn’t answer.']); assert.deepEqual(await told(ON('a1', fresh)), []);
   await told(ON('f1'));
   assert.deepEqual(await told(ON('f2', { switched: Sw('f1', { unix: now - 5, reason: 'session_lost' }) })), ['Mistgate moved you to VLESS. The Hysteria2 connection dropped.'], 'only the protocol has changed');
+  assert.deepEqual(await told(ON('f3', { switched: Sw('f2', { unix: now - 5 }) })), ['New path to Frankfurt. Frankfurt didn’t answer.'], 'the server stayed');
+  assert.deepEqual(await told(ON('f2', { switched: Sw('f2', { unix: now - 500 }) })), ['New path to Frankfurt.'], 'and no reason is known');
   assert.deepEqual(await told(ON('a1', { switched: Sw('f1', { unix: now - 500 }) })), ['The previous way stopped answering, so Mistgate moved you to Amsterdam.'], 'the reason is of an earlier move');
   for (const reason of ['upgrade', 'return']) { await told(ON('a1')); assert.deepEqual(await told(ON('f1', { reason })), [], `${reason}: the last way did not stop answering`); }
 }
@@ -279,6 +301,7 @@ for (const lang of LANGS) {
   assert.deepEqual(Object.keys(W.why).sort(), ['degraded', 'no_server_answers', 'other', 'server_not_found', 'session_lost', 'tunnel_failed', 'verify_failed']);
   const holes = (text, want, where) => assert.deepEqual((text.match(/\{\w\}/g) ?? []).sort().join(''), want, `${lang}, ${where}: "${text}"`);
   for (const [code, both] of Object.entries(W.why)) for (const x of both) holes(x, '{n}', code);
+  { const x = W.pathNote('Q', 'Why'); assert.ok(x.startsWith(W.path.replace('{n}', 'Q')) && x.includes('Why') && !/undefined|\.\./.test(x + W.pathNote('Q', '')), `${lang}: ${x}`); }
   for (const k of ['to', 'back', 'proto', 'path', 'pick']) holes(W[k], '{n}', k);
   holes(W.home.to, '{n}{w}{y}', 'home'); holes(W.home.proto, '{w}{y}', 'home'); holes(W.home.path, '{w}{y}', 'home'); holes(W.when[0], '{t}', 'when'); holes(W.when[1], '{t}', 'when'); holes(W.when[2], '{d}{t}', 'when'); holes(W.sinceTime, '{t}', 'since');
   for (const n of [2, 3, 21]) for (const server of [true, false]) { const x = W.many(n, '09:00', '09:20', server), y = W.many(n, '09:00', '09:00', server); assert.ok(x.includes(String(n)) && x.includes('09:00') && x.includes('09:20')); assert.equal(y.split('09:00').length, 2, `${lang}: "${y}"`); assert.notEqual(x, W.many(n, '09:00', '09:20', !server)); }

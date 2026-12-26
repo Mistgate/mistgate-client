@@ -34,9 +34,9 @@ export function placesOf(servers: Server[]): Map<string, Place> {
 }
 // a name the history or the status has kept, cleaned as the list cleans it
 const cleaned = (name: string, protocol: string) => { const [n] = nodesOf([{ id: '', name, protocol }]); return n ? long(n) : name; };
-function endOf(p: Omit<MovePath, 'sub'>, servers: Server[]): End {
+function endOf(p: Omit<MovePath, 'sub'> & { sub?: string }, servers: Server[]): End {
   const was = cleaned(p.name, p.protocol);
-  return { ...(placesOf(servers).get(p.id) ?? { key: '', name: was, flag: '' }), was, proto: protoOf(p.protocol) };
+  return { ...(placesOf(servers).get(p.id) ?? { key: '', name: was, flag: '' }), was, proto: protoOf(p.protocol), sub: p.sub };
 }
 
 // ---- the words of a move. A line begins with a capital; a name stays as it is
@@ -60,7 +60,7 @@ export function switchLine(s: { server: string; server_id?: string; protocol: st
   const ago = day(x.unix) === now.toDateString() ? 0 : day(x.unix) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString() ? 1 : 2;
   const when = w.mv.when[ago].replace('{t}', w.time(x.unix)).replace('{d}', w.date(x.unix).replace(/ /g, '\u00a0'));
   const line = w.mv.home[step.kind === 'proto' || step.kind === 'path' ? step.kind : 'to'];
-  return { name: step.name, why: put(cap(why), step.about), text: line.replace(/\{[nwy]\}/g, (k) => ({ '{n}': step.name, '{w}': when, '{y}': put(why, step.about) })[k]!) };
+  return { kind: step.kind, name: step.name, why: put(cap(why), step.about), text: line.replace(/\{[nwy]\}/g, (k) => ({ '{n}': step.name, '{w}': when, '{y}': put(why, step.about) })[k]!) };
 }
 
 // ---- the tab
@@ -93,6 +93,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       this.asked++; // an answer that is still on its way finds nobody
       clearTimeout(this.wait);
       clearInterval(this.clock);
+      held = false;
       super.componentWillUnmount();
     }
     // the service notes a move before it says "connected" with the new path
@@ -165,7 +166,8 @@ function keepPlace(): () => void {
   const box = document.querySelector('.mvs');
   if (!box) return () => {};
   const rows = () => [...box.querySelectorAll<HTMLElement>('[data-n]')], top = box.getBoundingClientRect().top;
-  const first = box.scrollTop ? rows().find((r) => r.getBoundingClientRect().bottom > top) : undefined, was = first?.getBoundingClientRect().top ?? 0, n = first?.dataset.n;
+  // the first row that begins in view; else the innermost one that is seen: a run of moves is a row with rows in it
+  const first = box.scrollTop ? rows().find((r) => r.getBoundingClientRect().top >= top) ?? rows().filter((r) => r.getBoundingClientRect().bottom > top).pop() : undefined, was = first?.getBoundingClientRect().top ?? 0, n = first?.dataset.n;
   const button = document.activeElement?.closest<HTMLElement>('.mv-gr button'), its = button?.closest<HTMLElement>('.mv-gr')?.dataset.n, cls = button?.classList[0];
   return () => {
     const same = n && rows().find((r) => r.dataset.n === n);

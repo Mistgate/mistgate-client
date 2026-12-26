@@ -6,7 +6,8 @@ export type Move = { n: number; unix: number; reason: string; by: string; auto: 
 export type History = { kept: string; since_unix: number; moves: Move[] };
 
 // One end of a move. key: the server it is a path of, '' when no list has the path any more; was: the name it had then
-export type End = { key: string; name: string; was: string; flag: string; proto: string };
+// sub: its subscription, where that is known: two may have a server of one name
+export type End = { key: string; name: string; was: string; flag: string; proto: string; sub?: string };
 // to: another server; proto, path: the same one, another protocol or only another path to it; back: a return; pick: the person's own choice
 export type Kind = 'to' | 'proto' | 'path' | 'back' | 'pick';
 // name: where it went (a server or a protocol); about: whom the reason names, '' for the reasons that name nobody; same: the server stayed
@@ -14,7 +15,8 @@ export type Step = { kind: Kind; name: string; about: string; same: boolean; pro
 
 export function stepOf(m: Pick<Move, 'reason' | 'by' | 'auto'>, from: End, to: End): Step {
   // a path that is in no list any more is told by its name alone
-  const same = from.key && to.key ? from.key === to.key : from.was === to.was || from.name === to.name;
+  const apart = !!from.sub && !!to.sub && from.sub !== to.sub;
+  const same = !apart && (from.key && to.key ? from.key === to.key : from.was === to.was || from.name === to.name);
   const proto = same && from.proto !== to.proto;
   const pick = m.by === 'person' && !m.auto; // with `auto` it is a press on Connect that ended elsewhere
   const kind = pick ? 'pick' : m.reason === 'return' ? 'back' : proto ? 'proto' : same ? 'path' : 'to';

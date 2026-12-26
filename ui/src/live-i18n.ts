@@ -58,6 +58,7 @@ type Words = {
   // The moves between servers (live-moves.ts): the tab "Server changes" and the line on Home. {n}: a server or a protocol, {y}: why, {w}: when.
   // why: by the service's code, "other" is any code not here; about a server, then about a protocol of one
   mv: {
+    pathNote: (name: string, why: string) => string; // the notification of a move to another path of the same server
     to: string; back: string; proto: string; path: string; pick: string; why: Record<string, [server: string, protocol: string]>; upgrade: string; return: string;
     today: string; yesterday: string; many: (n: number, from: string, to: string, server: boolean) => string; // server: every move was to another server
     since: (date: string) => string; sinceTime: string; week: string;
@@ -99,6 +100,7 @@ const WORDS: Record<string, Words> = {
     notify: { lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way, note) => note ? `Mistgate moved you to ${way}. ${note}.` : `The previous way stopped answering, so Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`], portal: ['The network wants you to sign in', 'Open Mistgate to get to the sign-in page'] },
     renewed: ["Subscription is active again, VPN is on", "VPN is back on", "The subscription is active again, so Mistgate connected by itself."],
     mv: {
+      pathNote: (name, why) => `New path to ${name}.${why && ` ${why}.`}`,
       to: 'Switched to {n}', back: 'Back on {n}', proto: 'Changed protocol to {n}', path: 'New path to {n}', pick: 'You picked {n}',
       why: {
         no_server_answers: ['{n} didn’t answer', '{n} didn’t answer'], verify_failed: ['{n} passed no traffic', '{n} passed no traffic'], server_not_found: ['the address of {n} wasn’t found', 'the server address for {n} wasn’t found'],
@@ -137,6 +139,7 @@ const WORDS: Record<string, Words> = {
     notify: { lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way, note) => note ? `Mistgate перевёл вас на ${way}. ${note}.` : `Прежний путь перестал отвечать, поэтому Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`], portal: ['Сеть просит войти', 'Откройте Mistgate, чтобы попасть на страницу входа'] },
     renewed: ["Подписка снова действует, VPN включён", "VPN снова включён", "Подписка снова действует, Mistgate подключился сам."],
     mv: {
+      pathNote: (name, why) => `Сменили путь к серверу ${name}.${why && ` ${why}.`}`,
       to: 'Перешли на {n}', back: 'Вернулись на {n}', proto: 'Сменили протокол на {n}', path: 'Сменили путь к серверу {n}', pick: 'Вы выбрали {n}',
       why: {
         no_server_answers: ['{n} не ответил', '{n} не ответил'], verify_failed: ['{n} не пропускал трафик', '{n} не пропускал трафик'], server_not_found: ['не нашли адрес сервера {n}', 'не нашли адрес сервера для {n}'],
@@ -175,6 +178,7 @@ const WORDS: Record<string, Words> = {
     notify: { lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way, note) => note ? `Mistgate sizi ${way} yoluna geçirdi. ${note}.` : `Önceki yol yanıt vermeyi bıraktı; Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`], portal: ['Ağ oturum açmanızı istiyor', 'Oturum açma sayfasına gitmek için Mistgate’i açın'] },
     renewed: ["Abonelik yeniden etkin, VPN açık", "VPN yeniden açık", "Abonelik yeniden etkin, Mistgate kendiliğinden bağlandı."],
     mv: {
+      pathNote: (name, why) => `Yol değişti: ${name}.${why && ` ${why}.`}`,
       to: '{n} sunucusuna geçildi', back: '{n} sunucusuna dönüldü', proto: 'Protokol değişti: {n}', path: 'Yol değişti: {n}', pick: 'Seçiminiz: {n}',
       why: {
         no_server_answers: ['{n} yanıt vermedi', '{n} yanıt vermedi'], verify_failed: ['{n} trafik geçirmedi', '{n} trafik geçirmedi'], server_not_found: ['{n} sunucusunun adresi bulunamadı', '{n} için sunucu adresi bulunamadı'],
@@ -213,6 +217,7 @@ const WORDS: Record<string, Words> = {
     notify: { lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way, note) => note ? `Mistgate 已将您切换到 ${way}。${note}。` : `原线路不再响应，Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`], portal: ['网络需要登录', '打开 Mistgate 进入登录页面'] },
     renewed: ["订阅已恢复有效，VPN 已开启", "VPN 已重新开启", "订阅已恢复有效，Mistgate 已自动连接。"],
     mv: {
+      pathNote: (name, why) => `已更换到 ${name} 的线路。${why && `${why}。`}`,
       to: '已切换到 {n}', back: '已切回 {n}', proto: '协议已改为 {n}', path: '已更换到 {n} 的线路', pick: '您选择了 {n}',
       why: {
         no_server_answers: ['{n} 无响应', '{n} 无响应'], verify_failed: ['{n} 不通流量', '{n} 不通流量'], server_not_found: ['找不到 {n} 的地址', '找不到 {n} 的服务器地址'],
@@ -251,6 +256,7 @@ const WORDS: Record<string, Words> = {
     notify: { lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way, note) => note ? `Mistgate شما را به ${way} منتقل کرد. ${note}.` : `مسیر قبلی دیگر پاسخ نمی‌داد؛ Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`], portal: ['شبکه ورود می‌خواهد', 'برای رفتن به صفحهٔ ورود، Mistgate را باز کنید'] },
     renewed: ["اشتراک دوباره فعال است، VPN روشن است", "VPN دوباره روشن است", "اشتراک دوباره فعال است و Mistgate خودش وصل شد."],
     mv: {
+      pathNote: (name, why) => `مسیر ${name} عوض شد.${why && ` ${why}.`}`,
       to: 'به {n} جابه‌جا شد', back: 'به {n} برگشت', proto: 'پروتکل به {n} تغییر کرد', path: 'مسیر {n} عوض شد', pick: 'شما {n} را انتخاب کردید',
       why: {
         no_server_answers: ['{n} پاسخ نداد', '{n} پاسخ نداد'], verify_failed: ['{n} ترافیک عبور نمی‌داد', '{n} ترافیک عبور نمی‌داد'], server_not_found: ['نشانی {n} پیدا نشد', 'نشانی سرور برای {n} پیدا نشد'],

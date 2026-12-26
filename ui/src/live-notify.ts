@@ -59,8 +59,8 @@ export function startNotify() {
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const [title, body] = words().notify.backup;
         const known = !!s.switched && Date.now() / 1000 - s.switched.unix < 60; // an older note is of an earlier move
-        const { name, why } = switchLine(known ? s : { ...s, switched: { from_server: was.server, from_protocol: was.protocol, reason: '', unix: 0 } }, list);
-        if (s.reason !== 'upgrade' && s.reason !== 'return') show('n1', title, body(name, known ? why : undefined)); // by choice: the last way did not stop answering
+        const { kind, name, why } = switchLine(known ? s : { ...s, switched: { from_server: was.server, from_protocol: was.protocol, reason: '', unix: 0 } }, list);
+        if (s.reason !== 'upgrade' && s.reason !== 'return') show('n1', title, kind === 'path' ? words().mv.pathNote(name, known ? why : '') : body(name, known ? why : undefined)); // by choice: the last way did not stop answering
       }
       // it came back by itself after a renewal: said once, the status comes again with every change
       if (renewedNow(s.renewed_unix) && get('ntf.renewed') !== String(s.renewed_unix)) {
