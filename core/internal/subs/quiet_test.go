@@ -18,9 +18,11 @@ import (
 func TestRunAsksASilentPanelLessOften(t *testing.T) {
 	const down, limited, link = 0, 429, -1
 	type world struct {
-		answer         atomic.Int32
-		online, person atomic.Bool
-		way            atomic.Value
+		s                  *Store
+		breaks, breaksLate atomic.Bool // the network goes as the other subscription, or this one, is asked
+		answer             atomic.Int32
+		online, person     atomic.Bool
+		way                atomic.Value
 	}
 	for _, tc := range []struct {
 		name    string
@@ -32,6 +34,7 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 	}{
 		{"up to the panel's hour", 3600, 0, nil, 300, []int{0, 10, 30, 70, 130, 190, 250}},
 		{"the shortest interval", 600, 0, nil, 45, []int{0, 10, 20, 30, 40}},
+		{"66 minutes are the turn at 70, as without the waits", 3960, 0, nil, 215, []int{0, 10, 30, 70, 140, 210}},
 		{"a week is a day", 7 * 24 * 3600, 0, nil, 60 * 24 * 3, []int{0, 10, 30, 70, 150, 310, 630, 1270, 2550, 3990}},
 		{"by the link alone", 3 * link, 0, nil, 700, []int{0, 10, 30, 70, 150, 310, 490, 670}},
 		{"by the link alone, no interval", 0, 0, nil, 60 * 34, []int{0, 10, 30, 70, 150, 310, 630, 1270, 1990}},
@@ -45,11 +48,21 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 			time.AfterFunc(5*time.Minute, func() { w.online.Store(true) })
 		}, 75, []int{0, 10, 20, 40}},
 		{"a person got through", 3600, 71, func(w *world) { w.person.Store(true) }, 200, []int{0, 10, 30, 70, 71, 140, 150, 170}},
+		// a person got through, and the PC slept until the next time was over: no turn has seen it "not due"
+		{"a success that no turn has seen", 3600, 75, func(w *world) {
+			w.s.mu.Lock()
+			w.s.state.Subscriptions[len(w.s.state.Subscriptions)-1].UpdatedUnix = time.Now().Unix()
+			w.s.mu.Unlock()
+		}, 125, []int{0, 10, 30, 70, 80, 90, 110}},
+		// the network goes while the one before it is asked, and is back before the next turn
+		{"the network went between two requests", 3600, 65, func(w *world) { w.breaks.Store(true) }, 125, []int{0, 10, 30, 70, 80, 90, 110}},
+		{"the network went during the request", 3600, 65, func(w *world) { w.breaksLate.Store(true) }, 125, []int{0, 10, 30, 70, 80, 90, 110}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := openTestStore(t, t.TempDir(), nil)
 				var w world
+				w.s = s
 				w.online.Store(true)
 				w.way.Store("direct")
 				s.Online, s.Way = w.online.Load, func() string { return w.way.Load().(string) }
@@ -57,11 +70,22 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 				var minutes []int
 				others := 0 // requests of the other subscription
 				s.client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+					defer time.Sleep(time.Second) // so the wait begins a little after the timer's turn, as it does for real
+					away := func() {
+						w.online.Store(false)
+						time.AfterFunc(5*time.Minute, func() { w.online.Store(true) })
+					}
 					if r.URL.Host == "other.example" {
 						others++
+						if w.breaks.CompareAndSwap(true, false) {
+							away()
+						}
 						return nil, errors.New("no route")
 					}
 					minutes = append(minutes, int(time.Since(start)/time.Minute))
+					if w.breaksLate.CompareAndSwap(true, false) {
+						away()
+					}
 					answer := func(status int, body string) (*http.Response, error) {
 						return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 					}
@@ -79,7 +103,10 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 				}
 				// beside it one with the shortest interval: each has its own count
 				other := storedSubscription{Subscription: Subscription{ID: "two", Kind: "url", Managed: true}, apiState: apiState{Key: "key", Base: "https://other.example/client", SyncEvery: minSyncSeconds}, URL: "https://other.example/sub"}
-				s.state.Subscriptions = []storedSubscription{other, sub}
+				s.state.Subscriptions = []storedSubscription{sub}
+				if tc.until < 1000 { // each of its requests is written to the disk: too slow for days
+					s.state.Subscriptions = []storedSubscription{other, sub}
+				}
 
 				ctx, cancel := context.WithCancel(context.Background())
 				if tc.change != nil && tc.at == 0 {
@@ -102,7 +129,7 @@ func TestRunAsksASilentPanelLessOften(t *testing.T) {
 				if !slices.Equal(minutes, tc.minutes) {
 					t.Errorf("asked at %v, want %v", minutes, tc.minutes)
 				}
-				if want := (tc.until-1)/10 + 1; others != want {
+				if want := (tc.until-1)/10 + 1; tc.until < 1000 && others != want {
 					t.Errorf("the other one was asked %d times, want %d", others, want)
 				}
 			})

@@ -969,7 +969,8 @@ device key the service makes and saves first) and take the servers from `sync`; 
 `managed: true` and refreshes only through `sync`, on the panel's interval (at least 10 minutes, plus up to 10%
 random wait) and after `Retry-After`. While the panel gives no answer the service can use, it asks again after 10 minutes, then after
 20, 40 and so on, up to that interval (a day at most); a subscription that is not managed waits the same way, up to the
-interval of its link. A request that goes through, no network at the time of a request, another network, and the VPN coming up or going down start the count anew.
+interval of its link. The request goes out at the nearest turn of a 10-minute timer. A request that goes through, no
+network at the time of a request, another network, and the VPN coming up or going down start the count anew.
 `subs.refresh` and a connect do not wait for it. `subs.preview` never enrols. Servers are one per path; their `id` is the path's
 id and their name is the city (else the country) plus ` · relay`, ` · warp` or ` · IPv6`. `subs.remove` of a managed
 subscription calls `leave` first (5 s; whatever it answers, the subscription is removed). The hwid sent as `X-HWID` and

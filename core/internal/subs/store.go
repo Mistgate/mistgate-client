@@ -815,34 +815,38 @@ func (s *Store) noteKey(id, had, key string) {
 
 const refreshTick = 10 * time.Minute
 
-// quiet is a panel that gives nothing: how many automatic requests in a row, until when it is left alone, and the way
-// (Store.Way) the requests went.
+// quiet is a panel that gives nothing: how many automatic requests in a row, until when it is left alone, the way
+// (Store.Way) the requests went, and the UpdatedUnix of the subscription: another one is a request that went through.
 type quiet struct {
-	failed int
-	until  time.Time
-	way    string
+	failed  int
+	until   time.Time
+	way     string
+	updated int64
 }
 
 // Run asks for the subscriptions that are due. A panel that gives nothing of use is asked after 10 minutes, then after 20,
 // 40 and so on, up to the subscription's usual interval (longestQuiet). Only these requests wait: a person, a connect and
 // the session ask as ever, and the count is kept in memory only. It starts anew when somebody's request goes through, when
-// Run's turn comes with no network, and when the requests take another way than before: another network, the VPN up or down.
+// there is no network at the time of a request, and when the requests take another way than before: another network, the VPN up or down.
 func (s *Store) Run(ctx context.Context) {
 	silent := make(map[string]quiet)
+	online := func() bool { return s.Online == nil || s.Online() }
 	refreshDue := func() {
 		due := s.due(time.Now().Unix())
 		maps.DeleteFunc(silent, func(id string, _ quiet) bool { return !slices.Contains(due, id) })
-		online, way := s.Online == nil || s.Online(), ""
-		if s.Way != nil {
-			way = s.Way()
-		}
 		for _, id := range due {
 			if ctx.Err() != nil {
 				return
 			}
+			// looked at before each request: those before it may have taken long
+			had, way := online(), ""
+			if s.Way != nil {
+				way = s.Way()
+			}
+			sub, _ := s.stored(id)
 			was := silent[id]
-			if !online || was.way != way {
-				was = quiet{way: way}
+			if !had || was.way != way || was.updated != sub.UpdatedUnix {
+				was = quiet{way: way, updated: sub.UpdatedUnix}
 			}
 			if time.Until(was.until) > refreshTick/2 { // the nearest turn: the timer is not exact
 				continue
@@ -852,7 +856,7 @@ func (s *Store) Run(ctx context.Context) {
 				continue
 			}
 			_, err := s.RefreshInBackground(ctx, id)
-			if err == nil || !online {
+			if err == nil || !online() {
 				delete(silent, id)
 				continue
 			}
