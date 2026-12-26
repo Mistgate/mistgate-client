@@ -37,6 +37,13 @@ func (p *pauseTime) set(wall, boot time.Duration) {
 	p.at, p.boot = p.at.Add(wall), p.boot+boot
 }
 
+// reboot begins the time since the start anew. The service of before is gone by then, or is about to be.
+func (p *pauseTime) reboot(up time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.boot = up
+}
+
 func (p *pauseTime) pauses(dir string) Pauses {
 	return Pauses{Dir: dir, Now: func() time.Time { p.mu.Lock(); defer p.mu.Unlock(); return p.at },
 		Boot: func() time.Duration { p.mu.Lock(); defer p.mu.Unlock(); return p.boot }}
@@ -81,11 +88,12 @@ type pauseRig struct {
 	manager *Manager
 	events  *Subscription
 	backoff time.Duration
+	step    time.Duration
 }
 
 func newPauseRig(t *testing.T, killSwitch string) *pauseRig {
 	t.Helper()
-	r := &pauseRig{t: t, dir: t.TempDir(), time: newPauseTime(), store: testSettings(t, killSwitch), backoff: 2 * time.Millisecond}
+	r := &pauseRig{t: t, dir: t.TempDir(), time: newPauseTime(), store: testSettings(t, killSwitch), backoff: 2 * time.Millisecond, step: time.Millisecond}
 	r.boot()
 	return r
 }
@@ -96,7 +104,7 @@ func (r *pauseRig) boot() {
 	if r.manager != nil {
 		r.manager.Close()
 	}
-	r.fake = &pauseFake{Fake: engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})}
+	r.fake = &pauseFake{Fake: engine.NewFake(engine.FakeConfig{StepDelay: r.step})}
 	r.fake.SetProfiles(autoProfiles("p1", "p2")...)
 	timing := defaultManagerTiming()
 	timing.probeInterval = time.Hour
@@ -141,6 +149,17 @@ func (r *pauseRig) pause(length string) Status {
 		r.t.Fatal(err)
 	}
 	return status
+}
+
+// awake lets time pass as the session sees it, look by look.
+func (r *pauseRig) awake(d time.Duration) {
+	r.t.Helper()
+	for ; d > 0; d -= time.Second {
+		r.time.pass(time.Second)
+		for range 2 { // the first answer may be of before
+			r.until("status", func(Status) bool { return true })
+		}
+	}
 }
 
 // wake is what the service hears after a sleep; it looks at the time then.
@@ -246,7 +265,7 @@ func TestPauseEndsAndTheServerDoesNotAnswer(t *testing.T) {
 				if status.Pause == nil || *status.Pause != (PauseStatus{State: "ended", UntilUnix: end, Open: open}) || r.fake.isClosed() == open {
 					t.Fatalf("%+v, pause %+v, closed %v", status, status.Pause, r.fake.isClosed())
 				}
-				r.time.pass(pauseFailed)
+				r.awake(pauseFailed)
 				r.until("word of the failure", func(s Status) bool { return s.Pause != nil && s.Pause.Failed })
 				if !r.kept() {
 					t.Fatal("the promise is gone before the VPN is up")
@@ -435,7 +454,7 @@ func TestPauseAcrossAStart(t *testing.T) {
 			}
 			r.time.set(c.wall, c.boot)
 			if c.reboot {
-				r.time.boot = c.boot
+				r.time.reboot(c.boot)
 			}
 			r.boot()
 			if got := r.start(c.on, c.connect); got != (c.want != "none") {
@@ -506,7 +525,7 @@ func TestPauseThatEndedDoesNotBeginAgain(t *testing.T) {
 	r.until("end", func(s Status) bool { return s.State == "reconnecting" })
 	setKillSwitch(t, r.store, "while")
 	r.time.set(-30*time.Second, 0) // so little is no clock that was set back
-	r.time.boot = time.Minute      // a reboot
+	r.time.reboot(time.Minute)     // a reboot
 	r.boot()
 	if !r.start(true, true) {
 		t.Fatal("the VPN does not come back")
@@ -589,7 +608,7 @@ func TestPauseSaysWhetherTheNetworkIsOpen(t *testing.T) {
 
 	manager := &Manager{getSettings: r.store.Get, pauses: r.time.pauses("")}
 	for state, open := range map[string]bool{"sign_in": true, "blocked": false, "connecting": false} {
-		actor := &actorState{status: Status{State: state}, pausing: pausing{state: "ended", endedAt: r.time.boot}}
+		actor := &actorState{status: Status{State: state}, pausing: pausing{state: "ended", seen: r.time.boot}}
 		if manager.notePause(actor); actor.status.Pause.Open != open {
 			t.Errorf("%s: open %v", state, actor.status.Pause.Open)
 		}
@@ -608,18 +627,19 @@ func TestPauseFailedInTime(t *testing.T) {
 	r.wake()
 	r.until("end", func(s Status) bool { return s.State == "reconnecting" && s.Step == "" })
 	r.time.pass(3 * time.Hour) // asleep between two attempts
-	r.wake()
 	if s := r.until("status", func(Status) bool { return true }); s.Pause == nil || s.Pause.Failed {
-		t.Fatalf("after a sleep: %+v", s.Pause)
+		t.Fatalf("before word of the wake-up: %+v", s.Pause)
 	}
+	r.wake()
+	r.awake(pauseFailed - time.Second)
+	if s := r.until("status", func(Status) bool { return true }); s.Pause == nil || s.Pause.Failed {
+		t.Fatalf("too early after a sleep: %+v", s.Pause)
+	}
+	r.awake(time.Second)
+	r.until("word of the failure", func(s Status) bool { return s.Pause != nil && s.Pause.Failed })
+
 	manager := &Manager{getSettings: r.store.Get, pauses: r.time.pauses("")}
-	actor := &actorState{status: Status{State: "connecting"}, pausing: pausing{state: "ended", endedAt: r.time.boot}}
-	r.time.pass(3 * time.Hour) // asleep
-	manager.pauseWoke(actor)
-	if manager.notePause(actor); actor.status.Pause.Failed {
-		t.Fatal("the sleep was counted")
-	}
-	r.time.pass(pauseFailed)
+	actor := &actorState{status: Status{State: "connecting"}, pausing: pausing{state: "ended", seen: r.time.boot, awake: pauseFailed}}
 	if manager.notePause(actor); !actor.status.Pause.Failed {
 		t.Fatal("no word of a first attempt that takes too long")
 	}
@@ -652,7 +672,7 @@ func TestPauseAndAClockSetBack(t *testing.T) {
 		t.Fatalf("%+v, pause %+v, want its end at %d", s, s.Pause, want)
 	}
 	r.time.set(5*time.Minute, time.Minute) // a reboot
-	r.time.boot = time.Minute
+	r.time.reboot(time.Minute)
 	r.boot()
 	r.start(true, true)
 	if s := r.until("pause", paused); s.Pause.UntilUnix != want {
@@ -709,9 +729,9 @@ func TestPauseStopsAnAttempt(t *testing.T) {
 // A pause during a slow first connect: the attempt that runs must not end as a VPN that is up.
 func TestPauseStopsAFirstConnect(t *testing.T) {
 	r := newPauseRig(t, "while")
-	slow := engine.NewFake(engine.FakeConfig{StepDelay: 50 * time.Millisecond})
-	slow.SetProfiles(autoProfiles("p1")...)
-	r.fake.Fake = slow
+	r.step = 50 * time.Millisecond
+	r.boot()
+	slow := r.fake.Fake
 	if _, err := r.manager.Connect(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
 		t.Fatal(err)
 	}

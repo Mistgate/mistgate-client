@@ -109,6 +109,8 @@ func (m *Manager) noteMove(state *actorState, info engine.Info) {
 		from = left.MovePath
 	}
 	switch {
+	case state.nextReason == "upgrade" && state.returned:
+		reason = "return" // to an ordinary path: it answers again, nobody says that it is quicker
 	case state.nextReason == "upgrade":
 		reason = "upgrade"
 	case left.ID == from.ID:

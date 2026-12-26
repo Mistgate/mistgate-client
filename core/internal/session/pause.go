@@ -26,6 +26,8 @@ const (
 	// pauseFailed: a VPN that is not up so long after a pause has failed to come back. Attempts go on; the network of a PC that
 	// has just woken up needs a few of them.
 	pauseFailed = 30 * time.Second
+	// pauseAsleep: the session looks every second (its traffic ticker), so a longer gap is a sleep of the PC.
+	pauseAsleep = 10 * time.Second
 )
 
 // Pauses is where the pause is kept and how its time is told. Now and Boot are for one moment each: Boot is how long the
@@ -76,7 +78,8 @@ type PauseStatus struct {
 type pausing struct {
 	state   string // "", on, ended
 	mark    pauseMark
-	endedAt time.Duration // Boot when it ended
+	seen    time.Duration // ended: Boot at the last look, and how long the PC was awake since the end
+	awake   time.Duration
 	failed  bool
 	unsaved bool // the file is older than mark: the next check writes it
 	tick    <-chan time.Time
@@ -301,8 +304,7 @@ func (m *Manager) pauseOver(state *actorState) {
 	if now := m.pauses.now().Unix(); state.pausing.mark.Until > now {
 		state.pausing.mark.Until = now
 	}
-	state.pausing.state, state.pausing.endedAt = "ended", m.pauses.boot()
-	state.pausing.tick = time.After(pauseFailed + time.Second) // for syncPause to say it, between two attempts as well
+	state.pausing.state, state.pausing.tick, state.pausing.seen = "ended", nil, m.pauses.boot()
 	state.pausing.mark.Ended = true
 	_ = m.pauses.save(state.pausing.mark) // else the older one is over by the clock, or goes on after a crash
 	_, _ = m.connect(state, state.target, true)
@@ -311,15 +313,12 @@ func (m *Manager) pauseOver(state *actorState) {
 // dropPause: the promise is kept, or the person has decided anew.
 // A file that this run has not taken up (after a loop of crashes) goes too.
 func (m *Manager) dropPause(state *actorState) {
+	told := state.status.Pause != nil
 	state.pausing, state.status.Pause = pausing{}, nil
-	m.pauses.drop()
-}
-
-// pauseWoke: the time the PC slept is not one in which the VPN could have come back.
-func (m *Manager) pauseWoke(state *actorState) {
-	if p := &state.pausing; p.state == "ended" && !p.failed {
-		p.endedAt, p.tick = m.pauses.boot(), time.After(pauseFailed+time.Second)
+	if told && state.status.State == "sign_in" { // the network may refuse to close, and then no other status follows
+		m.hub.Publish("status", state.status)
 	}
+	m.pauses.drop()
 }
 
 func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pauseMark) error {
@@ -357,8 +356,13 @@ func (m *Manager) notePause(state *actorState) bool {
 	p := &state.pausing
 	var now *PauseStatus
 	if p.state != "" {
-		if p.state == "ended" && (state.status.State == "error" || state.status.State == "blocked" || m.pauses.boot()-p.endedAt >= pauseFailed) {
-			p.failed = true
+		if p.state == "ended" {
+			at := m.pauses.boot()
+			if gap := at - p.seen; gap < pauseAsleep {
+				p.awake += gap
+			}
+			p.seen = at
+			p.failed = p.failed || state.status.State == "error" || state.status.State == "blocked" || p.awake >= pauseFailed
 		}
 		now = &PauseStatus{State: p.state, UntilUnix: p.mark.Until, Failed: p.failed}
 		switch state.status.State {

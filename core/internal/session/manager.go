@@ -269,7 +269,8 @@ type actorState struct {
 	roundFailures   map[string]int
 	whitelistManual bool
 	// bootConnect: the connect is the service's own, made at boot (the network may not be there yet). It is a first
-	// connect that keeps trying, so it never holds the network and never moves to another server.
+	// connect that keeps trying, so it never holds the network and never moves to another server, but for
+	// "always", which holds it anyway.
 	bootConnect bool
 	// connectAttempts and connectStarted bound how long a first connect of Auto goes from path to path (see nextPath).
 	connectAttempts int
@@ -796,9 +797,6 @@ func (m *Manager) run() {
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
 				m.networkChanged(&state, request.reason, request.asleep, time.Now())
-				if request.asleep > 0 {
-					m.pauseWoke(&state)
-				}
 				m.checkPause(&state) // the PC may have slept through its end
 			case attemptStep:
 				if request.generation == state.generation && state.runHolds {
@@ -1882,6 +1880,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 			state.generation++
 			if state.endedBy != "" { // the hold only covered the end of the session: the person has not switched the VPN off
 				state.status, state.endedBy = Status{State: "error", SinceUnix: time.Now().Unix(), Error: state.endedBy}, ""
+				m.notePause(state)
 			} else {
 				state.status = Status{State: "off"}
 				state.target, state.up = engine.Target{}, MovePath{}

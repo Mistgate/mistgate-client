@@ -190,8 +190,9 @@ not come up and the session went on to another (`on_server_down`): from the one 
 ended by itself (`error`, `blocked`) still counts as where the VPN was, until the status is `off` or the person disconnects.
 The same path again is none, nor is a `connect` after `disconnect`, nor anything in the bypass, nor attempts that all failed.
 
-- `reason`: why `from` was left: a code as in `switched`, or `upgrade` (to a quicker path, or back from the path for
-  allowlists). Empty when it did not fail (the person's connect, a changed setting, a path that is no longer in the
+- `reason`: why `from` was left: a code as in `switched`, or a move by choice: `upgrade` (to a path that has proved much
+  quicker) or `return` (from the path for allowlists back to an ordinary one that answers again; `reason` in the status is
+  `upgrade` for both). Empty when it did not fail (the person's connect, a changed setting, a path that is no longer in the
   subscription) or when it is not known any more. With `person` it is there when Auto tried that very path first and it failed.
 - `by`: `person` when they connected while the session was there, `service` otherwise. `auto`: Auto picked the path in `to`, so
   `person` with `auto` is a press on Connect that landed elsewhere, not a pick of that server.
@@ -201,7 +202,7 @@ The same path again is none, nor is a `connect` after `disconnect`, nor anything
 - `n` only grows: it is the order, whatever the clock did. Moves noted while the clock was ahead are left out until then.
   A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so (it is the
   time of the answer, until the clock has caught up). Moves noted while it was more than 7 days behind go when it is right.
-- `since_unix`: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
+- `since_unix` is always there, with no moves too: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
 - `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router).
 
 The moves of a subscription go when it is removed. The history is in no report, no debug log and no event.
@@ -1055,14 +1056,17 @@ target takes 600 ms.
 
 ## Pause
 
-`pause` takes the VPN down, opens the network and brings the VPN back by itself: in 15 minutes (`15m`), in an hour (`1h`), or
-at 6:00 (`tomorrow`: the nearest 6:00 by the clock of the PC, or the one after it when that is an hour away or less). It works in
-`connected`, `connecting` and `reconnecting`, and in `paused`, where the time begins anew; elsewhere and in the bypass it
-answers `not_on`. When the promise cannot be written down it answers `pause_not_saved` and the VPN stays as it was.
+`pause` takes the VPN down, opens the network and brings the VPN back by itself: in 15 minutes (`15m`), in an hour
+(`1h`), or at 6:00 (`tomorrow`: the nearest 6:00 by the clock of the PC, or the one after it when that is an hour away
+or less). It works in `connected`, `connecting` and `reconnecting`, and in `paused`, where the time begins anew;
+elsewhere (`off`, `error`, `blocked`, `sign_in`: the VPN has gone by itself or was switched off) and in the bypass it
+answers `not_on`, and only there. The answer comes when the VPN is down and the network is open; a refusal is told to
+the caller alone, not as an event. When the promise cannot be written down it answers `pause_not_saved` and the VPN
+stays as it was.
 
 With the kill switch `always` the network is not open without the VPN, so there `pause` needs `confirmed: true`, the
-person's yes to this one pause; without it the answer is `needs_confirm` and nothing changes. The setting stays `always`. Turned
-to `always` during a pause that was not confirmed, it ends the pause at once.
+person's yes to this one pause; without it the answer is `needs_confirm` and nothing changes. The setting stays
+`always`. Turned to `always` during a pause that was not confirmed, it ends the pause at once.
 
 The status carries `pause` during a pause, and after it until the VPN is up again:
 
@@ -1070,33 +1074,36 @@ The status carries `pause` during a pause, and after it until the VPN is up agai
 {"state": "paused", "server": "auto", "pause": {"state": "on", "until_unix": 1766760000, "open": true}}
 ```
 
-- `state`: `on`, or `ended`: the time is over and the VPN is not up yet. Gone when it is up, and when the person connects or
-  disconnects.
+- `state`: `on`, or `ended`: the time is over and the VPN is not up yet. Gone when it is up, and when the person
+  connects or disconnects.
 - `until_unix`: when it ends, or ended.
 - `open`: the network is open, without the VPN; also where the firewall refused to close it (`cannot_close`).
-- `failed`: `true` when it has `ended` and the VPN did not come back: the session ended, or it is not up after 30 seconds
-  (counted from the wake-up when the PC slept meanwhile). It
-  stays until the VPN is up. This is the moment to tell the person; attempts go on all the same where the state is
+- `failed`: `true` when it has `ended` and the VPN did not come back: the session ended, or it is not up after 30
+  seconds (counted from the wake-up when the PC slept meanwhile). It comes as a `status` event at that moment and stays
+  until the VPN is up, so a window needs no count of its own and one that was opened later sees it as well; a service
+  that starts again counts anew. This is the moment to tell the person; attempts go on all the same where the state is
   `reconnecting`.
 
-At the end the service connects to what the person had chosen. With `off` and `while` the network stays open until the VPN is up,
-as in a first `connect`, also when the server does not answer (and as there, a change of `dns`, `mtu` or the route mode holds
-it for the attempt that follows); with `always` it is closed at the end. Attempts go on
-as in `reconnecting`, except after a refusal that ends any session (`auth_rejected`, `no_subscription`, `unsupported_os`).
+At the end the service connects to what the person had chosen. With `off` and `while` the network stays open until the
+VPN is up, as in a first `connect`, also when the server does not answer (and as there, a change of `dns`, `mtu` or the
+route mode holds it for the attempt that follows); with `always` it is closed at the end. Attempts go on as in
+`reconnecting`, also in `always` while no server answers; only a refusal ends them (`auth_rejected`, `no_subscription`,
+`unsupported_os`), in `error` or, with `always`, in `blocked`.
 
 `connect`, with any server, and `pause.end` end the pause and connect; `disconnect` ends it and leaves the VPN off (in
 `always`: the network closed). Changed settings take effect when it ends. A subscription is refreshed directly
 meanwhile, as in `off`. A pause is no move in `history.get`.
 
-The pause is in `pause.json` in the data directory, so it outlives a restart, an update and a reboot, in `always` too. If its time ran out
-meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after too many crashes in a row: then the service does what "After a crash of the service" says, and with `while` that may
+The pause is in `pause.json` in the data directory, so it outlives a restart, an update and a reboot, in `always` too.
+If its time ran out meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after
+too many crashes in a row: then the service does what "After a crash of the service" says, and with `while` that may
 close the network. A pause whose file cannot be read is over: the VPN comes back at once.
 
-A pause ends when the clock reaches its end or when its whole length has passed, whichever is first, sleep included: a PC that
-wakes up after the end connects at once. So a clock set back does not make it longer; `until_unix` then moves with the
-clock. After a reboot nothing tells how long the PC was off but its clock. When that is more than a minute before the
-beginning of the pause, the pause is over. Set back by less than has passed, it adds at most that, and what is left is never more than
-was left when the service last counted it. A new time zone does not move the end, nor does
+A pause ends when the clock reaches its end or when its whole length has passed, whichever is first, sleep included: a
+PC that wakes up after the end connects at once. So a clock set back does not make it longer; `until_unix` then moves
+with the clock. After a reboot nothing tells how long the PC was off but its clock. When that is more than a minute
+before the beginning of the pause, the pause is over. Set back by less than has passed, it adds at most that, and what
+is left is never more than was left when the service last counted it. A new time zone does not move the end, nor does
 the change to summer time or back, so in those two nights of the year `tomorrow` ends an hour off.
 
 ## A network that asks to sign in
