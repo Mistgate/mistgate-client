@@ -250,6 +250,61 @@ func TestHistoryOfAPathThatIsGone(t *testing.T) {
 	wantMoves(t, manager, "p1>p2  service auto")
 }
 
+// The status tells why the path that is up now was taken, not why one before it was.
+func TestTheNoteOfAMoveGoesWithItsPath(t *testing.T) {
+	manager, fake, connect, up := historyManager(t, "reconnect", "p1", "p2", "p3")
+	note := func() string {
+		s, err := manager.Status(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Switched == nil {
+			return ""
+		}
+		return s.Switched.FromServer + " " + s.Switched.Reason
+	}
+	fake.SetFailing("p1")
+	connect("auto")
+	up("p2")
+	if got := note(); got != "p1 no_server_answers" {
+		t.Fatalf("after the first path failed: %q", got)
+	}
+	fake.SetFailing("p1", "p3")
+	manager.NetworkChanged("wake", time.Hour)
+	up("p2")
+	if got := note(); got != "p1 no_server_answers" {
+		t.Fatalf("back on the same path: %q", got)
+	}
+	fake.SetFailing()
+	fake.SetProfiles(autoProfiles("p3")...)
+	fake.SetStale(true)
+	manager.SubscriptionsChanged()
+	up("p3")
+	if got := note(); got != "" {
+		t.Fatalf("on another path, which nothing led to but the list: %q", got)
+	}
+	wantMoves(t, manager, "p1>p2 no_server_answers service auto", "p2>p3  service auto")
+}
+
+// A quicker path answers the probes and then does not come up. The session is back where it was, and so is its note: not of
+// the path that was tried.
+func TestTheNoteStaysWhenAMoveByChoiceFails(t *testing.T) {
+	r := newRigWith(t, "S", nil, autoProfiles("p0", "p1", "p2", "p3")...)
+	r.fake.SetMeasure(map[string]time.Duration{"p2": 80 * time.Millisecond, "p3": 100 * time.Millisecond})
+	r.fake.SetRTT(200)
+	r.fake.SetFailing("p0")
+	r.connect(t)
+	r.idle(40 * time.Minute)
+	r.measured(t, 1)
+	r.fake.SetFailing("p0", "p2", "p3")
+	r.c.advance(2*time.Hour + 5*time.Minute)
+	r.measured(t, 2)
+	s := waitForStatus(t, r.events.C, connected)
+	if s.ServerID != "p1" || r.fake.StartCount() < 3 || s.Switched == nil || s.Switched.FromServer != "p0" || s.Switched.Reason != "no_server_answers" {
+		t.Fatalf("on %s after %d starts, with the note %+v", s.ServerID, r.fake.StartCount(), s.Switched)
+	}
+}
+
 func TestHistoryOfMovesByChoice(t *testing.T) {
 	r := quickPath(t, nil)
 	r.connect(t)

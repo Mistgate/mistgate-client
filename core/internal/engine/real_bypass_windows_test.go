@@ -255,6 +255,36 @@ func (l *lifecycle) ownSite() BypassSite {
 	return l.r.BypassState(false).Sites[0]
 }
 
+// On a metered network a check looks at the start of the pages only, also when the person asked for it.
+func TestKeepBypassShortOnAMeteredNetwork(t *testing.T) {
+	was := bypassMetered
+	t.Cleanup(func() { bypassMetered = was })
+	for _, metered := range []bool{true, false} {
+		bypassMetered = func() bool { return metered }
+		l := startLifecycle(t, "net-a", false, nil)
+		if c := l.nextCheck(); c.probe.Short != metered {
+			t.Errorf("metered %v: short = %v", metered, c.probe.Short)
+		}
+		// The state says that a check is over a moment before the run takes the next one, so it is asked for until it comes.
+		var asked lifecycleCheck
+		waitFor(t, "a check that was asked for", func() bool {
+			if _, err := l.r.BypassCheck(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case asked = <-l.checks:
+				return true
+			default:
+				return false
+			}
+		})
+		if asked.probe.Short != metered {
+			t.Errorf("metered %v, asked for: short = %v", metered, asked.probe.Short)
+		}
+		l.stop()
+	}
+}
+
 // A network the memory has not seen is checked as the run begins, and what the check finds is in the state; one the
 // memory knows is not.
 func TestKeepBypassChecksAnUnknownNetwork(t *testing.T) {

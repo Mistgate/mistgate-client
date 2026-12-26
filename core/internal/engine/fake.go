@@ -25,7 +25,7 @@ type FakeConfig struct {
 	Changed       chan struct{}
 	// The bypass (fake_bypass.go): with Mode() "bypass" Start brings the bypass up. Rules says which services and
 	// sites it checks; OnBypass hears its state, at most twice a second; Bypass is the scenario of the checks ("",
-	// "allowlist", "closed", "exhausted"); BypassStep is the time one target of a check takes (0: 600 ms).
+	// "allowlist", "closed", "exhausted", "stalls"); BypassStep is the time one target of a check takes (0: 600 ms).
 	Mode       func() string
 	Rules      func() geo.Rules
 	OnBypass   func(BypassState)
