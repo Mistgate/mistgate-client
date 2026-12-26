@@ -1073,13 +1073,15 @@ The status carries `pause` during a pause, and after it until the VPN is up agai
 - `state`: `on`, or `ended`: the time is over and the VPN is not up yet. Gone when it is up, and when the person connects or
   disconnects.
 - `until_unix`: when it ends, or ended.
-- `open`: the network is open, without the VPN.
-- `failed`: `true` when it has `ended` and the VPN did not come back: the session ended, or it is not up after 30 seconds. It
+- `open`: the network is open, without the VPN; also where the firewall refused to close it (`cannot_close`).
+- `failed`: `true` when it has `ended` and the VPN did not come back: the session ended, or it is not up after 30 seconds
+  (counted from the wake-up when the PC slept meanwhile). It
   stays until the VPN is up. This is the moment to tell the person; attempts go on all the same where the state is
   `reconnecting`.
 
 At the end the service connects to what the person had chosen. With `off` and `while` the network stays open until the VPN is up,
-as in a first `connect`, also when the server does not answer; with `always` it is closed at the end. Attempts go on
+as in a first `connect`, also when the server does not answer (and as there, a change of `dns`, `mtu` or the route mode holds
+it for the attempt that follows); with `always` it is closed at the end. Attempts go on
 as in `reconnecting`, except after a refusal that ends any session (`auth_rejected`, `no_subscription`, `unsupported_os`).
 
 `connect`, with any server, and `pause.end` end the pause and connect; `disconnect` ends it and leaves the VPN off (in
@@ -1087,14 +1089,15 @@ as in `reconnecting`, except after a refusal that ends any session (`auth_reject
 meanwhile, as in `off`. A pause is no move in `history.get`.
 
 The pause is in `pause.json` in the data directory, so it outlives a restart, an update and a reboot, in `always` too. If its time ran out
-meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after too many crashes in a row (see
-"After a crash of the service").
+meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after too many crashes in a row: then the service does what "After a crash of the service" says, and with `while` that may
+close the network. A pause whose file cannot be read is over: the VPN comes back at once.
 
 A pause ends when the clock reaches its end or when its whole length has passed, whichever is first, sleep included: a PC that
 wakes up after the end connects at once. So a clock set back does not make it longer; `until_unix` then moves with the
 clock. After a reboot nothing tells how long the PC was off but its clock. When that is more than a minute before the
 beginning of the pause, the pause is over. Set back by less than has passed, it adds at most that, and what is left is never more than
-was left when the service last counted it. A new time zone does not move the end.
+was left when the service last counted it. A new time zone does not move the end, nor does
+the change to summer time or back, so in those two nights of the year `tomorrow` ends an hour off.
 
 ## A network that asks to sign in
 

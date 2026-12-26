@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"sync"
 	"testing"
@@ -44,12 +47,23 @@ type pauseFake struct {
 	*engine.Fake
 	mu     sync.Mutex
 	closed bool
+	refuse bool // the firewall does not close
 	onStop func()
 }
 
 func (f *pauseFake) note(closed bool) { f.mu.Lock(); f.closed = closed; f.mu.Unlock() }
 func (f *pauseFake) isClosed() bool   { f.mu.Lock(); defer f.mu.Unlock(); return f.closed }
-func (f *pauseFake) Hold() bool       { f.note(true); return f.Fake.Hold() }
+func (f *pauseFake) Hold() bool {
+	f.mu.Lock()
+	refuse := f.refuse
+	f.mu.Unlock()
+	if refuse {
+		return false
+	}
+	f.note(true)
+	return f.Fake.Hold()
+}
+func (f *pauseFake) SupportsHold() bool { return true }
 func (f *pauseFake) Stop() {
 	if f.onStop != nil {
 		f.onStop()
@@ -66,11 +80,12 @@ type pauseRig struct {
 	store   *settings.Store
 	manager *Manager
 	events  *Subscription
+	backoff time.Duration
 }
 
 func newPauseRig(t *testing.T, killSwitch string) *pauseRig {
 	t.Helper()
-	r := &pauseRig{t: t, dir: t.TempDir(), time: newPauseTime(), store: testSettings(t, killSwitch)}
+	r := &pauseRig{t: t, dir: t.TempDir(), time: newPauseTime(), store: testSettings(t, killSwitch), backoff: 2 * time.Millisecond}
 	r.boot()
 	return r
 }
@@ -85,7 +100,7 @@ func (r *pauseRig) boot() {
 	r.fake.SetProfiles(autoProfiles("p1", "p2")...)
 	timing := defaultManagerTiming()
 	timing.probeInterval = time.Hour
-	r.manager = newManagerWithTimings(r.fake, r.store.Get, timing, []time.Duration{2 * time.Millisecond}, RouteState{Pauses: r.time.pauses(r.dir)})
+	r.manager = newManagerWithTimings(r.fake, r.store.Get, timing, []time.Duration{r.backoff}, RouteState{Pauses: r.time.pauses(r.dir)})
 	r.t.Cleanup(r.manager.Close)
 	var err error
 	if r.events, err = r.manager.Events().Subscribe([]string{"status"}); err != nil {
@@ -255,6 +270,23 @@ func TestPauseEndsWithAnEndedSubscription(t *testing.T) {
 	status := r.until("end", func(s Status) bool { return s.State == "error" })
 	if status.Error != "no_subscription" || status.Pause == nil || !status.Pause.Failed || !status.Pause.Open || r.fake.isClosed() {
 		t.Fatalf("%+v, pause %+v", status, status.Pause)
+	}
+}
+
+// The person connects after a pause that ended in a refusal: nothing of it is in the answer.
+func TestPauseIsForgottenByAConnect(t *testing.T) {
+	r := newPauseRig(t, "always")
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailStartCode("auth_rejected")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	if s := r.until("refusal", func(s Status) bool { return s.State == "blocked" }); s.Pause == nil || !s.Pause.Failed || s.Pause.Open {
+		t.Fatalf("%+v, pause %+v", s, s.Pause)
+	}
+	status, err := r.manager.Connect(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"})
+	if err != nil || status.Pause != nil || r.kept() {
+		t.Fatalf("%+v, pause %+v, %v", status, status.Pause, err)
 	}
 }
 
@@ -433,15 +465,163 @@ func TestPauseAcrossAStart(t *testing.T) {
 	}
 }
 
+// A file that cannot be read says that there was a pause: the VPN comes back now rather than never.
 func TestPauseWithoutAGoodFile(t *testing.T) {
 	r := newPauseRig(t, "while")
-	for _, text := range []string{"", "{", `{"start":10,"until":5}`, `{"start":0,"until":1000000}`} {
+	write := func(text string) {
+		t.Helper()
 		if err := os.WriteFile(filepath.Join(r.dir, pauseFile), []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if r.start(true, true) {
-			t.Fatalf("%q was taken for a pause", text)
+	}
+	if write(""); r.start(true, true) {
+		t.Fatal("an empty file was taken for a pause")
+	}
+	for _, text := range []string{"{", `{"start":10,"until":5}`, fmt.Sprintf(`{"start":%d,"until":%d}`, r.time.at.Unix(), r.time.at.Add(48*time.Hour).Unix())} {
+		write(text)
+		if !r.start(true, true) {
+			t.Fatalf("%q: the VPN does not come back", text)
 		}
+		r.until("return", connected)
+		if r.kept() {
+			t.Fatalf("%q is still there", text)
+		}
+		r.boot()
+	}
+	write("{")
+	if r.start(false, true) || r.kept() {
+		t.Fatal("a broken file after a disconnect")
+	}
+}
+
+// What ends a pause for good is in the file: a crash before the VPN is up does not begin the pause again.
+func TestPauseThatEndedDoesNotBeginAgain(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.connected("p1")
+	r.pause("1h")
+	r.time.pass(20 * time.Minute)
+	r.fake.SetFailStartCode("no_server_answers")
+	setKillSwitch(t, r.store, "always")
+	r.manager.SettingsChanged()
+	r.until("end", func(s Status) bool { return s.State == "reconnecting" })
+	setKillSwitch(t, r.store, "while")
+	r.time.set(-30*time.Second, 0) // so little is no clock that was set back
+	r.time.boot = time.Minute      // a reboot
+	r.boot()
+	if !r.start(true, true) {
+		t.Fatal("the VPN does not come back")
+	}
+	r.until("return", connected)
+}
+
+// After a loop of crashes the VPN came up another way: the old file must not open the network at a later start.
+func TestPauseFileGoesWhenTheVPNIsUp(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.connected("p1")
+	r.pause("15m")
+	r.time.pass(time.Hour)
+	r.boot()
+	if r.start(true, false) || !r.kept() {
+		t.Fatal("taken up in a loop of crashes, or forgotten")
+	}
+	if _, err := r.manager.Resume(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	r.until("connection", connected)
+	if r.kept() {
+		t.Fatal("the file outlived the return of the VPN")
+	}
+}
+
+// A new count that could not be written is written later.
+func TestPauseIsWrittenAgain(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.connected("p1")
+	r.pause("1h")
+	file, away := filepath.Join(r.dir, pauseFile), r.dir+"-away"
+	if err := os.Rename(r.dir, away); err != nil {
+		t.Fatal(err)
+	}
+	r.time.set(-3*time.Hour, 0)
+	r.wake()
+	want := r.time.at.Add(time.Hour).Unix()
+	r.until("new count", func(s Status) bool { return s.Pause != nil && s.Pause.UntilUnix == want })
+	if err := os.Rename(away, r.dir); err != nil {
+		t.Fatal(err)
+	}
+	r.wake()
+	r.until("pause", paused)
+	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), strconv.FormatInt(want, 10)) {
+		t.Fatalf("%s, %v", data, err)
+	}
+}
+
+// With "always" the attempts after a pause go round the servers as in any session: nothing else opens the network.
+func TestPauseEndsOnAServerThatIsGone(t *testing.T) {
+	r := newPauseRig(t, "always")
+	if _, err := r.store.Set(map[string]json.RawMessage{"on_server_down": json.RawMessage(`"next"`)}); err != nil {
+		t.Fatal(err)
+	}
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailing("p1")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	if s := r.until("return", connected); s.ServerID != "p2" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestPauseSaysWhetherTheNetworkIsOpen(t *testing.T) {
+	r := newPauseRig(t, "always")
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailStartCode("no_server_answers")
+	r.fake.mu.Lock()
+	r.fake.refuse = true
+	r.fake.mu.Unlock()
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	s := r.until("refusal", func(s Status) bool { return s.CannotClose })
+	if s.Pause == nil || !s.Pause.Open {
+		t.Fatalf("the firewall has not closed it: %+v, pause %+v", s, s.Pause)
+	}
+
+	manager := &Manager{getSettings: r.store.Get, pauses: r.time.pauses("")}
+	for state, open := range map[string]bool{"sign_in": true, "blocked": false, "connecting": false} {
+		actor := &actorState{status: Status{State: state}, pausing: pausing{state: "ended", endedAt: r.time.boot}}
+		if manager.notePause(actor); actor.status.Pause.Open != open {
+			t.Errorf("%s: open %v", state, actor.status.Pause.Open)
+		}
+	}
+}
+
+// The word of a failure comes while the first attempt still runs, but not for the time the PC slept.
+func TestPauseFailedInTime(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.backoff = time.Hour
+	r.boot()
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailStartCode("no_server_answers")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	r.until("end", func(s Status) bool { return s.State == "reconnecting" && s.Step == "" })
+	r.time.pass(3 * time.Hour) // asleep between two attempts
+	r.wake()
+	if s := r.until("status", func(Status) bool { return true }); s.Pause == nil || s.Pause.Failed {
+		t.Fatalf("after a sleep: %+v", s.Pause)
+	}
+	manager := &Manager{getSettings: r.store.Get, pauses: r.time.pauses("")}
+	actor := &actorState{status: Status{State: "connecting"}, pausing: pausing{state: "ended", endedAt: r.time.boot}}
+	r.time.pass(3 * time.Hour) // asleep
+	manager.pauseWoke(actor)
+	if manager.notePause(actor); actor.status.Pause.Failed {
+		t.Fatal("the sleep was counted")
+	}
+	r.time.pass(pauseFailed)
+	if manager.notePause(actor); !actor.status.Pause.Failed {
+		t.Fatal("no word of a first attempt that takes too long")
 	}
 }
 

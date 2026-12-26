@@ -796,6 +796,9 @@ func (m *Manager) run() {
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
 				m.networkChanged(&state, request.reason, request.asleep, time.Now())
+				if request.asleep > 0 {
+					m.pauseWoke(&state)
+				}
 				m.checkPause(&state) // the PC may have slept through its end
 			case attemptStep:
 				if request.generation == state.generation && state.runHolds {
@@ -953,7 +956,7 @@ func (m *Manager) run() {
 							state.status.SinceUnix = time.Now().Unix()
 						}
 						state.status.Error = code
-						if !state.bootConnect && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
+						if (!state.bootConnect || always) && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
 							failedServer := request.info.ServerID
 							if failedServer == "" {
 								failedServer = state.target.Server
@@ -1856,6 +1859,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.endedBy = state.status.Error
 			}
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
+			m.notePause(state)
 			m.hub.Publish("status", state.status)
 		} else if state.status.State == "error" && configured.KillSwitchNow() != "always" && state.routeSettings.KillSwitchNow() == "always" && m.engine != nil {
 			m.engine.Stop() // a network that "always" held is "blocked", not "error": this only makes sure

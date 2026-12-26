@@ -60,6 +60,8 @@ type pauseMark struct {
 	BootMS int64 `json:"boot_ms"` // Boot at Start
 	// Confirmed: the person has agreed to an open network though the kill switch is "always".
 	Confirmed bool `json:"confirmed,omitempty"`
+	// Ended: the time is over, whatever the clock says later, and the VPN is still owed.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // PauseStatus is Status.Pause: while the VPN is paused, and after it until the VPN is up again.
@@ -76,6 +78,7 @@ type pausing struct {
 	mark    pauseMark
 	endedAt time.Duration // Boot when it ended
 	failed  bool
+	unsaved bool // the file is older than mark: the next check writes it
 	tick    <-chan time.Time
 }
 
@@ -131,13 +134,12 @@ func (p Pauses) load() (mark pauseMark, ok bool) {
 		return mark, false
 	}
 	data, err := os.ReadFile(p.path())
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) || err == nil && len(data) == 0 { // see drop
 		return mark, false
 	}
-	if json.Unmarshal(data, &mark) != nil || mark.Until <= mark.Start || mark.length() > pauseMost {
+	if err != nil || json.Unmarshal(data, &mark) != nil || mark.length() > pauseMost {
 		slog.Warn("the pause that was kept could not be read")
-		p.drop()
-		return pauseMark{}, false
+		return pauseMark{Until: p.now().Unix(), Ended: true}, true // there was one: the VPN comes back now rather than never
 	}
 	return mark, true
 }
@@ -173,14 +175,13 @@ func (p Pauses) left(mark pauseMark, atStart bool) (left time.Duration, over boo
 	left = min(time.Unix(mark.Until, 0).Sub(now), mark.length())
 	passed := p.boot() - time.Duration(mark.BootMS)*time.Millisecond // below zero after a reboot, and says nothing then
 	left = min(left, mark.length()-passed)
-	return left, left <= 0 || atStart && now.Before(time.Unix(mark.Start, 0).Add(-pauseSlack))
+	return left, mark.Ended || left <= 0 || atStart && now.Before(time.Unix(mark.Start, 0).Add(-pauseSlack))
 }
 
 // anew is the rest of a pause, counted from now by both clocks.
 func (p Pauses) anew(mark pauseMark, left time.Duration) pauseMark {
 	now := p.now()
 	mark.Start, mark.Until, mark.BootMS = now.Unix(), now.Add(left).Unix(), p.boot().Milliseconds()
-	_ = p.save(mark) // the older one stays, and is right by the clock
 	return mark
 }
 
@@ -285,7 +286,10 @@ func (m *Manager) checkPause(state *actorState) {
 	}
 	if time.Unix(p.mark.Until, 0).Sub(m.pauses.now()) > left+pauseSlack {
 		// the clock was set back: the same rest by the clock as it is now, for the window and for a reboot
-		p.mark = m.pauses.anew(p.mark, left)
+		p.mark, p.unsaved = m.pauses.anew(p.mark, left), true
+	}
+	if p.unsaved {
+		p.unsaved = m.pauses.save(p.mark) != nil
 	}
 	m.setPauseTick(state)
 }
@@ -299,14 +303,22 @@ func (m *Manager) pauseOver(state *actorState) {
 	}
 	state.pausing.state, state.pausing.endedAt = "ended", m.pauses.boot()
 	state.pausing.tick = time.After(pauseFailed + time.Second) // for syncPause to say it, between two attempts as well
+	state.pausing.mark.Ended = true
+	_ = m.pauses.save(state.pausing.mark) // else the older one is over by the clock, or goes on after a crash
 	_, _ = m.connect(state, state.target, true)
 }
 
 // dropPause: the promise is kept, or the person has decided anew.
+// A file that this run has not taken up (after a loop of crashes) goes too.
 func (m *Manager) dropPause(state *actorState) {
-	if state.pausing.state != "" {
-		state.pausing = pausing{}
-		m.pauses.drop()
+	state.pausing, state.status.Pause = pausing{}, nil
+	m.pauses.drop()
+}
+
+// pauseWoke: the time the PC slept is not one in which the VPN could have come back.
+func (m *Manager) pauseWoke(state *actorState) {
+	if p := &state.pausing; p.state == "ended" && !p.failed {
+		p.endedAt, p.tick = m.pauses.boot(), time.After(pauseFailed+time.Second)
 	}
 }
 
@@ -327,7 +339,9 @@ func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pau
 		m.pauseOver(state)
 		return nil
 	}
-	m.standStill(state, target, m.pauses.anew(mark, left))
+	mark = m.pauses.anew(mark, left)
+	m.standStill(state, target, mark)
+	state.pausing.unsaved = m.pauses.save(mark) != nil
 	return nil
 }
 
@@ -341,21 +355,17 @@ func (m *Manager) syncPause(state *actorState) {
 // notePause sets it and says whether it is another one now. A status that is about to go out has it noted first.
 func (m *Manager) notePause(state *actorState) bool {
 	p := &state.pausing
-	if p.state == "ended" && state.status.State == "connected" {
-		m.dropPause(state)
-	}
 	var now *PauseStatus
 	if p.state != "" {
-		if p.state == "ended" && (state.status.State == "error" || state.status.State == "blocked" ||
-			state.status.State == "reconnecting" && m.pauses.boot()-p.endedAt >= pauseFailed) {
+		if p.state == "ended" && (state.status.State == "error" || state.status.State == "blocked" || m.pauses.boot()-p.endedAt >= pauseFailed) {
 			p.failed = true
 		}
 		now = &PauseStatus{State: p.state, UntilUnix: p.mark.Until, Failed: p.failed}
 		switch state.status.State {
-		case "paused":
+		case "paused", "sign_in":
 			now.Open = true
 		case "connecting", "reconnecting", "error":
-			now.Open = m.currentSettings().KillSwitchNow() != "always" && !state.holdReconnect
+			now.Open = state.unclosed || m.currentSettings().KillSwitchNow() != "always" && !state.holdReconnect
 		}
 	}
 	was := state.status.Pause

@@ -54,6 +54,7 @@ func (a AutoMemory) consult(target *engine.Target, candidates []auto.Path) (key,
 // actor calls it; the memory only takes its own lock, and the file is written from another goroutine.
 func (m *Manager) pathUp(state *actorState, r attemptResult) {
 	path := r.info.ServerID
+	m.dropPause(state) // what was promised is kept
 	m.beginLive(state, r.net)
 	var rtt int64
 	if r.net != "" && path != "" && m.engine != nil {
