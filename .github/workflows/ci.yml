@@ -105,6 +105,8 @@ jobs:
       - run: node --experimental-strip-types tools/check-no-samples.mjs
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
+      - run: node tools/check-card-gap.mjs
+        timeout-minutes: 5
       - run: node tools/prepare-bundle.mjs
       - run: node tools/check-killswitch-note.mjs
       - uses: Swatinem/rust-cache@v2
