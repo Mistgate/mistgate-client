@@ -85,7 +85,7 @@ async function enable() {
 }
 
 // ---- the design's words, read from its own samples once per screen class
-type P = { n: string; o: string; m: string; chk: boolean }; // a part as the design's `data()` has it, and whether it is still being checked
+type P = { n: string; o: string; m: string; chk: boolean; froze: boolean; at: number }; // a part as the design's `data()` has it; whether it is still being checked, whether its download freezes, its place
 type Sample = {
   parts: Record<string, { n: string }[]>; tone: Record<string, string>; cats: [string, string, string][];
   meta: string; old: string; now: string; // "method 4", "2 min ago", "just now"
@@ -125,33 +125,53 @@ function since(sm: Sample, unix: number) {
 const lastAt = (b: BypassState | null) => !b ? 0 : b.check.last_unix || Math.max(0, ...b.services.flatMap((s) => s.parts.map((p) => p.at_unix ?? 0)), ...b.sites.map((s) => s.at_unix ?? 0));
 const dateOf = (unix: number) => new Date(unix * 1000).toLocaleDateString(words().locale, { day: 'numeric', month: 'short' });
 
-// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4).
-const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', unchecked: 'none', quic_off: 'tcp' };
+// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4). `stalls` (it opens
+// and the download freezes) is drawn as "no options left" with words of its own (`stalls` of live-i18n.ts).
+const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', stalls: 'ex', unchecked: 'none', quic_off: 'tcp' };
 // the parts of the design's samples, in the order the design lists them (their names are its words)
 const PART_AT: Record<string, string[]> = { yt: ['site', 'video', 'quic'], dc: ['chat', 'voice'], tg: ['messages', 'calls'], wa: ['service'] };
 
+// The design judges a service by its first part. When that one is not closed and the download of another freezes, the frozen
+// one goes first, so that the whole service is marked (YouTube opens, its video does not play); `drawn` puts the rows back.
 function partsOf(sm: Sample, svc: Svc): P[] {
-  return svc.parts.filter((p) => p.outcome !== 'unsupported').map((p) => {
+  const all = svc.parts.filter((p) => p.outcome !== 'unsupported').map((p, i) => {
     const at = PART_AT[svc.id]?.indexOf(p.id) ?? -1;
     return {
       n: (at >= 0 && sm.parts[svc.id]?.[at]?.n) || sm.parts.wa[0].n, // a part the design has no name for is its one "Service"
-      o: CODE[p.outcome] ?? 'none', m: p.outcome === 'bypass' && p.strategy ? sm.meta.replace(/\d+/, String(p.strategy)) : '', chk: !!p.checking,
+      o: CODE[p.outcome] ?? 'none', m: p.outcome === 'bypass' && p.strategy ? sm.meta.replace(/\d+/, String(p.strategy)) : '', chk: !!p.checking, froze: p.outcome === 'stalls', at: i,
     };
   });
+  const first = all.length && ['ip', 'wl', 'ex'].includes(all[0].o) ? undefined : all.find((p) => p.froze);
+  return first ? [first, ...all.filter((p) => p !== first)] : all;
 }
+// the rows of the parts in their own order, a frozen one in its words (`p-bad`: its result is what is shown, not "checking" or "off")
+const drawn = (rows: any[], all: P[]) => rows.map((r, i) => ({ r: all[i]?.froze && /p-bad/.test(r.c) ? { ...r, o: words().stalls[0] } : r, at: all[i]?.at ?? i }))
+  .sort((a, b) => a.at - b.at).map((x) => x.r);
+const capital = (s: string) => s[0].toLocaleUpperCase(words().locale) + s.slice(1); // as the design words a tile of Routes
+const frozenNote = () => ({ hasNote: true, noteC: '', noteI: 'prohibition', noteT: words().stalls[2] });
 // the parts that are ready, counted from the first: the design walks its parts in order, the service checks several at once
 const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i < 0 ? all.length : i; };
+// For that walk the services with nothing left to check go first: the service works on the parts that freeze last, wherever
+// they stand, and all after such a part would be drawn as being checked until the end.
+const readyFirst = <T>(all: T[], parts: (x: T) => P[]) => [...all.filter((x) => !parts(x).some((p) => p.chk)), ...all.filter((x) => parts(x).some((p) => p.chk))];
+// A service that is not ready yet can have a part that is: where the design draws it as being checked, its row is taken from
+// a drawing in which nothing is. The others stay, the one that has just come with its motion.
+const readyRows = (rows: any[], ready: any[] | undefined, all: P[]) => rows.map((r, i) => (ready?.[i] && all[i] && !all[i].chk && /p-(chk|re)\b/.test(r.c) ? ready[i] : r));
+// "3 of 6" with the number of all the parts that are ready, not only of those the walk has passed
+const counted = (text: unknown, all: P[]) => { const n = readyN(all); return n === all.length ? String(text) : String(text).replace(new RegExp(`(?<!\\d)${n}(?!\\d)`), String(all.filter((p) => !p.chk).length)); };
 
 // A site's row in the design's words: the row the design draws for its code, with the real name, number and time.
 function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
   // "no options left", "checking" and "not checked while the bypass is on" have no row of their own (D5): the nearest are used
-  const code = !on ? 'none' : s.outcome === 'exhausted' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
+  const code = !on ? 'none' : CODE[s.outcome] === 'ex' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
   const text = (x: string) => {
     let y = x.split(sm.old).join('\u0001'); // the time, out of the way of the number
     if (code === 'by' && s.strategy) y = y.replace(/\d+/, String(s.strategy));
     return y.split('\u0001').join(when);
   };
-  return { r: sm.rows[code], text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
+  const [mark, line] = words().stalls;
+  const r = on && s.outcome === 'stalls' ? { ...sm.rows.ip, chipT: mark, sub: line, way: capital(mark), meta: sm.rows.self.meta } : sm.rows[code];
+  return { r, text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
 }
 
 // ---- what both screens have: the store, the states of the design from it, the power button, the check
@@ -180,6 +200,13 @@ function withStore(Base: any) {
     hasSub() { return S.subs > 0; }
     st() { return { ...super.st(), done: this.doneN() }; }
     doneN() { return 0; }
+    over = false; // `settled` is drawing
+    // the screen as the design draws it with the check past every part (one more than all, so that none has just come)
+    settled(): any {
+      if (!S.b?.check.running) return null;
+      this.over = true;
+      try { return super.renderVals(); } finally { this.over = false; }
+    }
     toggle() {
       const m = phase();
       if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
@@ -195,7 +222,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
     prev = '';
     seen = -1;
     wv = 0;
-    rows: { cut: boolean }[] = [];
+    rows: { id: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
     componentDidMount() { super.componentDidMount(); this.prev = phase(); }
     componentWillUnmount() { super.componentWillUnmount(); window.clearTimeout(this.wv); }
     // the design's motion: a pulse for each part done, and the wave when the first search ends
@@ -218,15 +245,16 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         const meta = S.cat?.services.find((x) => x.id === s.id), parts = partsOf(sm, s);
         if (!s.on || !meta || !parts.length) continue;
         out.push({ id: s.id, name: meta.name, ic: meta.icon, tone: sm.tone[s.id] ?? 'neu', parts });
-        this.rows.push({ cut: s.parts.some((p) => p.outcome === 'unsupported') });
+        this.rows.push({ id: s.id, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
       }
-      return out;
+      this.rows = readyFirst(this.rows, (r) => r.parts);
+      return readyFirst(out, (d) => d.parts);
     }
     total() { return this.data().reduce((n: number, d: any) => n + d.parts.length, 0); }
-    doneN() { return readyN(this.data().flatMap((d: any) => d.parts)); }
+    doneN() { return this.over ? this.total() + 1 : readyN(this.data().flatMap((d: any) => d.parts)); }
 
     renderVals() {
-      const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
+      const ready = this.settled(), v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       // the network: the design's Wi-Fi and mobile tiles; wired and other kinds have no tile of their own (D1)
       const kind = b?.network.kind, was = v.net.t;
@@ -235,8 +263,10 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       if (b && !b.network.known) Object.assign(tile, { s: String(sm.net.mobile.s).split(sm.old).join(since(sm, b.network.changed_unix)), newC: 'new' });
       else Object.assign(tile, { s: sm.net.home.s, newC: '' });
       v.net = tile;
-      v.headS = when(v.headS).replace(was, () => tile.t);
-      v.reS = when(v.reS);
+      const all = this.rows.flatMap((r) => r.parts);
+      v.headS = counted(when(v.headS).replace(was, () => tile.t), all);
+      v.reS = phase() === 're' ? counted(when(v.reS), all) : when(v.reS);
+      v.stepN = counted(v.stepN, all);
       v.allN = n;
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
@@ -246,7 +276,12 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         ...s, when: when(s.when), hasAct: false,
         // "Voice is checked on your first call" is said of a part that is not drawn
         ...(this.rows[i]?.cut && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+        parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
+        ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
+      const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service
+      v.svcs = own.map((i) => v.svcs[i]);
+      v.segs = own.map((i) => v.segs[i]);
       v.sites = (b?.sites ?? []).map((s) => {
         const { r, text, none } = siteRow(sm, s, running(), at);
         return { ...r, host: s.site, sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
@@ -296,9 +331,10 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     parts(id: string) {
       const svc = S.b?.services.find((s) => s.id === id), sm = this.sm();
       const parts = svc ? partsOf(sm, svc) : [];
-      return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false }];
+      return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false, froze: false, at: 0 }];
     }
-    doneN() { return readyN((this.ids() as string[]).flatMap((id) => this.parts(id))); }
+    ids() { return readyFirst(super.ids() as string[], (id) => this.parts(id)); }
+    doneN() { return this.over ? this.total() + 1 : readyN(this.ids().flatMap((id) => this.parts(id))); }
 
     // ---- the rules: what the service has is put into the design's state, what the person changes there is sent
     apply() {
@@ -355,9 +391,13 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       v.tbs = { ...v.tbs, go: () => this.toggle() };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
+      const ids = Object.fromEntries(Object.entries(this.cat().S as Record<string, string[]>).map(([id, x]) => [x[0], id]));
+      v.tiles = v.tiles.map((t: any) => (/bp-t-bad/.test(t.cls) && this.parts(ids[t.name])[0].froze ? { ...t, way: capital(words().stalls[0]) } : t));
       if (v.dt.open) {
         const cut = b?.services.find((s) => s.id === this.state?.dt)?.parts.some((p) => p.outcome === 'unsupported');
         v.dt = { ...v.dt, when: when(v.dt.when), hasAct: false, ...(cut && v.dt.noteI === 'info-circle' ? { hasNote: false } : {}) };
+        const parts: P[] = this.parts(this.state?.dt);
+        v.dt = { ...v.dt, parts: drawn(readyRows(v.dt.parts, this.settled()?.dt.parts, parts), parts), ...(parts[0].froze && v.dt.chipC === 'bad' ? { chipT: words().stalls[0], ...frozenNote() } : {}) };
       }
       // the person's sites with what the service found; an exception has no row of its own yet (D6), only the count
       v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {

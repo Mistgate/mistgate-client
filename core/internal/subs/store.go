@@ -158,6 +158,9 @@ type Store struct {
 	clock   func() time.Time // nil: time.Now (tests)
 	// Direct says that a request now leaves outside the tunnel. Set before Run; nil: never (X-Mistgate-Direct is not sent).
 	Direct func() bool
+	// Way names how a request leaves now: the network, and whether it goes through the tunnel. Set before Run; nil: always
+	// the same way.
+	Way func() string
 	// ASNSeen is called with the subscription's id when a sync that left outside the tunnel brought an ASN: it is the
 	// network the device is in now. It runs in the syncing goroutine and takes no store lock. May be nil.
 	ASNSeen func(sub string)
@@ -810,20 +813,60 @@ func (s *Store) noteKey(id, had, key string) {
 	s.enrolled[id] = time.Now() // not the store's clock: this one goes on when the PC's time is changed
 }
 
+const refreshTick = 10 * time.Minute
+
+// quiet is a panel that gives nothing: how many automatic requests in a row, until when it is left alone, the way
+// (Store.Way) the requests went, and the UpdatedUnix of the subscription: another one is a request that went through.
+type quiet struct {
+	failed  int
+	until   time.Time
+	way     string
+	updated int64
+}
+
+// Run asks for the subscriptions that are due. A panel that gives nothing of use is asked after 10 minutes, then after 20,
+// 40 and so on, up to the subscription's usual interval (longestQuiet). Only these requests wait: a person, a connect and
+// the session ask as ever, and the count is kept in memory only. It starts anew when somebody's request goes through, when
+// there is no network at the time of a request, and when the requests take another way than before: another network, the VPN up or down.
 func (s *Store) Run(ctx context.Context) {
+	silent := make(map[string]quiet)
+	online := func() bool { return s.Online == nil || s.Online() }
 	refreshDue := func() {
-		for _, id := range s.due(time.Now().Unix()) {
+		due := s.due(time.Now().Unix())
+		maps.DeleteFunc(silent, func(id string, _ quiet) bool { return !slices.Contains(due, id) })
+		for _, id := range due {
 			if ctx.Err() != nil {
 				return
 			}
-			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
-			if slices.Contains(s.due(time.Now().Unix()), id) {
-				_, _ = s.RefreshInBackground(ctx, id)
+			// looked at before each request: those before it may have taken long
+			had, way := online(), ""
+			if s.Way != nil {
+				way = s.Way()
 			}
+			sub, _ := s.stored(id)
+			was := silent[id]
+			if !had || was.way != way || was.updated != sub.UpdatedUnix {
+				was = quiet{way: way, updated: sub.UpdatedUnix}
+			}
+			if time.Until(was.until) > refreshTick/2 { // the nearest turn: the timer is not exact
+				continue
+			}
+			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
+			if !slices.Contains(s.due(time.Now().Unix()), id) {
+				continue
+			}
+			_, err := s.RefreshInBackground(ctx, id)
+			if err == nil || !had || !online() { // no network, before it or after
+				delete(silent, id)
+				continue
+			}
+			was.failed++
+			was.until = time.Now().Add(min(refreshTick<<min(was.failed-1, 10), s.longestQuiet(id)))
+			silent[id] = was
 		}
 	}
 	refreshDue()
-	ticker := time.NewTicker(10 * time.Minute)
+	ticker := time.NewTicker(refreshTick)
 	defer ticker.Stop()
 	for {
 		select {
@@ -833,6 +876,19 @@ func (s *Store) Run(ctx context.Context) {
 			refreshDue()
 		}
 	}
+}
+
+// longestQuiet is the usual interval of a subscription, a day at most.
+func (s *Store) longestQuiet(id string) time.Duration {
+	sub, _ := s.stored(id)
+	seconds := sub.SyncEvery
+	if sub.Key == "" || seconds < 1 {
+		seconds = sub.IntervalHours * 3600
+		if seconds < 1 {
+			seconds = defaultIntervalHours * 3600
+		}
+	}
+	return time.Duration(min(seconds, 24*3600)) * time.Second
 }
 
 // due lists the URL subscriptions whose automatic refresh is due. Subscriptions stopped by the panel's answer wait for
@@ -957,6 +1013,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if interruptCtx.Err() == context.Canceled {
 			return storedSubscription{}, context.Canceled
 		}
+		if response != nil { // it has answered, with a redirect that is not followed (CheckRedirect)
+			return storedSubscription{}, &Error{Code: "server_error"}
+		}
 		return storedSubscription{}, &Error{Code: s.fetchCode(err)}
 	}
 	defer response.Body.Close()
@@ -965,7 +1024,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	case http.StatusOK:
 	default:
-		return storedSubscription{}, &Error{Code: "fetch_failed"}
+		return storedSubscription{}, &Error{Code: "server_error"} // it has answered, so it is not silent
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if interruptCtx.Err() == context.Canceled {

@@ -228,6 +228,10 @@ func TestMirrorExamples(t *testing.T) {
 					wantError = "fetch_failed"
 				}
 			}
+			// the contract has one word for silence and for an error; the app tells them apart. The base before a mirror says 502 here
+			if wantError == "fetch_failed" && (ex.From == "mirror" || ex.Status >= 400) {
+				wantError = "server_error"
+			}
 			if ex.Expect.Accept && !strings.Contains(ex.Body, `"status":"active"`) {
 				wantError = "inactive"
 			}
@@ -904,7 +908,7 @@ func TestMirrorConnectNotesNoFailure(t *testing.T) {
 		want := ""
 		if !known {
 			s.state.Subscriptions[0].Mirrors = nil
-			want = "fetch_failed"
+			want = "server_error"
 		}
 		p.set(func() { p.syncStatus = 502 })
 		s.RefreshBeforeConnect(context.Background(), "test")
@@ -963,7 +967,7 @@ func TestMirrorSmallRules(t *testing.T) {
 		p.set(func() { p.syncStatus = 502 })
 		m.status, m.body = 403, `{"error":"device_removed"}`
 		_, _ = s.Refresh(ctx, "test")
-		if got := s.state.Subscriptions[0]; got.Key == "" || got.Halt || got.Mirrors == nil || got.Error != "fetch_failed" {
+		if got := s.state.Subscriptions[0]; got.Key == "" || got.Halt || got.Mirrors == nil || got.Error != "server_error" {
 			t.Errorf("after 403: %+v", got.Subscription)
 		}
 	})

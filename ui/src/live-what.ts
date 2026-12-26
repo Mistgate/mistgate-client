@@ -23,7 +23,7 @@ export type Job = {
 };
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 const LIMIT: Record<How, number> = { connect: 150_000, check: 180_000, sub: 45_000 }, KEEP = 30 * 60_000;
-const NO_REPLY = ['', 'offline', 'fetch_failed', 'service_error', 'service_down', 'timeout']; // of subs.refresh: anything else is an answer
+const NO_REPLY = ['', 'offline', 'fetch_failed', 'server_error', 'service_error', 'service_down', 'timeout']; // of subs.refresh: anything else is an answer
 
 // One for the window: the screen is built again on every visit.
 export const work = {
