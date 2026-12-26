@@ -86,7 +86,7 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   if (bypass) return card(''); // the screen as it was: a button here would turn the bypass into VPN
   const real = now - (fresh?.clock_off_s ?? 0), why = sub ? subCause(sub, real) : ''; // by a clock that is ahead every subscription has ended
   const trouble = st !== 'connected' && (bad && !(st === 'error' && elsewhere) || !!why || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
-  if (!trouble) return card(old ? 'old' : fresh && prefs.clean ? 'ok' : '');
+  if (!trouble) return card(old ? 'old' : fresh && prefs.clean && !status?.gone ? 'ok' : '');
 
   // known without the check: an old one does not take these away
   if (why) return card(why, why === 'expired' ? { unix: sub!.expire_unix > 0 && sub!.expire_unix <= real ? sub!.expire_unix : 0 } : {});

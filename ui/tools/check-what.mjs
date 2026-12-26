@@ -122,6 +122,7 @@ assert.deepEqual(to(ONE, SERVERS, { tried: ['s3'] })[2], 's2', 'one that has jus
 assert.equal(to(all('no_answer'))[0], 'silent'); for (const reason of ['no_answer', 'udp_no_answer', 'not_found']) assert.equal(to([row('s1', reason), ...UP.slice(1)])[0], 'server', reason);
 assert.equal(see(OFF, sub(), diag({ servers: ONE }), HAND).to, 's3', 'off, and the chosen server is silent');
 is('ok', 'Auto: one is silent, no server is offered', OFF, sub(), diag({ servers: ONE })); assert.equal(see(err('no_server_answers'), sub(), diag({ servers: ONE })).to, undefined, 'Auto: a server is offered');
+is('', 'the service does not answer: nobody knows that all is well', { state: 'off', server: '', gone: true }, sub(), diag());
 is('ok', 'the chosen server is gone from the subscription: it is Auto', OFF, sub(), diag({ servers: ONE }), { server: 'gone' });
 // an error before the check: a server's gives way to it, the last four stay; and an error of another server is not about this one
 const before = { since_unix: at - 60 };
@@ -359,7 +360,16 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const status = { ...scene.status, state }; r = await open({ ...scene, status }); for (let i = 0; i < presses; i++) await press(r); await emit('mg://diag', diag(NEW)); assert.equal(calls.at(-1), 'connect auto', `${state}, ${status.error}`); isOf(r, { t: W.checking }); close(r);
   }
   r = await open({ status: st('blocked', 'kill_switch', { cannot_close: true }), d: diag(VPN) }); await press(r); await emit('mg://diag', diag(NEW)); assert.equal(calls.at(-1), 'diag.run', 'VPN was off, and it was switched on'); assert.notEqual(says(r).t, W.helped, 'the internet is closed'); close(r);
-  r = await open({ status: st('blocked', 'offline'), d: diag(NO_NET) }); await press(r); await emit('mg://diag', diag(NEW)); assert.notEqual(says(r).t, W.helped, 'the internet is closed'); close(r);
+  for (const d of [diag(NO_NET), diag()]) { r = await open({ status: st('blocked', 'offline', before), d }); await press(r); if (d.result.foreign.open === 0) await emit('mg://diag', diag(NEW)); assert.equal(calls.at(-1), 'connect auto', 'there is internet again, and it is held closed'); isOf(r, { t: W.checking }); close(r); }
+  // still no internet, or no check at all: VPN is not tried, and that it did not help is said
+  r = await open({ status: st('blocked', 'offline'), d: diag(NO_NET) }); await press(r); await emit('mg://diag', diag({ ...NO_NET, ...NEW })); assert.equal(calls.at(-1), 'diag.run'); assert.ok(says(r).note, 'nothing is said of the press'); close(r);
+  r = await open({ status: st('blocked', 'offline'), d: diag(NO_NET), 'diag.run': () => { throw { code: 'internal' }; } }); await press(r); isOf(r, { t: W.fail }); close(r);
+  // the time limit, and the attempt still runs: nor is that
+  r = await open({ status: err('tunnel_failed'), connect: () => GOING }); await press(r); r.status({ ...GOING }); mock.timers.tick(151_000); await settle(); isOf(r, { t: W.fail }); close(r);
+  // what hindered is gone, and one more check says the same
+  r = await open({ status: err('cert_rejected', { since_unix: at - 60 }), d: diag({ clock_off_s: -2 * DAY }) }); for (const t of [now, now + 9]) { await emit('mg://diag', diag({ at_unix: t })); isOf(r, { t: W.nothing }); } close(r);
+  // the service falls while VPN is started: that is not "Everything works"
+  r = await open({ status: err('tunnel_failed'), connect: () => { throw { code: 'service_down' }; } }); await press(r); r.status({ state: 'off', server: '', gone: true }); isOf(r, { t: W.fail }); close(r);
   // our own attempt of before is not somebody else's: "Cancel" stops it
   r = await open(silentOne); await press(r); await press(r); calls = []; r.status({ ...GOING }); await press(r); await press(r); assert.deepEqual(calls, ['connect s3', 'disconnect'], 'pressed, cancelled, and both again'); close(r);
   r = await open({ ...silentOne, connect: () => GOING }); await press(r); mock.timers.tick(151_000); await settle(); isOf(r, { t: W.fail }); r.status({ ...GOING }); calls = []; await press(r); await press(r); assert.deepEqual(calls, ['connect s3', 'disconnect'], 'the time limit, and again'); close(r);

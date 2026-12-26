@@ -76,7 +76,8 @@ function onDiag(s: Diag) {
   if (s.state === 'running') moved = true;
   else if (!moved) return;
   else if (s.state === 'failed' && s.error === 'cancelled') show((drop(), null));
-  else if (j.then && wanted(latest) && s.state === 'done' && !s.result?.clock_off_s && !s.result?.neighbours?.some((x) => x.up)) {
+  else if (j.then && wanted(latest) && s.state === 'done' && !s.result?.clock_off_s && !s.result?.neighbours?.some((x) => x.up)
+    && (s.result!.foreign.open > 0 || s.result!.servers.some((x) => x.verdict === 'ok'))) { // and there is internet
     onResult(s.result);
     void start({ how: 'connect', from: j.from, card: j.card, at: s.result?.at_unix ?? 0 }, latest, s, true);
   } else { j.at = s.result?.at_unix ?? 0; end(s.state === 'failed' && !['offline', 'no_subscription'].includes(s.error) ? 'fail' : 'done'); }

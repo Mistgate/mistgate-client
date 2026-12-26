@@ -408,8 +408,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const elsewhere = on && j.helped === false && !j.on && j.how !== 'sub'; // it did not help, and then VPN was switched on some other way
       const over = Date.now() > j.until || elsewhere
         || (j.phase === 'ask' ? on || card.id !== j.from && !(j.from === 'clock' && card.id === 'old') // the clock was set: the check looks old by it
-          : j.helped && !helped || j.how === 'check' && (at !== j.at || s.state === 'blocked') // with the internet closed a check alone has not helped
-            || !helped && card.id === 'ok' || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
+          : j.helped && !helped || j.how === 'check' && (at !== j.at || helped && s.state === 'blocked') // with the internet closed a check alone has not helped
+            || !helped && card.id === 'ok' && j.phase === 'done' && !j.on || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
       if (over) { drop(); return null; }
       j.helped = helped;
       return j;
@@ -418,7 +418,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     wd(card: Card, j: Job | null, now: { title: string; sub: string }) {
       const w = words(), T = w.wd, cu = this.cur(), r = this.diag.result, ago = (unix: number) => w.ago(Math.max(0, Date.now() / 1000 - unix));
       const put = (text: string, name: string) => text.replace(/\{[nt]\}/, () => name);
-      const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean; then?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, ...more }, this.raw, this.diag);
+      const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean; then?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, then: this.raw?.state === 'blocked', ...more }, this.raw, this.diag); // held closed: only VPN opens it
       const later = (how: Job['how']) => () => askLater({ how, from: card.id, card, at: r?.at_unix ?? 0 });
       const page = () => void rpc<{ url: string }>('subs.link', { id: cu?.id }).then((x) => invoke('open_url', { url: x.url })).then(later('sub'), () => {});
       const signIn = () => {
@@ -445,7 +445,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         cert: () => ['shield-xmark', 'warn', T.cert, T.certS, T.pick, toHome()],
         ipv6: () => ['network', 'warn', T.ipv6, from && put(T.ipv6S, from), T.pick, toHome()],
         silent: () => ['cloud-xmark', 'warn', T.silent, T.silentS, T.again, act('check')],
-        nothing: () => ['shield-search', 'neu', T.nothing, T.nothingS, T.routes, () => this.context('Routes')],
+        nothing: () => this.raw?.state === 'blocked' ? ['shield-search', 'neu', T.nothing, '', T.connect, act('connect')] : ['shield-search', 'neu', T.nothing, T.nothingS, T.routes, () => this.context('Routes')],
         ok: () => ['check-circle', 'ok', T.ok, T.okS],
         old: () => ['clock', 'neu', put(T.old, ago(r!.at_unix)), T.oldS, T.again, () => this.check()],
         '': () => ['warning-circle', 'neu', now.title, now.sub, T.again, act('check')], // only after a press that did not help
