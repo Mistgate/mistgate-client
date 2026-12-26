@@ -757,7 +757,9 @@ Invalid route data and over-limit selections return `bad_params`.
 Site list lines may be bare (`example.com`), dot-prefixed (`.example.com`), wildcard-prefixed
 (`*.example.com`), or plus-wildcard-prefixed (`+.example.com`). All four forms include the name and its
 subdomains; a bare TLD such as `.ua` matches that TLD and its subdomains. Blank lines, `#` and `//` comments, and
-invalid lines are skipped. A list with no valid domain is refused.
+invalid lines are skipped. So is a large zone where anyone registers names (`com`, `net`, `org`, `xyz` and the like, though not every small one, in any of
+the four forms): it would send a large part of the internet one way. The zones of a country, a city or a language (`.сайт`, `.онлайн`) are taken. A person's own entry may be an open zone too. A list with
+no valid domain is refused.
 
 For TCP to ports 80 and 443, the forwarder reads at most 4 KiB for up to 300 ms when site rules are configured (port 443 also in `smart` and `selected` without them, for `suggest`). It
 uses an HTTP `Host` header or TLS ClientHello SNI, then replays the bytes to the chosen exit. Other TCP ports, UDP,
