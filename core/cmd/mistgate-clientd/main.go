@@ -170,6 +170,20 @@ func newSession(eng engine.Engine, store *subs.Store, configured func() settings
 	return manager
 }
 
+// openHistory is the history of the moves between servers, tied to the subscriptions: it goes with them.
+func openHistory(dataDir string, store *subs.Store) *session.History {
+	history := session.OpenHistory(dataDir)
+	history.SubOf = func(path string) string { return subscriptionOf(store.List(), path, "") }
+	history.Subs = func() (ids []string) {
+		for _, sub := range store.List() {
+			ids = append(ids, sub.ID)
+		}
+		return ids
+	}
+	history.Flush() // the last run may have ended before the moves of a removed subscription were off the disk
+	return history
+}
+
 // keepLastUp writes last_up from the session's own states: connected sets it, a session that ended in an error (the
 // network is open then) clears it. "off" is left alone: the service says it when it stops too, and a disconnect the
 // person asked for clears the flag where it is handled. "blocked" keeps it: the network is held, as it will be again.
@@ -499,6 +513,9 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return ids
 		},
 	}
+	history := openHistory(dataDir, store)
+	defer history.Flush() // after the manager has closed, as the memory
+	routeState.History = history
 	manager := newSession(eng, store, settingsStore.Get, routeState)
 	defer manager.Close()
 	manager.Portal = &session.Portal{Ask: diag.AskLogin, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }}
@@ -561,6 +578,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	beginAtStart(ctx, manager, begin, forget, settingsStore, thisRun)
 	reporter := &probereport.Reporter{Subs: store, Log: logger.With("src", "report"), Memory: memory}
 	go everyHour(ctx, func() {
+		history.Moves() // drops what is older than 7 days, also when no window asks
 		reportFindings(ctx, func() (session.Status, error) { return manager.Status(ctx) }, func(serverID string) string {
 			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
 		}, func() (string, string) { return diag.NetworkKey(memory.Salt()) }, func(ctx context.Context, sub, key string, mobile bool) {

@@ -104,8 +104,12 @@ type Switched struct {
 	Unix         int64  `json:"unix"`
 }
 
-// leftPath is the path Auto is leaving, noted until the path it goes to is up (pathUp turns it into Status.Switched).
-type leftPath struct{ id, protocol, server, reason string }
+// leftPath is the path the session is leaving because it failed, noted until the path it goes to is up (pathUp turns it into
+// a move of the history and, for Auto, into Status.Switched).
+type leftPath struct {
+	MovePath
+	reason string
+}
 
 type RouteState struct {
 	Effective func(settings.Settings) string
@@ -114,6 +118,8 @@ type RouteState struct {
 	Refresh   func(func())
 	// Auto is the memory of the paths that worked in this network; the zero value is no memory.
 	Auto AutoMemory
+	// History keeps the moves between servers; without it the manager keeps them in memory.
+	History *History
 }
 
 type CodeError struct {
@@ -127,6 +133,7 @@ type Manager struct {
 	getSettings        func() settings.Settings
 	routes             RouteState
 	auto               AutoMemory
+	history            *History
 	lastRoutes         geo.Routes
 	hasRoutes          bool
 	hub                *Hub
@@ -286,7 +293,9 @@ type actorState struct {
 	// prefer is the path that connect goes to at once.
 	nextReason, prefer string
 	left               leftPath
-	proofFreezes       int // moves made for a freeze in a row: one at most
+	up                 MovePath // the last path that was up in this session; a disconnect ends it
+	person             bool     // the connect that has not come up yet is a person's
+	proofFreezes       int      // moves made for a freeze in a row: one at most
 	samples            []auto.Sample
 	counters           []counterSample // the last window or so, to tell a stall
 	stalled            bool            // the last look at the counters said stall
@@ -469,12 +478,19 @@ func newManagerWithTimings(eng engine.Engine, getSettings func() settings.Settin
 	if len(routes) != 0 {
 		m.routes = routes[0]
 		m.auto = routes[0].Auto
+		m.history = routes[0].History
+	}
+	if m.history == nil {
+		m.history = OpenHistory("")
 	}
 	go m.run()
 	return m
 }
 
 func (m *Manager) Events() *Hub { return m.hub }
+
+// Moves are the moves between servers of the last days.
+func (m *Manager) Moves() Moves { return m.history.Moves() }
 
 func (m *Manager) SettingsChanged() {
 	select {
@@ -688,6 +704,7 @@ func (m *Manager) run() {
 				clearTimer(&healthTimer, &healthC)
 				clearTimer(&retryTimer, &retryC)
 				status, err := m.connect(&state, request.target, request.atStart)
+				state.person = !request.atStart
 				m.syncLogin(&state)
 				status.Portal, status.CannotClose, status.PerhapsClosed = state.status.Portal, state.status.CannotClose, state.status.PerhapsClosed
 				request.reply <- connectReply{status: status, err: err}
@@ -808,9 +825,9 @@ func (m *Manager) run() {
 					case code == "verify_failed" || code == "no_server_answers" && bad != "" && bad == request.prefer:
 						m.auto.Paths.Failure(request.net, bad, m.auto.now())
 					}
-					if isAuto(state.userServer) && code != "offline" && state.left.id == "" && request.info.ServerID != "" {
+					if code != "offline" && state.left.ID == "" && request.info.ServerID != "" {
 						// the first path to fail is the one the move is made from
-						state.left = leftPath{request.info.ServerID, request.info.Protocol, request.info.Server, code}
+						state.left = leftPath{MovePath: m.movePath(&state, request.info), reason: code}
 					}
 					// the reason is the engine's own fixed wording; any other error may name an address
 					var failed *engine.Failure
@@ -1073,6 +1090,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		if target.Server != "" {
 			state.target, state.userServer = target, target.Server
 		}
+		state.left = leftPath{} // what was lost is not why this one begins
 		return state.status, nil
 	}
 	// a boot connect waiting for the network is a first connect still: a person's connect over it starts afresh
@@ -1270,6 +1288,7 @@ func (m *Manager) subscriptionsChanged(state *actorState) {
 	if hadHint {
 		m.hub.Publish("status", state.status)
 	}
+	go m.history.Flush() // the moves of a subscription that was removed go from the disk now
 	if m.auto.Paths != nil && m.auto.PathIDs != nil {
 		// the ids come from the subscriptions' parsed profiles: not work for the actor
 		go func() { m.auto.Paths.Keep(m.auto.PathIDs()) }()
@@ -1564,9 +1583,7 @@ func (m *Manager) beginReconnect(state *actorState, hold bool) {
 	m.endLive(state)
 	if state.status.State == "connected" {
 		state.deadPath = state.status.ServerID
-		if isAuto(state.userServer) {
-			state.left = leftPath{state.status.ServerID, state.status.Protocol, state.status.Server, "session_lost"}
-		}
+		state.left = leftPath{MovePath: state.up, reason: "session_lost"}
 	}
 	state.status.State = "reconnecting"
 	state.status.Step = ""
@@ -1623,7 +1640,7 @@ func (m *Manager) stop(state *actorState, shut bool) {
 	held := shut || m.engine != nil && always && m.hold(state)
 	m.endLive(state)
 	state.nextReason, state.prefer, state.returned = "", "", false
-	state.left = leftPath{}
+	state.left, state.up = leftPath{}, MovePath{}
 	state.generation++
 	if held {
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
@@ -1828,7 +1845,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.status, state.endedBy = Status{State: "error", SinceUnix: time.Now().Unix(), Error: state.endedBy}, ""
 			} else {
 				state.status = Status{State: "off"}
-				state.target = engine.Target{}
+				state.target, state.up = engine.Target{}, MovePath{}
 			}
 			m.hub.Publish("status", state.status)
 		} else if configured.KillSwitchNow() == "always" && m.engine != nil {

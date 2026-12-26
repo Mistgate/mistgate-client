@@ -125,7 +125,7 @@ func (m *Manager) leave(state *actorState, reason, prefer string) {
 		if reason == "freeze" {
 			why = "verify_failed" // the path let the connection start and carried nothing
 		}
-		state.left = leftPath{state.status.ServerID, state.status.Protocol, state.status.Server, why}
+		state.left = leftPath{MovePath: state.up, reason: why}
 	}
 	m.reconnectRoute(state, m.currentSettings())
 }

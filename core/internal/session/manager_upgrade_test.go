@@ -223,6 +223,7 @@ func testReturnFails(t *testing.T) {
 	if back.ServerID != "wl" || !back.WhitelistByRule || back.Purpose != profile.PurposeWhitelist || back.Auto {
 		t.Fatalf("status = %#v, want the path for allowlists again, by the rule", back)
 	}
+	wantMoves(t, r.manager, "p1>wl session_lost service") // it never left
 	targets := r.fake.Targets()
 	if n := len(targets); n < 2 || targets[n-2].Server != "auto" || targets[n-2].Prefer != "p1" || targets[n-1].Server != "wl" {
 		t.Fatalf("attempts = %#v, want the one to p1, then the one to the path for allowlists", targets)

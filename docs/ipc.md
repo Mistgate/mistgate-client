@@ -93,6 +93,7 @@ at home or on the same PC is a real case.
 | `servers.hosts` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | `{"hosts": {"<server id>": {"host": "<name or address>", "ips": ["<address>", ...]}}}`; `ips` are the addresses the name has now (empty for an address or a name that did not resolve in 2 s). For the hint on a server row; never logged |
 | `settings.get` | — | Settings |
 | `settings.set` | the settings keys to change | Settings |
+| `history.get` | none | the moves between servers of the last 7 days (see "Moves between servers") |
 | `proxy.get` | none | ProxyState (see "The local proxy"); carries the password |
 | `proxy.password` | none | ProxyState, after a new password was made and the connections from other machines were cut |
 | `routes.get` | none | Route state, rules, and named collection status |
@@ -167,6 +168,41 @@ there, `offline`, names no path), or `session_lost` (the connection on it died),
 and a return to the same path leave it out, and an `upgrade` clears an older one. It stays while the
 session goes on (it is not cleared by a reconnect) and is absent after the person's `connect` or `disconnect`, and for a
 named server.
+
+### Moves between servers
+
+`history.get` answers with every move of the last 7 days, 100 at most, the newest first:
+
+```json
+{"kept": "disk", "since_unix": 1766700000, "moves": [
+  {"n": 41, "unix": 1766760000, "reason": "session_lost", "by": "service", "auto": true,
+   "from": {"id": "…", "name": "Frankfurt", "protocol": "hysteria2", "sub": "…"},
+   "to": {"id": "…", "name": "Amsterdam", "protocol": "vless", "sub": "…"}}]}
+```
+
+A move is noted when the path it goes to is up, before the `status` with `connected` goes out: a window that reads the
+history again at that event has it. `from` is the path that was up before. When none was, it is the first path that failed:
+a first connect that went from a path that did not answer to another one is a move too, with a named server as with Auto (not
+one whose server had not heard of a new device yet: that is asked again). So it is when the server the person picked did
+not come up and the session went on to another (`on_server_down`): from the one they picked, by the service. A session that
+ended by itself (`error`, `blocked`) still counts as where the VPN was, until the status is `off` or the person disconnects.
+The same path again is none, nor is a `connect` after `disconnect`, nor anything in the bypass, nor attempts that all failed.
+
+- `reason`: why `from` was left: a code as in `switched`, or `upgrade` (to a quicker path, or back from the path for
+  allowlists). Empty when it did not fail (the person's connect, a changed setting, a path that is no longer in the
+  subscription) or when it is not known any more. With `person` it is there when Auto tried that very path first and it failed.
+- `by`: `person` when they connected while the session was there, `service` otherwise. `auto`: Auto picked the path in `to`, so
+  `person` with `auto` is a press on Connect that landed elsewhere, not a pick of that server.
+- `from` and `to` may have the same name: a provider that changes a server's key makes another path of it.
+- `name` is the one the list had then, `sub` the subscription's id. There are no addresses and no sites, except
+  where the author of a link named a server by its address.
+- `n` only grows: it is the order, whatever the clock did. Moves noted while the clock was ahead are left out until then.
+  A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so (it is the
+  time of the answer, until the clock has caught up). Moves noted while it was more than 7 days behind go when it is right.
+- `since_unix`: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
+- `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router).
+
+The moves of a subscription go when it is removed. The history is in no report, no debug log and no event.
 
 A session that ended in `no_subscription` or `auth_rejected` comes back by itself: when a change of the subscription names
 the chosen path again and the person has not disconnected since (`last_on`), the service connects to what they had chosen.

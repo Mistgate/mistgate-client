@@ -80,14 +80,55 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
-		if l := state.left; l.id != "" && l.id != path {
-			state.status.Switched = &Switched{FromProtocol: l.protocol, FromServer: l.server, Reason: l.reason, Unix: time.Now().Unix()}
+		if l := state.left; l.ID != "" && l.ID != path {
+			state.status.Switched = &Switched{FromProtocol: l.Protocol, FromServer: l.Name, Reason: l.reason, Unix: time.Now().Unix()}
 		}
 		if state.nextReason == "upgrade" {
 			state.status.Switched = nil // a move by choice: nothing failed, and the old note is of an older path
 		}
 	}
+	m.noteMove(state, r.info)
 	state.nextReason, state.deadPath, state.left = "", "", leftPath{}
+}
+
+// noteMove puts the move to the path that is up now into the history: from the path that was up before, with why that one
+// was left. Where the service went on from a named server that the person has just picked, it is from that server; else,
+// where nothing was up, from the path that failed first. A first connect that nothing went wrong with is no move.
+func (m *Manager) noteMove(state *actorState, info engine.Info) {
+	if info.Route == "bypass" || info.ServerID == "" { // no server
+		state.up = MovePath{}
+		return
+	}
+	from, reason, by, left := state.up, "", "service", state.left
+	// the service has gone on from what the person chose: on_server_down, or the rule for allowlists
+	moved := state.target.Server != state.userServer
+	if home := state.selection.Home; state.person && moved && !isAuto(state.userServer) && home.ServerID != "" {
+		from = m.movePath(state, home)
+	} else if from.ID == "" {
+		from = left.MovePath
+	}
+	switch {
+	case state.nextReason == "upgrade":
+		reason = "upgrade"
+	case left.ID == from.ID:
+		reason = left.reason
+	}
+	if state.person && state.up.ID != "" && !moved {
+		by = "person"
+	}
+	state.up, state.person = m.movePath(state, info), false
+	if from.ID != "" && from.ID != info.ServerID {
+		m.history.add(from, state.up, reason, by, state.status.Auto)
+	}
+}
+
+// movePath names a path for the history. One that a refresh has just taken out of the list is of the session's subscription.
+func (m *Manager) movePath(state *actorState, info engine.Info) MovePath {
+	path := m.history.pathOf(info.ServerID, info.Server, info.Protocol)
+	if path.Sub == "" {
+		path.Sub = state.target.Sub
+	}
+	return path
 }
 
 // noteRTT: the first good probe of a connection that came up, by when the engine has measured the path's round trip.
