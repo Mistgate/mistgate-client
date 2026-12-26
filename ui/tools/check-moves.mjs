@@ -324,7 +324,7 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
   await emit('mg://subs', { subs: [renamed] }); give({ subs: [sub()] }); await settle(); assert.deepEqual(await move(), ['New path to New Frankfurt.'], 'a late answer replaced a newer list');
   calls = []; await emit('mg://service', { up: true }); assert.ok(!calls.includes('subs.list'), 'asked with a list at hand');
   for (const name of own) events[name] = [];
-  answer = { status: refuse('service_down'), 'subs.list': refuse('service_down') }; startNotify(); await settle(); answer['subs.list'] = { subs: [renamed] }; await emit('mg://service', { up: true }); assert.deepEqual(await move(), ['New path to New Frankfurt.'], 'no list after the service came up');
+  answer = { status: refuse('service_down'), 'subs.list': refuse('service_down') }; startNotify(); await settle(); answer['subs.list'] = { subs: [{ ...renamed, expire_unix: now + 1.5 * D }] }; calls = []; await emit('mg://service', { up: true }); assert.deepEqual(calls.filter((x) => x.body), [], 'the list was asked for its names only'); assert.deepEqual(await move(), ['New path to New Frankfurt.'], 'no list after the service came up');
   own.forEach((name, i) => { events[name] = kept[i]; });
 }
 {
