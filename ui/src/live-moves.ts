@@ -148,7 +148,8 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
           if (run.length === 1) return row(run[0]);
           const open = run.some((r) => this.unfolded.has(r.n)), times = run.map((r) => r.unix);
           return {
-            one: false, many: true, n: run[run.length - 1].n, k: run.length, open, c: open ? 'open' : '', x: open ? 'true' : 'false', sub: open ? run.map(row) : [],
+            one: false, many: true, n: `g${run[run.length - 1].n}`, // not the number of its last row: keepPlace finds each by its own
+            k: run.length, open, c: open ? 'open' : '', x: open ? 'true' : 'false', sub: open ? run.map(row) : [],
             t: W.many(run.length, w.time(Math.min(...times)), w.time(Math.max(...times)), run.every((r) => !r.same)),
             tog: () => { for (const r of run) if (open) this.unfolded.delete(r.n); else this.unfolded.add(r.n); this.forceUpdate(); },
           };

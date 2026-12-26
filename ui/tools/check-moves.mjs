@@ -223,7 +223,7 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   const three = [M('f1', 'a1', T(9, 20)), M('a1', 'f1', T(9, 10)), M('f1', 'a1', T(9))].map((m, i) => ({ ...m, n: 53 - i }));
   const r = await open(three);
   let [m] = rows(r); assert.deepEqual([m.many, m.k, m.t, m.x, m.open, m.sub.length], [true, 3, 'The server changed 3 times between 09:00 and 09:20', 'false', false, 0]);
-  m.tog(); [m] = rows(r); assert.deepEqual([m.x, m.c, m.sub.map((q) => q.at)], ['true', 'open', ['09:20', '09:10', '09:00']]); assert.deepEqual(m.sub.map((q) => q.nowC), ['', 'hide', 'hide']);
+  m.tog(); [m] = rows(r); assert.equal(new Set([m.n, ...m.sub.map((q) => q.n)].map(String)).size, 4, 'a run and its rows have numbers of their own'); assert.deepEqual([m.x, m.c, m.sub.map((q) => q.at)], ['true', 'open', ['09:20', '09:10', '09:00']]); assert.deepEqual(m.sub.map((q) => q.nowC), ['', 'hide', 'hide']);
   answer['history.get'] = hist([{ ...M('a1', 'f1', T(9, 25)), n: 54 }, ...three.slice(0, 2)]); await emit('mg://subs', { subs: [sub()] });
   [m] = rows(r); assert.deepEqual([m.open, m.sub.length, m.sub[0].n], [true, 3, 54], 'a run that grew, and lost its oldest');
   m.tog(); assert.equal(rows(r)[0].open, false); await emit('mg://subs', { subs: [sub()] }); assert.equal(rows(r)[0].open, false, 'closed for good');
@@ -239,6 +239,12 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   on = [row(99, -300), row(53, -80), row(52, -20), row(51, 40)]; on[0].getBoundingClientRect = () => ({ top: -300, bottom: 400 }); list.scrollTop = 100;
   r.forceUpdate = (then) => { const run = on[0]; on = [run, row(54, -80), row(53, -20), row(52, 40), row(51, 100)]; draw.call(r, then); };
   await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 160, 'a new row inside the run that is read');
+  // no row begins in view: the innermost that is seen; one does: that one, whatever becomes of the ones above and below
+  for (const [tops, then, want] of [[[-300, -80, -20], [-300, -20, 40], 160], [[-300, -10, 40, 90], [-300, 0, 90, 200], 150]]) {
+    const at = ([g, ...its]) => [row('g51', g), ...its.map((y, i) => row(53 - i, y))].map((x, i) => (i ? x : { ...x, getBoundingClientRect: () => ({ top: g, bottom: 400 }) }));
+    on = at(tops); list.scrollTop = 100; r.forceUpdate = (go) => { on = at(then); draw.call(r, go); };
+    await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, want, `the place in a run: ${tops}`);
+  }
   on = [row(53, 0), row(52, 60)]; list.scrollTop = 0; r.forceUpdate = (then) => { on = [row(54, 0), row(53, 60), row(52, 120)]; draw.call(r, then); }; await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 0, 'at the top it shows the new row'); r.forceUpdate = draw;
   // and the focus: the button of that run, wherever the run is now
   let got = ''; const group = { ...row(51, 0), querySelector: (what) => ({ focus: () => { got = what; } }) }, button = { classList: ['mv-gb'], closest: (what) => (what === '.mv-gr' ? group : button) };
