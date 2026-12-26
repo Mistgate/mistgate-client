@@ -56,7 +56,7 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | gvisor.dev/gvisor | v0.0.0-20260122175437-89a5d21be8f0 | Apache-2.0 |
 | layeh.com/gopher-luar | v1.0.11 | MPL-2.0 |
 | lukechampine.com/blake3 | v1.4.1 | MIT |
-| masterdnsvpn-go, built from our fork [github.com/Mistgate/MasterDnsVPN](https://github.com/Mistgate/MasterDnsVPN/tree/cb8d620bacc6) | v0.0.0-20261201015347-cb8d620bacc6 | MIT |
+| masterdnsvpn-go, built from our fork [github.com/Mistgate/MasterDnsVPN](https://github.com/Mistgate/MasterDnsVPN/tree/2072170d6da3) | v0.0.0-20261225120551-2072170d6da3 | MIT |
 
 The source of a fork is at its link: the exact commit the service is built from.
 
