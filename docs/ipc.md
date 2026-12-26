@@ -758,7 +758,7 @@ Site list lines may be bare (`example.com`), dot-prefixed (`.example.com`), wild
 (`*.example.com`), or plus-wildcard-prefixed (`+.example.com`). All four forms include the name and its
 subdomains; a bare TLD such as `.ua` matches that TLD and its subdomains. Blank lines, `#` and `//` comments, and
 invalid lines are skipped. So is a zone where anyone registers names (`com`, `net`, `org`, `xyz` and the like, in any of
-the four forms): it would send a large part of the internet one way. A person's own entry may be such a zone. A list with
+the four forms): it would send a large part of the internet one way. The zones of a country, a city or a language (`.сайт`, `.онлайн`) are taken. A person's own entry may be such a zone. A list with
 no valid domain is refused.
 
 For TCP to ports 80 and 443, the forwarder reads at most 4 KiB for up to 300 ms when site rules are configured (port 443 also in `smart` and `selected` without them, for `suggest`). It
