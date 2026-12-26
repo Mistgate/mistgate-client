@@ -224,7 +224,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
-      const settings = () => void rpc<Settings>('settings.get').then((s) => this.apply(s), () => {});
+      const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
       this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) settings(); }));
       settings();
       // a link from another screen may name the section it leads to
@@ -322,7 +322,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       });
     }
     // into the design's own switches, so its notes and summaries follow
+    said = 0; // how many times the service has told its settings: a slow answer to settings.get is older than what came meanwhile
     apply(s: Settings) {
+      this.said++;
       this.setState((old: any) => ({
         ks: s.kill_switch, ksAsk: false, pr: PR_BACK[s.protocol] ?? 'auto',
         on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, min: shellPrefs().min, tray: shellPrefs().tray,

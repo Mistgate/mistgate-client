@@ -143,6 +143,7 @@ leave(s);
   assert.deepEqual([both(s)[1], s.renderVals().T.auto], ['false', ''], 'the service has not said its setting, and the switch says on');
   up = auto = true; events['mg://service'].forEach((f) => f({ payload: { up: false } })); await settle(); assert.equal(both(s)[1], 'false');
   events['mg://service'].forEach((f) => f({ payload: { up: true } })); await settle(); assert.deepEqual([both(s)[1], s.renderVals().T.auto], ['true', 'on'], 'the service is back, and its setting is not');
+  for (const now of [false, true]) { auto = now; events['mg://service'].forEach((f) => f({ payload: { up: true } })); await settle(); assert.equal(both(s)[1], String(now), 'the service is back once more, with another setting'); }
   calls = []; press(s, 'auto'); assert.deepEqual(calls, ['settings.set {"autoconnect":false}']); await settle(); leave(s); }
 
 // ---- our switch, and Windows has its own off
@@ -181,6 +182,14 @@ assert.deepEqual([shown(s), s.drawn], [false, drawn], 'an answer after the scree
 s = await open({ run: false }); const [turns, turned] = later(); answer = { autostart: turns }; press(s, 'start'); leave(s); calls = []; turned(); await settle();
 assert.equal(asked(), 0, 'the screen was left before the switch had answered, and Windows was asked');
 assert.deepEqual([heard.focus.size, heard.visibilitychange.size], [0, 0], 'somebody still listens after the screen was left');
+
+{ const told = { kill_switch: 'while', lan: true, protocol: 'auto', game: false };
+  for (const how of ['press', 'event']) {
+    s = await open({ auto: false }); const [slowGet, tellGet] = later(); answer = { 'settings.get': slowGet }; events['mg://service'].forEach((f) => f({ payload: { up: true } }));
+    if (how === 'press') press(s, 'auto'); else events['mg://settings'].forEach((f) => f({ payload: { ...told, autoconnect: true } }));
+    await settle(); assert.equal(both(s)[1], 'true', how);
+    tellGet({ ...told, autoconnect: false }); await settle(); assert.equal(both(s)[1], 'true', `${how}: an older answer of settings.get replaced the newer word`); leave(s);
+  } }
 
 // ---- the button
 s = await open(); calls = []; s.renderVals().openStartup(); await settle();

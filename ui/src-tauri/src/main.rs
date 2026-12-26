@@ -358,7 +358,8 @@ fn autostart(enabled: bool, minimized: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the window starts with Windows: the Run value is there, from the installer or from the switch in Settings.
+/// Whether the window is set to start with Windows: the Run value is there, from the installer or from the switch in
+/// Settings. Windows may still not start it (autostart_blocked).
 #[tauri::command]
 fn autostart_on() -> bool {
     #[cfg(windows)]
