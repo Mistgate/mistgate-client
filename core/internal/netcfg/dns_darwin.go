@@ -124,6 +124,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"sync"
 	"unsafe"
 )
 
@@ -149,9 +150,9 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 		C.CFRelease(C.CFTypeRef(store))
 		return nil, errors.New("allocate dynamic store key")
 	}
-	defer C.CFRelease(C.CFTypeRef(key))
 	servers := C.CFArrayCreateMutable(0, 0, &C.kCFTypeArrayCallBacks)
 	if servers == 0 {
+		C.CFRelease(C.CFTypeRef(key))
 		C.CFRelease(C.CFTypeRef(store))
 		return nil, errors.New("allocate DNS server array")
 	}
@@ -159,6 +160,7 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 	for _, addr := range addrs {
 		s := cfString(addr.String())
 		if s == 0 {
+			C.CFRelease(C.CFTypeRef(key))
 			C.CFRelease(C.CFTypeRef(store))
 			return nil, errors.New("allocate DNS server string")
 		}
@@ -167,16 +169,22 @@ func setTunnelDNS(ctx context.Context, name string, addrs []netip.Addr) (func() 
 	}
 	status := C.publishDNS(store, key, C.CFArrayRef(servers))
 	if status != 0 {
+		C.CFRelease(C.CFTypeRef(key))
 		C.CFRelease(C.CFTypeRef(store))
 		if status < 0 {
 			return nil, errors.New("publish supplemental DNS: allocate dictionary")
 		}
 		return nil, fmt.Errorf("publish supplemental DNS: %s (%d)", C.GoString(C.SCErrorString(status)), status)
 	}
+	var once sync.Once
 	return func() error {
-		// Close only our session; configd removes its temporary key, including
-		// on process exit. Never remove another session's value by key name.
-		C.CFRelease(C.CFTypeRef(store))
+		once.Do(func() {
+			// Remove our temporary key explicitly before closing the session so quick
+			// reconnects on the same utunN do not race with async configd cleanup.
+			C.SCDynamicStoreRemoveValue(store, key)
+			C.CFRelease(C.CFTypeRef(key))
+			C.CFRelease(C.CFTypeRef(store))
+		})
 		return nil
 	}, nil
 }
@@ -202,7 +210,7 @@ func PhysicalDNS4() []netip.Addr {
 	}
 	setup := readCFStringArray(C.copySetupServiceDNSServers(store, service))
 	var state []string
-	if len(setup) == 0 {
+	if !hasParsedAddr(setup) {
 		state = readCFStringArray(C.copyStateServiceDNSServers(store, service))
 	}
 	return selectPhysicalDNS4(setup, state)
