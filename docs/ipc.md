@@ -359,7 +359,8 @@ starts a normal connect with the network held, and the subscription is refreshed
 held and reports `blocked` with `kill_switch`, otherwise it opens the network. A first
 user-initiated `connect` failure ends in `error` with the network open (but for the changes named above). In `always` the network is held already, so a
 failed first `connect` goes the way of a dropped session: `reconnecting` with the attempt's error code and the usual
-retries (and a network change starts an attempt at once); only `auth_rejected`, `unsupported_os` and `no_subscription` end in `blocked`.
+retries (and a network change starts an attempt at once; in one that the service began itself, `offline` is no failure of a
+server); only `auth_rejected`, `unsupported_os` and `no_subscription` end in `blocked`.
 
 While the server in use (connecting or connected) is one marked `purpose: whitelist`, the status carries
 `purpose: "whitelist"`, and `whitelist_by_rule: true` when `whitelist_auto` chose it. `whitelist_hint: true` says "the

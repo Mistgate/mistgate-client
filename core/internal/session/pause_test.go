@@ -89,6 +89,7 @@ type pauseRig struct {
 	events  *Subscription
 	backoff time.Duration
 	step    time.Duration
+	routes  RouteState
 }
 
 func newPauseRig(t *testing.T, killSwitch string) *pauseRig {
@@ -108,7 +109,8 @@ func (r *pauseRig) boot() {
 	r.fake.SetProfiles(autoProfiles("p1", "p2")...)
 	timing := defaultManagerTiming()
 	timing.probeInterval = time.Hour
-	r.manager = newManagerWithTimings(r.fake, r.store.Get, timing, []time.Duration{r.backoff}, RouteState{Pauses: r.time.pauses(r.dir)})
+	r.routes.Pauses = r.time.pauses(r.dir)
+	r.manager = newManagerWithTimings(r.fake, r.store.Get, timing, []time.Duration{r.backoff}, r.routes)
 	r.t.Cleanup(r.manager.Close)
 	var err error
 	if r.events, err = r.manager.Events().Subscribe([]string{"status"}); err != nil {
@@ -156,10 +158,15 @@ func (r *pauseRig) awake(d time.Duration) {
 	r.t.Helper()
 	for ; d > 0; d -= time.Second {
 		r.time.pass(time.Second)
-		for range 2 { // the first answer may be of before
-			r.until("status", func(Status) bool { return true })
-		}
+		r.look()
 	}
+}
+
+// look waits until the session has seen the time: it looks after each answer, so the second one comes after a look.
+func (r *pauseRig) look() Status {
+	r.t.Helper()
+	r.until("status", func(Status) bool { return true })
+	return r.until("status", func(Status) bool { return true })
 }
 
 // wake is what the service hears after a sleep; it looks at the time then.
@@ -798,6 +805,64 @@ func TestPauseAndAConnectThatFails(t *testing.T) {
 	}
 }
 
+// A change of settings between two attempts, once the service has turned to a server with another way through the PC: no
+// setting of the way has changed, so the network stays open.
+func TestPauseEndsAndTheRoundMeetsASetting(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.backoff = 300 * time.Millisecond
+	r.routes.Path = func(s settings.Settings, target engine.Target, _ string) string { return target.Server + s.RouteMode }
+	r.boot()
+	r.set(map[string]string{"on_server_down": `"next"`})
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailing("p1")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	r.until("the next server", func(s Status) bool { return s.State == "reconnecting" && s.Server == "p2" })
+	r.manager.SettingsChanged()
+	if s := r.until("return", connected); s.ServerID != "p2" || r.fake.HoldCount() != 0 {
+		t.Fatalf("%+v, held %d times", s, r.fake.HoldCount())
+	}
+	r.attempts(1)
+}
+
+// One failure without a network is no reason for the path for allowlists, whatever setting changes then.
+func TestPauseEndsAndTheHintWaits(t *testing.T) {
+	for _, kill := range []string{"while", "always"} {
+		r := newPauseRig(t, kill)
+		r.backoff = time.Hour
+		r.boot()
+		r.fake.SetProfiles(whitelistProfiles()...)
+		r.set(map[string]string{"whitelist_auto": "true"})
+		r.connected("p1")
+		r.pause("15m")
+		r.fake.SetFailStartCode("offline")
+		r.time.pass(15 * time.Minute)
+		r.wake()
+		r.until("attempt", func(s Status) bool { return s.State == "reconnecting" })
+		r.manager.SettingsChanged()
+		if s := r.look(); s.WhitelistHint || s.WhitelistByRule {
+			t.Fatalf("%s: %+v", kill, s)
+		}
+	}
+}
+
+// Auto back on the path from before the pause has left none, though another did not answer.
+func TestPauseEndsWhereItBegan(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.fake.SetFailing("p1")
+	connectTo(t, r.manager, "auto")
+	r.until("Auto", connected)
+	before := told(r.manager.Moves())
+	r.pause("15m")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	if s := r.until("return", connected); s.ServerID != "p2" || s.Switched != nil {
+		t.Fatalf("%+v, switched %+v", s, s.Switched)
+	}
+	wantMoves(t, r.manager, before...)
+}
+
 func TestPauseSaysWhetherTheNetworkIsOpen(t *testing.T) {
 	r := newPauseRig(t, "always")
 	r.connected("p1")
@@ -835,7 +900,7 @@ func TestPauseFailedInTime(t *testing.T) {
 	r.until("end", func(s Status) bool { return s.State == "reconnecting" && s.Step == "" })
 	r.awake(20 * time.Second)
 	r.time.pass(3 * time.Hour) // asleep between two attempts
-	if s := r.until("status", func(Status) bool { return true }); s.Pause == nil || s.Pause.Failed {
+	if s := r.look(); s.Pause == nil || s.Pause.Failed {
 		t.Fatalf("before word of the wake-up: %+v", s.Pause)
 	}
 	r.wake()

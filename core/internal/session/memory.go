@@ -80,7 +80,7 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
-		if l := state.left; l.ID != "" && l.ID != path {
+		if l := state.left; l.ID != "" && l.ID != path && state.pausing.mark.Up != path {
 			state.status.Switched = &Switched{FromProtocol: l.Protocol, FromServer: l.Name, Reason: l.reason, Unix: time.Now().Unix()}
 		}
 		if state.nextReason == "upgrade" {

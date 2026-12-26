@@ -874,6 +874,7 @@ func (m *Manager) run() {
 						continue
 					}
 					always := m.currentSettings().KillSwitchNow() == "always"
+					afterPause := state.pausing.state == "ended" // serverDown counts there, and gives the hint in its time
 					retry := false
 					held := request.hold // the network is closed when this attempt has ended the session
 					byRule := state.status.WhitelistByRule
@@ -911,11 +912,10 @@ func (m *Manager) run() {
 							state.status.Purpose = ""
 							clearTimer(&retryTimer, &retryC)
 						}
-						if !fatalReconnectCode(code) {
+						if !fatalReconnectCode(code) && !afterPause {
 							m.offerWhitelist(&state)
 						}
 					case state.bootConnect:
-						afterPause := state.pausing.state == "ended"
 						if !afterPause {
 							// no serverDown here, so nothing would end the round that the paths of a first connect were marked in
 							state.roundFailures = make(map[string]int)
@@ -927,7 +927,7 @@ func (m *Manager) run() {
 							state.status.Error = code
 							state.status.Purpose = ""
 						}
-						if !fatalReconnectCode(code) {
+						if !fatalReconnectCode(code) && !afterPause {
 							m.offerWhitelist(&state)
 						}
 					case state.status.State == "reconnecting":
@@ -959,7 +959,7 @@ func (m *Manager) run() {
 						state.status.Error = code
 						// The service's own first connect keeps to its server, but for "always" and after a pause, which goes on with
 						// a session the person had. Without a network it says nothing of a server: the PC has just started or woken up.
-						goRound := !state.bootConnect || code != "offline" && (always || state.pausing.state == "ended")
+						goRound := !state.bootConnect || code != "offline" && (always || afterPause)
 						if goRound && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
 							failedServer := request.info.ServerID
 							if failedServer == "" {
@@ -1805,7 +1805,8 @@ func (m *Manager) settingsChanged(state *actorState) {
 	case "connecting", "reconnecting":
 		switched := state.routeSettings.KillSwitchNow() != configured.KillSwitchNow()
 		path := m.routePath(configured, state.target, "")
-		if state.attemptPath != "" && path != state.attemptPath || adapterChanged {
+		// not attemptPath: that is of the server the last attempt went to, and the next one may go to another (serverDown)
+		if state.attemptPath != "" && path != m.routePath(state.routeSettings, state.target, "") || adapterChanged {
 			m.reconnectRoute(state, configured)
 		} else {
 			state.routeSettings = configured
