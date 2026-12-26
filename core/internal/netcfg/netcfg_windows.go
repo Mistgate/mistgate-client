@@ -91,8 +91,8 @@ func Create(mtu int) (*Adapter, error) {
 			slog.Error("netcfg: no Wintun adapter", "error", err)
 			return nil, errors.New("cannot create Wintun adapter")
 		}
+		persistentDevice.luid = winipcfg.LUID(device.LUID()) // before the pump, which closes a device that is gone
 		persistentDevice.pump = newDevicePump(device)
-		persistentDevice.luid = winipcfg.LUID(device.LUID())
 	}
 	adapter := &Adapter{
 		device: persistentDevice.pump.newSession(mtu),
