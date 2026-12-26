@@ -160,6 +160,7 @@ func openHistory(dataDir string, store *subs.Store) *session.History {
 		}
 		return ids
 	}
+	history.Flush() // the last run may have ended before the moves of a removed subscription were off the disk
 	return history
 }
 

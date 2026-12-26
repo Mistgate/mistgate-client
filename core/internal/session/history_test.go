@@ -203,20 +203,6 @@ func TestHistoryOfAPickGivenUpOffline(t *testing.T) {
 	}
 }
 
-// The service starts without a network, and gives up the server that was on before.
-func TestHistoryOfAStartGivenUpOffline(t *testing.T) {
-	manager, fake, _, _ := historyManager(t, "next", "p1", "p2")
-	fake.SetFailStartCode("offline")
-	if _, err := manager.Resume(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
-		t.Fatal(err)
-	}
-	waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "reconnecting" && s.Server == "p2" })
-	fake.SetFailing("p1")
-	fake.SetFailStartCode("")
-	waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "connected" })
-	wantMoves(t, manager, "p1>p2  service")
-}
-
 // The person presses Connect again while the session is coming back, and the rule for allowlists moves it.
 func TestHistoryOfTheRuleAfterAPress(t *testing.T) {
 	r := newRigWith(t, "S", nil, whitelistProfiles()...)

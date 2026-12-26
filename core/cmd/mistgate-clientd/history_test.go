@@ -56,6 +56,10 @@ func TestHistoryGoesWithTheSubscriptions(t *testing.T) {
 	if err := store.Remove(sub.ID); err != nil {
 		t.Fatal(err)
 	}
+	history = openHistory(dir, store) // the service died before it heard of it
+	if data, err := os.ReadFile(filepath.Join(dir, "server-history.json")); err != nil || strings.Contains(string(data), "First") {
+		t.Fatalf("the file after a start: %s, %v", data, err)
+	}
 	if moves := history.Moves(); len(moves.Moves) != 0 {
 		t.Fatalf("after the subscription was removed: %+v", moves)
 	}
