@@ -358,6 +358,20 @@ fn autostart(enabled: bool, minimized: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the window starts with Windows: the Run value is there, from the installer or from the switch in Settings.
+#[tauri::command]
+fn autostart_on() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (run, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Run"), wide("Mistgate"));
+        return unsafe { RegGetValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } == 0;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Whether the person has switched our start off in Windows itself (Task Manager, or Startup in its settings). The Run
 /// value stays then, and Windows keeps the choice in a value beside it: the first byte is odd when it is off. Without a
 /// Run value there is nothing to switch on in Windows, though the choice may still be there. Only read: it is theirs.
@@ -365,11 +379,10 @@ fn autostart(enabled: bool, minimized: bool) -> Result<(), String> {
 fn autostart_blocked() -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_SZ};
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
         let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"), wide("Mistgate"));
-        let run = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
-        if unsafe { RegGetValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } != 0 {
+        if !autostart_on() {
             return false;
         }
         let mut value = [0u8; 64];
@@ -519,7 +532,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }
