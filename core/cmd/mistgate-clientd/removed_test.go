@@ -245,6 +245,10 @@ func TestASessionHearsOfALinkThatIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	go refreshOnRejection(seen.C, func(string) string { return sub.ID }, askForSession(ctx, store, manager), time.Now)
+	told, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	before := requests.Load()
 	if _, err := manager.Connect(ctx, engine.Target{Server: sub.Servers[0].ID, Protocol: "auto", Sub: sub.ID}); err != nil {
 		t.Fatal(err)
@@ -261,6 +265,11 @@ func TestASessionHearsOfALinkThatIsLeftAlone(t *testing.T) {
 	}
 	if n := requests.Load() - before; n != 0 {
 		t.Errorf("%d requests to a link that is left alone", n)
+	}
+	for heard := ""; heard != "failed"; {
+		if heard = (<-told.C).Data.(session.Status).Resync; heard == "running" {
+			t.Fatal("the session heard of a request that nobody made")
+		}
 	}
 	fake.SetFailStartCode("") // the servers are back: a person's connect works as ever
 	if _, err := manager.Connect(ctx, engine.Target{Server: sub.Servers[0].ID, Protocol: "auto", Sub: sub.ID}); err != nil {

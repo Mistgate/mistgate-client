@@ -143,6 +143,23 @@ func TestNothingOfTheServicesOwnBreaksThePause(t *testing.T) {
 	}
 }
 
+// The quiet request may be the first to hear that the link is dead: the pause begins with it.
+func TestAQuietRequestBeginsThePause(t *testing.T) {
+	ctx := context.Background()
+	panel, store, id, now := plainStore(t)
+	panel.plainAnswers(http.StatusNotFound)
+	before := panel.asked()
+	for range 2 {
+		if err := store.RefreshQuietly(ctx, id); errorCode(err) != "bad_link" {
+			t.Fatal(err)
+		}
+		*now = now.Add(time.Minute)
+	}
+	if n := panel.asked() - before; n != 1 || store.List()[0].Error != "bad_link" {
+		t.Errorf("%d requests, error %q", n, store.List()[0].Error)
+	}
+}
+
 // A link that works, and a device with a key, have no such pause: the service asks as often as it has reason to.
 func TestALivingSubscriptionHasNoPause(t *testing.T) {
 	ctx := context.Background()

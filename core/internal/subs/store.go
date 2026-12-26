@@ -456,6 +456,12 @@ func (s *Store) RefreshInBackground(ctx context.Context, id string) (Subscriptio
 	return s.inBackground(ctx, id, true)
 }
 
+// LeftAlone says whether the link is dead and its wait is not over: the service asks nothing of it by itself.
+func (s *Store) LeftAlone(id string) bool {
+	sub, ok := s.stored(id)
+	return ok && deadLinkWaits(sub, s.now().Unix())
+}
+
 // Resync is Refresh for a session that could reach no server, and says how it ended: "changed" when the panel gave other
 // paths (the ETag is not asked: it covers more of the answer than the paths), "same" for a 304 or the same paths, "failed"
 // when it gave nothing.
@@ -525,10 +531,11 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 		if err == context.Canceled { // stopped, for a person or by one: nothing is known, nothing is written
 			return publicCopy(current.Subscription), err
 		}
-		if !noteFailure && next.Halt == current.Halt {
+		code := errorCode(err)
+		dies := code == "bad_link" && !unanswered(next.Error) && !current.Halt && current.Error != "device_blocked" // an answer, and its wait begins
+		if !noteFailure && !dies && next.Halt == current.Halt {
 			return publicCopy(current.Subscription), err
 		}
-		code := errorCode(err)
 		// no answer, or a placeholder of a panel that gave none to the enrolment: nothing is known of the link or the device
 		silent := unanswered(code) || unanswered(next.Error)
 		switch {

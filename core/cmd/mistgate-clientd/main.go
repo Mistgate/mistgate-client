@@ -220,7 +220,9 @@ func askForSession(ctx context.Context, store *subs.Store, manager *session.Mana
 				_, _ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
 				return
 			}
-			manager.Resync("running")
+			if !store.LeftAlone(sub) { // else nothing is asked, and it hears only the end
+				manager.Resync("running")
+			}
 			manager.Resync(store.Resync(ctx, sub))
 		}()
 	}
