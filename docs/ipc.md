@@ -196,7 +196,8 @@ bypass, nor attempts that all failed.
 - `name` is the one the list had then, `sub` the subscription's id. There are no addresses and no sites, except
   where the author of a link named a server by its address.
 - `n` only grows: it is the order, whatever the clock did. Moves noted while the clock was ahead are left out until then.
-  A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so.
+  A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so (it is the
+  time of the answer, until the clock has caught up). Moves noted while it was more than 7 days behind go when it is right.
 - `since_unix`: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
 - `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router).
 

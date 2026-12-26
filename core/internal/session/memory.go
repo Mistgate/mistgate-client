@@ -100,16 +100,20 @@ func (m *Manager) noteMove(state *actorState, info engine.Info) {
 		return
 	}
 	from, reason, by, left := state.up, "", "service", state.left
-	pickFailed := state.person && !isAuto(state.userServer) && left.ID != "" && left.ID != info.ServerID
+	// the service has gone on from what the person chose: on_server_down, or the rule for allowlists
+	moved := state.target.Server != state.userServer
+	if home := state.selection.Home; state.person && moved && !isAuto(state.userServer) && home.ServerID != "" {
+		from = m.movePath(state, home)
+	} else if from.ID == "" {
+		from = left.MovePath
+	}
 	switch {
-	case from.ID == "" || pickFailed:
-		from, reason = left.MovePath, left.reason
 	case state.nextReason == "upgrade":
 		reason = "upgrade"
 	case left.ID == from.ID:
 		reason = left.reason
 	}
-	if state.person && state.up.ID != "" && !pickFailed {
+	if state.person && state.up.ID != "" && !moved {
 		by = "person"
 	}
 	state.up, state.person = m.movePath(state, info), false

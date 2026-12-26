@@ -115,12 +115,11 @@ func (h *History) add(from, to MovePath, reason, by string, picked bool) {
 
 // prune drops what is too old, too much or of a subscription that is gone. The caller holds mu.
 func (h *History) prune() {
-	before, since := len(h.kept.Moves), h.kept.Since
-	now := h.now()
-	oldest := now.Add(-historyKeep).Unix()
-	// Nothing is missing from Since on: a clock that runs ahead drops moves too early, and one that is right again finds a
-	// Since that has not come yet.
-	h.kept.Since = min(max(h.kept.Since, oldest), now.Unix())
+	before := len(h.kept.Moves)
+	oldest := h.now().Add(-historyKeep).Unix()
+	// A clock that runs ahead drops moves too early. Since keeps that when it is right again, and does not go back with a
+	// clock that is behind: what it says may be too little, never too much.
+	h.kept.Since = max(h.kept.Since, oldest)
 	var subs []string
 	if h.Subs != nil {
 		subs = h.Subs()
@@ -129,10 +128,10 @@ func (h *History) prune() {
 		return m.Unix < oldest || h.Subs != nil && !(slices.Contains(subs, m.From.Sub) && slices.Contains(subs, m.To.Sub))
 	})
 	if over := len(h.kept.Moves) - historyMax; over > 0 {
-		h.kept.Since = min(max(h.kept.Since, h.kept.Moves[over-1].Unix+1), now.Unix())
+		h.kept.Since = max(h.kept.Since, h.kept.Moves[over-1].Unix+1)
 		h.kept.Moves = slices.Delete(h.kept.Moves, 0, over)
 	}
-	h.dirty = h.dirty || len(h.kept.Moves) != before || h.kept.Since < since
+	h.dirty = h.dirty || len(h.kept.Moves) != before
 }
 
 // Moves is the history as it is now.
@@ -141,7 +140,7 @@ func (h *History) Moves() Moves {
 	defer h.mu.Unlock()
 	h.prune()
 	now := h.now()
-	out := Moves{Kept: "memory", SinceUnix: h.kept.Since, Moves: []Move{}}
+	out := Moves{Kept: "memory", SinceUnix: min(h.kept.Since, now.Unix()), Moves: []Move{}}
 	if h.path != "" {
 		out.Kept = "disk"
 	}

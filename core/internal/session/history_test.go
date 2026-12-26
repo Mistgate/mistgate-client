@@ -94,7 +94,7 @@ func TestHistoryOfAuto(t *testing.T) {
 }
 
 func TestHistoryOfANamedServer(t *testing.T) {
-	manager, fake, connect, up := historyManager(t, "next", "p1", "p2")
+	manager, fake, connect, up := historyManager(t, "next", "p1", "p2", "p3")
 	connect("p1")
 	up("p1")
 	wantMoves(t, manager)
@@ -102,6 +102,10 @@ func TestHistoryOfANamedServer(t *testing.T) {
 	manager.NetworkChanged("wake", time.Hour)
 	up("p2")
 	wantMoves(t, manager, "p1>p2 session_lost service")
+	fake.SetFailing("p1", "p2")
+	manager.NetworkChanged("wake", time.Hour)
+	up("p3") // from where it was, not from the server that was picked long ago
+	wantMoves(t, manager, "p1>p2 session_lost service", "p2>p3 session_lost service")
 }
 
 func TestHistoryLeavesOut(t *testing.T) {
@@ -177,6 +181,43 @@ func TestHistoryOfAConnectThatWentElsewhere(t *testing.T) {
 	if last := moves[len(moves)-1]; !strings.HasPrefix(last, "p1>p3 no_server_answers service") {
 		t.Fatalf("history = %q", moves)
 	}
+}
+
+// Without a network the picked server is given up too, and no path has failed by name: it was the service that went on.
+func TestHistoryOfAPickGivenUpOffline(t *testing.T) {
+	manager, fake, connect, up := historyManager(t, "next", "p1", "p2", "p3")
+	connect("p1")
+	up("p1")
+	fake.SetFailStartCode("offline")
+	starts := fake.StartCount()
+	manager.NetworkChanged("wake", time.Hour)
+	waitForStarts(t, fake, starts+1)
+	connect("p3")
+	waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "reconnecting" && s.Server != "p1" && s.Server != "p3" })
+	fake.SetFailing("p3")
+	fake.SetFailStartCode("")
+	waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "connected" })
+	got := told(manager.Moves())
+	if len(got) != 1 || !strings.HasPrefix(got[0], "p3>") || !strings.Contains(got[0], " service") {
+		t.Fatalf("history = %q", got)
+	}
+}
+
+// The person presses Connect again while the session is coming back, and the rule for allowlists moves it.
+func TestHistoryOfTheRuleAfterAPress(t *testing.T) {
+	r := newRigWith(t, "S", nil, whitelistProfiles()...)
+	r.setting(t, "whitelist_auto", "true")
+	r.fake.SetFailing("p1")
+	connectTo(t, r.manager, "auto")
+	waitForStatus(t, r.events.C, func(s Status) bool { return s.State == "connected" && s.ServerID == "p2" })
+	r.fake.SetFailStartCode("offline")
+	r.manager.NetworkChanged("wake", time.Hour)
+	waitForStatus(t, r.events.C, func(s Status) bool { return s.State == "reconnecting" })
+	connectTo(t, r.manager, "auto")
+	waitForManagerStatus(t, r.manager, func(s Status) bool { return s.State == "reconnecting" && s.WhitelistByRule })
+	r.fake.SetFailStartCode("")
+	waitForManagerStatus(t, r.manager, func(s Status) bool { return s.State == "connected" })
+	wantMoves(t, r.manager, "p1>p2 no_server_answers service auto", "p2>wl  service")
 }
 
 // Another path was tried after a change of the settings and failed: the session is where it was.
@@ -333,17 +374,25 @@ func TestHistoryAndAClockThatWasAhead(t *testing.T) {
 	if got := ids(h.Moves()); !slices.Equal(got, []uint64{3, 1}) {
 		t.Fatalf("shown: %v", got)
 	}
-	// far ahead: what is gone is said to be, also later
+	// far ahead: what is gone is said to be, also when the clock is right again and a while after
 	c.advance(historyKeep + time.Hour)
 	if got := h.Moves(); len(got.Moves) != 0 {
 		t.Fatalf("far ahead: %+v", got)
 	}
 	c.advance(-historyKeep - 30*time.Minute)
-	back := c.now().Unix()
-	h.Moves()
+	gone := c.now().Add(30 * time.Minute).Unix()
+	if got := h.Moves().SinceUnix; got != c.now().Unix() {
+		t.Fatalf("since %d, now %d", got, c.now().Unix())
+	}
 	c.advance(time.Hour)
-	if got := h.Moves().SinceUnix; got != back {
-		t.Fatalf("since %d, the clock was right again at %d", got, back)
+	if got := h.Moves().SinceUnix; got != gone {
+		t.Fatalf("since %d, want %d", got, gone)
+	}
+	c.advance(-1000 * time.Hour) // far behind, and right again
+	h.Moves()
+	c.advance(1000 * time.Hour)
+	if got := h.Moves().SinceUnix; got != gone {
+		t.Fatalf("since %d after a clock that was behind, want %d", got, gone)
 	}
 }
 

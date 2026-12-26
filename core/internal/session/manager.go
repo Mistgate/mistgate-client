@@ -1845,7 +1845,7 @@ func (m *Manager) settingsChanged(state *actorState) {
 				state.status, state.endedBy = Status{State: "error", SinceUnix: time.Now().Unix(), Error: state.endedBy}, ""
 			} else {
 				state.status = Status{State: "off"}
-				state.target = engine.Target{}
+				state.target, state.up = engine.Target{}, MovePath{}
 			}
 			m.hub.Publish("status", state.status)
 		} else if configured.KillSwitchNow() == "always" && m.engine != nil {
