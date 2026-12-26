@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin
 
 package engine
 
@@ -35,17 +35,22 @@ type hy2ObfsFactory struct {
 	kind     string
 	password []byte
 	control  socketControl
+	ipv6     bool
 }
 
 func (f hy2ObfsFactory) New(net.Addr) (net.PacketConn, error) {
+	network := "udp4"
+	if f.ipv6 {
+		network = "udp6"
+	}
 	var packetConn net.PacketConn
 	var err error
 	if f.control != nil {
 		var cfg net.ListenConfig
 		cfg.Control = f.control
-		packetConn, err = cfg.ListenPacket(context.Background(), "udp", ":0")
+		packetConn, err = cfg.ListenPacket(context.Background(), network, ":0")
 	} else {
-		packetConn, err = net.ListenUDP("udp", nil)
+		packetConn, err = net.ListenUDP(network, nil)
 	}
 	if err != nil {
 		return nil, errors.New("open Hysteria2 UDP socket")
@@ -147,7 +152,7 @@ func startHy2Scoped(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort
 					return
 				}
 			}
-			connFactory = hy2ObfsFactory{kind: p.Obfs, password: []byte(p.ObfsPassword), control: control}
+			connFactory = hy2ObfsFactory{kind: p.Obfs, password: []byte(p.ObfsPassword), control: control, ipv6: endpoint.Addr().Is6()}
 		}
 		tlsConfig := client.TLSConfig{ServerName: p.ServerName}
 		if p.HasPin {

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"strings"
+
 	"golang.org/x/net/route"
 	"golang.org/x/sys/unix"
 )
@@ -303,11 +305,14 @@ func TestIsPhysicalInterfaceAndConflictTarget(t *testing.T) {
 	if !isPhysicalInterface(&net.Interface{Name: "en0", Flags: net.FlagUp}) {
 		t.Fatal("en0 should be physical")
 	}
+	if !isPhysicalInterface(&net.Interface{Name: "ppp0", Flags: net.FlagUp | net.FlagPointToPoint}) {
+		t.Fatal("ppp0 should be physical")
+	}
 	for _, bad := range []*net.Interface{
 		nil,
 		{Name: "en0", Flags: 0},
 		{Name: "lo0", Flags: net.FlagUp | net.FlagLoopback},
-		{Name: "ppp0", Flags: net.FlagUp | net.FlagPointToPoint},
+		{Name: "ipsec0", Flags: net.FlagUp | net.FlagPointToPoint},
 		{Name: "utun4", Flags: net.FlagUp},
 	} {
 		if isPhysicalInterface(bad) {
@@ -324,7 +329,7 @@ func TestIsPhysicalInterfaceAndConflictTarget(t *testing.T) {
 
 func TestTunnelTransaction(t *testing.T) {
 	dns := []netip.Addr{netip.MustParseAddr("1.1.1.1")}
-	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "DNS", "cancel"} {
+	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "verify-missing", "verify-stolen", "DNS", "cancel"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -357,11 +362,25 @@ func TestTunnelTransaction(t *testing.T) {
 				if dst != captureRoutes[adds] {
 					t.Fatalf("wrong route add: %v", args)
 				}
+				wantFamily := "-inet"
+				if prefix.Addr().Is6() {
+					wantFamily = "-inet6"
+				}
+				if !slices.Equal(args, []string{"-n", "add", wantFamily, dst, "-interface", "utun42"}) {
+					t.Fatalf("wrong route add: %v", args)
+				}
 				if owners[prefix] != 0 {
 					t.Fatalf("touched existing route %s", prefix)
 				}
 				owners[prefix] = 42
 				adds++
+				if scenario == "verify-missing" && adds == len(captureRoutes) {
+					delete(owners, prefix)
+				}
+				if scenario == "verify-stolen" && adds == len(captureRoutes) {
+					owners[prefix] = 99
+					wantOwners[prefix] = 99
+				}
 				if scenario == "partial-add" && adds == 2 {
 					return fail
 				}
@@ -413,6 +432,9 @@ func TestTunnelTransaction(t *testing.T) {
 				}
 				if (scenario == "alias" || scenario == "DNS" || scenario == "partial-add") && !errors.Is(err, fail) {
 					t.Fatal(err)
+				}
+				if (scenario == "verify-missing" || scenario == "verify-stolen") && !strings.Contains(err.Error(), "not installed on utun42") {
+					t.Fatalf("unexpected verifyOwner error: %v", err)
 				}
 				if scenario == "cancel" && !errors.Is(err, context.Canceled) {
 					t.Fatal(err)
@@ -472,5 +494,30 @@ func TestPhysicalDNS4(t *testing.T) {
 		if !addr.Is4() {
 			t.Fatalf("non-IPv4 address returned by PhysicalDNS4: %v", addr)
 		}
+	}
+}
+
+func TestFormatRouteAddrAndPrimary4(t *testing.T) {
+	if got := formatRouteAddr(nil); got != "" {
+		t.Fatalf("formatRouteAddr(nil) = %q, want empty", got)
+	}
+	if got := formatRouteAddr(&route.Inet4Addr{IP: [4]byte{192, 168, 68, 1}}); got != "192.168.68.1" {
+		t.Fatalf("formatRouteAddr(v4) = %q, want 192.168.68.1", got)
+	}
+	if got := formatRouteAddr(&route.Inet6Addr{IP: [16]byte{0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}}); got != "fe80::1" {
+		t.Fatalf("formatRouteAddr(v6) = %q, want fe80::1", got)
+	}
+	if got := formatRouteAddr(&route.LinkAddr{Index: 5, Name: "ppp0", Addr: []byte{0x01, 0x02}}); got != "link#5:ppp0:0102" {
+		t.Fatalf("formatRouteAddr(link) = %q, want link#5:ppp0:0102", got)
+	}
+	u := Uplink{
+		v4: uplinkFamily{index: 12, interfaceName: "en0", gateway: "192.168.68.1"},
+		v6: uplinkFamily{index: 14, interfaceName: "en1", addresses: "2001:db8::/64"},
+	}
+	if name, gw, ok := u.Primary4(); !ok || name != "en0" || gw != "192.168.68.1" {
+		t.Fatalf("Primary4 = (%q, %q, %v)", name, gw, ok)
+	}
+	if u.Index4() != 12 || u.Index6() != 14 {
+		t.Fatalf("Index4/Index6 = (%d, %d), want (12, 14)", u.Index4(), u.Index6())
 	}
 }

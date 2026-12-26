@@ -329,6 +329,9 @@ func TestAStoppedRefreshBeforeConnectIsNoFailure(t *testing.T) {
 		if got, _ := store.stored("plain"); !reflect.DeepEqual(got, original) {
 			t.Errorf("stopped with the answer begun = %v: error %q", body, got.Error)
 		}
+		if mark := store.Enrolled("", "plain"); !mark.IsZero() {
+			t.Errorf("stopped with the answer begun = %v: noted a new device key at %v", body, mark)
+		}
 		server.Close()
 	}
 }
