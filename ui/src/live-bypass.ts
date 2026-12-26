@@ -277,8 +277,6 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         // "Voice is checked on your first call" is said of a part that is not drawn
         ...(this.rows[i]?.cut && s.noteI === 'info-circle' ? { hasNote: false } : {}),
         parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
-        // the line under the name is that of the first part
-        ...(running() && this.rows[i] && !this.rows[i].parts[0].chk ? { sub: this.rows[i].parts[0].froze ? words().stalls[1] : (ready?.svcs[i] ?? s).sub } : {}),
         ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
       const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service
