@@ -8,7 +8,7 @@ import GLYPHS from './design/tray-icons.json';
 import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
-import { netOpen, once, openNet, openPage, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
+import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
@@ -67,7 +67,8 @@ function tooltip(Tray: typeof DCLogic, state: string, server: string, why: strin
 export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
-  let last = '', seq = 0, heard = 0, night: ReturnType<typeof setTimeout> | undefined;
+  let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
+  const said = order();
   const show = (s: Status | null, down = false) => {
     clearTimeout(night);
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
@@ -80,10 +81,9 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
     void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
-  void listen<Status>('mg://status', (e) => { heard++; show(e.payload); });
-  // an event that came meanwhile is the newer one
-  const ask = () => { const n = ++heard; void rpc<Status>('status').then((s) => n === heard && show(s), (e) => n === heard && show(null, downOf(e))); };
-  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else { heard++; show(null, true); } });
+  void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
+  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => newest() && show(null, downOf(e))); };
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else { said.heard(); show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
   ask();
 }
@@ -145,8 +145,8 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     open() { void invoke('show_main', this.down ? { screen: 'Main' } : {}); }
     shown = () => { if (this.pzUi() !== 'busy') this.setState({ pzUi: 'none' }); this.sync(); }; // not with the list of last time
     sync = () => {
-      const before = this.live, late = () => this.live !== before; // an event that came meanwhile is newer than the answer
-      rpc<Status>('status').then((s) => late() || this.apply(s), (e) => late() || this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)));
+      const newest = this.seq.ask();
+      rpc<Status>('status').then((s) => { if (newest()) this.apply(s); }, (e) => { if (newest()) this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)); });
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = r; this.paintRoute(); }, () => {});
       try { this.pings = JSON.parse(pref.get('pings') || '{}'); } catch { this.pings = {}; }
@@ -154,6 +154,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.setState({ liveSel: pref.get('server') || 'auto', theme: pref.get('theme') || undefined });
     };
     apply(s: Status, down = false) {
+      this.seq.heard();
       this.live = s;
       this.down = down;
       if (s.state !== 'connected') this.traffic = null;
@@ -163,7 +164,8 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     }
     sub() { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     connect() { this.mine = true; void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => this.sync()); } // refused: show what is true
-    turnOn() { this.mine = true; void endPause<Status>().then((x) => this.apply(x), () => this.sync()); }
+    turnOn() { this.mine = true; this.take(endPause<Status>()); }
+    take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true
     switchTo(id: string) { this.pick(id); }
     pick(id: string) {
       pref.set('server', id);
@@ -238,7 +240,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       v.pz.now = once(() => this.turnOn());
       v.toggle = once(() => (this.down ? this.open() : state === 'pz' ? this.turnOn() : state === 'on' || state === 'ing' ? void disconnectVPN().catch(() => {}) : this.connect()));
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
-      const then = (answer: Promise<Status>) => void answer.then((x) => this.apply(x), () => this.sync()); // refused: show what is true
+      const then = (answer: Promise<Status>) => this.take(answer);
       v.cpOpen = once(() => (card === 'cpe' ? openPage() : then(openNet())));
       v.cpDone = once(() => this.connect());
       const auto = v.rows?.[0];

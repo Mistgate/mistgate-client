@@ -48,6 +48,13 @@ export function ticker(draw: () => void) {
   return (on: boolean) => { clearTimeout(timer); if (on) next(); };
 }
 
+// Which status is the newest. An answer counts only when nothing was heard since it was asked for: no event, and no later
+// question. The service tells each change by an event, so an answer left out loses nothing.
+export function order() {
+  let n = 0;
+  return { heard: () => { n++; }, ask: () => { const mine = ++n; return () => mine === n; } };
+}
+
 // The card changes under the pointer: the second half of a double click must not press the button that took the place.
 export const once = (press: () => void) => (e?: { detail?: number }) => { if ((e?.detail ?? 0) < 2) press(); };
 
@@ -74,6 +81,7 @@ export function withStrip(Base: any) {
   return class WithStrip extends Base {
     gone = false; // another screen is open: a late answer must not start the count again
     netNow: Status | null = null;
+    seq = order();
     count = ticker(() => this.setState({ netLeft: secondsLeft(this.netNow) }));
     night: ReturnType<typeof setTimeout> | undefined; // the pause's words change at midnight
     componentWillUnmount() {
@@ -83,6 +91,7 @@ export function withStrip(Base: any) {
       this.gone = true;
     }
     status(s: Status | null) {
+      this.seq.heard();
       this.netNow = s;
       this.setState({ strip: stripOf(s), netLeft: secondsLeft(s), pz: pauseOf(s) });
       this.count(netOpen(s) && !this.gone);
@@ -95,7 +104,7 @@ export function withStrip(Base: any) {
     renderVals() {
       const v = super.renderVals(), s = this.netNow;
       const read = () => invoke<Status>('rpc', { method: 'status', params: {} });
-      v.nb.close = once(() => void pressStrip<Status>(s).catch(read).then((x) => this.status(x), () => {})); // refused: what is true
+      v.nb.close = once(() => { const newest = this.seq.ask(); void pressStrip<Status>(s).catch(read).then((x) => { if (newest()) this.status(x); }, () => {}); }); // refused: what is true
       return v;
     }
   };

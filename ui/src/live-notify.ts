@@ -6,7 +6,7 @@ import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
 import { pauseEnded, type Pause } from './live-pause';
-import type { Portal } from './live-portal';
+import { order, type Portal } from './live-portal';
 import { version } from '../package.json';
 
 // "Update installed": the design's words, with the version this build is
@@ -92,8 +92,9 @@ export function startNotify() {
       was = null;
     }
   };
-  void listen<Status>('mg://status', (e) => status(e.payload));
-  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { signIn(s); pauseFailed(s); if (s.state === 'connected') was = s; }, () => {});
+  void listen<Status>('mg://status', (e) => { said.heard(); status(e.payload); });
+  const said = order(), newest = said.ask();
+  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { if (!newest()) return; signIn(s); pauseFailed(s); if (s.state === 'connected') was = s; }, () => {});
 
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();

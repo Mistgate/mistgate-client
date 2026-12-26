@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { noteAsk } from './asks';
-import { once } from './live-portal';
+import { once, order } from './live-portal';
 import { downOf } from './why';
 
 export type Pause = { state: string; until_unix: number; open: boolean; failed?: boolean };
@@ -66,6 +66,7 @@ let can = false, always = false; // as the last screen knew it: a new one starts
 // Home and the tray's panel: the button "Pause", the list and the question. The screen has `live`, apply() and sync().
 export function withPause(Base: any) {
   return class WithPause extends Base {
+    seq = order(); // apply() says heard
     pzOff: Promise<UnlistenFn>[] = [];
     componentDidMount() {
       super.componentDidMount?.();
@@ -121,18 +122,19 @@ export function withPause(Base: any) {
       this.setState({ pzUi: 'busy', pzT: k });
       this.pzFocus('.pz-b');
       noteAsk();
-      const before = this.live;
+      const newest = this.seq.ask();
       try {
         const s = await rpc<Status>('pause', { for: TERMS[k], confirmed });
         this.setState({ pzUi: 'none' });
-        if (this.live === before) this.apply(s); else if (!paused(this.live)) return; // an event that came meanwhile is newer than the answer
+        if (newest()) this.apply(s); else if (!paused(this.live)) return;
         this.pzFocus('.pz-on .fw-b .cta, .pz-b2 .acts:not(.hide) .pri');
       } catch (e: any) {
         if (e?.code === 'needs_confirm') { always = true; return this.live?.state === 'connected' ? this.pzAsk(k) : this.setState({ pzUi: 'none' }); }
         if (e?.code === 'unknown_method') can = false;
         // "VPN is still on" is said only when the service says so
-        const s = downOf(e) ? null : await rpc<Status>('status').catch(() => null);
-        if (s) this.apply(s); else this.sync();
+        const last = this.seq.ask(), now = downOf(e) ? null : await rpc<Status>('status').catch(() => null);
+        if (!now) this.sync(); else if (last()) this.apply(now);
+        const s: Status | null = now && this.live;
         this.setState({ pzUi: !s || !can || s.route === 'bypass' ? 'none' : s.state === 'connected' ? 'fail' : s.state === 'off' && e?.code === 'not_on' ? 'gone' : 'none' });
         clearTimeout(this.pzSaid);
         this.pzSaid = setTimeout(() => { if (['fail', 'gone'].includes(this.pzUi())) this.setState({ pzUi: 'none' }); }, 15_000);

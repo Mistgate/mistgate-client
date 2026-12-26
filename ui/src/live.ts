@@ -444,9 +444,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
     take(answer: Promise<Status>, look = true, own = false) {
-      answer.then((s) => { serviceUp(); if (own) this.mine = true; this.apply(s); }, (err) => {
+      const newest = this.seq.ask();
+      answer.then((s) => { serviceUp(); if (own) this.mine = true; if (newest()) this.apply(s); else if (own && this.live) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (downOf(err)) this.setState({ cs: 'svc', wave: false });
+        if (downOf(err)) { if (newest()) this.setState({ cs: 'svc', wave: false }); }
         else if (look) this.ask('status'); // a refused call sends no event: show what is true
       });
     }
@@ -455,6 +456,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     apply(s: Status) {
       // the bypass has its own screens: here the VPN is off, and its errors are not this card's
       if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false, other_vpn: undefined };
+      this.seq.heard();
       const was = this.live?.state;
       this.live = seen.status = s;
       if (s.state !== 'connected') this.traffic = null;

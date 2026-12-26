@@ -189,7 +189,13 @@ for (const lang of Object.keys(SAY)) {
     if (Kind === Tray) for (const [how, end] of [['answer', (yes) => yes(late)], ['refusal', (_, no) => no({ code: 'service_down' })]]) {
       x = await make(Kind, late); let done; answer = { ...knows, status: () => new Promise((yes, no) => { done = () => end(yes, no); }) }; x.sync(); await settle(); x.apply(now2); done(); await settle(); assert.equal(x.live.state, 'connecting', `${on}: a late ${how} brings the pause back`); x.count(false);
     }
-    // the settings and another version of the service are heard, and not after the screen is gone
+    // refused, and the question what is true is overtaken by a pause made in the other window
+    x = await make(Kind, status('connected')); let was; answer = { ...knows, pause: refuse('internal'), status: () => new Promise((yes) => { was = yes; }) }; await press(x, say.pause); await pick(0); x.apply(late); was(status('connected')); await settle(); assert.deepEqual([x.live.state, x.pzUi()], ['paused', 'none'], `${on}: "still on" in a pause`); x.count(false);
+    // "Turn on now", and a new pause of the other window before its answer
+    x = await make(Kind, late); answer = { ...knows, 'pause.end': () => new Promise((yes) => { was = yes; }) }; await press(x, say.now); x.apply(now2); x.apply(PAUSED(sec() + 3600)); was(now2); await settle(); assert.ok(x.live.state === 'paused' && has(x, say.title), `${on}: the answer to "${say.now}" hides the next pause`); x.count(false);
+    // two questions: the last one counts, though the first is refused only now
+    x = await make(Kind, status('connected')); const both = []; answer = { ...knows, status: () => new Promise((yes, no) => both.push([yes, no])) }; x.sync(); x.sync(); await settle(); both[0][1]({ code: 'timeout' }); await settle(); both[1][0](late); await settle(); assert.ok(x.live.state === 'paused' && has(x, say.title), `${on}: the service answered, and is said to be silent`); both.length = 0; x.sync(); x.sync(); await settle(); both[1][0](late); await settle(); both[0][1]({ code: 'timeout' }); await settle(); assert.ok(has(x, say.title), `${on}: an old silence hides the answer`); x.count(false);
+    // the settings and another version of the service are heard
     x = await make(Kind, status('connected')); events['mg://settings'] = []; events['mg://service'] = []; x.componentDidMount(); await settle(); const say2 = (name, payload) => { for (const f of events[name]) f({ payload }); };
     say2('mg://settings', { kill_switch: 'always' }); assert.equal(x.pz().always, true, `${on}: "always" was set meanwhile`);
     answer = { ...knows, status: status('connected'), pause: refuse('unknown_method') }; say2('mg://service', { up: true }); await settle(); assert.equal(x.pz().can, false, `${on}: an older service came, and the button stays`); x.componentWillUnmount(); x.count(false);
@@ -282,6 +288,7 @@ for (const lang of Object.keys(SAY)) {
     r.status(PAUSED(unix('2026-12-28T06:00'))); assert.equal(says(), `${w(say.sd, '6:00')} ${say.now}`, `${it}, until tomorrow`);
     clockAt('2026-12-27T23:59:50'); r.status(PAUSED(unix('2026-12-28T06:00'))); tick(11_000); assert.equal(says(), `${w(say.sn, '6:00')} ${say.now}`, `${it}: it still says "tomorrow" after midnight`);
     answer = { 'pause.end': status('connecting') }; calls = []; r.renderVals().nb.close({ detail: 1 }); await settle(); assert.deepEqual(asks(), ['pause.end'], `${it}: "${say.now}"`); assert.equal(says(), '', `${it}: it stays after the pause`);
+    let was; answer = { 'pause.end': () => new Promise((yes) => { was = yes; }) }; r.status(PAUSED(unix('2026-12-27T15:40'))); r.renderVals().nb.close({ detail: 1 }); r.status(status('connecting')); r.status(PAUSED(unix('2026-12-27T16:40'))); was(status('connecting')); await settle(); assert.ok(says(), `${it}: a late answer hides the next pause`);
   }
   { const r = new (liveRoutes(await drawing(lang, 'Routes')))(); r.status(PAUSED(sec() + 900)); assert.equal(r.renderVals().schCls, 'idle', `${lang}: the scheme on Routes does not show that sites go past the VPN`); r.status(ENDED('reconnecting', false)); assert.equal(r.renderVals().schCls, 'idle shut', `${lang}: the scheme on Routes, closed after a pause`);
     r.status(status('off')); const off = r.renderVals().tunSub; r.status(PAUSED(sec() + 900)); assert.notEqual(r.renderVals().tunSub, off, `${lang}: Routes calls a pause "off"`); }
@@ -323,7 +330,9 @@ for (const [lang, { note: [title, open, shut] }] of Object.entries(SAY)) {
   assert.deepEqual(told(), [], `${lang}: a notification while it still connects`);
   await hear(ENDED('reconnecting', true, true)); await hear(ENDED('connecting', true, true)); assert.deepEqual(told(), [[title, open]], `${lang}: the VPN did not come back`);
   events['mg://status'] = []; answer.status = ENDED('reconnecting', true, true); startNotify(); await settle(); assert.equal(told().length, 1, `${lang}: told again after a restart of the window`);
-  events['mg://status'] = []; calls = []; delete kept['ntf.pause']; startNotify(); await settle(); assert.deepEqual(told(), [[title, open]], `${lang}: the window was opened later`); calls = calls.filter(([c]) => c === 'notify');
+  events['mg://status'] = []; calls = []; delete kept['ntf.pause']; startNotify(); await settle(); assert.deepEqual(told(), [[title, open]], `${lang}: the window was opened later`);
+  let was; const failed = answer.status; events['mg://status'] = []; calls = []; delete kept['ntf.pause']; answer.status = () => new Promise((yes) => { was = yes; }); startNotify(); await hear(status('connected')); was(failed); await settle(); assert.deepEqual(told(), [], `${lang}: the VPN is on already, and a failure is told`); answer.status = failed;
+  events['mg://status'] = []; delete kept['ntf.pause']; startNotify(); await settle(); calls = calls.filter(([c]) => c === 'notify');
   const perhaps = { ...ENDED('reconnecting', true, true), perhaps_closed: true }; perhaps.pause.until_unix += 30; await hear(perhaps); const body = told()[1]?.[1]; assert.ok(body && open.endsWith(body) && shut.endsWith(body) && body.length < shut.length, `${lang}: perhaps closed: ${body}`); calls.pop();
   const next = ENDED('blocked', false, true, 'auth_rejected'); next.pause.until_unix += 60; await hear(next); assert.deepEqual(told().slice(1), [[title, shut]], `${lang}: the next pause, held closed`);
   calls = []; await hear(status('connected')); await hear(PAUSED(sec())); await hear(status('connecting')); await hear(status('connected', { server: 'Oz', server_id: 's2', protocol: 'awg' })); assert.deepEqual(told(), [], `${lang}: another server after a pause is not a move`);
