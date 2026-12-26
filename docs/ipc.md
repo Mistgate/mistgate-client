@@ -412,7 +412,7 @@ sends a handshake to the other servers of the round (the same set `"next"` walks
 those of `auto`, 3 s each) and goes to the one that answered with the smallest round trip in the first wave that answers. If none answers, it goes to the next server in
 list order, as `"next"` does. `status.server` shows the new server once that attempt has finished (the pick itself takes
 a few seconds). Everything else in the paragraph above holds. This applies only to retries
-of a session that was connected or is reconnecting, never to the first `connect` (in `always` a failed first `connect` is
+of a session that was connected or is reconnecting, and to those after a pause, never to the first `connect` (in `always` a failed first `connect` is
 retried as a reconnect, so it counts there), and it does not change the user's choice:
 `last_server` stays, and a `connect` call goes to the server it names (an omitted or `auto` server in `reconnecting`
 means the user's original choice, not the one the retries moved to; in `blocked` it is Auto).
@@ -437,7 +437,7 @@ Connection settings added after the first ones (all keys of `settings.get` / `se
 |---|---|---|---|
 | `on_server_down` | `reconnect`, `next`, `fastest` | `reconnect` | What the retries do when the server stays down: keep trying the same server, move to the next server of the subscription, or move to the one that answers soonest (see the reconnect text above) |
 | `auto_switch` | `true`, `false` | `true` | Whether Auto may move to another path by itself while the connection works but is poor (see "degraded" above). `false`: only when the connection has stopped working (it still moves for a freeze, and back from the path for allowlists, see "Back from the path for allowlists" above); it also stops the move to a quicker path of an idle connection ("Upgrade"). The background probes go on |
-| `whitelist_auto` | `true`, `false` | `false` | When the ordinary servers of the subscription have all failed in a row (each twice) in a session that was up, move to the subscription's server marked `purpose: whitelist`. With `on_server_down: "reconnect"` the retries then walk the ordinary servers first, when the subscription has such a server. The session stays on that server until the person reconnects or picks another; an Auto that has the memory also goes back to an ordinary path that answers the background probes again (see "Back from the path for allowlists" above) |
+| `whitelist_auto` | `true`, `false` | `false` | When the ordinary servers of the subscription have all failed in a row (each twice) in a session that was up, or after a pause, move to the subscription's server marked `purpose: whitelist`. With `on_server_down: "reconnect"` the retries then walk the ordinary servers first, when the subscription has such a server. The session stays on that server until the person reconnects or picks another; an Auto that has the memory also goes back to an ordinary path that answers the background probes again (see "Back from the path for allowlists" above) |
 | `restore` | `true`, `false` | `false` | Bring the VPN back when the service starts if it was on when the service stopped (see Auto-connect) |
 | `dns` | `auto`, or one or two IP addresses joined with a comma | `auto` | The tunnel's DNS servers. `auto` takes the first that exists of: the profile's own (AmneziaWG), the panel's (managed subscriptions, see "The panel's DNS"), `1.1.1.1` and `1.0.0.1` |
 | `mtu` | `0`, or `1280` to `1500` | `0` | The tunnel adapter's MTU. `0` is automatic |
@@ -1088,14 +1088,25 @@ At the end the service connects to what the person had chosen. With `off` and `w
 VPN is up, as in a first `connect`, also when the server does not answer (and as there, a change of `dns`, `mtu` or the
 route mode holds it for the attempt that follows); with `always` it is closed at the end. Attempts go on as in
 `reconnecting`, also in `always` while no server answers; only a refusal ends them (`auth_rejected`, `no_subscription`,
-`unsupported_os`), in `error`, or in `blocked` with `always` and where the attempt held the network. As in any first
-`connect` that goes on by itself, `on_server_down` and `whitelist_auto` count only with `always`: with `off` and `while`
-the attempts stay with the server the person chose (`auto` goes round its paths).
+`unsupported_os`), in `error`, or in `blocked` with `always` and where the attempt held the network.
+
+The VPN was on before the pause, so these attempts go on with that session and are no first `connect`: `on_server_down`
+and `whitelist_auto` count as in `reconnecting`, with every kill switch, also when the service or the PC started
+meanwhile, and the network stays as open as above. They begin with the server the person chose, not with the one the
+service had moved to, and the count of failures begins anew. An attempt without a network (`offline`) is no failure of a
+server here: a PC that wakes up may have none yet. With the defaults (`reconnect`, `false`) the attempts stay with the
+chosen server. A pause that began in `connecting` or `reconnecting` ends in the same way, also when the VPN had not been
+up yet: the person wanted it on, and the service has promised to bring it back.
 
 `connect`, with any server, and `pause.end` end the pause and connect; `disconnect` ends it and leaves the VPN off (in
-`always`: the network closed). Changed settings take effect when it ends. `pause.end` does nothing where no pause is
-`on`: after the end the attempts go on by themselves, and `connect` makes one at once. A subscription is refreshed
-directly meanwhile, as in `off`. A pause is no move in `history.get`.
+`always`: the network closed). `connect` and `pause.end` are the person's own and work as any first `connect`: the
+person looks at the window, sees at once when it failed, and can pick another server. So with `off` and `while` a
+failure ends in `error`, `on_server_down` does not count, and the service owes nothing any more; also when `connect`
+comes after the end, while the service still tries. Name the server there: without `server` it is `auto`. Changed
+settings take effect when the pause ends. `pause.end` does nothing where no pause is `on`: after the end the attempts go
+on by themselves. A subscription is refreshed directly meanwhile, as in `off`. A pause is no move in `history.get`, nor
+is a VPN that comes back on the path it was on. When the chosen server failed and another one came up after the pause,
+that is a move, from the one that failed first, by the service.
 
 The pause is in `pause.json` in the data directory, so it outlives a restart, an update and a reboot, in `always` too.
 If its time ran out meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after

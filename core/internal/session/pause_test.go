@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
-
 	"sync"
 	"testing"
 	"time"
@@ -587,6 +587,213 @@ func TestPauseEndsOnAServerThatIsGone(t *testing.T) {
 	r.time.pass(15 * time.Minute)
 	r.wake()
 	if s := r.until("return", connected); s.ServerID != "p2" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// afterPause pauses a session on p1 in "while" with the settings, ends the pause and hands over the rig.
+func afterPause(t *testing.T, set map[string]string, fail func(*pauseRig)) *pauseRig {
+	t.Helper()
+	r := newPauseRig(t, "while")
+	r.set(set)
+	r.connected("p1")
+	r.pause("15m")
+	fail(r)
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	return r
+}
+
+func (r *pauseRig) set(values map[string]string) {
+	r.t.Helper()
+	raw := map[string]json.RawMessage{}
+	for key, value := range values {
+		raw[key] = json.RawMessage(value)
+	}
+	if _, err := r.store.Set(raw); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// attempts are the servers of the attempts from the given one on.
+func (r *pauseRig) attempts(from uint64) (servers []string) {
+	for _, target := range r.fake.Targets()[from:] {
+		servers = append(servers, target.Server)
+		if target.Hold {
+			r.t.Errorf("the attempt at %s holds the network", target.Server)
+		}
+	}
+	return servers
+}
+
+// After a pause the VPN goes on to another server as the settings say, with the network open until it is up.
+func TestPauseEndsAndGoesRound(t *testing.T) {
+	for _, mode := range []string{"next", "fastest"} {
+		for _, kill := range []string{"while", "off"} {
+			t.Run(mode+" "+kill, func(t *testing.T) {
+				r := afterPause(t, map[string]string{"on_server_down": `"` + mode + `"`, "kill_switch": `"` + kill + `"`}, func(r *pauseRig) {
+					r.fake.SetFastest("p2")
+					r.fake.SetFailing("p1")
+				})
+				if s := r.until("return", connected); s.ServerID != "p2" {
+					t.Fatalf("%+v", s)
+				}
+				if got := r.attempts(1); got[0] != "p1" || got[1] != "p1" || r.fake.HoldCount() != 0 {
+					t.Fatalf("attempts at %q, held %d times", got, r.fake.HoldCount())
+				}
+				wantMoves(t, r.manager, "p1>p2 no_server_answers service")
+			})
+		}
+	}
+}
+
+func TestPauseEndsAndKeepsToTheServer(t *testing.T) {
+	fail := func(r *pauseRig) { r.fake.SetFailing("p1") }
+	r := afterPause(t, nil, fail) // the defaults
+	waitForStarts(t, r.fake.Fake, 12)
+	for _, server := range r.attempts(1) {
+		if server != "p1" {
+			t.Fatalf("went to %s", server)
+		}
+	}
+
+	// no network is no failure of a server
+	next := map[string]string{"on_server_down": `"next"`, "whitelist_auto": "true"}
+	r = afterPause(t, next, func(r *pauseRig) {
+		r.fake.SetProfiles(whitelistProfiles()...)
+		r.fake.SetFailStartCode("offline")
+	})
+	waitForStarts(t, r.fake.Fake, 20)
+	if s := r.until("status", func(Status) bool { return true }); s.Server != "p1" || s.WhitelistByRule {
+		t.Fatalf("%+v", s)
+	}
+	r.fake.SetFailStartCode("")
+	if s := r.until("return", connected); s.ServerID != "p1" {
+		t.Fatalf("%+v", s)
+	}
+
+	// the service's own first connect at its start is as it was
+	r = newPauseRig(t, "while")
+	r.set(next)
+	r.fake.SetFailing("p1")
+	if _, err := r.manager.ConnectAtStart(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStarts(t, r.fake.Fake, 12)
+	for _, server := range r.attempts(0) {
+		if server != "p1" {
+			t.Fatalf("a first connect went to %s", server)
+		}
+	}
+
+	// "always" holds the network anyway, and goes round
+	r = newPauseRig(t, "always")
+	r.set(next)
+	r.fake.SetFailing("p1")
+	if _, err := r.manager.ConnectAtStart(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.until("return", connected); s.ServerID != "p2" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestPauseEndsAndTheRuleForAllowlists(t *testing.T) {
+	for _, server := range []string{"p1", "auto"} {
+		t.Run(server, func(t *testing.T) {
+			r := newPauseRig(t, "while")
+			r.fake.SetProfiles(whitelistProfiles()...)
+			r.set(map[string]string{"whitelist_auto": "true"})
+			r.connected("p1")
+			r.fake.SetFailing("p1", "p2", "p3")
+			if server == "auto" {
+				r.fake.SetFailing()
+				connectTo(t, r.manager, "auto")
+				r.until("Auto", connected)
+				r.fake.SetFailing("p1", "p2", "p3")
+			}
+			r.manager.NetworkChanged("wake", time.Hour)
+			r.until("the rule", func(s Status) bool { return s.State == "connected" && s.WhitelistByRule })
+			before, starts := told(r.manager.Moves()), r.fake.StartCount()
+			r.pause("15m")
+			r.time.pass(15 * time.Minute)
+			r.wake()
+			s := r.until("return", connected)
+			if s.ServerID != "wl" || !s.WhitelistByRule {
+				t.Fatalf("%+v", s)
+			}
+			tried := r.attempts(starts) // counted anew: the ordinary ones first
+			if len(tried) < 4 || slices.Contains(tried[:len(tried)-1], "wl") || server == "p1" && len(tried) != 7 {
+				t.Fatalf("attempts at %q", tried)
+			}
+			wantMoves(t, r.manager, before...) // on the same path as before
+		})
+	}
+}
+
+func TestPauseEndsAndGoesRoundAfterAStart(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.set(map[string]string{"on_server_down": `"next"`})
+	r.connected("p1")
+	r.pause("15m")
+	r.boot()
+	r.start(true, true) // the settings name p2
+	r.until("pause", paused)
+	r.pause("1h") // once more: what was up is still known
+	r.boot()
+	r.fake.SetFailing("p2")
+	r.time.pass(time.Hour)
+	r.start(true, true)
+	if s := r.until("return", connected); s.ServerID != "p1" {
+		t.Fatalf("%+v", s)
+	}
+	r.attempts(0)
+	wantMoves(t, r.manager) // it was on p1 before
+}
+
+// A pause of a VPN that had not been up yet is the same promise.
+func TestPauseOfAFirstConnectGoesRound(t *testing.T) {
+	r := newPauseRig(t, "while")
+	r.step = 50 * time.Millisecond
+	r.boot()
+	r.set(map[string]string{"on_server_down": `"next"`})
+	r.fake.SetFailing("p1")
+	connectTo(t, r.manager, "p1")
+	r.pause("15m")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	if s := r.until("return", connected); s.ServerID != "p2" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// What the person begins is a connect as any other, during the pause and after it.
+func TestPauseAndAConnectThatFails(t *testing.T) {
+	next := map[string]string{"on_server_down": `"next"`}
+	r := newPauseRig(t, "while")
+	r.set(next)
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailing("p1")
+	if _, err := r.manager.EndPause(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.until("end", func(s Status) bool { return s.State != "connecting" }); s.State != "error" || s.Pause != nil || r.kept() {
+		t.Fatalf("%+v", s)
+	}
+
+	r = newPauseRig(t, "while")
+	r.backoff = time.Hour
+	r.boot()
+	r.set(next)
+	r.connected("p1")
+	r.pause("15m")
+	r.fake.SetFailing("p1")
+	r.time.pass(15 * time.Minute)
+	r.wake()
+	r.until("attempts", func(s Status) bool { return s.State == "reconnecting" })
+	connectTo(t, r.manager, "p1")
+	if s := r.until("end", func(s Status) bool { return s.State == "error" || s.State == "connected" }); s.State != "error" || s.Pause != nil || r.kept() {
 		t.Fatalf("%+v", s)
 	}
 }

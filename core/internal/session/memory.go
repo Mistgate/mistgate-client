@@ -54,7 +54,6 @@ func (a AutoMemory) consult(target *engine.Target, candidates []auto.Path) (key,
 // actor calls it; the memory only takes its own lock, and the file is written from another goroutine.
 func (m *Manager) pathUp(state *actorState, r attemptResult) {
 	path := r.info.ServerID
-	m.dropPause(state) // what was promised is kept
 	m.beginLive(state, r.net)
 	var rtt int64
 	if r.net != "" && path != "" && m.engine != nil {
@@ -89,12 +88,14 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 		}
 	}
 	m.noteMove(state, r.info)
+	m.dropPause(state) // what was promised is kept
 	state.nextReason, state.deadPath, state.left = "", "", leftPath{}
 }
 
 // noteMove puts the move to the path that is up now into the history: from the path that was up before, with why that one
 // was left. Where the service went on from a named server that the person has just picked, it is from that server; else,
-// where nothing was up, from the path that failed first. A first connect that nothing went wrong with is no move.
+// where nothing was up, from the path that failed first. A first connect that nothing went wrong with is no move,
+// nor is a pause that ends on the path it began on.
 func (m *Manager) noteMove(state *actorState, info engine.Info) {
 	if info.Route == "bypass" || info.ServerID == "" { // no server
 		state.up = MovePath{}
@@ -120,7 +121,7 @@ func (m *Manager) noteMove(state *actorState, info engine.Info) {
 		by = "person"
 	}
 	state.up, state.person = m.movePath(state, info), false
-	if from.ID != "" && from.ID != info.ServerID {
+	if from.ID != "" && from.ID != info.ServerID && state.pausing.mark.Up != info.ServerID {
 		m.history.add(from, state.up, reason, by, state.status.Auto)
 	}
 }

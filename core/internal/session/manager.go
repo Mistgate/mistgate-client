@@ -270,7 +270,7 @@ type actorState struct {
 	whitelistManual bool
 	// bootConnect: the connect is the service's own, made at boot (the network may not be there yet). It is a first
 	// connect that keeps trying, so it never holds the network and never moves to another server, but for
-	// "always", which holds it anyway.
+	// "always", which holds it anyway, and after a pause, where it moves as a reconnect does.
 	bootConnect bool
 	// connectAttempts and connectStarted bound how long a first connect of Auto goes from path to path (see nextPath).
 	connectAttempts int
@@ -915,9 +915,12 @@ func (m *Manager) run() {
 							m.offerWhitelist(&state)
 						}
 					case state.bootConnect:
-						// no serverDown here, so nothing would end the round that the paths of a first connect were marked in
-						state.roundFailures = make(map[string]int)
-						if bootRetryCode(code) || state.pausing.state == "ended" && !fatalReconnectCode(code) {
+						afterPause := state.pausing.state == "ended"
+						if !afterPause {
+							// no serverDown here, so nothing would end the round that the paths of a first connect were marked in
+							state.roundFailures = make(map[string]int)
+						}
+						if bootRetryCode(code) || afterPause && !fatalReconnectCode(code) {
 							retry = true
 						} else {
 							state.status.State = "error"
@@ -954,7 +957,10 @@ func (m *Manager) run() {
 							state.status.SinceUnix = time.Now().Unix()
 						}
 						state.status.Error = code
-						if (!state.bootConnect || always) && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
+						// The service's own first connect keeps to its server, but for "always" and after a pause, which goes on with
+						// a session the person had. Without a network it says nothing of a server: the PC has just started or woken up.
+						goRound := !state.bootConnect || code != "offline" && (always || state.pausing.state == "ended")
+						if goRound && m.currentSettings().Mode != "bypass" { // the bypass has no server to go round
 							failedServer := request.info.ServerID
 							if failedServer == "" {
 								failedServer = state.target.Server

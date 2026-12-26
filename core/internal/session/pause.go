@@ -64,6 +64,8 @@ type pauseMark struct {
 	Confirmed bool `json:"confirmed,omitempty"`
 	// Ended: the time is over, whatever the clock says later, and the VPN is still owed.
 	Ended bool `json:"ended,omitempty"`
+	// Up is the id of the path that was up before: the VPN that is back on it has not moved.
+	Up string `json:"up,omitempty"`
 }
 
 // PauseStatus is Status.Pause: while the VPN is paused, and after it until the VPN is up again.
@@ -212,7 +214,10 @@ func (m *Manager) pause(state *actorState, length string, confirmed bool) error 
 		return &CodeError{Code: "needs_confirm"}
 	}
 	now := m.pauses.now()
-	mark := pauseMark{Start: now.Unix(), BootMS: m.pauses.boot().Milliseconds(), Confirmed: always}
+	mark := pauseMark{Start: now.Unix(), BootMS: m.pauses.boot().Milliseconds(), Confirmed: always, Up: state.up.ID}
+	if mark.Up == "" {
+		mark.Up = state.pausing.mark.Up // a pause after a pause, with no VPN in between
+	}
 	switch length {
 	case "15m":
 		mark.Until = mark.Start + 15*60
