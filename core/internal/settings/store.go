@@ -143,7 +143,7 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 		}
 	}
 	if _, unknown := s.kept["mode"]; unknown {
-		s.value.LastUp = false // it was up in that mode: the VPN is not started in its place, nor the network held for it
+		s.value.LastUp = false // it was up in that mode: the network is not held for a VPN in its place. Restore and Auto-connect still start it
 	}
 	if !profile.MistAvailable && s.value.Protocol == "mist" {
 		s.value.Protocol = "auto"

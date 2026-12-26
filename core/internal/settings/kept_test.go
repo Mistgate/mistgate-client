@@ -178,8 +178,8 @@ func TestADamagedFileIsPutAsideBeforeItIsWrittenOver(t *testing.T) {
 		}
 		set(t, s, "game", "true")
 		set(t, s, "mtu", "1400")
-		if got, _ := os.ReadFile(aside); string(got) != damaged {
-			t.Errorf("%q: the copy has %q", damaged, got)
+		if got, err := os.ReadFile(aside); err != nil || string(got) != damaged {
+			t.Errorf("%q: the copy has %q, %v", damaged, got, err)
 		}
 		if strings.Contains(damaged, "lan") && s.Get().LAN {
 			t.Errorf("%q: what could be read is lost", damaged)
