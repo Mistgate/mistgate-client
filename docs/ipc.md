@@ -757,7 +757,7 @@ Invalid route data and over-limit selections return `bad_params`.
 Site list lines may be bare (`example.com`), dot-prefixed (`.example.com`), wildcard-prefixed
 (`*.example.com`), or plus-wildcard-prefixed (`+.example.com`). All four forms include the name and its
 subdomains; a bare TLD such as `.ua` matches that TLD and its subdomains. Blank lines, `#` and `//` comments, and
-invalid lines are skipped. So is a large zone where anyone registers names (`com`, `net`, `org`, `xyz` and the like, not the small ones, in any of
+invalid lines are skipped. So is a large zone where anyone registers names (`com`, `net`, `org`, `xyz` and the like, though not every small one, in any of
 the four forms): it would send a large part of the internet one way. The zones of a country, a city or a language (`.сайт`, `.онлайн`) are taken. A person's own entry may be an open zone too. A list with
 no valid domain is refused.
 
