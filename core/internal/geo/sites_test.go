@@ -36,6 +36,32 @@ func TestParseSiteLinesAndSuffixMatching(t *testing.T) {
 	}
 }
 
+// A zone open to everyone is not taken from somebody else's list in any spelling; the rest of the list is.
+func TestAListDoesNotTakeAWholeOpenZone(t *testing.T) {
+	for _, zone := range []string{"com", "net", "org", "info", "biz", "xyz", "online", "ком", "コム"} {
+		for _, line := range []string{zone, "." + zone, "+." + zone, "*." + zone, zone + ".", "+." + zone + ".", strings.ToUpper(zone)} {
+			set, err := parseSites([]byte(line + "\n+.example." + zone + "\n.ua\nрф\nmoscow\nco.uk\nсайт\n+.онлайн\nорг\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if set.Match("other."+zone) || set.Match(zone) {
+				t.Errorf("%q takes the whole zone", line)
+			}
+			for _, name := range []string{"a.example." + zone, "site.ua", "сайт.рф", "mos.moscow", "bbc.co.uk", "пример.сайт", "пример.онлайн", "пример.орг"} {
+				if !set.Match(name) {
+					t.Errorf("%q in the list: %s is lost", line, name)
+				}
+			}
+		}
+	}
+	if _, err := parseSites([]byte("com\n+.net\n")); err == nil {
+		t.Error("a list of nothing else is a list")
+	}
+	if domain, ok := NormalizeSite("com"); !ok || domain != "com" {
+		t.Error("a person may not write a zone any more")
+	}
+}
+
 func TestSiteFetchFallbackAndCaps(t *testing.T) {
 	oversized := []byte(strings.Repeat("x", maxFileBytes+1))
 	var mu sync.Mutex

@@ -50,7 +50,8 @@ type Real struct {
 	mu                   sync.Mutex
 	gatewayMu            sync.Mutex
 	current              *realRun
-	resolved             map[string]netip.Addr
+	resolved             map[string]serverName // the servers' names (names_windows.go)
+	namesFile            sync.Mutex            // taken before mu
 	noFirewall           atomic.Bool
 	unsure               atomic.Bool            // the last Hold left rules that may close the network, or not
 	rulesRefused         bool                   // the last change of the rules was refused; with mu held
@@ -100,8 +101,9 @@ type realRun struct {
 	// firewallDown: the last time the rules were set, it failed; the run may go on without them (a reapply that failed,
 	// a console run), and then nothing keeps Windows from asking other adapters' DNS servers.
 	firewallDown bool
-	again        bool // refused rules wait to be tried again
-	bypass       bool // the run of the bypass: no server, nothing to probe
+	again        bool                // refused rules wait to be tried again
+	bypass       bool                // the run of the bypass: no server, nothing to probe
+	names        map[string]usedName // with Real.mu held
 
 	lastRX      uint64
 	lastTX      uint64
@@ -132,7 +134,7 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 		getSettings:       getSettings,
 		geo:               geoStore,
 		verify:            verify,
-		resolved:          make(map[string]netip.Addr),
+		resolved:          make(map[string]serverName),
 		changed:           make(chan struct{}, 1),
 		interfaceChanges:  make(chan struct{}, 1),
 		bypassWake:        make(chan struct{}, 1),
@@ -613,6 +615,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	runCtx, run, startErr := r.startRun(ctx, target.Hold)
 	defer func() {
 		if retErr != nil {
+			r.namesFailed(run, retErr)
 			r.finish(run)
 		}
 	}()
@@ -880,7 +883,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			return Info{}, failure("no_server_answers", "DNS tunnel: no session")
 		}
 	} else if selected.Protocol == "hysteria2" {
-		hy2Client, err = startHy2(runCtx, selected.Hy2, endpoint)
+		hy2Client, err = startHysteria(runCtx, selected.Hy2, endpoint)
 		if err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
@@ -952,6 +955,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	} else {
 		adapter, err := netcfg.Create(awgMTU)
 		if err != nil {
+			r.namesUntried(run)
 			return Info{}, failure("no_server_answers", "AmneziaWG handshake: create adapter")
 		}
 		if !run.tunnel.setAdapter(adapter) {
@@ -988,6 +992,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		}
 	}
 
+	r.namesWorked(run, serverIP)
 	step(report, StepTunnel)
 	if err := runCtx.Err(); err != nil {
 		return Info{}, err
@@ -1758,18 +1763,23 @@ func (r *Real) Probe(ctx context.Context) error {
 func (r *Real) Proof(ctx context.Context) string { return diag.Proof(ctx, r.DialVPN) }
 
 func (r *Real) resolveServer(ctx context.Context, run *realRun, host string, hold bool) (netip.Addr, error) {
-	key := strings.ToLower(strings.TrimSuffix(host, "."))
+	key := nameKey(host)
 	if address, err := netip.ParseAddr(host); err == nil {
 		return address.Unmap(), nil
 	}
+	if address, ok := r.usedAlready(run, key); ok {
+		return address, nil
+	}
+	var known serverName
 	if hold {
-		// ponytail: a name seen before is answered from memory; a new one is asked in the clear from this process, outside
-		// the tunnel, as before the first connect. Upgrade = ask through an authenticated tunnel-side resolver.
+		// ponytail: a name seen before is answered from memory; a new one, and one whose address has just failed, is asked in
+		// the clear from this process, outside the tunnel, as before the first connect. Upgrade = ask through an
+		// authenticated tunnel-side resolver.
 		r.mu.Lock()
-		address, ok := r.resolved[key]
+		known = r.resolved[key]
 		r.mu.Unlock()
-		if ok {
-			return address, nil
+		if known.address.IsValid() && !known.ask {
+			return known.address, r.useName(run, key, known.address, false)
 		}
 	}
 	var address netip.Addr
@@ -1780,28 +1790,24 @@ func (r *Real) resolveServer(ctx context.Context, run *realRun, host string, hol
 		// the service itself, of the same resolvers. Without this the pick ended in "server not found".
 		address, err = resolveServerVia(ctx, ownResolver, host)
 	}
-	if err != nil {
+	if err != nil && !known.address.IsValid() { // with an address at hand there is no waiting for a resolver that is closed
 		address, err = resolveServer(ctx, host)
 	}
 	if err != nil && hasDefaultRoute() {
 		// The resolvers failed, said no such name, or answered with a stub: ask the public ones by DoH and TCP/53,
 		// then use the address that worked last. Not tried with no route: nothing could connect anyway.
 		var found []netip.Addr
-		if found, err = safe.Fallback(ctx, host, notStub); err == nil {
+		if found, err = askPublic(ctx, host, notStub); err == nil {
 			address = firstAddr(found)
 		}
+	}
+	if err != nil && known.address.IsValid() && ctx.Err() == nil {
+		address, err = known.address, nil // nobody knows better
 	}
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	safe.Remember(host, address)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.current != run {
-		return netip.Addr{}, context.Canceled
-	}
-	r.resolved[key] = address
-	return address, nil
+	return address, r.useName(run, key, address, true)
 }
 
 func probeTunnel(ctx context.Context, localIP netip.Addr, verify string, timeout time.Duration) (time.Duration, error) {
@@ -1994,11 +2000,18 @@ func (t *realTunnel) Close() {
 	}
 }
 
+// Variables for the tests, which send nothing to the network.
+var (
+	startHysteria = startHy2
+	askPublic     = safe.Fallback
+	askWindows    = net.DefaultResolver
+)
+
 // ownResolver asks the network's resolvers from this process, not through Windows' DNS service.
 var ownResolver = &net.Resolver{PreferGo: true}
 
 func resolveServer(ctx context.Context, host string) (netip.Addr, error) {
-	return resolveServerVia(ctx, net.DefaultResolver, host)
+	return resolveServerVia(ctx, askWindows, host)
 }
 
 func resolveServerVia(ctx context.Context, resolver *net.Resolver, host string) (netip.Addr, error) {
