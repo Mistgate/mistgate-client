@@ -2,8 +2,9 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { askMark, askOf, askSeen, PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
+import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
+import { switchLine } from './live-moves';
 import type { Portal } from './live-portal';
 import { version } from '../package.json';
 
@@ -16,7 +17,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -47,6 +48,7 @@ export function startNotify() {
 
   // ---- the connection: lost for over 30 s, and back on another way
   let was: Status | null = null; // the last connected state
+  let list: Sub[] = []; // to name its server as the window does
   let lostTimer = 0;
   const status = (s: Status) => {
     signIn(s);
@@ -55,10 +57,12 @@ export function startNotify() {
       lostTimer = 0;
       // the same session came back on another server or protocol: the service moved it
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
-        const { backup, moved } = words().notify, way = PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '';
-        // the reason is said only when it is of this move: an older note is of an earlier one
-        if (s.switched && Date.now() / 1000 - s.switched.unix < 60) show('n1', backup[0], backup[1](way, switchNote(s.switched)));
-        else show('n1', moved[0], moved[1](way));
+        const { backup, moved } = words().notify;
+        // the reason is said only when it is of this move: a note of an earlier one stays in the status, this one's is new and
+        // says where the VPN has just been
+        const x = s.switched, known = !!x && Date.now() / 1000 - x.unix < 60 && x.from_server === was.server && x.from_protocol === was.protocol;
+        const { kind, name, why } = switchLine(known ? s : { ...s, switched: { from_server: was.server, from_protocol: was.protocol, reason: '', unix: 0 } }, list);
+        show('n1', (known ? backup : moved)[0], kind === 'path' ? words().mv.pathNote(name, known ? why : '') : known ? backup[1](name, why) : moved[1](name));
       }
       // it came back by itself after a renewal: said once, the status comes again with every change
       if (renewedNow(s.renewed_unix) && get('ntf.renewed') !== String(s.renewed_unix)) {
@@ -82,7 +86,8 @@ export function startNotify() {
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();
   let first = true;
-  const subs = (list: Sub[]) => {
+  const subs = (all: Sub[]) => {
+    list = all;
     const w = words(), now = Date.now() / 1000, today = new Date().toDateString();
     const shown = (list.find((u) => u.id === get('sub')) ?? list[0])?.id;
     for (const u of list) {
@@ -104,5 +109,7 @@ export function startNotify() {
     first = false;
   };
   void listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs));
+  // the window may start before the service: then the list comes with it, for the names only
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up && !list.length) void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => { if (!list.length) list = r.subs; }, () => {}); });
   void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => subs(r.subs), () => { first = false; });
 }

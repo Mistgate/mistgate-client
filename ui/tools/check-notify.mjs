@@ -1,5 +1,5 @@
 // What this checks: the notification that Auto has moved the VPN says why only when the service has said why of this very
-// move; else it names the new way and claims nothing of the old one. It runs ui/src/live-notify.ts against a stand-in of
+// move; else it names the new one and claims nothing of the old. It runs ui/src/live-notify.ts against a stand-in of
 // the app's events. Run: node --experimental-strip-types tools/check-notify.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -30,31 +30,33 @@ const { startNotify } = await import('../src/live-notify.ts');
 startNotify(); await settle();
 const own = async (state) => { events['mg://status'].forEach((f) => f({ payload: { state } })); await settle(); };
 const say = async (s) => { events['mg://status'].forEach((f) => f({ payload: { state: 'connected', ...s } })); await settle(); };
-const now = Math.floor(Date.now() / 1000), A = { server_id: 'a', protocol: 'hysteria2' }, B = { server_id: 'b', protocol: 'awg' };
+const now = Math.floor(Date.now() / 1000), A = { server: 'Germany', server_id: 'a', protocol: 'hysteria2' }, B = { server: 'Finland', server_id: 'b', protocol: 'awg' };
 const note = (unix) => ({ switched: { from_protocol: 'hysteria2', from_server: 'Germany', reason: 'no_server_answers', unix } });
 
 // title and text without a reason; title with one, and what the text with one has in it
 const WORDS = {
-  en: ['Switched to another path', 'Mistgate moved you to AmneziaWG.', 'Switched to a backup way', 'no answer'],
-  ru: ['Перешли на другой путь', 'Mistgate перевёл вас на AmneziaWG.', 'Перешли на резервный путь', 'не ответил'],
-  zh: ['已切换到其他线路', 'Mistgate 已将您切换到 AmneziaWG。', '已切换到备用线路', '无响应'],
-  fa: ['به مسیر دیگری جابه‌جا شد', 'Mistgate شما را به AmneziaWG منتقل کرد.', 'به مسیر پشتیبان جابه‌جا شد', 'پاسخ نداد'],
-  tr: ['Başka bir yola geçildi', 'Mistgate sizi AmneziaWG yoluna geçirdi.', 'Yedek yola geçildi', 'yanıt vermedi'],
+  en: ['Switched to another path', 'Mistgate moved you to Finland.', 'Switched to a backup way', 'didn’t answer'],
+  ru: ['Перешли на другой путь', 'Mistgate перевёл вас на Finland.', 'Перешли на резервный путь', 'не ответил'],
+  zh: ['已切换到其他线路', 'Mistgate 已将您切换到 Finland。', '已切换到备用线路', '无响应'],
+  fa: ['به مسیر دیگری جابه‌جا شد', 'Mistgate شما را به Finland منتقل کرد.', 'به مسیر پشتیبان جابه‌جا شد', 'پاسخ نداد'],
+  tr: ['Başka bir yola geçildi', 'Mistgate sizi Finland yoluna geçirdi.', 'Yedek yola geçildi', 'yanıt vermedi'],
 };
 for (const [lang, [title, text, backup, why]] of Object.entries(WORDS)) {
   document.documentElement.lang = lang;
-  for (const [what, extra] of [['no note', {}], ['the note of an earlier move', note(now - 3600)]]) {
+  for (const [what, extra] of [['no note', {}], ['the note of an earlier move', note(now - 3600)], ['a new note of another way', { switched: { ...note(now).switched, from_server: 'Norway' } }], ['by choice', { reason: 'upgrade' }]]) {
     await say(A); told.length = 0; await say({ ...B, ...extra });
     assert.deepEqual(told, [[title, text]], `${lang}, ${what}`);
     await say({ ...B, ...extra }); assert.equal(told.length, 1, `${lang}, ${what}: said again for the same path`);
   }
   await say(A); told.length = 0; await say({ ...B, ...note(now) });
   assert.equal(told.length, 1); assert.equal(told[0][0], backup, `${lang}: the title with a reason`);
-  assert.ok(told[0][1].includes('AmneziaWG') && told[0][1].includes('Germany') && told[0][1].includes(why), `${lang}: the text with a reason: ${told[0][1]}`);
+  assert.ok(told[0][1].includes('Finland') && told[0][1].includes('Germany') && told[0][1].includes(why), `${lang}: the text with a reason: ${told[0][1]}`);
 }
 document.documentElement.lang = 'en';
 for (const state of ['off', 'connecting']) { await say(A); await own(state); told.length = 0; await say(B); assert.deepEqual(told, [], `the person's own connect, after ${state}`); }
 await say(A); await own('reconnecting'); told.length = 0; await say(B); assert.equal(told.length, 1, 'a session that was lost for a moment is the same one');
-await say(A); told.length = 0; await say({ ...A, server_id: 'c' }); assert.equal(told.length, 1, 'another server by the same protocol');
+await say(A); told.length = 0; await say({ ...A, server: 'Norway', server_id: 'c' }); assert.deepEqual(told, [['Switched to another path', 'Mistgate moved you to Norway.']], 'another server by the same protocol');
+await say(A); told.length = 0; await say({ ...A, server_id: 'd' }); assert.deepEqual(told, [['Switched to another path', 'New path to Germany.']], 'another path to the same server');
+await say(A); told.length = 0; await say({ ...A, protocol: 'awg', server_id: 'd', ...note(now) }); assert.equal(told[0][0], 'Switched to a backup way'); assert.match(told[0][1], /^Mistgate moved you to AmneziaWG\. .*Hysteria2/, 'another protocol of the same server');
 kept.n1 = '0'; await say(A); told.length = 0; await say(B); assert.deepEqual(told, [], 'its switch in Settings is off');
 console.log('the notification of a move: a reason only when there is one of this move, in 5 languages');
