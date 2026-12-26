@@ -64,6 +64,9 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 		state.autoNet, state.autoPath = r.net, path
 	}
 	state.status.Auto, state.status.Reason = false, ""
+	if state.up.ID != path {
+		state.status.Switched = nil // it tells of the move to the path before this one; this move has its own note, or none
+	}
 	if isAuto(state.target.Server) && r.info.Route != "bypass" {
 		// back on the path the connection died on (the network went and came back) is no failover, whatever failed meanwhile
 		back := state.deadPath != "" && state.deadPath == path
@@ -80,11 +83,9 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
-		if l := state.left; l.ID != "" && l.ID != path && state.pausing.mark.Up != path {
+		// A move by choice left nothing that had failed. Where it did not come up and the session is back, the older note stands.
+		if l := state.left; state.nextReason != "upgrade" && l.ID != "" && l.ID != path && state.pausing.mark.Up != path {
 			state.status.Switched = &Switched{FromProtocol: l.Protocol, FromServer: l.Name, Reason: l.reason, Unix: time.Now().Unix()}
-		}
-		if state.nextReason == "upgrade" {
-			state.status.Switched = nil // a move by choice: nothing failed, and the old note is of an older path
 		}
 	}
 	m.noteMove(state, r.info)

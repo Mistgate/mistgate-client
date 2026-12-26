@@ -100,6 +100,7 @@ jobs:
       - run: node --experimental-strip-types tools/check-kept-server.mjs
       - run: node --experimental-strip-types tools/check-why.mjs
       - run: node --experimental-strip-types tools/check-portal.mjs
+      - run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
       - run: node --experimental-strip-types tools/check-autostart.mjs
       - run: node --experimental-strip-types tools/check-what.mjs
       - run: node tools/check-home-lines.mjs

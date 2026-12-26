@@ -445,7 +445,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	// the list's numbers: a round trip, not a session (VLESS and TrustTunnel: one TCP connect)
 	ping := ipc.PingFunc(diag.Latency)
 	if useFake {
-		// MG_FAKE_BYPASS: how the checks of the bypass end ("", allowlist, closed, exhausted)
+		// MG_FAKE_BYPASS: how the checks of the bypass end ("", allowlist, closed, exhausted, stalls)
 		fake := engine.NewFake(engine.FakeConfig{
 			StepDelay: 300 * time.Millisecond,
 			Mode:      func() string { return settingsStore.Get().Mode },

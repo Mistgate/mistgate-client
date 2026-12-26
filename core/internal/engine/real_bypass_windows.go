@@ -217,6 +217,9 @@ const bypassAutoEvery = 10 * time.Minute
 // bypassNetworkKey is how the run tells which network it is on (a variable for the tests).
 var bypassNetworkKey = diag.NetworkKey
 
+// bypassMetered is how a check learns that the network is paid for by what it carries (a variable for the tests).
+var bypassMetered = diag.Metered
+
 // bypassNetwork is what the memory was last told.
 type bypassNetwork struct {
 	key string
@@ -369,6 +372,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		cctx, cancel := context.WithCancel(ctx)
 		job = &bypassJob{cancel: cancel, done: make(chan struct{})}
 		probe := bypassProbe(chain)
+		probe.Short = bypassMetered()
 		probe.Progress = func(found flow.Found) {
 			state.record(gen, found)
 			pub.signal()
