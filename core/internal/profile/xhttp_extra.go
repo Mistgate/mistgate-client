@@ -3,7 +3,6 @@ package profile
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"strings"
 )
@@ -28,24 +27,25 @@ type XHTTPExtra struct {
 // not find there what it looks for. What the server does not depend on is left out when it cannot be used.
 func (p *VLESS) SetXHTTPExtra(raw []byte) error {
 	var e struct {
-		Headers             map[string]looseText `json:"headers"`
-		NoGRPCHeader        looseText            `json:"noGRPCHeader"`
-		XPaddingObfsMode    looseText            `json:"xPaddingObfsMode"`
-		XPaddingKey         looseText            `json:"xPaddingKey"`
-		XPaddingHeader      looseText            `json:"xPaddingHeader"`
-		XPaddingPlacement   looseText            `json:"xPaddingPlacement"`
-		XPaddingMethod      looseText            `json:"xPaddingMethod"`
-		UplinkHTTPMethod    looseText            `json:"uplinkHTTPMethod"`
-		SessionIDPlacement  looseText            `json:"sessionIDPlacement"`
-		SessionIDKey        looseText            `json:"sessionIDKey"`
-		SessionPlacement    looseText            `json:"sessionPlacement"` // the two names of older versions, and of Mihomo
-		SessionKey          looseText            `json:"sessionKey"`
-		SeqPlacement        looseText            `json:"seqPlacement"`
-		SeqKey              looseText            `json:"seqKey"`
-		UplinkDataPlacement looseText            `json:"uplinkDataPlacement"`
-		UplinkDataKey       looseText            `json:"uplinkDataKey"`
-		UplinkChunkSize     looseText            `json:"uplinkChunkSize"`
-		ScMaxEachPostBytes  looseText            `json:"scMaxEachPostBytes"`
+		Headers             json.RawMessage `json:"headers"`
+		XPaddingBytes       looseText       `json:"xPaddingBytes"` // already read of a link
+		NoGRPCHeader        looseText       `json:"noGRPCHeader"`
+		XPaddingObfsMode    looseText       `json:"xPaddingObfsMode"`
+		XPaddingKey         looseText       `json:"xPaddingKey"`
+		XPaddingHeader      looseText       `json:"xPaddingHeader"`
+		XPaddingPlacement   looseText       `json:"xPaddingPlacement"`
+		XPaddingMethod      looseText       `json:"xPaddingMethod"`
+		UplinkHTTPMethod    looseText       `json:"uplinkHTTPMethod"`
+		SessionIDPlacement  looseText       `json:"sessionIDPlacement"`
+		SessionIDKey        looseText       `json:"sessionIDKey"`
+		SessionPlacement    looseText       `json:"sessionPlacement"` // the two names of older versions, and of Mihomo
+		SessionKey          looseText       `json:"sessionKey"`
+		SeqPlacement        looseText       `json:"seqPlacement"`
+		SeqKey              looseText       `json:"seqKey"`
+		UplinkDataPlacement looseText       `json:"uplinkDataPlacement"`
+		UplinkDataKey       looseText       `json:"uplinkDataKey"`
+		UplinkChunkSize     looseText       `json:"uplinkChunkSize"`
+		ScMaxEachPostBytes  looseText       `json:"scMaxEachPostBytes"`
 	}
 	bad := refuse(ReasonTransport, "unsupported VLESS xhttp settings")
 	if json.Unmarshal(raw, &e) != nil {
@@ -65,12 +65,15 @@ func (p *VLESS) SetXHTTPExtra(raw []byte) error {
 	if !oneOf(out.SeqPlacement, "", "path") {
 		out.SeqKey = string(e.SeqKey)
 	}
-	if !oneOf(out.DataPlacement, "", "auto", "body") {
-		out.DataKey = string(e.UplinkDataKey)
+	if key := string(e.UplinkDataKey); oneOf(out.DataPlacement, "cookie", "header") || oneOf(out.DataPlacement, "", "auto") && validToken(key) {
+		out.DataKey = key
+	}
+	if size, ok := sizeRange(e.XPaddingBytes); ok && size[1] <= 65535 && p.XPadding == [2]int32{} {
+		p.XPadding = size
 	}
 	packets := p.Mode == "packet-up"
-	if out.UplinkMethod == "GET" && !packets { // Xray takes it with packets only
-		out.UplinkMethod = ""
+	if !validToken(out.UplinkMethod) || out.UplinkMethod == "CONNECT" || !packets && oneOf(out.UplinkMethod, "GET", "HEAD") {
+		out.UplinkMethod = "" // it cannot be sent; Xray's server does not look at it, but for GET, which is for packets only
 	}
 	var ok bool
 	if out.MaxEachPostBytes, ok = sizeRange(e.ScMaxEachPostBytes); !ok && !oneOf(p.Mode, "stream-up", "stream-one") { // those two make no posts
@@ -82,13 +85,15 @@ func (p *VLESS) SetXHTTPExtra(raw []byte) error {
 		!oneOf(out.DataPlacement, "", "auto", "body") && !(packets && oneOf(out.DataPlacement, "cookie", "header")) {
 		return bad
 	}
-	for _, name := range []string{out.PaddingKey, out.PaddingHeader, out.SessionKey, out.SeqKey, out.DataKey, out.UplinkMethod} {
+	for _, name := range []string{out.PaddingKey, out.PaddingHeader, out.SessionKey, out.SeqKey, out.DataKey} {
 		if name != "" && !validToken(name) {
 			return bad
 		}
 	}
-	for name, value := range e.Headers { // the host has its own field; what cannot be sent, no server waits for
-		if validToken(name) && !strings.EqualFold(name, "host") && !strings.ContainsFunc(string(value), func(r rune) bool { return r < ' ' || r == 0x7f }) {
+	var headers map[string]looseText // left out when it is something else, as an empty list for no headers
+	_ = json.Unmarshal(e.Headers, &headers)
+	for name, value := range headers { // the host has its own field; what cannot be sent, no server waits for
+		if validToken(name) && !oneOf(strings.ToLower(name), "host", "connection", "upgrade", "transfer-encoding") && !strings.ContainsFunc(string(value), func(r rune) bool { return r < ' ' || r == 0x7f }) {
 			if out.Headers == nil {
 				out.Headers = make(map[string]string)
 			}
@@ -99,7 +104,8 @@ func (p *VLESS) SetXHTTPExtra(raw []byte) error {
 	return nil
 }
 
-// looseText is a text, a number or a flag: YAML gives 1 and true for what is meant as text.
+// looseText is a text, a number or a flag: YAML gives 1 and true for what is meant as text. A list or an object is kept as
+// a text that no setting can have.
 type looseText string
 
 func (l *looseText) UnmarshalJSON(raw []byte) error {
@@ -110,11 +116,11 @@ func (l *looseText) UnmarshalJSON(raw []byte) error {
 			return err
 		}
 	case raw[0] == '{' || raw[0] == '[':
-		return errors.New("not a value")
+		text = "\x00"
 	case string(raw) != "null":
 		text = string(raw)
 	}
-	*l = looseText(strings.TrimSpace(text))
+	*l = looseText(strings.Trim(text, " \t"))
 	return nil
 }
 
@@ -150,12 +156,12 @@ func sizeRange(value looseText) ([2]int32, bool) {
 
 // validToken is a name that may stand as a header, a cookie or a query key.
 func validToken(value string) bool {
-	if value == "" || len(value) > 64 {
+	if value == "" || len(value) > 256 {
 		return false
 	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-_.", c) >= 0) {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0) {
 			return false
 		}
 	}

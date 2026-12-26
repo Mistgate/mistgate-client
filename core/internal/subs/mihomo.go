@@ -111,7 +111,8 @@ func refusedProfile(proxies []any) (string, bool) {
 		server := strings.TrimSpace(stringValue(proxy["server"]))
 		portValue, hasPort := field(proxy, "port")
 		port, portErr := strconv.Atoi(stringValue(portValue))
-		badPort := hasPort && portErr == nil && (port == 0 || port == 1) && stringValue(proxy["ports"]) == ""
+		badPort := hasPort && portErr == nil && (port == 0 || port == 1) &&
+			!(strings.ToLower(stringValue(proxy["type"])) == "hysteria2" && stringValue(proxy["ports"]) != "")
 		if server != "0.0.0.0" && server != "127.0.0.1" && server != "::" && !badPort {
 			return "", false
 		}
@@ -228,9 +229,6 @@ func parseVLESSProxy(proxy map[string]any) (*profile.VLESS, error) {
 	case "xhttp":
 		opts := section("xhttp-opts")
 		settings["transport"], settings["path"], settings["host"], settings["mode"] = "xhttp", stringValue(opts["path"]), stringValue(opts["host"]), stringValue(opts["mode"])
-		if padding := strings.ReplaceAll(stringValue(opts["x-padding-bytes"]), " ", ""); padding != "" {
-			settings["x_padding_bytes"] = padding
-		}
 		for key, name := range xhttpOptions {
 			if value, ok := opts[key]; ok {
 				extra[name] = value
@@ -261,7 +259,8 @@ func parseVLESSProxy(proxy map[string]any) (*profile.VLESS, error) {
 
 // xhttpOptions are Mihomo's names of what profile.XHTTPExtra reads, and Xray's.
 var xhttpOptions = map[string]string{
-	"headers": "headers", "no-grpc-header": "noGRPCHeader", "x-padding-obfs-mode": "xPaddingObfsMode", "x-padding-key": "xPaddingKey",
+	"headers": "headers", "no-grpc-header": "noGRPCHeader", "x-padding-bytes": "xPaddingBytes",
+	"x-padding-obfs-mode": "xPaddingObfsMode", "x-padding-key": "xPaddingKey",
 	"x-padding-header": "xPaddingHeader", "x-padding-placement": "xPaddingPlacement", "x-padding-method": "xPaddingMethod",
 	"uplink-http-method": "uplinkHTTPMethod", "session-placement": "sessionIDPlacement", "session-key": "sessionIDKey",
 	"seq-placement": "seqPlacement", "seq-key": "seqKey", "uplink-data-placement": "uplinkDataPlacement", "uplink-data-key": "uplinkDataKey",

@@ -870,7 +870,8 @@ without refusing the link). Of `extra` are also read the fields a server insists
 `sessionIDPlacement` and `sessionIDKey` (also `sessionPlacement`, `sessionKey`), `seqPlacement`, `seqKey`,
 `uplinkDataPlacement`, `uplinkDataKey`, `uplinkChunkSize`, `scMaxEachPostBytes`; a Mihomo proxy has them in `xhttp-opts`
 under Mihomo's names, with `x-padding-bytes`. A place the client does not know refuses the link (`transport`);
-a `Host` among the headers and a chunk size that cannot be used are left out.
+headers that cannot be sent (also `Host`, `Connection`, `Upgrade`, `Transfer-Encoding`), such a method and a chunk size that
+cannot be used are left out.
 `downloadSettings` is not used: the download goes the way of the upload. gRPC takes `serviceName` (required, at most 128 printable
 characters), `mode=gun|multi` (`gun` by default) and `authority` (the HTTP/2 `:authority`; `host` is taken when there is
 no `authority`); in a Mihomo proxy it is `network: grpc` with `grpc-opts: {grpc-service-name}`. As in Xray, gRPC needs no

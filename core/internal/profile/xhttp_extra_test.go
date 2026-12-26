@@ -13,20 +13,25 @@ func xhttpLink(mode, extra string) (*VLESS, error) {
 func TestWhatTheServerWantsOfXHTTPIsRead(t *testing.T) {
 	for extra, want := range map[string]XHTTPExtra{
 		`{}`: {},
-		`{"headers":{"Host":"a","A":"b\r\nC: d","A b":"c","X-Id":12,"X-On":true},"noGRPCHeader":1}`:                      {Headers: map[string]string{"X-Id": "12", "X-On": "true"}, NoGRPCHeader: true},
-		`{"uplinkChunkSize":"many","sessionIDKey":"a b","seqKey":"\n","uplinkDataKey":"?"}`:                              {}, // used by nobody
-		`{"uplinkChunkSize":-1,"scMaxEachPostBytes":"5000 - 6000"}`:                                                      {MaxEachPostBytes: [2]int32{5000, 6000}},
-		`{"uplinkHTTPMethod":"options"}`:                                                                                 {UplinkMethod: "OPTIONS"},
-		`{"headers":{"X-Token":"a b"},"noGRPCHeader":true}`:                                                              {Headers: map[string]string{"X-Token": "a b"}, NoGRPCHeader: true},
-		`{"xPaddingKey":"k","xPaddingPlacement":"?"}`:                                                                    {}, // means nothing without the mode
-		`{"uplinkHTTPMethod":"put"}`:                                                                                     {UplinkMethod: "PUT"},
-		`{"uplinkHTTPMethod":"GET"}`:                                                                                     {UplinkMethod: "GET"},
-		`{"sessionIDPlacement":"header","sessionIDKey":"S"}`:                                                             {SessionPlacement: "header", SessionKey: "S"},
-		`{"sessionPlacement":"cookie","sessionKey":"s"}`:                                                                 {SessionPlacement: "cookie", SessionKey: "s"},
-		`{"seqPlacement":"query","seqKey":"n"}`:                                                                          {SeqPlacement: "query", SeqKey: "n"},
-		`{"uplinkDataPlacement":"header","uplinkDataKey":"D"}`:                                                           {DataPlacement: "header", DataKey: "D"},
-		`{"uplinkChunkSize":2048,"scMaxEachPostBytes":"60000-5000"}`:                                                     {ChunkSize: [2]int32{2048, 2048}, MaxEachPostBytes: [2]int32{5000, 60000}},
-		`{"scMaxEachPostBytes":0,"downloadSettings":{"address":"x"},"scMinPostsIntervalMs":"30","sessionIDTable":"hex"}`: {},
+		`{"headers":{"Host":"a","A":"b\r\nC: d","A b":"c","X-Id":12,"X-On":true,"X-List":["a"],"X!":"","Connection":"Upgrade","upgrade":"websocket","Transfer-Encoding":"gzip"},"noGRPCHeader":1}`: {Headers: map[string]string{"X-Id": "12", "X-On": "true", "X!": ""}, NoGRPCHeader: true},
+		`{"uplinkChunkSize":"many","sessionIDKey":"a b","seqKey":"\n","uplinkDataKey":"?"}`:                                                                                                        {}, // used by nobody
+		`{"uplinkChunkSize":-1,"scMaxEachPostBytes":"5000 - 6000"}`:                                                                                                                                {MaxEachPostBytes: [2]int32{5000, 6000}},
+		`{"headers":[],"uplinkChunkSize":[],"noGRPCHeader":[],"xPaddingKey":[],"xmux":[]}`:                                                                                                         {},
+		`{"headers":"","uplinkHTTPMethod":"P T"}`:                                                                                                                                                  {},
+		`{"uplinkHTTPMethod":"CONNECT"}`:                                                                                                                                                           {},
+		`{"uplinkHTTPMethod":"HEAD"}`:                                                                                                                                                              {UplinkMethod: "HEAD"},
+		`{"uplinkDataKey":"D","uplinkDataPlacement":"auto"}`:                                                                                                                                       {DataPlacement: "auto", DataKey: "D"},
+		`{"uplinkHTTPMethod":"options"}`:                                                                                                                                                           {UplinkMethod: "OPTIONS"},
+		`{"headers":{"X-Token":"a b"},"noGRPCHeader":true}`:                                                                                                                                        {Headers: map[string]string{"X-Token": "a b"}, NoGRPCHeader: true},
+		`{"xPaddingKey":"k","xPaddingPlacement":"?"}`:                                                                                                                                              {}, // means nothing without the mode
+		`{"uplinkHTTPMethod":"put"}`:                                                                                                                                                               {UplinkMethod: "PUT"},
+		`{"uplinkHTTPMethod":"GET"}`:                                                                                                                                                               {UplinkMethod: "GET"},
+		`{"sessionIDPlacement":"header","sessionIDKey":"S"}`:                                                                                                                                       {SessionPlacement: "header", SessionKey: "S"},
+		`{"sessionPlacement":"cookie","sessionKey":"s"}`:                                                                                                                                           {SessionPlacement: "cookie", SessionKey: "s"},
+		`{"seqPlacement":"query","seqKey":"n"}`:                                                                                                                                                    {SeqPlacement: "query", SeqKey: "n"},
+		`{"uplinkDataPlacement":"header","uplinkDataKey":"D"}`:                                                                                                                                     {DataPlacement: "header", DataKey: "D"},
+		`{"uplinkChunkSize":2048,"scMaxEachPostBytes":"60000-5000"}`:                                                                                                                               {ChunkSize: [2]int32{2048, 2048}, MaxEachPostBytes: [2]int32{5000, 60000}},
+		`{"scMaxEachPostBytes":0,"downloadSettings":{"address":"x"},"scMinPostsIntervalMs":"30","sessionIDTable":"hex"}`:                                                                           {},
 		`{"xPaddingObfsMode":true,"xPaddingKey":"k","xPaddingHeader":"H","xPaddingPlacement":"header","xPaddingMethod":"tokenish"}`: {
 			PaddingObfs: true, PaddingKey: "k", PaddingHeader: "H", PaddingPlacement: "header", PaddingMethod: "tokenish"},
 	} {
@@ -43,8 +48,7 @@ func TestWhatTheServerWantsOfXHTTPIsRead(t *testing.T) {
 func TestWhatCannotBeCarriedIsRefused(t *testing.T) {
 	for _, extra := range []string{
 		`{"xPaddingObfsMode":true,"xPaddingPlacement":"body"}`, `{"xPaddingObfsMode":true,"xPaddingMethod":"new"}`, `{"sessionIDPlacement":"body"}`,
-		`{"seqPlacement":"trailer"}`, `{"uplinkDataPlacement":"query"}`, `{"uplinkHTTPMethod":"P T"}`,
-		`{"headers":["a"]}`, `{"sessionIDPlacement":"header","sessionIDKey":"a\nb"}`, `{"scMaxEachPostBytes":"0-9"}`,
+		`{"seqPlacement":"trailer"}`, `{"uplinkDataPlacement":"query"}`, `{"sessionIDPlacement":"header","sessionIDKey":"a\nb"}`, `{"scMaxEachPostBytes":"0-9"}`,
 		`{"scMaxEachPostBytes":-1}`, `{"sessionIDPlacement":{"a":1}}`,
 	} {
 		if got, err := xhttpLink("packet-up", extra); got != nil || VLESSReason(err) != ReasonTransport {
@@ -55,7 +59,7 @@ func TestWhatCannotBeCarriedIsRefused(t *testing.T) {
 		t.Error("the data in a cookie of a stream")
 	}
 	// what the server does not depend on does not cost the link, which has worked without it
-	for _, extra := range []string{`{"uplinkHTTPMethod":"GET"}`, `{"scMaxEachPostBytes":-1}`} {
+	for _, extra := range []string{`{"uplinkHTTPMethod":"GET"}`, `{"uplinkHTTPMethod":"HEAD"}`, `{"scMaxEachPostBytes":-1}`} {
 		if got, err := xhttpLink("stream-up", extra); err != nil || !reflect.DeepEqual(*got.XHTTP, XHTTPExtra{}) {
 			t.Errorf("%s with stream-up: %+v, %v", extra, got, err)
 		}

@@ -48,7 +48,11 @@ func TestHysteriaWithPortsAlone(t *testing.T) {
 	if _, refused := refusedProfile([]any{refusal}); !refused {
 		t.Error("a refusal is not seen")
 	}
-	refusal["ports"] = "20000-30000"
+	refusal["type"], refusal["ports"] = "vless", "20000-30000"
+	if _, refused := refusedProfile([]any{refusal}); !refused {
+		t.Error("ports mean nothing to another protocol")
+	}
+	refusal["type"] = "hysteria2"
 	if _, refused := refusedProfile([]any{refusal}); refused {
 		t.Error("a server with ports is a refusal")
 	}
@@ -78,6 +82,11 @@ func TestMihomoNamesOfXHTTPSettings(t *testing.T) {
 		ChunkSize: [2]int32{3000, 3000}, MaxEachPostBytes: [2]int32{5000, 5000}}
 	if !reflect.DeepEqual(*e, want) {
 		t.Errorf("%+v, want %+v", *e, want)
+	}
+	for value, want := range map[any][2]int32{0: {}, "0-0": {}, "1000-100": {100, 1000}, 50: {50, 50}, 100000000: {}, "x": {}} {
+		if got, err := parseVLESSProxy(proxy(map[string]any{"x-padding-bytes": value})); err != nil || got.XPadding != want {
+			t.Errorf("the padding %v: %+v, %v", value, got, err)
+		}
 	}
 	if got, err := parseVLESSProxy(proxy(map[string]any{"session-placement": "new"})); got != nil || profile.VLESSReason(err) != profile.ReasonTransport {
 		t.Errorf("a place that is not known: %v, %v", got, err)
