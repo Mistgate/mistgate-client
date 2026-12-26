@@ -132,6 +132,14 @@ for (const starts of [true, false]) {
 // the Run value was removed while the window stayed in front: the switch still shows on, and "start minimized" brings nothing back
 s = await open({ run: true, blocked: false }); run = false; calls = []; press(s, 'min'); await settle();
 assert.deepEqual([calls.filter((c) => /^autostart /.test(c)), both(s)[0], run], [[], 'false', false], 'a Run value that was removed came back'); press(s, 'min'); await settle(); leave(s);
+// "start minimized" and at once switched off: the off is written last. The answers come late, so a write out of its turn shows
+s = await open({ run: true, blocked: false }); { const slow = () => new Promise((yes) => { setImmediate(() => yes(run)); }); calls = []; answer = { autostart_on: slow };
+  press(s, 'min'); press(s, 'start'); await settle(); await settle(); await settle(); assert.deepEqual([calls.filter((c) => /^autostart /.test(c)), run], [['autostart true false', 'autostart false false'], false], 'switched off, and "start minimized" brought it back'); answer = {}; press(s, 'min'); await settle(); leave(s); }
+// Windows gives no answer: that is no "yes", and the next press is written all the same
+s = await open({ run: true, blocked: false }); { calls = []; answer = { autostart_on: () => { throw 'no'; } }; press(s, 'min'); await settle(); assert.deepEqual(calls.filter((c) => /^autostart /.test(c)), [], 'written without a "yes"');
+  answer = {}; press(s, 'min'); await settle(); assert.deepEqual(calls.filter((c) => /^autostart /.test(c)), ['autostart true true'], 'a refusal stopped the writes'); leave(s); }
+// a Run value the switch does not show yet is written too
+s = await open({ run: false, blocked: false }); run = true; calls = []; press(s, 'min'); await settle(); assert.deepEqual([calls.filter((c) => /^autostart /.test(c)), both(s)[0]], [['autostart true false'], 'true']); press(s, 'min'); await settle(); leave(s);
 // chosen while there was no Run value: the switch writes it as it was chosen
 s = await open({ run: false, blocked: false }); press(s, 'min'); await settle(); calls = []; press(s, 'start'); await settle(); assert.deepEqual(calls.filter((c) => /^autostart /.test(c)), ['autostart true false']); press(s, 'min'); await settle(); leave(s);
 // switched on and at once "start minimized": it waits for the write before it, and is written too
