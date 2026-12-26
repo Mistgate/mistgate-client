@@ -823,7 +823,8 @@ successful read or write of the first. When a subscription is removed the spare 
 `subscriptions-spare.bin.old`, which is never read, then the first file is written, then a new spare, and the old one is
 deleted; when the first cannot be written the subscription stays and the spare gets its name back. A stop before the first
 file is written leaves the subscription where it was, and after that no file brings it back. (In that moment there is no
-spare for the others, and a start deletes the `.old`.) A spare that cannot be written is deleted too. If another program
+spare for the others, and a start deletes the `.old`. If another program holds the `.old`, it stays until the next start or
+removal, and a removal that failed cannot give the spare its name back.) A spare that cannot be written is deleted too. If another program
 holds the spare so that it cannot be renamed, the subscription is removed all the same and the next write or start makes the
 spare anew; only when the first file is damaged or lost before that does the old spare bring the subscription back.
 When the first is missing or damaged, the

@@ -195,6 +195,7 @@ func TestARemovalThatFailedKeepsTheSpare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	os.SameFile(before, before) // Windows asks for the file's number only now, and by its name
 	if err := store.Remove(added.ID); err == nil {
 		t.Fatal("removed")
 	}
