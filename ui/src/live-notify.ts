@@ -55,8 +55,10 @@ export function startNotify() {
       lostTimer = 0;
       // the same session came back on another server or protocol: the service moved it
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
-        const [title, body] = words().notify.backup;
-        show('n1', title, body(PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '', s.switched && Date.now() / 1000 - s.switched.unix < 60 ? switchNote(s.switched) : undefined)); // an older note is of an earlier move
+        const { backup, moved } = words().notify, way = PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '';
+        // the reason is said only when it is of this move: an older note is of an earlier one
+        if (s.switched && Date.now() / 1000 - s.switched.unix < 60) show('n1', backup[0], backup[1](way, switchNote(s.switched)));
+        else show('n1', moved[0], moved[1](way));
       }
       // it came back by itself after a renewal: said once, the status comes again with every change
       if (renewedNow(s.renewed_unix) && get('ntf.renewed') !== String(s.renewed_unix)) {

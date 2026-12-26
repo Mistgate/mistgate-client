@@ -1013,6 +1013,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if interruptCtx.Err() == context.Canceled {
 			return storedSubscription{}, context.Canceled
 		}
+		if response != nil { // it has answered, with a redirect that is not followed (CheckRedirect)
+			return storedSubscription{}, &Error{Code: "server_error"}
+		}
 		return storedSubscription{}, &Error{Code: s.fetchCode(err)}
 	}
 	defer response.Body.Close()
@@ -1021,7 +1024,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	case http.StatusOK:
 	default:
-		return storedSubscription{}, &Error{Code: "fetch_failed"}
+		return storedSubscription{}, &Error{Code: "server_error"} // it has answered, so it is not silent
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if interruptCtx.Err() == context.Canceled {

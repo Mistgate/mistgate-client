@@ -295,7 +295,7 @@ func TestClientAPIEnrolSyncAndMapping(t *testing.T) {
 	}
 	panel.set(func() { panel.enrolFail = 1 })
 	added, err := store.Add(ctx, panel.link("tok"))
-	if err != nil || added.Managed || added.Error != "fetch_failed" || len(added.Servers) != 1 || added.Servers[0].Name != "Plain" {
+	if err != nil || added.Managed || added.Error != "server_error" || len(added.Servers) != 1 || added.Servers[0].Name != "Plain" {
 		t.Fatalf("add with a lost enrol answer = %#v, %v", added, err)
 	}
 	if len(panel.enrolKeys) != 1 || !panel.keyOnDisk[0] || panel.enrolAuth[0] != "" {
@@ -466,11 +466,11 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		key := store.state.Subscriptions[0].Key
 		panel.set(func() { panel.syncStatus, panel.errBody = 404, "<html>not found</html>" })
 		got, err := store.Refresh(ctx, sub.ID)
-		if errorCode(err) != "fetch_failed" || got.Error != "fetch_failed" || !got.Managed || len(got.Servers) != 1 || store.state.Subscriptions[0].Key != key {
+		if errorCode(err) != "server_error" || got.Error != "server_error" || !got.Managed || len(got.Servers) != 1 || store.state.Subscriptions[0].Key != key {
 			t.Fatalf("decoy = %#v, %v", got, err)
 		}
 		panel.set(func() { panel.syncStatus, panel.errBody, panel.syncRetry = 429, `{"error":"too_many_requests"}`, "120" })
-		if _, err = store.Refresh(ctx, sub.ID); errorCode(err) != "fetch_failed" {
+		if _, err = store.Refresh(ctx, sub.ID); errorCode(err) != "server_error" {
 			t.Fatal(err)
 		}
 		if wait := store.state.Subscriptions[0].NextUnix - time.Now().Unix(); wait < 118 || wait > 121 {
