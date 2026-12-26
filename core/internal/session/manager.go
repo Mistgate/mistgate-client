@@ -1768,6 +1768,7 @@ func (m *Manager) closeAgain(state *actorState) {
 	case "error":
 		state.status.State = "blocked"
 	}
+	m.notePause(state)
 	m.hub.Publish("status", state.status)
 }
 

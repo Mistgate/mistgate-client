@@ -178,7 +178,7 @@ func (r *pauseRig) start(on, connect bool) bool {
 
 func (r *pauseRig) kept() bool {
 	data, err := os.ReadFile(filepath.Join(r.dir, pauseFile))
-	return err == nil && len(data) > 0
+	return err == nil && string(data) != pauseNone
 }
 
 func paused(s Status) bool { return s.State == "paused" }
@@ -500,10 +500,10 @@ func TestPauseWithoutAGoodFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if write(""); r.start(true, true) {
-		t.Fatal("an empty file was taken for a pause")
+	if write(pauseNone); r.start(true, true) {
+		t.Fatal("no pause was taken for one")
 	}
-	for _, text := range []string{"{", `{"start":10,"until":5}`, fmt.Sprintf(`{"start":%d,"until":%d}`, r.time.at.Unix(), r.time.at.Add(48*time.Hour).Unix())} {
+	for _, text := range []string{"", "{", `{"start":10,"until":5}`, fmt.Sprintf(`{"start":%d,"until":%d}`, r.time.at.Unix(), r.time.at.Add(48*time.Hour).Unix())} {
 		write(text)
 		if !r.start(true, true) {
 			t.Fatalf("%q: the VPN does not come back", text)
@@ -560,6 +560,42 @@ func TestPauseFileGoesWhenTheVPNIsUp(t *testing.T) {
 }
 
 // A new count that could not be written is written later.
+// A file that cannot be removed when the pause is over for the person goes later: the next start must not take it up.
+func TestPauseFileIsRemovedAgain(t *testing.T) {
+	r := newPauseRig(t, "always")
+	r.connected("p1")
+	r.pause("1h")
+	file := filepath.Join(r.dir, pauseFile)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a folder that is not empty can be neither removed nor written
+	if err := errors.Join(os.Remove(file), os.MkdirAll(filepath.Join(file, "in"), 0700)); err != nil {
+		t.Fatal(err)
+	}
+	r.connected("p1")
+	if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, data, 0600)); err != nil {
+		t.Fatal(err)
+	}
+	r.look()
+	if r.kept() || r.start(true, true) {
+		t.Fatal("the pause is there still")
+	}
+
+	// held open by another program: Windows does not remove it then, but lets it be written
+	r.pause("1h")
+	held, err := os.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	r.connected("p1")
+	if r.kept() || r.start(true, true) {
+		t.Fatal("the pause is in the file that is held open")
+	}
+}
+
 func TestPauseIsWrittenAgain(t *testing.T) {
 	r := newPauseRig(t, "while")
 	r.connected("p1")
@@ -876,6 +912,23 @@ func TestPauseSaysWhetherTheNetworkIsOpen(t *testing.T) {
 	s := r.until("refusal", func(s Status) bool { return s.CannotClose })
 	if s.Pause == nil || !s.Pause.Open {
 		t.Fatalf("the firewall has not closed it: %+v, pause %+v", s, s.Pause)
+	}
+
+	closing := &Manager{engine: r.fake, getSettings: r.store.Get, pauses: r.time.pauses(""), hub: NewHub(4)}
+	events, err := closing.hub.Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fake.mu.Lock()
+	r.fake.refuse = false
+	r.fake.mu.Unlock()
+	refused := &actorState{unclosed: true, status: Status{State: "error"}, pausing: pausing{state: "ended", seen: r.time.boot}}
+	closing.notePause(refused)
+	if closing.closeAgain(refused); !refused.status.Pause.Failed || refused.status.State != "blocked" {
+		t.Fatalf("%+v", refused.status)
+	}
+	if told := (<-events.C).Data.(Status); told.Pause.Open {
+		t.Fatal("the event says that the closed network is open")
 	}
 
 	manager := &Manager{getSettings: r.store.Get, pauses: r.time.pauses("")}

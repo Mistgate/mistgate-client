@@ -84,7 +84,9 @@ type pausing struct {
 	awake   time.Duration
 	failed  bool
 	unsaved bool // the file is older than mark: the next check writes it
-	tick    <-chan time.Time
+	// undropped: there is no pause, but its file could not be removed: tried again (syncPause), or the next start would take it up.
+	undropped bool
+	tick      <-chan time.Time
 }
 
 type pauseRequest struct {
@@ -139,7 +141,7 @@ func (p Pauses) load() (mark pauseMark, ok bool) {
 		return mark, false
 	}
 	data, err := os.ReadFile(p.path())
-	if errors.Is(err, os.ErrNotExist) || err == nil && len(data) == 0 { // see drop
+	if errors.Is(err, os.ErrNotExist) || err == nil && string(data) == pauseNone {
 		return mark, false
 	}
 	if err != nil || json.Unmarshal(data, &mark) != nil || mark.length() > pauseMost {
@@ -160,13 +162,16 @@ func (p Pauses) save(mark pauseMark) error {
 	return writeWhole(p.path(), data)
 }
 
-func (p Pauses) drop() {
+// pauseNone in the file is no pause either: for one that cannot be removed. An empty file is one that cannot be read.
+const pauseNone = "null"
+
+// drop says whether no pause is left for the next start.
+func (p Pauses) drop() bool {
 	if p.Dir == "" {
-		return
+		return true
 	}
-	if err := os.Remove(p.path()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		_ = os.WriteFile(p.path(), nil, 0600) // held open by another program: an empty one is no pause either
-	}
+	err := os.Remove(p.path())
+	return err == nil || errors.Is(err, os.ErrNotExist) || os.WriteFile(p.path(), []byte(pauseNone), 0600) == nil
 }
 
 func (k pauseMark) length() time.Duration { return time.Duration(k.Until-k.Start) * time.Second }
@@ -323,7 +328,7 @@ func (m *Manager) dropPause(state *actorState) {
 	if told && state.status.State == "sign_in" { // the network may refuse to close, and then no other status follows
 		m.hub.Publish("status", state.status)
 	}
-	m.pauses.drop()
+	state.pausing.undropped = !m.pauses.drop()
 }
 
 func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pauseMark) error {
@@ -351,6 +356,9 @@ func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pau
 
 // syncPause keeps Status.Pause true after every command, as syncLogin does with its own.
 func (m *Manager) syncPause(state *actorState) {
+	if state.pausing.undropped {
+		state.pausing.undropped = !m.pauses.drop()
+	}
 	if m.notePause(state) {
 		m.hub.Publish("status", state.status)
 	}
