@@ -2,12 +2,12 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
-  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar() {
-    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n === 'bad' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    const no = n === 'bad', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
     // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
-    return { on: n !== 'closed', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? '解除阻断' : '立即关闭', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
   }
   runUpd(from) {
     clearTimeout(this.ut);

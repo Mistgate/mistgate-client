@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,10 +14,7 @@ import (
 // The orders of events around a network that wants a sign-in on its page, in the world of manager_orders_test.go: two
 // networks, "home" and "cafe" with such a page, looks that take eight seconds, and a firewall that may refuse to close.
 //
-// The firewall may refuse any change of the rules, from the first one on or after some that it made. While the network is open
-// for a sign-in and while it is closed again, up to the attempt after that, a refusal may open nothing (strict). Anywhere else
-// it does today: Real.Hold takes the rules away when it cannot set new ones. That is a matter of its own, so there the network
-// is taken as open by it (orderWorld.slipped) until something closes it, and only what the status says of it is judged.
+// The firewall may refuse any change of the rules, from the first one on or after some that it made.
 type orderWifi struct {
 	key    string
 	signed bool      // the cafe lets everything through
@@ -25,10 +23,10 @@ type orderWifi struct {
 	pressed bool // portal.open runs
 	open    bool // the network is open by it
 	since   time.Time
-	shut    time.Time // when it was closed again
 
 	refuses int       // so many changes from now on, after
 	good    int       // so many that it makes
+	silent  bool      // it does not say whether it still has the rules before those it refuses
 	mended  time.Time // since when it closes, at least once
 
 	looks int                // under way
@@ -57,14 +55,7 @@ func (f *orderWifi) stopped() {
 
 func (f *orderWifi) over() {
 	if f != nil && f.open {
-		f.open, f.shut = false, time.Now()
-	}
-}
-
-// closed: the attempt after the closing has begun, so what a refusal does now is not of the closing.
-func (f *orderWifi) closed() {
-	if f != nil && !f.open {
-		f.shut = time.Time{}
+		f.open = false
 	}
 }
 
@@ -76,13 +67,13 @@ func (f *orderWifi) refusesNow() bool {
 		f.good--
 		return false
 	case f.refuses > 0:
-		f.refuses--
+		if f.refuses--; f.refuses == 0 {
+			f.mended = time.Now()
+		}
 		return true
 	}
 	return false
 }
-
-func (f *orderWifi) strict() bool { return f != nil && (f.open || f.shut.Equal(time.Now())) }
 
 func (w *orderWorld) portal() *Portal {
 	key := func() (k string) { w.with(func() { k = w.wifi.key }); return k }
@@ -121,10 +112,12 @@ func (w *orderWorld) checkWifi(s Status) {
 		{"open for a sign-in is said", f.open && !signIn && w.set.KillSwitchNow() != "off" && s.State != "off"},
 		{"open no longer than promised", signIn && !stuck && now.Sub(f.since) > defaultLoginTiming.open+tick},
 		{"closed as soon as the firewall does it", signIn && stuck && (f.refuses == 0 || f.good > 0) && now.Sub(f.mended) > tick},
+		{"closed at last where it could not be", s.CannotClose && (f.refuses == 0 || f.good > 0) && now.Sub(f.mended) > closeEvery},
 		{"a sign-in closes it", signIn && !stuck && !f.page() && now.Sub(f.let) > 2*(orderLook+tick) && now.Sub(f.since) > 2*(orderLook+tick)},
 		{"the bypass holds nothing", w.set.Mode == "bypass" && w.closed.Load()},
 		{"the card says open when it is", (portalOf(s) == "open") != signIn},
 		{"the card is about this network", s.Portal != nil && !stuck && !f.cards[orderCard{s.Portal.FoundUnix, f.key}]},
+		{"the card does not say held of an open network", s.Portal != nil && s.Portal.Held && s.CannotClose},
 		{"the card does not hide a reason of its own", s.Portal != nil && reason},
 		{"an end has a reason", (s.State == "error" || s.State == "blocked") && s.Error == ""},
 	} {
@@ -139,7 +132,7 @@ const forever = 1 << 30
 
 func firewall(name string, refuses, good int) orderEvent {
 	return orderEvent{name, func(w *orderWorld) {
-		w.with(func() { w.wifi.refuses, w.wifi.good, w.wifi.mended = refuses, good, time.Now() })
+		w.with(func() { w.wifi.refuses, w.wifi.good, w.wifi.silent, w.wifi.mended = refuses, good, false, time.Now() })
 	}}
 }
 
@@ -163,6 +156,7 @@ var (
 	evSecond  = firewall("firewall refuses the second", 1, 1)           // the attempt after the closing
 	evThird   = firewall("firewall refuses from the third", forever, 2) // its tunnel
 	evWorks   = firewall("firewall works", 0, 0)
+	evSilent  = orderEvent{"firewall refuses and says nothing", func(w *orderWorld) { evRefuses.do(w); w.with(func() { w.wifi.silent = true }) }}
 	evFive    = passes("+5min", 5*time.Minute+3*time.Second)
 
 	evOther = orderEvent{"another network", func(w *orderWorld) {
@@ -183,6 +177,10 @@ var (
 			}
 		})
 		w.m.SettingsChanged()
+	}}
+	evModeAtOnce = orderEvent{"the bypass, and connect before it is heard", func(w *orderWorld) {
+		w.with(func() { w.open, w.changed, w.set.Mode, w.setAt = false, false, "bypass", time.Now() })
+		evConnect.do(w)
 	}}
 	// ways to the states below
 	evUnsaid = orderEvent{"the cafe, unnoticed", func(w *orderWorld) { w.with(func() { w.wifi.key = "cafe" }) }}
@@ -223,6 +221,125 @@ func TestEveryOrderAroundASignIn(t *testing.T) {
 func TestEveryOrderOfTheRestAroundASignIn(t *testing.T) {
 	starts := append([]orderStart(nil), orderCafe...)
 	starts[1].less = 1
-	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evThird, evWorks,
-		evDisconnect, evConnect, evPick, evOff, evAlways, evDNS, evMode, evGone, evRestart, evMoment}, starts)
+	everyOrder(t, true, []string{"while", "always"}, []orderEvent{evOpen, evSigned, evOther, evRefuses, evSilent, evThird, evWorks,
+		evDisconnect, evPress, evConnect, evPick, evOff, evAlways, evDNS, evMode, evModeAtOnce, evGone, evRestart, evMoment}, starts)
+}
+
+// The network is held for another DNS and the firewall refuses; the person turns the kill switch off. Deeper than the orders
+// above go.
+func TestOffEndsAHoldForAnotherDNS(t *testing.T) {
+	for _, refuses := range []orderEvent{evRefuses, evSilent} {
+		for _, server := range []orderEvent{evDown, evUp} {
+			for _, then := range []orderEvent{evMoment, evMinute} {
+				if bad, log := runOrder(t, "while", true, []orderEvent{evConnect, evMinute, evDown, evMinute, refuses, evDNS, evMoment, server, evOff, then}); len(bad) != 0 {
+					t.Errorf("%s, %s, %s: %q\n  %s", refuses.name, server.name, then.name, bad, strings.Join(log, "\n  "))
+				}
+			}
+		}
+	}
+}
+
+// With "always" rules that Windows is silent about stay through a disconnect and the end of the subscription, and go when the
+// person turns it down.
+func TestSilentRulesGoByThePersonsWord(t *testing.T) {
+	for good := range 5 { // it falls silent at each of the changes in turn
+		silent := orderEvent{fmt.Sprintf("silent after %d", good), func(w *orderWorld) {
+			evSilent.do(w)
+			w.with(func() { w.wifi.good = good })
+		}}
+		for _, end := range []orderEvent{evDisconnect, evNoPaths} {
+			// in the bypass a subscription that is back does not begin the session, so it ends with the mode as it was
+			for _, down := range [][]orderEvent{{evWhile}, {evOff}, {evMode, evMinute, evMode}} {
+				for _, server := range []orderEvent{evUp, evDown} {
+					events := append([]orderEvent{evConnect, evMinute, server, evMinute, silent, end, evMinute}, down...)
+					if bad, log := runOrder(t, "always", true, append(events, evMinute)); len(bad) != 0 {
+						t.Errorf("%s, %s, %s, %s: %q\n  %s", server.name, silent.name, end.name, down[0].name, bad, strings.Join(log, "\n  "))
+					}
+				}
+			}
+		}
+	}
+}
+
+// Whatever has closed the network, and at whichever of its changes the firewall begins to refuse, or falls silent as well: the
+// press opens it, and it stays open.
+func TestAPressOpensTheNetwork(t *testing.T) {
+	ends := [][]orderEvent{{evDisconnect}, {evEnds}, {evNoPaths}, {evDown}, {evDNS}, {evDown, evMinute, evPick}, {evEnds, evMinute, evAlways}}
+	for _, killSwitch := range []string{"off", "while", "always"} {
+		for good := range 5 {
+			for _, refuses := range []orderEvent{evWorks, evRefuses, evSilent} {
+				refuses := orderEvent{fmt.Sprintf("%s after %d", refuses.name, good), func(w *orderWorld) {
+					refuses.do(w)
+					w.with(func() { w.wifi.good = good })
+				}}
+				for _, end := range ends {
+					for _, wait := range []orderEvent{evMoment, evMinute} {
+						events := append([]orderEvent{evConnect, evMinute, refuses}, end...)
+						if bad, log := runOrder(t, killSwitch, true, append(events, wait, evPress, evMinute)); len(bad) != 0 {
+							t.Errorf("%s, %s, %s: %q\n  %s", killSwitch, refuses.name, end[len(end)-1].name, bad, strings.Join(log, "\n  "))
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// Another DNS with the kill switch off, or turned off in the same moment, while the firewall refuses, at each of its changes in
+// turn, and may be silent: the hold for it ends with its attempt.
+func TestWithOffNoRefusalKeepsTheNetworkClosed(t *testing.T) {
+	atOnce := orderEvent{"off and dns at once", func(w *orderWorld) {
+		w.with(func() { w.set.KillSwitch, w.setAt = "off", time.Now() })
+		evDNS.do(w)
+	}}
+	for _, start := range []struct {
+		killSwitch string
+		change     orderEvent
+	}{{"off", evDNS}, {"while", atOnce}} {
+		for good := range 5 {
+			for _, refuses := range []orderEvent{evRefuses, evSilent} {
+				refuses := orderEvent{fmt.Sprintf("%s after %d", refuses.name, good), func(w *orderWorld) {
+					refuses.do(w)
+					w.with(func() { w.wifi.good = good })
+				}}
+				for _, before := range [][]orderEvent{{evMinute}, {evDown}, {evDown, evMinute}} {
+					events := append([]orderEvent{evConnect, evMinute}, before...)
+					if bad, log := runOrder(t, start.killSwitch, true, append(events, refuses, start.change, evMinute, evNetwork, evMoment)); len(bad) != 0 {
+						t.Errorf("%s, %s, %s: %q\n  %s", start.killSwitch, before[0].name, refuses.name, bad, strings.Join(log, "\n  "))
+					}
+				}
+			}
+		}
+	}
+}
+
+// The key is another one, and the server learns of it only seconds later: with "off" the network is not held for all the
+// attempts until then.
+func TestWithOffAHoldIsNotForALateKey(t *testing.T) {
+	if bad, log := runOrder(t, "off", false, []orderEvent{evConnect, evMinute, evReturned, evMoment, evMoment, evMoment, evMoment}); len(bad) != 0 {
+		t.Errorf("%q\n  %s", bad, strings.Join(log, "\n  "))
+	}
+}
+
+// In a first connect Auto goes on to its next path at once: with "off" that one is not held for another DNS any more.
+func TestWithOffAHoldIsNotForAutosNextPath(t *testing.T) {
+	if bad, log := runOrder(t, "off", false, []orderEvent{evDown, evConnect, evMoment, evDNS, evMoment, evMoment, evMoment}); len(bad) != 0 {
+		t.Errorf("%q\n  %s", bad, strings.Join(log, "\n  "))
+	}
+}
+
+// Windows refuses once and is silent, and takes the rules of the attempt that follows: from then on the network is closed for
+// certain, and nothing says "perhaps".
+func TestPerhapsEndsWithAnAttemptThatCloses(t *testing.T) {
+	for good := range 4 {
+		once := orderEvent{fmt.Sprintf("refuses one after %d, silently", good), func(w *orderWorld) {
+			evSilent.do(w)
+			w.with(func() { w.wifi.refuses, w.wifi.good = 1, good })
+		}}
+		for _, next := range []orderEvent{evNetwork, evConnect, evDNS} {
+			if bad, log := runOrder(t, "always", true, []orderEvent{evConnect, evMinute, evDown, evMinute, once, next, evMoment, evMoment, evMoment}); len(bad) != 0 {
+				t.Errorf("%s, %s: %q\n  %s", once.name, next.name, bad, strings.Join(log, "\n  "))
+			}
+		}
+	}
 }

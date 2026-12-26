@@ -53,10 +53,11 @@ class Component extends DCLogic {
     if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'Откройте Mistgate, чтобы исправить', menuT: WHY.svc, menuS: 'Откройте Mistgate, чтобы исправить', menuAct: 'Открыть Mistgate', tip: 'Mistgate · ' + WHY.svc, orb: 'Открыть Mistgate' });
     // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
     const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
-    const cpW = 'Похоже, эта сеть просит войти', cpP = 'Откройте её страницу входа', cpN = why === 'cpf' ? 'Не удалось закрыть сеть. Пробуем ещё раз' : 'Интернет сейчас без VPN';
+    const cpW = 'Похоже, эта сеть просит войти', cpP = 'Откройте её страницу входа', cpX = 'Не удалось закрыть сеть. Пробуем ещё раз', cpN = why === 'cpf' ? cpX : 'Интернет сейчас без VPN';
     HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : 'На 5 минут интернет без VPN', menuT: 'Сеть просит войти', menuS: cpP, menuAct: HX.ks.menuAct, tip: 'Mistgate · Сеть просит войти', orb: HX.ks.orb };
     HX.cpb = { k: 'Войдите в сеть', t: cpT, tC: 'tm', s: cpN, menuT: 'Войдите в сеть', menuS: cpN, menuAct: HX.ks.menuAct, tip: 'Mistgate · ' + cpN, orb: HX.ks.orb };
-    const H = HX[state];
+    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом; maybe: она может быть и закрыта, под кнопками состояния «Снять блокировку»
+    const net = s0.net || pr.net, H = net === 'stuck' || net === 'maybe' ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: 'Mistgate · ' + cpX }) : HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'Для белых списков · через DNS, медленно'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
@@ -66,7 +67,7 @@ class Component extends DCLogic {
       nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
       go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
-    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide' };
+    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide', nb: net === 'maybe' && state !== 'ks' ? '' : 'hide' };
     const dv = {}, dvSet = {};
     const dvOpt = (k, v, on, f) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = f; };
     ['off', 'ing', 'on', 'error', 'ks'].forEach((v) => dvOpt('st', v, state === v, () => { clearTimeout(this.tk); if (v === 'ing') this.connect(); else this.setState({ ts: v }); }));
@@ -79,7 +80,7 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], logoS: BR ? BR.logo : small[accent], state: state,
       tsR: state === 'cpa' ? 'off' : state === 'cpb' ? 'off cp-b' : state, cpOpen: () => this.setState({ ts: 'cpb', cpLeft: 300 }), cpDone: () => this.connect(),
       brStyle: (state === 'cpb' ? '--cp:' + (cpL / 3).toFixed(2) + '%;' : '') + (BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : ''), brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'Моя подписка', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
-      unblock: () => this.setState({ ts: 'off' }),
+      unblock: () => this.setState({ ts: 'off', net: 'closed' }),
       isFly: view === 'fly', isMenu: view === 'menu', isTip: view === 'tip', isToast: view === 'toast', tsC: tsC,
       mgiC: view === 'fly' || view === 'menu' ? 'act' : (view === 'tip' ? 'hov' : ''), tipTxt: H.tip,
       iconClick: () => this.setState({ vw: view === 'fly' ? 'tip' : 'fly' }),

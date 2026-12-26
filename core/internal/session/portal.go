@@ -340,7 +340,9 @@ func (m *Manager) stopLogin(state *actorState) bool {
 // "sign_in" and the tick tries again: nothing may say "closed" before.
 func (m *Manager) shutLogin(state *actorState, connect bool) bool {
 	l := &state.login
-	if m.loginToShut(state) && !m.engine.Hold() {
+	if !m.loginToShut(state) {
+		state.holdReconnect = false // held for a change of the DNS or the MTU before; the person has opened it since
+	} else if !m.engine.Hold() {
 		l.closing, l.closingConnect, l.closingStop = true, connect, false
 		if state.status.Error != "cannot_close" {
 			state.status.Error = "cannot_close"
@@ -434,8 +436,7 @@ func (m *Manager) loginSettings(state *actorState) {
 		return
 	}
 	if configured.KillSwitchNow() == "off" {
-		state.holdReconnect = false // held for a change of the DNS or the MTU before; the person has opened it since
-		m.closeLogin(state, false)  // the count ends; the network is as the setting has it
+		m.closeLogin(state, false) // the count ends; the network is as the setting has it
 		state.login.phase = loginFound
 	} else if configured.KillSwitchNow() == "always" && state.login.kill != "always" {
 		m.closeLogin(state, false)
@@ -466,11 +467,15 @@ func (m *Manager) loginShown(state *actorState) bool {
 }
 
 func (m *Manager) loginHeld(state *actorState) bool {
+	if state.unclosed { // it was to be, and the firewall refused: a browser gets to the page as things are
+		return false
+	}
 	return state.status.State == "blocked" || state.status.State == "reconnecting" && m.retryHold(state, m.currentSettings())
 }
 
 // syncLogin keeps Status.Portal true after every command, so that nothing else has to think of it.
 func (m *Manager) syncLogin(state *actorState) {
+	m.syncClosed(state)
 	l := &state.login
 	if state.status.State == "connected" && l.phase != "" {
 		l.dropLogin()

@@ -31,6 +31,7 @@ func (*Real) Start(context.Context, Target, func(Step)) (Info, error) {
 
 func (*Real) Stop()                                   {}
 func (*Real) Hold() bool                              { return false }
+func (*Real) SupportsHold() bool                      { return false }
 func (*Real) Reapply()                                {}
 func (*Real) Stats() Traffic                          { return Traffic{} }
 func (*Real) Received() uint64                        { return 0 }

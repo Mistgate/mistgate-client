@@ -498,19 +498,25 @@ func TestTheNamesGoWithTheFinding(t *testing.T) {
 	}
 }
 
+// heldWithOff is a page that was found, and then an attempt for another DNS, which holds the network with "off" too for as long
+// as it runs: until the end of the test.
+func (r *loginRig) heldWithOff() {
+	r.t.Helper()
+	r.lose()
+	r.until("reconnecting", "found")
+	r.fake.slow = r.fake.StartCount() + 1
+	if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
+		r.t.Fatal(err)
+	}
+	r.SettingsChanged()
+	waitForStarts(r.t, r.fake.Fake, r.fake.slow)
+	waitForManagerStatus(r.t, r.Manager, func(s Status) bool { return portalOf(s) == "found" && s.Portal.Held })
+}
+
 // The kill switch is off, but the network is held: another DNS is being set. The closing is as sure as with it.
 func TestAHeldNetworkIsClosedWithTheKillSwitchOffToo(t *testing.T) {
 	r := newLoginRig(t, "off", still)
-	connectTo(t, r.Manager, "p1")
-	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
-	r.fake.SetFailing("p1", "p2")
-	if _, err := r.settings.Set(map[string]json.RawMessage{"dns": json.RawMessage(`"9.9.9.9"`)}); err != nil {
-		t.Fatal(err)
-	}
-	r.SettingsChanged()
-	if status := r.until("reconnecting", "found"); !status.Portal.Held {
-		t.Fatalf("not held: %+v", *status.Portal)
-	}
+	r.heldWithOff()
 	if _, err := r.OpenLogin(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -528,28 +534,40 @@ func TestNothingIsHeldAfterTheCountByOff(t *testing.T) {
 		{"while", "mode", `"bypass"`},
 		{"while", "kill_switch", `"off"`},
 	} {
-		t.Run(c.kill+", "+c.name, func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value) })
+		t.Run(c.kill+", "+c.name, func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value, false) })
+		t.Run(c.kill+", "+c.name+", connect comes first", func(t *testing.T) { testNothingIsHeld(t, c.kill, c.name, c.value, true) })
 	}
 }
 
-func testNothingIsHeld(t *testing.T, kill, name, value string) {
+func testNothingIsHeld(t *testing.T, kill, name, value string, connectFirst bool) {
 	r := newLoginRig(t, kill, still)
-	connectTo(t, r.Manager, "p1")
-	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
-	r.fake.SetFailing("p1", "p2")
 	set := func(name, value string) {
 		if _, err := r.settings.Set(map[string]json.RawMessage{name: json.RawMessage(value)}); err != nil {
 			t.Fatal(err)
 		}
 		r.SettingsChanged()
 	}
-	set("dns", `"9.9.9.9"`)
-	r.until("reconnecting", "found")
+	if kill == "off" {
+		r.heldWithOff()
+	} else {
+		connectTo(t, r.Manager, "p1")
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+		r.fake.SetFailing("p1", "p2")
+		set("dns", `"9.9.9.9"`)
+		r.until("reconnecting", "found")
+	}
 	if _, err := r.OpenLogin(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	holds, starts := r.fake.HoldCount(), r.fake.StartCount()
-	set(name, value)
+	if connectFirst { // the window sends it as soon as the setting is written
+		if _, err := r.settings.Set(map[string]json.RawMessage{name: json.RawMessage(value)}); err != nil {
+			t.Fatal(err)
+		}
+		connectTo(t, r.Manager, "p1")
+	} else {
+		set(name, value)
+	}
 	waitForStarts(t, r.fake.Fake, starts+1)
 	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State != "sign_in" && s.Step == "" })
 	if targets := r.fake.Targets(); targets[len(targets)-1].Hold || r.fake.HoldCount() != holds || r.fake.closed.Load() {

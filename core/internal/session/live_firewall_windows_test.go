@@ -45,6 +45,7 @@ import (
 	"github.com/apernet/hysteria/core/v2/server"
 	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
+	rules "github.com/mistgate/mistgate-client/core/internal/firewall"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
@@ -393,6 +394,65 @@ func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
 	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
 }
 
+// refused: Windows takes no new rules. What is closed stays closed through an attempt and a disconnect, what the person opens is
+// open, and what cannot be closed is said to be open, and is closed when Windows takes them again.
+func (l *liveRun) refused(srv *liveServer) {
+	l.t.Helper()
+	defer rules.Refuse(false)
+	defer rules.Silence(false)
+	held := func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" && !s.CannotClose }
+	turnKillSwitch(l.t, l.manager, l.store, "always")
+	l.wait("held", 10*time.Second, held)
+	srv.up(true)
+	l.begin("10a always: held, new rules refused, connect, disconnect, taken again, up", "none")
+	time.Sleep(time.Second)
+	rules.Refuse(true)
+	if _, err := l.manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.wait("the rules of the tunnel are refused", 30*time.Second, func(s Status) bool { return s.State == "reconnecting" && s.Error == "tunnel_failed" && !s.CannotClose })
+	l.attempts(2, 30*time.Second)
+	l.disconnect()
+	l.wait("held by the rules before", time.Second, held)
+	time.Sleep(3 * time.Second)
+	rules.Refuse(false)
+	l.connect()
+	time.Sleep(2 * time.Second)
+	l.disconnect()
+	l.wait("held", 10*time.Second, held)
+	rules.Refuse(true)
+	time.Sleep(time.Second)
+	l.end()
+	turnKillSwitch(l.t, l.manager, l.store, "while")
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+	l.phase("10b always turned down, new rules refused", "some", 3*time.Second)
+	turnKillSwitch(l.t, l.manager, l.store, "always")
+	l.wait("said to be open", time.Second, func(s Status) bool { return s.State == "off" && s.CannotClose && !s.PerhapsClosed })
+	l.phase("10c always, and it cannot be closed", "some", 5*time.Second)
+	rules.Refuse(false)
+	l.wait("closed at last", 5*time.Second, held)
+	l.phase("10d closed at last", "none", 3*time.Second)
+	l.begin("10e always, and Windows does not say whether it still has the rules: connect, disconnect", "none")
+	perhaps := func(s Status) bool { return s.State == "off" && s.CannotClose && s.PerhapsClosed }
+	rules.Refuse(true)
+	rules.Silence(true)
+	if _, err := l.manager.Connect(context.Background(), engine.Target{Server: "p1", Sub: "sub"}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.attempts(1, 30*time.Second)
+	l.disconnect()
+	l.wait("not said to be closed", time.Second, perhaps)
+	time.Sleep(5 * time.Second) // two more tries
+	l.end()
+	turnKillSwitch(l.t, l.manager, l.store, "off")
+	l.wait("off", time.Second, func(s Status) bool { return s.State == "off" && !s.CannotClose })
+	l.phase("10f off opens it all the same", "some", 3*time.Second)
+	turnKillSwitch(l.t, l.manager, l.store, "while")
+	rules.Silence(false)
+	rules.Refuse(false)
+	l.wait("off", 10*time.Second, func(s Status) bool { return s.State == "off" })
+}
+
 func TestLiveFirewall(t *testing.T) {
 	if *liveDir == "" {
 		t.Skip("only by .github/workflows/live-firewall.yml")
@@ -583,6 +643,7 @@ func TestLiveFirewall(t *testing.T) {
 	for _, kill := range []string{"while", "always"} {
 		l.signIn(srv, &login, kill)
 	}
+	l.refused(srv)
 
 	awg := newLiveAWG(t)
 	for _, mode := range []string{"plain", "stack"} {
@@ -714,7 +775,7 @@ func TestLiveCount(t *testing.T) {
 	for _, phase := range phases {
 		wants[phase.Want]++
 	}
-	if wants["none"] != 13 || wants["closing"] != 6 || wants["some"] != 15 || wants[""] != 2 {
+	if wants["none"] != 16 || wants["closing"] != 6 || wants["some"] != 18 || wants[""] != 2 {
 		t.Fatalf("the phases are not those of TestLiveFirewall: %v", wants)
 	}
 	packets := readLivePackets(t, filepath.Join(*liveDir, "leak.pcapng"))

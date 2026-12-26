@@ -192,6 +192,13 @@ func (f *Fake) Hold() bool {
 	return *f.config.HoldResult
 }
 
+// SupportsHold: a HoldResult of false is a console run, which has no firewall at all.
+func (f *Fake) SupportsHold() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.config.HoldResult == nil || *f.config.HoldResult
+}
+
 func (f *Fake) Reapply() { f.reapplies.Add(1) }
 
 func (f *Fake) Stats() Traffic {

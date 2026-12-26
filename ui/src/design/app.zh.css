@@ -3532,6 +3532,7 @@ a.det{text-decoration:none}
 .bp-mode~.nb{margin-inline-start:12px}
 .mg .tb:has(.nb) .bp-mode{margin-inline-end:0}
 .nb-m{display:flex;align-items:center;gap:8px;height:100%;padding:0 12px;border-start-start-radius:10px;border-end-start-radius:10px;color:var(--text);font-weight:500;transition:background .2s ease}
+.nb-m:only-child{border-radius:10px}
 .nb-m .gl{width:16px;height:16px;flex:none;color:var(--warning-text)}
 .nb-m b{display:inline-block;min-width:4ch;font-weight:600;font-variant-numeric:tabular-nums;color:var(--warning-text)}
 .nb-m b:empty{display:none}

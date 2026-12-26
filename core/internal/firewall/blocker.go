@@ -24,7 +24,10 @@ type baseObjects struct {
 }
 
 var wfpSession uintptr
+var wfpCloses bool // the rules of wfpSession close the network, and are not only for DNS
 var wfpSessionMu sync.Mutex
+var refuse func() error // set by the live check alone (refuse_livefw.go): Windows takes the whole change back
+var silent bool         // and so: Windows does not say whether it still has the rules
 
 func createWfpSession() (uintptr, error) {
 	sessionDisplayData, err := createWtFwpmDisplayData0("Mistgate", "Mistgate dynamic session")
@@ -180,6 +183,9 @@ func EnableFirewall(luid uint64, doNotRestrict, allowLAN bool, restrictToDNSServ
 			}
 		}
 
+		if refuse != nil {
+			return refuse()
+		}
 		return nil
 	}
 
@@ -190,11 +196,26 @@ func EnableFirewall(luid uint64, doNotRestrict, allowLAN bool, restrictToDNSServ
 	}
 
 	oldSession := wfpSession
-	wfpSession = session
+	wfpSession, wfpCloses = session, !doNotRestrict
 	if oldSession != 0 {
 		fwpmEngineClose0(oldSession)
 	}
 	return nil
+}
+
+// Closes says whether the rules set last close the network, whatever came of a change after them: one that is refused leaves
+// those before it. They go with their session, so Windows is asked whether it still has that; sure is false if it does not say.
+func Closes() (closes, sure bool) {
+	wfpSessionMu.Lock()
+	defer wfpSessionMu.Unlock()
+	if wfpSession == 0 || !wfpCloses {
+		return false, true
+	}
+	if silent || fwpmTransactionBegin0(wfpSession, cFWPM_TXN_READ_ONLY) != nil {
+		return true, false
+	}
+	fwpmTransactionAbort0(wfpSession)
+	return true, true
 }
 
 func DisableFirewall() {
@@ -202,6 +223,6 @@ func DisableFirewall() {
 	defer wfpSessionMu.Unlock()
 	if wfpSession != 0 {
 		fwpmEngineClose0(wfpSession)
-		wfpSession = 0
+		wfpSession, wfpCloses = 0, false
 	}
 }

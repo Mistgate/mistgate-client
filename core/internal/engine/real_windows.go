@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -50,6 +51,9 @@ type Real struct {
 	gatewayMu            sync.Mutex
 	current              *realRun
 	resolved             map[string]netip.Addr
+	noFirewall           atomic.Bool
+	unsure               atomic.Bool            // the last Hold left rules that may close the network, or not
+	rulesRefused         bool                   // the last change of the rules was refused; with mu held
 	autoRegion           atomic.Pointer[string] // read by every flow's routing, so not under mu (setFirewall holds mu for a whole transaction)
 	autoRefreshing       bool
 	autoRefreshAgain     bool
@@ -96,6 +100,7 @@ type realRun struct {
 	// firewallDown: the last time the rules were set, it failed; the run may go on without them (a reapply that failed,
 	// a console run), and then nothing keeps Windows from asking other adapters' DNS servers.
 	firewallDown bool
+	again        bool // refused rules wait to be tried again
 	bypass       bool // the run of the bypass: no server, nothing to probe
 
 	lastRX      uint64
@@ -1400,7 +1405,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	var err error
 	if hold {
 		settings := r.settings()
-		err = r.setFirewall(run, false, 0, nil, settings.LAN)
+		err = r.holdRules(run, settings.LAN)
 		if consoleFirewallUnavailable(err) && settings.KillSwitchNow() != "always" {
 			err = nil
 		}
@@ -1410,7 +1415,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 		old.tunnel.Close()
 	}
 	if !hold {
-		firewall.DisableFirewall()
+		disableFirewall()
 	}
 	r.lifecycle.Unlock()
 	return runCtx, run, err
@@ -1424,7 +1429,7 @@ func (r *Real) finish(run *realRun) {
 	r.mu.Unlock()
 	if current {
 		if !run.hold && run.ctx.Err() == nil { // whoever called it off has the last word: Hold, Stop or the next run
-			firewall.DisableFirewall()
+			disableFirewall()
 		}
 		r.mu.Lock()
 		if r.current == run {
@@ -1448,7 +1453,7 @@ func (r *Real) Stop() {
 		run.cancel()
 		run.tunnel.Close()
 	}
-	firewall.DisableFirewall()
+	disableFirewall()
 	r.lifecycle.Unlock()
 }
 
@@ -1464,13 +1469,14 @@ func (r *Real) Hold() bool {
 	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	configured := r.settings()
-	err := r.setFirewall(run, false, 0, nil, configured.LAN)
+	err := r.holdRules(run, configured.LAN)
+	r.unsure.Store(errors.Is(err, errPerhapsClosed))
 	if old != nil {
 		old.cancel()
 		old.tunnel.Close()
 	}
 	if err != nil {
-		consoleFirewallUnavailable(err)
+		r.noFirewall.Store(consoleFirewallUnavailable(err))
 		r.mu.Lock()
 		if r.current == run {
 			r.current = nil
@@ -1478,10 +1484,69 @@ func (r *Real) Hold() bool {
 		r.mu.Unlock()
 		cancel()
 		run.tunnel.Close()
-		firewall.DisableFirewall()
+		if !errors.Is(err, errPerhapsClosed) {
+			disableFirewall()
+		}
 		return false
 	}
 	return true
+}
+
+// PerhapsClosed is about a Hold that answered false: the network may be closed all the same, by the rules before.
+func (r *Real) PerhapsClosed() bool {
+	closes, _ := firewallCloses() // they may have been taken away since
+	return closes && r.unsure.Load()
+}
+
+// SupportsHold is false once Windows has said that this process may not set such rules at all (a console run).
+func (r *Real) SupportsHold() bool { return !r.noFirewall.Load() }
+
+// holdRules closes the network. Windows changes the rules in one step, so with a refusal those before it stay: when they
+// close the network it is held by them, and the new ones, which may differ in the local network, are tried again. When
+// Windows does not say whether it still has them they stay too, but the network is not said to be closed.
+func (r *Real) holdRules(run *realRun, allowLAN bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.setFirewallLocked(run, false, 0, nil, allowLAN)
+	if err == nil || r.current != run {
+		return err
+	}
+	closes, sure := firewallCloses()
+	switch {
+	case !closes:
+		return err
+	case !sure:
+		return fmt.Errorf("%w: %w", errPerhapsClosed, err)
+	}
+	r.applyAgain(run)
+	return nil
+}
+
+var errPerhapsClosed = errors.New("the rules before may still close the network")
+
+// openRefused opens the network where the setting closes nothing now and the rules for that were refused: nobody is to be left
+// without the internet by a refusal.
+func openRefused() {
+	if closes, _ := firewallCloses(); closes {
+		disableFirewall()
+	}
+}
+
+// applyAgain tries refused rules once more in a while, for as long as the run is there. With mu held.
+func (r *Real) applyAgain(run *realRun) {
+	if run.again {
+		return
+	}
+	run.again = true
+	time.AfterFunc(firewallAgain, func() {
+		r.mu.Lock()
+		run.again = false
+		still := r.current == run && run.firewallDown
+		r.mu.Unlock()
+		if still {
+			r.Reapply()
+		}
+	})
 }
 
 func (r *Real) Reapply() {
@@ -1507,9 +1572,20 @@ func (r *Real) Reapply() {
 	if adapter == nil && !run.hold {
 		return
 	}
-	if err := r.setFirewallLocked(run, doNotRestrict, luid, run.dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
-		slog.Error("could not reapply firewall rules", "error", err)
+	_ = r.applyRules(run, doNotRestrict, luid, run.dns, configured.LAN) // setFirewallLocked has said it
+}
+
+// applyRules sets the rules of a run anew, as the settings are now, with mu held.
+func (r *Real) applyRules(run *realRun, open bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
+	err := r.setFirewallLocked(run, open, luid, dns, allowLAN)
+	if err == nil || consoleFirewallUnavailable(err) || r.current != run {
+		return err
 	}
+	if open {
+		openRefused()
+	}
+	r.applyAgain(run)
+	return err
 }
 
 // closeAround sets the rules for an attempt that has its adapter. The kill switch is read under the lock that the rules are
@@ -1518,9 +1594,13 @@ func (r *Real) closeAround(run *realRun, luid uint64, dns []netip.Addr) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	configured := r.settings()
-	err := r.setFirewallLocked(run, configured.KillSwitchNow() == "off", luid, dns, configured.LAN)
+	open := configured.KillSwitchNow() == "off"
+	err := r.setFirewallLocked(run, open, luid, dns, configured.LAN)
 	if consoleFirewallUnavailable(err) && configured.KillSwitchNow() != "always" {
 		return nil
+	}
+	if err != nil && open && r.current == run {
+		openRefused()
 	}
 	return err
 }
@@ -1531,7 +1611,14 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 	return r.setFirewallLocked(run, doNotRestrict, luid, dns, allowLAN)
 }
 
-var enableFirewall = firewall.EnableFirewall // a test looks at the rules in place of Windows
+const firewallAgain = 2 * time.Second
+
+// a test takes the place of Windows
+var (
+	enableFirewall  = firewall.EnableFirewall
+	disableFirewall = firewall.DisableFirewall
+	firewallCloses  = firewall.Closes
+)
 
 func (r *Real) setFirewallLocked(run *realRun, doNotRestrict bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
 	if run != nil && r.current != run {
@@ -1544,6 +1631,14 @@ func (r *Real) setFirewallLocked(run *realRun, doNotRestrict bool, luid uint64, 
 	err := enableFirewall(luid, doNotRestrict, allowLAN, dns)
 	if run != nil {
 		run.firewallDown = err != nil
+	}
+	// once for all the tries: the log of the diagnostics is short
+	if refused := err != nil && !consoleFirewallUnavailable(err); refused != r.rulesRefused {
+		if r.rulesRefused = refused; refused {
+			slog.Error("the firewall refuses new rules, trying again until it takes them", "error", err)
+		} else if err == nil {
+			slog.Info("the firewall takes new rules again")
+		}
 	}
 	return err
 }

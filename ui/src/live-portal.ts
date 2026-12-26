@@ -3,9 +3,10 @@
 // strip on the other screens and the tray.
 import { invoke } from '@tauri-apps/api/core';
 import { pref } from './live-settings';
+import { unblock } from './unblock';
 
 export type Portal = { state: string; held: boolean; found_unix: number; until_unix?: number };
-type Status = { state: string; error?: string; route?: string; portal?: Portal };
+type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean; perhaps_closed?: boolean };
 
 const AWAY = 'portal.away'; // the finding the person has put aside, by its found_unix
 
@@ -23,6 +24,13 @@ export function portalCard(s?: Status | null, mine = false): string {
   return !p.held ? 'cpe' : p.state === 'closed' ? 'cpd' : 'cpa'; // not held: portal.open would refuse, the page is there anyway
 }
 export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard(s));
+// The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
+// switch wants it closed: nothing to press, the service goes on trying. maybe: the same, but the network may be closed all
+// the same (docs/ipc.md, `perhaps_closed`), so there is "Unblock internet".
+export function stripOf(s?: Status | null): string {
+  const card = portalCard(s);
+  return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : !s?.cannot_close ? 'closed' : s.perhaps_closed ? 'maybe' : 'stuck';
+}
 export const secondsLeft = (s?: Status | null) => Math.max(0, Math.ceil((s?.portal?.until_unix ?? 0) - Date.now() / 1000));
 
 // Draws on every full second while it is switched on: the count skips no number and stands on none.
@@ -43,13 +51,16 @@ export const openNet = <T>() => (opening ??= invoke('rpc', { method: 'portal.ope
   .then((s) => { openPage(); pref.set(AWAY, ''); return s; }).finally(() => { opening = null; })) as Promise<T>;
 // without a sign-in; after one the window connects, and the service closes the network first
 export const closeNet = <T>() => invoke<T>('rpc', { method: 'portal.close', params: {} });
+// The strip's button: "Unblock internet" in maybe, "Close now" with a sign-in. Its answer is the status afterwards.
+export const pressStrip = <T>(s?: Status | null) => (stripOf(s) === 'maybe'
+  ? unblock({ error: '', ...s! }).then(() => invoke<T>('rpc', { method: 'status', params: {} })) : closeNet<T>());
 export function putAway(s?: Status | null) {
   pref.set(AWAY, String(s?.portal?.found_unix ?? ''));
   window.dispatchEvent(new Event('mg-portal')); // the tray's hint says the same
 }
 
-// The strip in the title bar of every screen but Home (which has the card, and its own strip over the subscription form):
-// there while the network is open, and the time goes on in it.
+// The strip on every screen but Home (which has the card, and its own strip where there is none): there while the network
+// is open, and the time goes on in it.
 export function withStrip(Base: any) {
   return class WithStrip extends Base {
     gone = false; // another screen is open: a late answer must not start the count again
@@ -62,13 +73,13 @@ export function withStrip(Base: any) {
     }
     status(s: Status | null) {
       this.netNow = s;
-      this.setState({ strip: !netOpen(s) ? 'closed' : portalCard(s) === 'cpf' ? 'bad' : 'open', netLeft: secondsLeft(s) });
+      this.setState({ strip: stripOf(s), netLeft: secondsLeft(s) });
       this.count(netOpen(s) && !this.gone);
     }
     renderVals() {
-      const v = super.renderVals();
+      const v = super.renderVals(), s = this.netNow;
       const read = () => invoke<Status>('rpc', { method: 'status', params: {} });
-      v.nb.close = once(() => void closeNet<Status>().catch(read).then((s) => this.status(s), () => {})); // refused: what is true
+      v.nb.close = once(() => void pressStrip<Status>(s).catch(read).then((x) => this.status(x), () => {})); // refused: what is true
       return v;
     }
   };

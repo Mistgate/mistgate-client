@@ -7,7 +7,7 @@ import type { DCLogic } from './dc';
 import GLYPHS from './design/tray-icons.json';
 import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
-import { netOpen, once, openNet, openPage, portalCard, secondsLeft, ticker, type Portal } from './live-portal';
+import { netOpen, once, openNet, openPage, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
@@ -53,8 +53,8 @@ async function glyph(state: string, size: number) {
 }
 
 // The tooltip is the design's, in the window's language: asked from its Tray logic without mounting it.
-function tooltip(Tray: typeof DCLogic, state: string, server: string, why: string) {
-  const logic: any = new (Tray as any)({ state, why });
+function tooltip(Tray: typeof DCLogic, state: string, server: string, why: string, net: string) {
+  const logic: any = new (Tray as any)({ state, why, net });
   logic.state = {};
   const v = logic.renderVals();
   const sample = v.rows?.[1]?.n; // the design's sample server in its texts
@@ -69,11 +69,11 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     const state = view(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
-    const why = down ? 'svc' : portalCard(s) || reason(s), key = state + '|' + server + '|' + why;
+    const why = down ? 'svc' : portalCard(s) || reason(s), net = stripOf(s), key = [state, server, why, net].join('|');
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
-    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why) }));
+    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net) }));
   };
   void listen<Status>('mg://status', (e) => show(e.payload));
   const ask = () => void rpc<Status>('status').then((s) => show(s), (e) => show(null, downOf(e)));
@@ -203,7 +203,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const real = this.state;
       let v: any;
       // before the first status the design's own default is "connected"
-      this.state = { ...real, ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
+      this.state = { ...real, ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s), net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
@@ -215,6 +215,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       v.subName = sub?.name ?? '';
       v.subMeta = sub ? words().servers(servers.length) : '';
       v.H = { ...v.H };
+      const said: string = v.H.s;
       if (state === 'on' && s) {
         const secs = Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix);
         v.H.t = Math.floor(secs / 3600) + ':' + String(Math.floor(secs / 60) % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
@@ -222,8 +223,9 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = reason(s) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
+      if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       v.toggle = () => (this.down ? this.open() : state === 'on' || state === 'ing' ? void rpc('disconnect').catch(() => {}) : this.connect());
-      v.unblock = () => void unblock(s).catch(() => {});
+      v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
       const then = (answer: Promise<Status>) => void answer.then((x) => this.apply(x), () => this.sync()); // refused: show what is true
       v.cpOpen = once(() => (card === 'cpe' ? openPage() : then(openNet())));
       v.cpDone = once(() => this.connect());
