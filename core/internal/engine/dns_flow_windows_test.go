@@ -505,6 +505,9 @@ func TestUDPFlowLeavesTheResolverOfTheOldNetwork(t *testing.T) {
 	}}
 	home := ownDNS()
 	defer testOwnDNS.Store(home)
+	if _, to := r.nameRoute("one.ru"); !to.own {
+		t.Fatal("the resolver of the network is taken for one the panel has set")
+	}
 	rig := newDNSRig(t, r.nameRoute)
 	first := dnsQuery(t, 0x0D03, "one.ru", dnsmessage.TypeA, dnsmessage.ClassINET)
 	rig.ask(t, first)

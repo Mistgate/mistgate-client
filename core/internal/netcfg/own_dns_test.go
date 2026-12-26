@@ -3,6 +3,7 @@
 package netcfg
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"testing"
@@ -43,6 +44,14 @@ func TestOwnDNS(t *testing.T) {
 			t.Errorf("OwnDNS of %v = %v, want %v", test.servers, got, test.want)
 		}
 	}
+	known := localAddrs
+	localAddrs = func() ([]net.Addr, error) { return nil, errors.New("not now") }
+	readOwnDNS = func() []netip.Addr { return list("192.168.1.1") }
+	forgetOwnDNS()
+	if got := OwnDNS(); got.IsValid() {
+		t.Errorf("OwnDNS = %v, and nobody knows whether it is this PC", got)
+	}
+	localAddrs = known
 	synctest.Test(t, func(t *testing.T) {
 		reads, now := 0, "192.168.1.1"
 		readOwnDNS = func() []netip.Addr { reads++; return list(now) }

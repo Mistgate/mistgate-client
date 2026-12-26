@@ -26,18 +26,19 @@ var (
 	localAddrs = net.InterfaceAddrs
 )
 
-// OwnDNS is the DNS resolver of the network the machine is in: the first of PhysicalDNS4 that is not on this PC. One that
-// is (AdGuard Home, dnscrypt-proxy), at 127.0.0.1 or at an address of an adapter, may ask its own questions through the
-// tunnel, and they would come back to it. The zero value says there is none. Every direct DNS question asks; the system is asked at most once in 2 s, and after a change of the
-// network (InvalidateRoutes) at once.
+// OwnDNS is the DNS resolver of the network the machine is in: the first of PhysicalDNS4 that is not on this PC. One
+// that is (AdGuard Home, dnscrypt-proxy), at 127.0.0.1 or at an address of an adapter, may ask its own questions
+// through the tunnel, and they would come back to it. The zero value says there is none. Every direct DNS question
+// asks; the system is asked at most once in 2 s, and after a change of the network (InvalidateRoutes) at once.
 func OwnDNS() netip.Addr {
 	ownDNS.Lock()
 	defer ownDNS.Unlock()
 	if ownDNS.at.IsZero() || time.Since(ownDNS.at) >= ownDNSFor {
 		ownDNS.address = netip.Addr{}
-		local, _ := localAddrs()
+		local, err := localAddrs()
+		// when the system does not say which addresses are the PC's, any may be
 		here := func(address netip.Addr) bool {
-			return slices.ContainsFunc(local, func(a net.Addr) bool {
+			return err != nil || slices.ContainsFunc(local, func(a net.Addr) bool {
 				prefix, err := netip.ParsePrefix(a.String())
 				return err == nil && prefix.Addr().Unmap() == address
 			})

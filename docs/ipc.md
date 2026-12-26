@@ -646,22 +646,22 @@ decision is the same code that routes flows (`rules` by name), with no address.
 Regions and their top-level domains: `ru` (`ru`, `su`, `рф`, `москва`, `дети`), `by` (`by`, `бел`), `cn` (`cn`, `中国`),
 `ir` (`ir`), `tr` (`tr`). A resolver given by the panel for the name or for the region is asked first. Without one,
 `ru`, `by` and `cn` ask the DNS resolver of the network the computer is in: the first IPv4 one of the network's adapter
-that is not on this computer (at `127.0.0.1` or at an address of an adapter). It is read again after every change of routes or interfaces, and at the
-latest 2 seconds after the last reading. No public resolver is built in. When there is nobody to ask (`none`, an unknown
-region, `ir`, `tr`, `auto` not yet detected, a `selected` mode whose `route_region` is `auto` and not detected, a
-network with no such resolver), and with `all`, the question goes through the VPN. In `selected` the region is the
-configured `route_region` (or the detected one), used only to pick the resolver.
+that is not on this computer (at `127.0.0.1` or at an address of an adapter). It is read again after every change of
+routes or interfaces, and at the latest 2 seconds after the last reading. No public resolver is built in. When there is
+nobody to ask (`none`, an unknown region, `ir`, `tr`, `auto` not yet detected, a `selected` mode whose `route_region` is
+`auto` and not detected, a network with no such resolver), and with `all`, the question goes through the VPN. In
+`selected` the region is the configured `route_region` (or the detected one), used only to pick the resolver.
 
 If the resolver does not answer within 2 seconds, the same question is sent through the VPN, so the app never loses DNS
 to a resolver that is blocked on this network; after one such silence, or a failed send, direct resolvers rest for 30
 seconds and every question goes through the VPN. The network's own resolver may block names or not know them: when it
 answers with an address no public site has (`0.0.0.0`, loopback, private), with "no such name" or with a failure, the
 question goes through the VPN at once, and the app sees only that answer. An address of a page of the provider's cannot
-be told from a true one. An answer of the panel's resolver is taken as it is, also when the network has the same one. An answer counts only with the same id and
-the same question; a late answer after the fallback is dropped. A socket that has asked one resolver never asks another:
-after a change of the network its questions go through the VPN. The kill switch limits DNS to the tunnel's resolvers for
-other programs; the service's own sockets are exempt in every kill switch mode, and in a console run there is no
-firewall.
+be told from a true one. An answer of the panel's resolver is taken as it is, also when the network has the same one. An
+answer counts only with the same id and the same question; a late answer after the fallback is dropped. A socket that
+has asked one resolver never asks another: after a change of the network its questions go through the VPN. The kill
+switch limits DNS to the tunnel's resolvers for other programs; the service's own sockets are exempt in every kill
+switch mode, and in a console run there is no firewall.
 
 Privacy: questions and names are not logged, not stored and not put into errors.
 
@@ -773,7 +773,8 @@ The tunnel's DNS is the first that exists of: the user's `dns` setting, the prof
 `dns.servers`, `1.1.1.1` and `1.0.0.1`. The panel does not decide which names go direct (the route rules and the region
 do); it says where a direct name's question goes: the resolver of the first entry, in the panel's order, that has a
 suffix the name equals or ends in (`.` + suffix) or a `geosite:` list that contains the name; else the one of an entry
-whose `geo` contains the effective region; else, in `ru`, `by` and `cn`, the network's own resolver ("Regional DNS"). The questions that go through the VPN (the adapter
+whose `geo` contains the effective region; else, in `ru`, `by` and `cn`, the network's own resolver ("Regional DNS").
+The questions that go through the VPN (the adapter
 and the firewall keep the plain address above) are sent to the kept DoH resolver instead when the user's `dns` setting is
 empty and the profile is not AmneziaWG: a `POST` of the same message as `application/dns-message` over TLS through the
 VPN (certificate checked against the host of the URL; the addresses are the kept `ips`, else the host if it is an IP,
