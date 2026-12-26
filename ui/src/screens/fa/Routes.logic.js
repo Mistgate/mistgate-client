@@ -33,6 +33,11 @@ class Component extends DCLogic {
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar() {
     const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "‏VPN تا فردا ساعت %s در حالت مکث است", night: "‏VPN تا ساعت %s در حالت مکث است" }[P.d] || "‏VPN در حالت مکث است، ساعت %s روشن می‌شود").replace('%s', P.u), l = a.replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]);
+      return { on: false, pz: true, x: "اکنون روشن شود", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
     const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
     // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
     return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
@@ -183,7 +188,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'چاپگرها و دیگر دستگاه‌های خانگی ممکن است در دسترس نباشند' : 'برخی بانک‌ها و سرویس‌های %s نشانی‌های خارجی را مسدود می‌کنند'.replace('%s', R.adj),
       allT: vp === 'on' ? 'همه ترافیک از VPN می‌گذرد' : 'همه ترافیک از VPN خواهد گذشت', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'آلمان' : 'سرور', srvSub: vp === 'on' ? 'VLESS · TCP' : 'وصل نیست',
-      tunSub: vp === 'on' ? 'تونل رمزنگاری‌شده' : 'تونل خاموش است', ksSub: vp === 'on' ? 'روشن · بدون نشتی' : 'با VPN روشن می‌شود', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'تونل رمزنگاری‌شده' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "‏VPN در حالت مکث است" : 'تونل خاموش است', ksSub: vp === 'on' ? 'روشن · بدون نشتی' : 'با VPN روشن می‌شود', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'دستگاه‌های خانگی' : 'سایت‌های %s'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'از VPN می‌گذرد' : 'مستقیم می‌رود، بدون VPN',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'فهرست‌های محلی امروز 09:12 به‌روز شدند', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),

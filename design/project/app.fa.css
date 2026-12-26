@@ -3623,3 +3623,112 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .mv-sk p i:nth-child(3){grid-column:2;width:136px;height:10px}
 @media (prefers-reduced-motion:no-preference){.mv-sk{animation:mv-sk 1.4s ease-in-out infinite alternate}}
 @keyframes mv-sk{to{opacity:.55}}
+
+/* ---- the pause: calm, in the accent, neither yellow nor red nor green; one text for both directions ---- */
+.pz-i{stroke-width:2.6}
+.stage:has(.pz){--cy:46%}
+.stage:has(.pz) .orb{margin:8px 0 4px}
+.stage:has(.pz) .bot{height:136px}
+.pz{position:relative;z-index:7;height:40px;display:grid;place-items:start center;flex:none}
+.pz-b{display:inline-flex;align-items:center;gap:8px;height:32px;padding-block:0;padding-inline:11px 14px;border:0;border-radius:10px;background:color-mix(in oklab,var(--text) 11%,var(--bg));color:var(--text);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--text) 12%,transparent);font:600 13px/1 Onest,Vazirmatn,sans-serif;white-space:nowrap;transition:background .2s ease,color .2s ease}
+.pz-b .i{width:14px;height:14px}
+.pz-b .gl{display:none;width:14px;height:14px}
+.pz-b:hover,.pz-b.on{background:color-mix(in oklab,var(--text) 18%,var(--bg))}
+.t-light .pz-b{background:#fff}
+.t-light .pz-b:hover,.t-light .pz-b.on{background:#f1f1f4}
+.pz-b.busy{cursor:default}
+.pz-b.busy .i{display:none}
+.pz-b.busy .gl{display:block;animation:mg-rot .9s linear infinite}
+.pz-pop{position:absolute;top:36px;inset-inline-start:50%;width:344px;margin-inline-start:-172px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px;border-radius:16px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--border),0 18px 40px -12px rgba(0,0,0,.55);animation:mg-rise .22s cubic-bezier(.2,.8,.2,1) both}
+.t-dark .pz-pop{background:#1c1c22}
+.t-light .pz-pop{box-shadow:inset 0 0 0 1px var(--border),0 18px 40px -16px rgba(22,22,26,.25)}
+.pz-ops{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pz-op{min-width:0;height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;border:0;border-radius:12px;background:color-mix(in oklab,var(--text) 4%,transparent);color:var(--text);font-family:Onest,Vazirmatn,sans-serif;white-space:nowrap;transition:background .2s ease,transform .16s ease}
+.pz-op>b{margin-top:10px;font-size:13px;line-height:18px;font-weight:600}
+.pz-op>span:last-child{font-size:12px;line-height:16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pz-op:hover,.pz-op:focus-visible{background:color-mix(in oklab,var(--accent) 14%,transparent)}
+.pz-op:active{transform:scale(.97)}
+.pz-od{position:relative;width:48px;height:48px;display:grid;place-items:center;color:var(--accent-text)}
+.pz-od i{position:absolute;inset:0;border-radius:50%;--k:100%;background:conic-gradient(var(--accent) 0 var(--k),color-mix(in oklab,var(--text) 18%,transparent) var(--k));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4.5px),#000 calc(100% - 4px)),repeating-conic-gradient(from -3deg,#000 0 6deg,transparent 6deg 15deg);-webkit-mask-composite:source-in;mask:radial-gradient(farthest-side,transparent calc(100% - 4.5px),#000 calc(100% - 4px)) intersect,repeating-conic-gradient(from -3deg,#000 0 6deg,transparent 6deg 15deg)}
+.pz-od.o-m i{--k:24%}
+.pz-od.o-d i,.pz-od.o-d u{display:none}
+.pz-od u{font-size:18px;line-height:1;font-weight:600;letter-spacing:-.02em;text-decoration:none;color:var(--text);font-variant-numeric:tabular-nums}
+.pz-od .i{display:none;width:20px;height:20px;stroke-width:2;fill:currentColor}
+.pz-od.o-d{border-radius:50%;background:color-mix(in oklab,var(--accent) 16%,transparent)}
+.pz-od.o-d .i{display:block}
+.det.pz-fail{padding-inline-end:14px}
+/* paused: built as "Connected" is. The time above, the button under it, 60 marks around it that go out one by one */
+.stage.pz-on{--st:var(--accent);--cy:43%}
+.stage.pz-on::after{opacity:.55}
+.pz-on .fw{transform:none}
+.pz-on .fw-v{height:auto;margin-bottom:20px}
+.pz-on .fw-tx{min-height:0;margin-bottom:20px;padding-bottom:0}
+.pz-on .fw-tx h2,.pz-on .fw-note,.pz-on .fw-tx p:empty{display:none}
+.pzv{display:flex;flex-direction:column;align-items:center}
+.chip.pz-chip{background:color-mix(in oklab,var(--accent) 14%,transparent);color:var(--accent-text);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent) 24%,transparent)}
+.pz-chip .i{width:12px;height:12px;stroke-width:3.4}
+.pz-tm{display:flex;align-items:baseline;color:var(--text)}
+.pz-tm small{margin-inline:9px 6px;font-size:24px;font-weight:500;letter-spacing:-.01em;color:var(--muted)}
+.pz-tm small:last-child{margin-inline-end:0}
+.pz-tm small.hide{display:none}
+.pz-orb{position:relative;width:188px;height:188px;margin-top:18px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:none}
+.pz-tk{position:absolute;inset:0;width:100%;height:100%;fill:none}
+.pz-tk mask circle{stroke:#fff;stroke-width:14;transition:stroke-dasharray .6s ease}
+.pz-tk .tr,.pz-tk .pr{stroke-width:8;stroke-dasharray:.26 .74;stroke-dashoffset:-.37;transform:rotate(-90deg);transform-origin:center}
+.pz-tk .tr{stroke:color-mix(in oklab,var(--text) 14%,transparent)}
+.pz-tk .pr{stroke:var(--accent)}
+.pz-face{width:122px;height:122px;display:grid;place-items:center;border-radius:50%;color:var(--ink);background:radial-gradient(120% 120% at 32% 22%,color-mix(in oklab,var(--accent),#fff 34%) 0%,var(--accent) 46%,color-mix(in oklab,var(--accent),#000 20%) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 24px rgba(0,0,0,.12),0 0 0 14px color-mix(in oklab,var(--accent) 10%,transparent);transition:transform .2s ease}
+.pz-face .i{width:42px;height:42px;stroke-width:3}
+.pz-orb:hover .pz-face{transform:scale(1.02)}
+.pz-orb:active .pz-face{transform:scale(.96)}
+.fw-tx .pz-at{color:var(--text);font-size:16px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.fw-tx .pz-at~p{margin-top:0}
+/* the pause is over and there is no VPN: the line about it may take two */
+.pz-e .fw-note{height:auto;max-width:340px;text-align:center;text-wrap:balance}
+.pz-e .sub-t{text-wrap:balance}
+.sheet.pz-ask .cf-ic{background:color-mix(in oklab,var(--accent) 14%,transparent);color:var(--accent-text)}
+.sheet.pz-ask .cf-a{grid-template-columns:1fr 1.5fr}
+.sheet.pz-ask .cf-p{text-wrap:pretty}
+/* on the other screens and in the tray */
+.nb.pz-nb{background:color-mix(in oklab,var(--accent) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent) 26%,transparent)}
+.pz-nb .nb-m .i{width:14px;height:14px;flex:none;color:var(--accent-text)}
+.pz-nb .nb-m{font-variant-numeric:tabular-nums}
+.pz-nb .nb-x{color:var(--accent-text);border-inline-start-color:color-mix(in oklab,var(--accent) 26%,transparent)}
+.pz-nb a.nb-m:hover,.pz-nb .nb-x:hover{background:color-mix(in oklab,var(--accent) 12%,transparent)}
+.fy-pzb{position:absolute;inset-inline-end:10px;top:12px;display:flex;align-items:center;gap:6px;height:28px;padding-block:0;padding-inline:8px 10px;border:0;border-radius:8px;background:color-mix(in oklab,var(--text) 12%,transparent);color:var(--text);font:600 12.5px/1 Onest,Vazirmatn,sans-serif;transition:background .2s ease,color .2s ease}
+.fy-pzb.hide{display:none}
+.fy-pzb .i{width:13px;height:13px}
+.fy-pzb:hover{background:color-mix(in oklab,var(--text) 20%,transparent)}
+.t-light .fy-pzb{background:#fff}
+.fy-hero.fy-pz{height:174px;padding:8px}
+.fy-hero.fy-pz.q{height:215px;padding:16px}
+.fy-hero.fy-pz::before{background:none}
+.t-light .fy-hero.fy-pz{background:#f3f3f0}
+.fy-pzl{width:100%;display:flex;flex-direction:column}
+.fy-pzh{align-self:flex-start;display:flex;align-items:center;gap:8px;height:32px;margin-bottom:6px;padding-block:0;padding-inline:8px 12px;border:0;border-radius:8px;background:none;color:var(--text);font:600 13.5px/1 Onest,Vazirmatn,sans-serif}
+.fy-pzh:hover{background:color-mix(in oklab,var(--text) 7%,transparent)}
+.fy-pzh .i{width:16px;height:16px;color:var(--muted)}
+[dir=rtl] .fy-pzh .i{transform:scaleX(-1)}
+.fy-pzq{width:100%;height:100%;display:flex;flex-direction:column}
+.fy-pzq b{font-size:15px;line-height:20px;font-weight:600}
+.fy-pzq p{margin:6px 0 0;font-size:12.5px;line-height:18px;color:var(--muted);text-wrap:pretty}
+.fy-pzq div{display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:auto}
+.fy-pzq button{height:40px;border:0;border-radius:12px;background:color-mix(in oklab,var(--text) 7%,transparent);color:var(--text);font:600 13px/1 Onest,Vazirmatn,sans-serif;white-space:nowrap}
+.fy-pzq button:hover{background:color-mix(in oklab,var(--text) 11%,transparent)}
+.fy-pzq .pri,.fy-pzq .pri:hover{background:var(--accent);color:var(--ink)}
+.ts-off.pz-b2{--st:var(--accent)}
+.ts-off.pz-b2 .fy-st .k{color:var(--accent-text)}
+.ts-off.pz-b2 .fy-st .k i{display:none}
+.mg.ts-off.pz-b2 .fy-orb{color:var(--ink);background:radial-gradient(120% 120% at 32% 22%,color-mix(in oklab,var(--accent),#fff 34%) 0%,var(--accent) 46%,color-mix(in oklab,var(--accent),#000 20%) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 0 0 6px color-mix(in oklab,var(--accent) 10%,transparent)}
+.pz-b2 .fy-orb>.i:not(.pz-i),.fy-orb>.pz-i.hide{display:none}
+.pz-b2 .fy-orb>.pz-i{stroke-width:3}
+.ts-off.pz-b2 .fy-ring{inset:-15px;box-shadow:none;background:conic-gradient(var(--accent) 0 var(--cp),color-mix(in oklab,var(--text) 16%,transparent) var(--cp));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4.5px)),repeating-conic-gradient(from -1.6deg,#000 0 3.2deg,transparent 3.2deg 9deg);-webkit-mask-composite:source-in;mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4.5px)) intersect,repeating-conic-gradient(from -1.6deg,#000 0 3.2deg,transparent 3.2deg 9deg)}
+.ts-off.pz-b2 .fy-st b.tm{letter-spacing:-.02em;font-size:28px}
+.ts-off.pz-b2 .fy-st b.pz-hm{font-size:24px}
+.ts-off.pz-b2[dir=rtl] .fy-st b.pz-hm,[dir=rtl] .ts-off.pz-b2 .fy-st b.pz-hm{font-size:21px}
+.pz-bz .fy-orb{pointer-events:none}
+.pz-bz .fy-ring{box-shadow:inset 0 0 0 2px var(--st);-webkit-mask:conic-gradient(#000 0 26%,transparent 26%);mask:conic-gradient(#000 0 26%,transparent 26%)}
+@media (prefers-reduced-motion:no-preference){.pz-bz .fy-ring{animation:mg-rot 1s linear infinite}}
+.fy-strip>.fy-pzf{color:var(--text)}
+.fy-strip>.fy-pzf .i{color:var(--warning-text)}
+@media (prefers-reduced-motion:reduce){.pz-b.busy .gl,.pz-pop{animation:none}.pz-tk mask circle,.pz-op,.pz-face{transition:none}.pz-op:active,.pz-orb:hover .pz-face,.pz-orb:active .pz-face{transform:none}}

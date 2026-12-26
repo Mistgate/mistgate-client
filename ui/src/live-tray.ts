@@ -7,13 +7,14 @@ import type { DCLogic } from './dc';
 import GLYPHS from './design/tray-icons.json';
 import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
+import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
 
-type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal };
+type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal; pause?: Pause };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
 type Sub = { id: string; name: string; servers: Server[] };
 
@@ -21,10 +22,10 @@ const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { metho
 // the service's state as the design names it
 const view = (s: Status | null) =>
   !s ? 'off' : s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing'
-    : s.state === 'blocked' ? 'ks' : s.state === 'error' ? 'error' : 'off';
+    : s.state === 'blocked' ? 'ks' : s.state === 'error' ? 'error' : paused(s) ? 'pz' : 'off';
 // what the panel and the hint show: the sign-in a network asks for goes before the state (signed in, it only connects).
 // The icon stays the state's own; while the network is open that is "off"
-const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : view(s));
+const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) ? 'error' : view(s));
 // the reason, worded as on Home
 const reason = (s: Status | null) => (s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
 const LABEL: Record<string, string> = { hysteria2: 'HY2', awg: 'AWG 3.1', vless: 'VLESS', trusttunnel: 'TT', mist: 'Mist' };
@@ -40,9 +41,10 @@ function flagOf(name: string) {
 async function glyph(state: string, size: number) {
   // the glyphs take the text colour in the design; on the taskbar that is white, or dark on a light taskbar.
   // Connected is green, a failure red and the kill switch's hold amber (the owner's wish: the design's icon changes
-  // its shape only, and at 16 px that is not seen at a glance); the darker ones are for a light taskbar.
+  // its shape only, and at 16 px that is not seen at a glance); the darker ones are for a light taskbar. A pause has the
+  // empty gate of "off", since nothing is protected, in the pause's own colour: it is not simply off.
   const light = matchMedia('(prefers-color-scheme: light)').matches;
-  const ink = ({ on: ['#7dd3a0', '#178a4c'], error: ['#ff7a7a', '#c62f2f'], ks: ['#febc2e', '#a86a00'] }[state] ?? ['#ffffff', '#1b1b22'])[light ? 1 : 0];
+  const ink = ({ on: ['#7dd3a0', '#178a4c'], error: ['#ff7a7a', '#c62f2f'], ks: ['#febc2e', '#a86a00'], pz: ['#b8acf2', '#6a57c2'] }[state] ?? ['#ffffff', '#1b1b22'])[light ? 1 : 0];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>.f,.d{fill:${ink};stroke:none}.dash{stroke-dasharray:2.6 3.4}</style>${(GLYPHS as Record<string, string>)[state] ?? GLYPHS.off}</svg>`;
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
@@ -54,9 +56,9 @@ async function glyph(state: string, size: number) {
 }
 
 // The tooltip is the design's, in the window's language: asked from its Tray logic without mounting it.
-function tooltip(Tray: typeof DCLogic, state: string, server: string, why: string, net: string) {
+function tooltip(Tray: typeof DCLogic, state: string, server: string, why: string, net: string, pz: object) {
   const logic: any = new (Tray as any)({ state, why, net });
-  logic.state = {};
+  logic.state = { pz };
   const v = logic.renderVals();
   const sample = v.rows?.[1]?.n; // the design's sample server in its texts
   return sample && server ? String(v.tipTxt).replace(sample, flagOf(server).text) : String(v.tipTxt);
@@ -65,16 +67,18 @@ function tooltip(Tray: typeof DCLogic, state: string, server: string, why: strin
 export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
-  let last = '', seq = 0;
+  let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
   const show = (s: Status | null, down = false) => {
-    const state = view(s);
+    clearTimeout(night);
+    if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
+    const state = pauseLost(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
-    const why = down ? 'svc' : portalCard(s) || reason(s), net = stripOf(s), key = [state, server, why, net].join('|');
+    const why = down ? 'svc' : portalCard(s) || reason(s), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
-    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net) }));
+    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
   void listen<Status>('mg://status', (e) => show(e.payload));
   const ask = () => void rpc<Status>('status').then((s) => show(s), (e) => show(null, downOf(e)));
@@ -85,14 +89,14 @@ export function startTrayIcon(Tray: typeof DCLogic) {
 
 // ---- the quick panel
 export function liveTray(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveTray extends (Base as any) {
+  return class LiveTray extends (withPause(Base) as any) {
     off: Promise<UnlistenFn>[] = [];
     live: Status | null = null;
     down = false; // the service is not there: the big button opens Home, where "Fix it" is
     traffic: Traffic | null = null;
     subs: Sub[] = [];
     clock = 0;
-    count = ticker(() => this.setState({ cpLeft: secondsLeft(this.live) })); // while the network is open for a sign-in
+    count = ticker(() => this.setState({ cpLeft: secondsLeft(this.live) })); // while the network is open for a sign-in, and in a pause
     mine = false; // a connect pressed here runs: shown before the sign-in the network asks for
     height = 0;
     route: { mode: string; effective: string } | null = null;
@@ -110,7 +114,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       // the panel's two plain buttons have no handler in the design
       document.addEventListener('click', this.onClick);
       // the panel is shown again and again without being loaded again: catch up each time
-      window.addEventListener('focus', this.sync);
+      window.addEventListener('focus', this.shown);
       this.clock = window.setInterval(() => this.live?.state === 'connected' && !document.hidden && this.forceUpdate(), 1000);
       this.sync();
     }
@@ -118,7 +122,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       super.componentWillUnmount?.();
       this.off.forEach((p) => void p.then((un) => un()));
       document.removeEventListener('click', this.onClick);
-      window.removeEventListener('focus', this.sync);
+      window.removeEventListener('focus', this.shown);
       clearInterval(this.clock);
       this.count(false);
     }
@@ -134,10 +138,11 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const t = e.target as Element;
       if (t.closest('.fy-f button')) this.open();
       else if (t.closest('.fy-ib')) void invoke('show_main', { screen: 'Settings' });
-      else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && this.live?.state === 'error' && !portalCard(this.live, this.mine)) void invoke('show_main', { screen: 'Diag' });
+      else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && (this.live?.state === 'error' || pauseLost(this.live)) && !portalCard(this.live, this.mine)) void invoke('show_main', { screen: 'Diag' });
     };
     // as it was left; without the service on Home, whatever screen it was left on
     open() { void invoke('show_main', this.down ? { screen: 'Main' } : {}); }
+    shown = () => { if (this.pzUi() !== 'busy') this.setState({ pzUi: 'none' }); this.sync(); }; // not with the list of last time
     sync = () => {
       rpc<Status>('status').then((s) => this.apply(s), (e) => this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)));
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
@@ -151,16 +156,17 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.down = down;
       if (s.state !== 'connected') this.traffic = null;
       if (!s.step) this.mine = false;
-      this.count(netOpen(s));
-      this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3 });
+      this.count(netOpen(s) || paused(s));
+      this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3, ...this.pzNext(s) });
     }
     sub() { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     connect() { this.mine = true; void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => this.sync()); } // refused: show what is true
+    turnOn() { this.mine = true; void endPause<Status>().then((x) => this.apply(x), () => this.sync()); }
     switchTo(id: string) { this.pick(id); }
     pick(id: string) {
       pref.set('server', id);
       this.setState({ liveSel: id });
-      if (this.live && ['connected', 'connecting', 'reconnecting'].includes(this.live.state)) this.connect();
+      if (this.live && ['connected', 'connecting', 'reconnecting', 'paused'].includes(this.live.state)) this.connect(); // a pause ends with it
     }
     // the strip's numbers are plain text in the design: write the real ones into it
     paintSpeed() {
@@ -204,7 +210,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const real = this.state;
       let v: any;
       // before the first status the design's own default is "connected"
-      this.state = { ...real, ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s), net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
+      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s), net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
@@ -217,15 +223,18 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       v.subMeta = sub ? words().servers(servers.length) : '';
       v.H = { ...v.H };
       const said: string = v.H.s;
+      const busy = this.pzUi() === 'busy', ended = pauseEnded(s);
       if (state === 'on' && s) {
         const secs = Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix);
-        v.H.t = Math.floor(secs / 3600) + ':' + String(Math.floor(secs / 60) % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
+        if (!busy) v.H.t = Math.floor(secs / 3600) + ':' + String(Math.floor(secs / 60) % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
         if (s.route === 'bypass') v.H.s = words().bypass; // no server: the mode's word
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
-      } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
+      } else if (ended) { /* the design's line: whether the internet is open now */ } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = reason(s) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
       if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
-      v.toggle = () => (this.down ? this.open() : state === 'on' || state === 'ing' ? void disconnectVPN().catch(() => {}) : this.connect());
+      this.pzVals(v);
+      v.pz.now = once(() => this.turnOn());
+      v.toggle = once(() => (this.down ? this.open() : state === 'pz' ? this.turnOn() : state === 'on' || state === 'ing' ? void disconnectVPN().catch(() => {}) : this.connect()));
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
       const then = (answer: Promise<Status>) => void answer.then((x) => this.apply(x), () => this.sync()); // refused: show what is true
       v.cpOpen = once(() => (card === 'cpe' ? openPage() : then(openNet())));
@@ -234,7 +243,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       v.rows = [
         ...(auto ? [{ ...auto, ms: '—', c: sel === 'auto' && !wlSel ? 'on' : '', on: sel === 'auto' && !wlSel ? 'true' : 'false', nowC: 'hide', go: () => this.pick('auto') }] : []),
         // ponytail: the first five nodes, as the design's panel has room for; the full list is one press away
-        ...nodes.slice(0, v.wl && wls.length ? 4 : 5).map((n) => { // the channel's row takes one place, as in the design
+        ...nodes.slice(0, (v.wl && wls.length ? 4 : 5) - (v.pz.ask ? 1 : 0)).map((n) => { // the channel's row takes one place, as in the design; so does the question about a pause
           const mine = n.entries.some((e) => e.s.id === sel);
           const best = Math.min(...n.entries.map((e) => this.pings[e.s.id] || Infinity));
           return {

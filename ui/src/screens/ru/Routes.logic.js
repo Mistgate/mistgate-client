@@ -5,6 +5,11 @@ class Component extends DCLogic {
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar() {
     const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN на паузе до завтра, %s", night: "VPN на паузе до %s" }[P.d] || "VPN на паузе, включится в %s").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Включить сейчас", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
     const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Не удалось закрыть сеть. Пробуем ещё раз' : 'Интернет сейчас без VPN', a = no ? w : w + '. Закроется через ', z = no ? '' : '';
     // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
     return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'Снять блокировку' : 'Закрыть сейчас', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
@@ -155,7 +160,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'Принтеры и другие домашние устройства могут стать недоступны' : 'Некоторые %s банки и сервисы блокируют зарубежные адреса'.replace('%s', R.adj.toLowerCase()),
       allT: vp === 'on' ? 'Весь трафик идёт через VPN' : 'Весь трафик пойдёт через VPN', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'Германия' : 'Сервер', srvSub: vp === 'on' ? 'VLESS · TCP' : 'не подключён',
-      tunSub: vp === 'on' ? 'зашифрованный туннель' : 'туннель выключен', ksSub: vp === 'on' ? 'вкл · без утечек' : 'включится с VPN', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'зашифрованный туннель' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "VPN на паузе" : 'туннель выключен', ksSub: vp === 'on' ? 'вкл · без утечек' : 'включится с VPN', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'Домашние устройства' : '%s сайты'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'Идёт через VPN' : 'Идёт напрямую, без VPN',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'Локальные списки обновлены сегодня, 09:12', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),

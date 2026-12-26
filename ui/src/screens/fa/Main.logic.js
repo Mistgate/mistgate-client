@@ -88,9 +88,31 @@ class Component extends DCLogic {
   st() { return this.state || {}; }
   // сеть открыта для входа, а место карточки занято формой подписки: полоска в шапке, как на других экранах; bad: закрыть сеть не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar(n, left) {
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "‏VPN تا فردا ساعت %s در حالت مکث است", night: "‏VPN تا ساعت %s در حالت مکث است" }[P.d] || "‏VPN در حالت مکث است، ساعت %s روشن می‌شود").replace('%s', P.u), l = a.replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]);
+      return { on: false, pz: true, x: "اکنون روشن شود", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed', cs: '', phase: 'on' }) };
+    }
     const t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
     return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState(n === 'maybe' ? { strip: 'closed' } : { cs: 'cpd' }) };
+  }
+  // пауза. pz: u время окончания, d завтра или нет по дате, left и of секунды, open сеть открыта, always защита «Всегда», end кончилась (wait: VPN ещё нет, yes: не подключился), can: служба умеет. pzUi: что открыто у кнопки
+  pause(on, off) {
+      const pr = this.props, c = pr.conn || '', day = c === 'pzday', x = Object.assign(day ? { u: '6:00', d: 'tomorrow', left: 18720, of: 52500 } : {}, { always: c === 'pzks', open: pr.pzend !== 'shut', end: { wait: 'wait', yes: 'yes', shut: 'yes' }[pr.pzend] || '' });
+      const D = Object.assign({ u: '15:40', d: '', left: 872, of: 900, open: true, always: false, end: '', can: true, terms: [['15:40', ''], ['16:25', ''], ['6:00', 'tomorrow']] }, x, this.st().pz);
+      const say = (a, b) => (D.d === 'tomorrow' ? b : a).replace('%s', D.u), U = (t) => (t[1] ? "فردا ساعت %s" : "ساعت %s").replace('%s', t[0]), long = D.left >= 3600, z2 = (n) => String(n).padStart(2, '0');
+      const ui = this.st().pzUi !== undefined ? this.st().pzUi : (pr.pause || 'none'), t = Math.max(0, this.st().pzT === undefined ? 0 : this.st().pzT), at = say("ساعت %s روشن می‌شود", "فردا ساعت %s روشن می‌شود"), put = (k) => () => this.setState({ pzUi: k });
+      const go = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState({ cs: 'pz', phase: 'off', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
+      return {
+        D: D, line: D.end ? (D.open ? "مکث ساعت %s تمام شد. اینترنت اکنون بدون VPN است" : "مکث ساعت %s تمام شد. اینترنت تا وصل‌شدن VPN مسدود است").replace('%s', D.u) : '', at: at, l: ("‏VPN در حالت مکث است. " + at + ". اکنون روشن شود").replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]),
+        a: long ? String(Math.floor(D.left / 3600)) : z2(Math.floor(D.left / 60)) + ':' + z2(D.left % 60), au: "ساعت", b: long ? String(Math.floor(D.left / 60) % 60) : '', bu: "دقیقه", uC: long ? '' : 'hide',
+        p: (Math.min(60, Math.ceil(D.left / D.of * 60)) / .6).toFixed(2),
+        btn: on && D.can, bC: ui === 'busy' ? 'busy' : ui === 'open' ? 'on' : '', bT: ui === 'busy' ? "در حال مکث…" : "مکث", openA: ui === 'open' ? 'true' : 'false', busyA: ui === 'busy' ? 'true' : 'false',
+        open: ui === 'open', ask: on && ui === 'ask', fail: on && ui === 'fail', gone: off && ui === 'gone', q: "تا %s اینترنت این رایانه بدون VPN خواهد بود. سپس Mistgate دوباره آن را مسدود می‌کند و وصل می‌شود. «قطع اینترنت بدون VPN» روی «همیشه» می‌ماند".replace('%s', U(D.terms[t])),
+        toggle: put(ui === 'open' ? 'none' : 'open'), no: put('none'), yes: go(t),
+        list: ["15 دقیقه", "1 ساعت", "تا فردا"].map((n, k) => ({ t: n, u: "تا %s".replace('%s', D.terms[k][0]), n: ['15', '1', ''][k], c: ['o-m', 'o-h', 'o-d'][k], go: D.always ? () => this.setState({ pzUi: 'ask', pzT: k }) : go(k) })),
+      };
   }
   wlTip() { const el = document.querySelector('.r.wlr'); if (!el) return; const l = el.closest('.list'); if (l) l.scrollTop = l.scrollHeight; const r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl'; this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); }
   wlEnd() { setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 60); }
@@ -193,7 +215,7 @@ class Component extends DCLogic {
     // вердикт последней проверки сети — тот же, что на экране «Диагностика»
     const VERD = { nl: 'slow', ro: 'freeze', fi: 'down', pl: 'config' };
     const VDX = { slow: ['کاهش سرعت', 'dashboard-speed', 'warn', 1], freeze: ['فریز می‌شود', 'snow-flake', 'ice', 2], down: ['سرور از کار افتاده', 'cloud-xmark', 'neu', 3], config: ['خطای پیکربندی', 'wrench', 'lav', 4] };
-    const cs0 = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
+    const cs0 = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn.replace(/^pz.+/, 'pz') : '');
     const wlK = this.st().wl !== undefined ? this.st().wl : (this.props.wl || 'none'), wlHas = wlK !== 'none' && NODES.length > 0 && siPre < 4, wlDown = wlK === 'down', wlSel = wlHas && !wlDown && sel === 'wl';
     const wlN = Number(this.st().wlN !== undefined ? this.st().wlN : (this.props.wln || 1)), WLL = [['nl', 'هلند'], ['de', 'آلمان'], ['fi', 'فنلاند'], ['lv', 'لتونی'], ['pl', 'لهستان']].slice(0, wlN), wlC = WLL.find((x) => x[0] === this.st().wlCur) || WLL[0];
     const pickSrv = (id) => { const to = id === 'auto' ? 'de' : id; if (phase === 'on' && !cs0 && to !== (wlSel ? 'wl' : node[0])) this.switchTo(id); else this.setState({ sel: id, pop: false }); };
@@ -254,7 +276,10 @@ class Component extends DCLogic {
       "kskey": ["اینترنت مسدود است: سرور کلید را نپذیرفت", "اشتراک را به‌روزرسانی کنید یا مسدودی را بردارید", ""], "svcask": ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد", "warn"], "svcdeny": ["سرویس پاسخ نمی‌دهد", "بدون مجوز مدیر، سرویس راه‌اندازی نمی‌شود", "warn"], "svcfail": ["سرویس راه‌اندازی نشد", "‏Mistgate را دوباره نصب کنید، اشتراک و تنظیمات حفظ می‌شوند", "warn"]};
     // сеть просит войти: a нашли, b открыта, c вошли, d снова закрыта, e нашли, но браузер и так дойдёт, f открыта и не закрывается
     Object.assign(CSX, { "cpa": ["به نظر می‌رسد این شبکه ورود می‌خواهد", "صفحهٔ ورود آن را باز کنید. اینترنت ۵\u00a0دقیقه بدون VPN کار خواهد کرد", ""], "cpb": ["وارد شبکه شوید", "اینترنت اکنون بدون VPN است", "warn"], "cpc": ["انجام شد، در حال اتصال", "", ""], "cpd": ["شبکه دوباره بسته شد", "ورود کامل نشد. می‌توانید دوباره آن را باز کنید", "warn"], "cpe": ["به نظر می‌رسد این شبکه ورود می‌خواهد", "صفحهٔ ورود آن را باز کنید، سپس VPN را وصل کنید", ""], "cpf": ["وارد شبکه شوید", "شبکه بسته نشد. دوباره تلاش می‌کنیم", "warn"] });
-    const csSt = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
+    // пауза кончилась, а VPN ещё нет: об этом строка карточки. Не там, где причина в самой сети (offline, вход): «без VPN» спорило бы с ней
+    const pzEnd = this.pause().line;
+    CSX.pz = ["‏VPN در حالت مکث است", '', '']; CSX.rec[1] = pzEnd;
+    const csSt = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn.replace(/^pz.+/, 'pz') : '');
     // без подписки её экран главнее карточек входа: под карточкой остаётся прежнее состояние (st.under), с ним и «Снять блокировку».
     // Открытая сеть важнее: отсчёт и «Закрыть сейчас» видны всегда. Форма подписки остаётся: эти минуты для неё могут быть единственными, отсчёт над ней в шапке
     const netUp = csSt === 'cpb' || csSt === 'cpf', stg = netUp && blk !== 'none' ? '' : blk;
@@ -269,10 +294,10 @@ class Component extends DCLogic {
     const ACT = { check: ['بررسی شبکه'], help: ['کمک از صاحب VPN'], again: ['تلاش دوباره', again], connect: ['اتصال VPN', again], unblock: ['رفع مسدودی اینترنت', open], fix: ['رفع مشکل', fix], retry: ['دوباره امتحان کنید', fix], ask: ['در پنجره ویندوز تأیید کنید', () => {}], get: ['دانلود Mistgate'],
       other: ['انتخاب سرور دیگر', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
       refresh: [this.st().ref ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی اشتراک', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
-      signin: ['باز کردن صفحهٔ ورود', net], more: ['۵ دقیقهٔ دیگر باز شود', net], skip: ['الان نه', open], done: ['وارد شدم', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], shut: ['اکنون بسته شود', () => this.setState({ cs: 'cpd' })] };
+      signin: ['باز کردن صفحهٔ ورود', net], more: ['۵ دقیقهٔ دیگر باز شود', net], skip: ['الان نه', open], done: ['وارد شدم', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], on: ["اکنون روشن شود", again], keep: ["روشن نشود", open], shut: ['اکنون بسته شود', () => this.setState({ cs: 'cpd' })] };
     const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
       kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
-      cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more', 'skip'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'] }[cs] || [];
+      cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more', 'skip'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'], pz: this.pause().D.always ? ['on'] : ['on', 'keep'] }[cs] || [];
     const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
     const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
       busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
@@ -284,9 +309,9 @@ class Component extends DCLogic {
       start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
       ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
       svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
-      cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {} }[cs];
+      cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {}, pz: {} }[cs], pzNote = !!pzEnd && cs !== 'offline' && !isSvcX && cs.indexOf('cp') !== 0;
     // named: под средней плиткой имя сервера, а не общие слова
-    const fl = MAP ? Object.assign({ on: true, off: false, map: !isNet, c: isSvcX || isNet ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX && !isNet, note: cs === 'svc' ? 'ویندوز مجوز مدیر می‌خواهد' : cs === 'ks' ? 'کلید قطع اضطراری در تنظیمات قابل تغییر است' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
+    const fl = MAP ? Object.assign({ on: true, off: false, map: !isNet && cs !== 'pz', c: isSvcX || isNet ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX && !isNet && cs !== 'pz', note: pzNote ? pzEnd : cs === 'svc' ? 'ویندوز مجوز مدیر می‌خواهد' : cs === 'ks' ? 'کلید قطع اضطراری در تنظیمات قابل تغییر است' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
     // сеть открыта: вместо пути отсчёт. На доске он стоит, в приложении идёт
     const cpL = this.st().cpLeft === undefined ? 272 : this.st().cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
     const cpDial = { on: isNet, t: cpT, p: (cpL / 3).toFixed(2), a: 'شبکه تا ' + cpT.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) + ' دیگر بسته می‌شود' };
@@ -342,6 +367,8 @@ class Component extends DCLogic {
     const detK = this.props.det || 'udp';
     const DET = { udp: ['‏UDP مسدود است — استفاده از VLESS · TCP', 'جزئیات', ''], dpi: ['به نظر می‌رسد در مسیر شما مسدودسازی هست', 'بررسی', 'warn'] };
     const det = detK === 'mv' ? { on: false, mv: true, t: "ساعت 14:32 به آمستردام جابه‌جا شد: فرانکفورت پاسخ نداد", go: () => {} } : DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
+    const pz = this.pause(ph === 'on' && !cs, ph === 'off' && !stg && !cs); pz.run = cs === 'pz'; pz.net = pz.run && pz.D.open; pz.always = pz.run && pz.D.always;
+    if (pz.fail) det.on = det.mv = false; // одна строка под скоростью
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
     const AERR = { badlink: ['link', 'این لینک کار نمی‌کند', 'شاید اشتباه تایپ شده یا جایگزین شده باشد. دوباره از صفحه اشتراک کپی کنید', 'جای‌گذاری لینک دیگر', 'بستن', ''], limit: ['laptop', 'هر 5 دستگاه در حال استفاده‌اند', 'یکی را در صفحه اشتراک حذف کنید و دوباره تلاش کنید — لینک همین‌جا می‌ماند', 'بازکردن صفحه اشتراک', 'تلاش دوباره', 'warn'], expired: ['calendar', 'این اشتراک تمام شده است', 'در 2 نوامبر تمام شد. تمدیدش کنید تا همین لینک دوباره کار کند', 'تمدید', 'بستن', 'bad'], offline: ['cloud-xmark', 'سرور اشتراک پاسخ نمی‌دهد', 'لینک شما مشکلی ندارد — یک دقیقه دیگر دوباره تلاش کنید', 'تلاش دوباره', 'بستن', ''] };
@@ -371,9 +398,9 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !stg && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || cs === 'cpc' || rfIng ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : 'closed', cpL),
-      csCls: cs === 'offline' ? 's-blk' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
-      showBar: !stg && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'نیازی به کاری نیست' : cs === 'rec' || cs === 'rf' ? 'معمولاً چند ثانیه طول می‌کشد' : 'اتصال هر چند ثانیه بررسی می‌شود',
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: (cs === 'rec' || cs === 'cpc' || rfIng) && !pzEnd ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : csSt === 'pz' && stg ? 'pause' : 'closed', cpL), pz: pz,
+      csCls: cs === 'offline' ? 's-blk' : cs === 'rec' && pzEnd ? 'pz-e' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : cs === 'pz' ? ' pz-on' : '') + (pzNote ? ' pz-e' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      showBar: !stg && !fl.on, csNote: cs === 'rec' && !pzEnd || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'نیازی به کاری نیست' : cs === 'rec' || cs === 'rf' ? 'معمولاً چند ثانیه طول می‌کشد' : 'اتصال هر چند ثانیه بررسی می‌شود',
       csUnblock: open,
       blk: !!stg, notBlk: !stg, blkKs: !!stg && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: stg ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
       isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'هنوز پروکسی‌ای نیست' : 'این اشتراک پروکسی تلگرام ندارد', tgeS: blk === 'none' ? 'به‌محض افزودن اشتراک اینجا نمایش داده می‌شوند' : 'صاحب VPN هنوز آن‌ها را اضافه نکرده', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',

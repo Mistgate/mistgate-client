@@ -61,7 +61,7 @@ function onStatus(s: Status) {
   else if (s.state !== 'reconnecting') ours = null;
   const j = work.job;
   if (j?.phase !== 'checking' || j.how !== 'connect' || !sent || s.state === 'connecting' || s.step) return;
-  if (s.state === 'off') show((drop(), null)); // switched off elsewhere
+  if (s.state === 'off' || s.state === 'paused') show((drop(), null)); // switched off elsewhere
   else if (s.state !== 'reconnecting' || s.error) {
     if (s.state !== 'connected') {
       if (j.to && ['no_server_answers', 'server_not_found'].includes(s.error ?? '')) work.tried = [...work.tried, j.to];
@@ -97,9 +97,9 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
   const mine = ++seq, alive = () => mine === seq;
   moved = sent = false;
   // An attempt that runs already, a network that is held closed or may be, or one that is open for a sign-in only:
-  // cancelling ours must neither break nor open it.
+  // cancelling ours must neither break nor open it. In a pause the VPN was to come back: cancelled, it does so now.
   latest = status;
-  foreign = ['reconnecting', 'connecting'].includes(status?.state ?? '') && (ours?.foreign ?? true) || status?.state === 'sign_in'
+  foreign = ['reconnecting', 'connecting'].includes(status?.state ?? '') && (ours?.foreign ?? true) || ['sign_in', 'paused'].includes(status?.state ?? '')
     || status?.state === 'blocked' && status.error !== 'kill_switch' || !!status?.cannot_close || !!status?.perhaps_closed;
   was = job.back ?? pref.get('server');
   const from = count = asks();

@@ -101,6 +101,7 @@ jobs:
       - run: node --experimental-strip-types tools/check-why.mjs
       - run: node --experimental-strip-types tools/check-moves.mjs
       - run: node --experimental-strip-types tools/check-portal.mjs
+      - run: node --experimental-strip-types tools/check-pause.mjs
       - run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
       - run: node --experimental-strip-types tools/check-autostart.mjs
       - run: node --experimental-strip-types tools/check-notify.mjs

@@ -5,6 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
+import { pauseEnded, type Pause } from './live-pause';
 import type { Portal } from './live-portal';
 import { version } from '../package.json';
 
@@ -17,7 +18,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -38,6 +39,16 @@ function signIn({ portal }: Status) {
   if (document.hidden) show('nt', ...words().notify.portal);
 }
 
+// A pause is over and the VPN did not come back: once for each pause, also when the window starts later. The person counts on
+// that VPN as on one that was lost, so the switch is that of "Connection lost". What the pause does by itself is no news:
+// neither "lost" nor "switched to another path" comes of it.
+function pauseFailed(s: Status) {
+  if (!pauseEnded(s) || !s.pause!.failed || get('ntf.pause') === String(s.pause!.until_unix)) return;
+  set('ntf.pause', String(s.pause!.until_unix));
+  const { title, open, closed } = words().notify.pause;
+  show('n0', title, s.pause!.open ? open : closed);
+}
+
 const LOST_AFTER = 30_000;
 
 export function startNotify() {
@@ -52,6 +63,7 @@ export function startNotify() {
   let lostTimer = 0;
   const status = (s: Status) => {
     signIn(s);
+    pauseFailed(s);
     if (s.state === 'connected') {
       window.clearTimeout(lostTimer);
       lostTimer = 0;
@@ -71,17 +83,17 @@ export function startNotify() {
         show('n2', title, text);
       }
       was = s;
-    } else if (s.state === 'reconnecting') {
+    } else if (s.state === 'reconnecting' && !pauseEnded(s)) {
       if (was && !lostTimer) lostTimer = window.setTimeout(() => { const [title, body] = words().notify.lost; show('n0', title, body); }, LOST_AFTER);
     } else {
-      // off, an error the user sees in the window, or a new connect of their own: not "the same session"
+      // off, a pause, an error the user sees in the window, or a new connect of their own: not "the same session"
       window.clearTimeout(lostTimer);
       lostTimer = 0;
       was = null;
     }
   };
   void listen<Status>('mg://status', (e) => status(e.payload));
-  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { signIn(s); if (s.state === 'connected') was = s; }, () => {});
+  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { signIn(s); pauseFailed(s); if (s.state === 'connected') was = s; }, () => {});
 
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();
