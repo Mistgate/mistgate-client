@@ -1227,6 +1227,9 @@ SID, so a console run cannot install them. The dynamic session ends with the pro
 network until Windows has started the service again: it is told to do that after 1 second (the first two crashes of a
 day) and after 5 seconds (every later one), and the service holds the network and reconnects as soon as it is up.
 Measured on a test machine: 1.2 to 1.4 seconds of open network, 5.3 on the third crash.
+Windows does the same when the service ends by itself with an error (its pipe failed, a file of its own cannot be
+opened). An error in the first 30 seconds is one that is likely to come back, so the service waits 10 seconds before it
+ends. A service that was told to stop ends with code 0 and is not started again.
 
 Choosing another server while connected (a `connect` in the `connected` state, or while an attempt has its tunnel
 up) keeps the network held for the new attempt when the kill switch is not `off`: the old tunnel goes, the filters
