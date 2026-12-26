@@ -836,7 +836,8 @@ the enrol codes below (a link that moves a subscription to a rotated link). `too
 itself comes only from `debug.send` and `report.send`. `no_servers` carries two more optional fields in the RPC error,
 so that the window can say what the link holds instead of calling it a bad link: `unsupported` (how many links or proxies
 were left out) and `unsupported_kinds` (kind -> count, the same as `Subscription.unsupported_kinds`; see there). The
-other errors have neither. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
+other errors have neither. `offline` is said only when the PC has no network: a server that refuses, breaks the connection or
+whose name is not found is `fetch_failed`. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
 no `proxies` list) have no more fields: the code says it. Managed subscriptions add the codes below. `connect` returns `no_subscription` if the selected subscription or
 server is no longer present. Removing a subscription does not stop an active tunnel; a later reconnect or connect
 must select a server that still exists.

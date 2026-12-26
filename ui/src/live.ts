@@ -1010,7 +1010,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (v.ad.isErr) {
         if (this.refusal) v.ad.ep = this.refusal;
         const retry = this.st().add === 'offline';
-        if (retry) v.ad.et = words().addTitle[this.noAnswer] ?? v.ad.et; // the design's title blames the subscription's server
+        if (retry) v.ad.et = words().addTitle[this.noAnswer === 'timeout' ? 'service_down' : this.noAnswer] ?? v.ad.et; // the design's title blames the subscription's server; `timeout` is the service's own silence (bridge.rs)
         // "Paste another link" leads to the form, where a link can be typed, pasted or taken from a file
         v.ad.b1Go = () => (retry ? this.startAdd(this.lastText) : this.st().add === 'badlink' ? this.addMode(true) : this.setState({ add: 'none' }));
         v.ad.b2Go = () => this.setState({ add: 'none' });

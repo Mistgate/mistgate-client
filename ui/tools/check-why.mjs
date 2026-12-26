@@ -88,13 +88,15 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // a link was added and nothing answered: only the subscription's own silence is said to be its server's
   {
     const silent = Object.assign(new Main(), { state: { ...new Main().state, add: 'offline' } }).renderVals().ad.et, w = words();
-    for (const [code, title] of [['fetch_failed', silent], ['timeout', silent], ['offline', w.addTitle.offline], ['service_down', w.addTitle.service_down]]) {
-      const h = home(); h.addFailed({ code });
+    for (const [code, title] of [['fetch_failed', silent], ['timeout', w.addTitle.service_down], ['offline', w.addTitle.offline], ['service_down', w.addTitle.service_down]]) {
+      const h = home(); h.addFailed({ code: code === 'offline' ? 'service_down' : 'offline' }); h.addFailed({ code }); // the second try says its own
       const { ad } = h.renderVals();
       assert.deepEqual([ad.isErr, ad.et], [true, title], `${lang}, a link and ${code}: another title`);
       assert.ok(ad.ep && !ad.ep.startsWith(ad.et), `${lang}, a link and ${code}: the line under the title is empty or repeats it: ${ad.ep}`);
-      assert.ok(title === silent || w.addErr[code] === ad.ep, `${lang}, a link and ${code}: another line`);
+      assert.ok(code === 'fetch_failed' || w.addErr[code] === ad.ep, `${lang}, a link and ${code}: another line`);
     }
+    if (lang === 'ru') assert.deepEqual(w.addTitle, { offline: 'Нет интернета', service_down: 'Служба Mistgate не отвечает' });
+    { const h = home(); h.addFailed({ code: 'offline' }); h.setState({ add: 'badlink' }); assert.equal(h.renderVals().ad.et, Object.assign(new Main(), { state: { ...new Main().state, add: 'badlink' } }).renderVals().ad.et, `${lang}: a bad link has the title of no answer`); }
     assert.equal(new Set([silent, w.addTitle.offline, w.addTitle.service_down]).size, 3, `${lang}: titles of a failed link are the same`);
     assert.ok(!/\s\s|undefined/.test(w.tgAdd('') + w.tgAdd('X')) && w.tgAdd('X').includes('X') && w.tgAdd('') !== w.tgAdd('X'), `${lang}: the label of a Telegram proxy's button: ${w.tgAdd('')}`);
   }

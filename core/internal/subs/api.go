@@ -514,7 +514,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 	}
 	r, err := s.call(ctx, http.MethodPost, target, bearer, body, 15*time.Second, "")
 	if err != nil {
-		return "", &Error{Code: fetchErrorCode(err)}
+		return "", &Error{Code: s.fetchCode(err)}
 	}
 	if r.status == http.StatusOK {
 		var answer struct {
@@ -707,7 +707,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, wait, etag, headers...)
 	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
-		baseCode = fetchErrorCode(err)
+		baseCode = s.fetchCode(err)
 	}
 	verdict := mirrors.Verdict{}
 	if err == nil {

@@ -48,5 +48,7 @@ for (const file of readdirSync(new URL('../src/', import.meta.url)).filter((f) =
     if (at >= 0) wrong.push(`${file}: …${text.slice(Math.max(0, at - 40), at + 40)}…`);
   }
 }
+if (/provider/i.test(readFileSync(new URL('../../PRIVACY.md', import.meta.url), 'utf8'))) wrong.push('PRIVACY.md: "provider"');
+assert.match(read('live.ts'), /tgAdd\(title === 'Telegram' \? '' : title\)/, 'live.ts: a proxy with no place is "proxy Telegram"');
 assert.deepEqual(wrong, []);
 console.log('owner and internet provider: ok');
