@@ -8,6 +8,7 @@ import type { DCLogic } from './dc';
 import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
+import { switchLine } from './live-moves';
 import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
@@ -21,13 +22,8 @@ type Status = { state: string; step: string; since_unix: number; server: string;
   switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The path Auto left on its own in this session, and why (the service's code)
 export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
-// "Instead of Hysteria2 · Germany: no answer" (draft words: live-i18n)
 // The VPN came back by itself: worth saying for an hour, while the session may go on for days
 export const renewedNow = (unix?: number) => !!unix && Date.now() / 1000 - unix < 3600;
-export function switchNote(x: Switched): string {
-  const w = words().switched;
-  return w.note(`${PROTO[x.from_protocol]?.[2] ?? x.from_protocol} · ${x.from_server}`, w.why[x.reason] ?? w.other);
-}
 // The design's states for that. "failed" has none: the ordinary state stays.
 const RESYNC: Record<string, string> = { running: 'rf', changed: 'rfnew', same: 'rfsame' };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -705,11 +701,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const o = words().otherVpn(s.other_vpn);
         v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
       }
-      // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or why Auto moved (the
-      // chip links to Diagnostics, its action word is left out)
+      // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or a line of its own says
+      // why Auto moved (live-moves.ts)
       const back = renewedNow(s?.renewed_unix) && s!.renewed_unix! >= (s?.switched?.unix ?? 0); // the newer of the two; good news leads nowhere: no arrow
-      const note = back ? words().renewed[0] : s?.switched ? switchNote(s.switched) : '';
-      v.det = on && note && !wlSel ? { on: true, c: back ? 'said' : '', t: note, a: '' } : { on: false };
+      const moved = s?.switched ? switchLine(s, this.subsList ?? []).text : '';
+      v.det = !on || wlSel || !(back || moved) ? { on: false } : back ? { on: true, c: 'said', t: words().renewed[0], a: '' }
+        : { on: false, mv: true, t: moved, go: () => { try { sessionStorage.setItem('mg.tab', 'mv'); } catch { /* it opens on the results */ } this.context('Diag'); } }; // on "Server changes"
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (!s) v.offOk = false; // nothing is known yet: neither "connected" nor "off" is said
       v.rdDiag = diagDot(this.sub(), s);

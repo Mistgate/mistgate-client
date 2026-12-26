@@ -96,6 +96,7 @@
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>نتایج</button>
           <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>گزارش رویدادها</button>
+          <sc-if value="{{mv.has}}" hint-placeholder-val="{{true}}"><button class="{{tCls.mv}}" role="tab" aria-selected="{{tOn.mv}}" onClick="{{tPick.mv}}"><span class="gl g-data-transfer-both" aria-hidden="true"></span>تغییر سرورها</button></sc-if>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
@@ -163,6 +164,28 @@
             </div>
           </sc-if>
         </sc-if>
+        <sc-if value="{{mv.on}}" hint-placeholder-val="{{false}}">
+          <sc-if value="{{mv.list}}" hint-placeholder-val="{{true}}">
+            <div class="mvs">
+              <sc-for list="{{mv.days}}" as="d" hint-placeholder-count="2">
+                <p class="mv-d">{{d.t}}</p><div class="mv-l">
+                <sc-for list="{{d.rows}}" as="m" hint-placeholder-count="2">
+                  <sc-if value="{{m.one}}" hint-placeholder-val="{{true}}"><div class="mv-r" data-n="{{m.n}}"><time>{{m.at}}</time><span class="mv-n {{m.nC}}" aria-hidden="true"><img src="{{m.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{m.t}}"><i>{{m.t0}}</i><bdi>{{m.tn}}</bdi><i>{{m.t1}}</i><em class="mv-now {{m.nowC}}">اکنون</em></b><span class="mv-w {{m.wC}}" title="{{m.w}}"><i>{{m.w0}}</i><bdi>{{m.wn}}</bdi><i>{{m.w1}}</i></span></span></div></sc-if>
+                  <sc-if value="{{m.many}}" hint-placeholder-val="{{false}}">
+                    <div class="mv-r mv-gr" data-n="{{m.n}}"><time></time><span class="mv-n cnt" aria-hidden="true">{{m.k}}</span><div class="mv-g {{m.c}}">
+                      <div class="mv-gh"><button class="mv-gb" onClick="{{m.tog}}" aria-expanded="{{m.x}}"><b>{{m.t}}</b><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><p class="{{m.whyC}}">وقتی اتصال ناپایدار باشد این اتفاق می‌افتد. بررسی شبکه جزئیات بیشتری نشان می‌دهد</p><button class="lsb sm" onClick="{{mv.check}}">بررسی شبکه</button></div>
+                      <sc-if value="{{m.open}}" hint-placeholder-val="{{false}}"><div class="mv-in"><sc-for list="{{m.sub}}" as="q" hint-placeholder-count="3"><div class="mv-r" data-n="{{q.n}}"><time>{{q.at}}</time><span class="mv-n {{q.nC}}" aria-hidden="true"><img src="{{q.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{q.t}}"><i>{{q.t0}}</i><bdi>{{q.tn}}</bdi><i>{{q.t1}}</i><em class="mv-now {{q.nowC}}">اکنون</em></b><span class="mv-w {{q.wC}}" title="{{q.w}}"><i>{{q.w0}}</i><bdi>{{q.wn}}</bdi><i>{{q.w1}}</i></span></span></div></sc-for></div></sc-if>
+                    </div></div>
+                  </sc-if>
+                </sc-for></div>
+              </sc-for>
+            </div>
+            <sc-if value="{{mv.disk}}" hint-placeholder-val="{{true}}"><p class="mv-ft">7 روز روی این رایانه نگه داشته می‌شود</p></sc-if>
+          </sc-if>
+          <sc-if value="{{mv.load}}" hint-placeholder-val="{{false}}"><div class="mvs mv-sk" role="status" aria-label="در حال بارگیری تاریخچه"><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p></div></sc-if>
+          <sc-if value="{{mv.empty}}" hint-placeholder-val="{{false}}"><div class="empty mv-e"><p>{{mv.emptyT}}</p></div></sc-if>
+          <sc-if value="{{mv.err}}" hint-placeholder-val="{{false}}"><div class="empty mv-e" role="status"><p>تاریخچه بارگیری نشد</p><button class="lsb" onClick="{{mv.retry}}">تلاش دوباره</button></div></sc-if>
+        </sc-if>
         <sc-if value="{{isLog}}" hint-placeholder-val="{{false}}">
           <div class="lgbar">
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در گزارش" aria-label="جست‌وجو در گزارش"></label>
@@ -226,7 +249,7 @@
 </div>
   <div lang="en" class="dev dtop" role="toolbar" aria-label="Prototype states">
     <div class="dg"><span class="dl">Check</span><div class="ds"><button class="{{dv.ck_idle}}" onClick="{{dvSet.ck_idle}}">Not run</button><button class="{{dv.ck_run}}" onClick="{{dvSet.ck_run}}">Running</button><button class="{{dv.ck_issues}}" onClick="{{dvSet.ck_issues}}">Issues</button><button class="{{dv.ck_good}}" onClick="{{dvSet.ck_good}}">All good</button></div></div>
-    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button></div></div>
+    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button><button class="{{dv.tb_mv}}" onClick="{{dvSet.tb_mv}}">Changes</button></div></div>
     <div class="dg"><span class="dl">DNS</span><div class="ds"><button class="{{dv.dn_auto}}" onClick="{{dvSet.dn_auto}}">As is</button><button class="{{dv.dn_replaced}}" onClick="{{dvSet.dn_replaced}}">Stubs</button><button class="{{dv.dn_spoof}}" onClick="{{dvSet.dn_spoof}}">Spoofed</button><button class="{{dv.dn_both}}" onClick="{{dvSet.dn_both}}">Both</button></div></div>
     <div class="dg"><span class="dl">VPN</span><div class="ds"><button class="{{dv.vp_on}}" onClick="{{dvSet.vp_on}}">On</button><button class="{{dv.vp_off}}" onClick="{{dvSet.vp_off}}">Off</button></div></div>
   </div>

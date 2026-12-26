@@ -41,7 +41,7 @@ const NUMBERS = {
   Settings: { 2: [2, 'Hysteria2; "needed for 2 servers": ' + HIDDEN], '8 10.0.0.0': [1, 'an example of an address'], 5: [1, 'SOCKS5'], 1080: [1, PORT], 8080: [1, PORT],
     30: [3, 'the rule of the notification'], 3: [4, 'the rule of the notification; "started 3 h ago": ' + HIDDEN],
     '1.5.0': [1, REAL], '2 11 24': [1, HIDDEN] },
-  Diag: { 2: [2, 'how long the check takes; "checked 2 min ago": ' + REAL], '2 5': [1, 'how long the check takes, Farsi'], 48: [1, HIDDEN], '3 7': [1, REAL] },
+  Diag: { 2: [2, 'how long the check takes; "checked 2 min ago": ' + REAL], '2 5': [1, 'how long the check takes, Farsi'], 48: [1, HIDDEN], '3 7': [1, REAL], 7: [1, 'how long the service keeps the moves'] },
   Routes: { 88: [1, 'the search over the collections: not true, waits for the search itself'], 0: [1, 'mode "Everything" has no exceptions'] },
   Bypass: {}, RoutesBypass: { 3: [1, HIDDEN] },
   Setup: { '1.5.0': [1, REAL], 86: [1, REAL], 1603: [1, REAL] },

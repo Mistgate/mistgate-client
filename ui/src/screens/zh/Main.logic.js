@@ -313,7 +313,7 @@ class Component extends DCLogic {
     // ---- плашка детектора: не больше одной ----
     const detK = this.props.det || 'udp';
     const DET = { udp: ['UDP 被封锁，正在使用 VLESS · TCP', '详情', ''], dpi: ['看起来您的线路上有封锁', '检查', 'warn'] };
-    const det = DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
+    const det = detK === 'mv' ? { on: false, mv: true, t: "14:32 已切换到 阿姆斯特丹：法兰克福 无响应", go: () => {} } : DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
     const AERR = { badlink: ['link', '此链接无效', '链接可能有误或已被替换。请从订阅页面重新复制', '粘贴其他链接', '关闭', ''], limit: ['laptop', '5 台设备名额已用完', '请在订阅页面移除一台设备后重试 — 链接会保留在这里', '打开订阅页面', '重试', 'warn'], expired: ['calendar', '此订阅已结束', '它已于 11月2日结束。续订后同一链接即可继续使用', '续订', '关闭', 'bad'], offline: ['cloud-xmark', '无法连接服务商', '服务商的服务器没有响应。您的链接没有问题 — 请一分钟后重试', '重试', '关闭', ''] };

@@ -313,7 +313,7 @@ class Component extends DCLogic {
     // ---- плашка детектора: не больше одной ----
     const detK = this.props.det || 'udp';
     const DET = { udp: ['UDP engelli — VLESS · TCP kullanılıyor', 'Ayrıntılar', ''], dpi: ['Rotanızda engelleme var gibi görünüyor', 'Denetle', 'warn'] };
-    const det = DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
+    const det = detK === 'mv' ? { on: false, mv: true, t: "Amsterdam sunucusuna geçildi (14:32): Frankfurt yanıt vermedi", go: () => {} } : DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
     const AERR = { badlink: ['link', 'Bu bağlantı çalışmıyor', 'Yanlış yazılmış veya değiştirilmiş olabilir. Abonelik sayfanızdan yeniden kopyalayın', 'Başka bağlantı yapıştır', 'Kapat', ''], limit: ['laptop', '5 cihazın tümü kullanımda', 'Abonelik sayfasından birini kaldırıp tekrar deneyin — bağlantı burada kalır', 'Abonelik sayfasını aç', 'Tekrar dene', 'warn'], expired: ['calendar', 'Bu abonelik sona erdi', '2 Kasım’da sona erdi. Yenileyin, aynı bağlantı yeniden çalışır', 'Yenile', 'Kapat', 'bad'], offline: ['cloud-xmark', 'Sağlayıcıya ulaşılamıyor', 'Sunucusu yanıt vermiyor. Bağlantınızda sorun yok — bir dakika sonra tekrar deneyin', 'Tekrar dene', 'Kapat', ''] };

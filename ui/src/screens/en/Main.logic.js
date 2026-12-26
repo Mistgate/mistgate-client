@@ -313,7 +313,7 @@ class Component extends DCLogic {
     // ---- плашка детектора: не больше одной ----
     const detK = this.props.det || 'udp';
     const DET = { udp: ['UDP is blocked — using VLESS · TCP', 'Details', ''], dpi: ['Looks like blocking on your route', 'Check', 'warn'] };
-    const det = DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
+    const det = detK === 'mv' ? { on: false, mv: true, t: "Switched to Amsterdam at 14:32: Frankfurt didn’t answer", go: () => {} } : DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
     const AERR = { badlink: ['link', 'This link doesn’t work', 'It may be mistyped or already replaced. Copy it again from your subscription page', 'Paste another link', 'Close', ''], limit: ['laptop', 'All 5 devices are in use', 'Remove one on the subscription page and try again — the link stays here', 'Open subscription page', 'Try again', 'warn'], expired: ['calendar', 'This subscription has ended', 'It ended on Nov 2. Renew it and the same link will work again', 'Renew', 'Close', 'bad'], offline: ['cloud-xmark', 'Can’t reach the provider', 'Its server isn’t answering. Your link is fine — try again in a minute', 'Try again', 'Close', ''] };
