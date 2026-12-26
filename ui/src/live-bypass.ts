@@ -154,6 +154,8 @@ const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i <
 // For that walk the services with nothing left to check go first: the service works on the parts that freeze last, wherever
 // they stand, and all after such a part would be drawn as being checked until the end.
 const readyFirst = <T>(all: T[], parts: (x: T) => P[]) => [...all.filter((x) => !parts(x).some((p) => p.chk)), ...all.filter((x) => parts(x).some((p) => p.chk))];
+// A service that is not ready yet can have a part that is: its row is taken from a drawing in which nothing is being checked.
+const readyRows = (rows: any[], ready: any[] | undefined, all: P[]) => rows.map((r, i) => (ready?.[i] && all[i] && !all[i].chk ? ready[i] : r));
 // "3 of 6" with the number of all the parts that are ready, not only of those the walk has passed
 const counted = (text: unknown, all: P[]) => { const n = readyN(all); return n === all.length ? String(text) : String(text).replace(new RegExp(`(?<!\\d)${n}(?!\\d)`), String(all.filter((p) => !p.chk).length)); };
 
@@ -197,6 +199,13 @@ function withStore(Base: any) {
     hasSub() { return S.subs > 0; }
     st() { return { ...super.st(), done: this.doneN() }; }
     doneN() { return 0; }
+    over = false; // `settled` is drawing
+    // the screen as the design draws it with the check past every part (one more than all, so that none has just come)
+    settled(): any {
+      if (!S.b?.check.running) return null;
+      this.over = true;
+      try { return super.renderVals(); } finally { this.over = false; }
+    }
     toggle() {
       const m = phase();
       if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
@@ -241,10 +250,10 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       return readyFirst(out, (d) => d.parts);
     }
     total() { return this.data().reduce((n: number, d: any) => n + d.parts.length, 0); }
-    doneN() { return readyN(this.data().flatMap((d: any) => d.parts)); }
+    doneN() { return this.over ? this.total() + 1 : readyN(this.data().flatMap((d: any) => d.parts)); }
 
     renderVals() {
-      const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
+      const ready = this.settled(), v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       // the network: the design's Wi-Fi and mobile tiles; wired and other kinds have no tile of their own (D1)
       const kind = b?.network.kind, was = v.net.t;
@@ -266,7 +275,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         ...s, when: when(s.when), hasAct: false,
         // "Voice is checked on your first call" is said of a part that is not drawn
         ...(this.rows[i]?.cut && s.noteI === 'info-circle' ? { hasNote: false } : {}),
-        parts: drawn(s.parts, this.rows[i]?.parts ?? []),
+        parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
         ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
       const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service
@@ -324,7 +333,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false, froze: false, at: 0 }];
     }
     ids() { return readyFirst(super.ids() as string[], (id) => this.parts(id)); }
-    doneN() { return readyN(this.ids().flatMap((id) => this.parts(id))); }
+    doneN() { return this.over ? this.total() + 1 : readyN(this.ids().flatMap((id) => this.parts(id))); }
 
     // ---- the rules: what the service has is put into the design's state, what the person changes there is sent
     apply() {
@@ -387,7 +396,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
         const cut = b?.services.find((s) => s.id === this.state?.dt)?.parts.some((p) => p.outcome === 'unsupported');
         v.dt = { ...v.dt, when: when(v.dt.when), hasAct: false, ...(cut && v.dt.noteI === 'info-circle' ? { hasNote: false } : {}) };
         const parts: P[] = this.parts(this.state?.dt);
-        v.dt = { ...v.dt, parts: drawn(v.dt.parts, parts), ...(parts[0].froze && v.dt.chipC === 'bad' ? { chipT: words().stalls[0], ...frozenNote() } : {}) };
+        v.dt = { ...v.dt, parts: drawn(readyRows(v.dt.parts, this.settled()?.dt.parts, parts), parts), ...(parts[0].froze && v.dt.chipC === 'bad' ? { chipT: words().stalls[0], ...frozenNote() } : {}) };
       }
       // the person's sites with what the service found; an exception has no row of its own yet (D6), only the count
       v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {

@@ -126,6 +126,16 @@ for (const lang of ['ru', 'en']) {
       assert.deepEqual([y.segs.length, y.segs[2].c], [3, 'sg-bad'], `${at}: the segments have changed places`);
       for (const [what, text] of [['the head', y.headS], ['the step', y.stepN], ...(first ? [] : [['the button', y.reS]])]) assert.match(String(text), n, `${at}: the count in ${what}`);
       assert.ok(y.svcs.slice(1).every((v) => v.parts.every((p) => !/p-chk|re\b/.test(p.c))), `${at}: a service that is ready is drawn as being checked`);
+      // a part that is ready is drawn with its result, also when others of its service, or the one before it, are not
+      b.services = [svc('yt', ['site', 'self'], ['video', old, true]), svc('dc', ['chat', old, true], ['voice', 'address_closed']), svc('wa', ['service', 'address_closed'])];
+      for (const f of events['mg://bypass']) f({ payload: b });
+      routes.state.dt = 'dc';
+      const u = home.renderVals();
+      assert.match(String(u.headS), /(?<!\d)3\D+5(?!\d)/, `${at}: the count with two services that are not ready`);
+      for (const [where, [chat, voice]] of [['the Bypass', u.svcs[1].parts], ['Routes', routes.renderVals().dt.parts]]) {
+        assert.match(chat.c, first ? /p-chk/ : /p-re/, `${at}: a part that is not ready is drawn as ready on ${where}`);
+        assert.match(voice.c, /^p-bad$/, `${at}: a part that is ready is drawn as being checked on ${where}`);
+      }
       if (!first) continue;
       assert.equal(y.svcs[2].chipC, 'bad', `${at}: a closed service waits for the end of the check`);
       assert.match(z.tiles.find((v) => v.name === 'wa').cls, /bp-t-bad/, `${at}: the tile of a closed service waits for the end of the check`);
