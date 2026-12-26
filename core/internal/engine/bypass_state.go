@@ -27,6 +27,7 @@ const (
 	outAddressClosed = flow.OutAddressClosed // no connection can be made to it
 	outAllowlist     = flow.OutAllowlist     // everything is closed but the sites the network allows
 	outExhausted     = flow.OutExhausted     // it connects, and no strategy of the list opened it
+	outStalls        = flow.OutStalls        // the page begins and freezes, and no strategy of the list helped
 	outNoAddress     = flow.OutNoAddress     // the name did not resolve
 	outUnchecked     = "unchecked"
 	outQUICOff       = "quic_off"    // QUIC to it is refused, so that the app falls to TCP
@@ -215,7 +216,7 @@ func (r *bypassRun) tcpResultLocked(key flow.Target, outcome string, start, end 
 		if end.After(e.success) {
 			e.success = end
 		}
-	case flow.OutAddressClosed, flow.OutExhausted:
+	case flow.OutAddressClosed, flow.OutExhausted, flow.OutStalls: // over TCP that freezes the app gets no further
 		if start.After(e.failure) {
 			e.failure = start
 		}
@@ -326,6 +327,9 @@ func bypassHasWays(set *sets.Set, country string, sv *sets.Service) bool {
 // and the check's answer is only for a target the memory holds nothing of. A check that found a target closed writes
 // nothing, so it is shown when it is newer than the memory's result, and than the last time the ladder opened the
 // target (the memory's time moves at most once an hour, and on disk it is a day); a tie goes to the check.
+//
+// A target that stalls is the exception: the ladder calls a connection open at its first bytes, and those come here too,
+// so neither the memory nor the ladder is a witness against it. It stands until the next check or another network.
 func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rules, parts []flow.PartResult, site func(string) (strategy int, at time.Time, ok bool), run *bypassRun) BypassState {
 	state := BypassState{
 		Active:   active,
@@ -354,7 +358,7 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 		}
 		if f, ok := snap.found[key]; ok {
 			opened := f.Outcome == flow.OutSelf || f.Outcome == flow.OutBypass
-			if out.Outcome == "" || (!opened && !at.After(f.At) && !snap.opened[openedKey(key)].After(f.At)) {
+			if out.Outcome == "" || f.Outcome == flow.OutStalls || (!opened && !at.After(f.At) && !snap.opened[openedKey(key)].After(f.At)) {
 				out = BypassResult{Outcome: f.Outcome, Strategy: f.Strategy, AtUnix: unixOf(f.At)}
 			}
 		}

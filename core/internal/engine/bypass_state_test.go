@@ -167,6 +167,51 @@ func TestBuildBypassStateCheckAgainstMemory(t *testing.T) {
 	}
 }
 
+// The ladder calls a connection open at its first bytes, which a target that stalls brings too: what the ladder says
+// after the check does not take the outcome away, the next check does.
+func TestBuildBypassStateStallsOutlastsTheLadder(t *testing.T) {
+	part, own := flow.Target{Service: "xs", Part: "video"}, flow.Target{Site: "example.com"}
+	run := &bypassRun{}
+	run.setNetwork("wifi", false, t0)
+	gen, _ := run.begin(true, []flow.Target{part, own})
+	for _, key := range []flow.Target{part, own} {
+		run.record(gen, flow.Found{Target: key, Outcome: flow.OutStalls, At: t0})
+		run.confirm(flow.Event{Kind: flow.EventOpened, Service: key.Service, Part: key.Part, Name: key.Site, At: t0.Add(time.Minute)})
+	}
+	run.finish(gen, t0, false)
+	rules := rulesOn("xs")
+	rules.Bypass.Sites = []string{"example.com"}
+	memory := []flow.PartResult{{Service: "xs", Part: "video", Strategy: 1, At: t0.Add(time.Minute)}}
+	site := func(string) (int, time.Time, bool) { return 3, t0.Add(time.Minute), true }
+	want := func(when, video, own string) {
+		t.Helper()
+		state := buildBypassState(true, testSet(t), "*", rules, memory, site, run)
+		if p, _ := partOf(state, "xs", "video"); p.Outcome != video || state.Sites[0].Outcome != own {
+			t.Fatalf("%s: video = %+v, site = %+v", when, p, state.Sites[0])
+		}
+	}
+	want("the ladder was there after the check", "stalls", "stalls")
+	gen, _ = run.begin(false, []flow.Target{part, own})
+	want("the next check is under way", "stalls", "stalls")
+	run.record(gen, flow.Found{Target: part, Outcome: flow.OutSelf, Strategy: 1, At: t0.Add(2 * time.Minute)})
+	run.record(gen, flow.Found{Target: own, Outcome: flow.OutBypass, Strategy: 3, At: t0.Add(2 * time.Minute)})
+	want("the next check opened both", "self", "bypass")
+}
+
+// Over TCP that freezes the app gets no further, so its QUIC is let go, as with a part no strategy opened.
+func TestBypassCheckThatStallsClosesTCP(t *testing.T) {
+	key := flow.Target{Service: "xs", Part: "video"}
+	for outcome, closed := range map[string]bool{flow.OutStalls: true, flow.OutExhausted: true, flow.OutSelf: false} {
+		run := &bypassRun{}
+		run.setNetwork("wifi", false, t0)
+		gen, _ := run.begin(true, []flow.Target{key})
+		run.record(gen, flow.Found{Target: key, Outcome: outcome, At: time.Now()})
+		if run.tcpClosed(key) != closed {
+			t.Fatalf("%s: TCP closed = %v, want %v", outcome, !closed, closed)
+		}
+	}
+}
+
 func TestBuildBypassStateCheckingKeepsThePreviousOutcome(t *testing.T) {
 	run := &bypassRun{
 		check:    BypassCheck{Running: true, Done: 1, Total: 2},

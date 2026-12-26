@@ -169,7 +169,7 @@ func TestFakeBypassCheckAgain(t *testing.T) {
 }
 
 func TestFakeBypassScenarios(t *testing.T) {
-	for scenario, want := range map[string]string{"allowlist": "allowlist", "closed": "address_closed", "exhausted": "exhausted"} {
+	for scenario, want := range map[string]string{"allowlist": "allowlist", "closed": "address_closed", "exhausted": "exhausted", "stalls": "stalls"} {
 		fake, events := newBypassFake(scenario, 2*time.Millisecond)
 		if _, err := fake.Start(context.Background(), Target{Server: "auto"}, nil); err != nil {
 			t.Fatal(err)

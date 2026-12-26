@@ -28,7 +28,7 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | github.com/Microsoft/go-winio | v0.6.2 | MIT |
 | github.com/miekg/dns | v1.1.73 | BSD-3-Clause |
 | github.com/mistgate/mist | v1.0.0-rc.2 | AGPL-3.0 |
-| github.com/mistgate/mistgate-bypass | v0.0.0-20261223003240-804524943eec | AGPL-3.0 |
+| github.com/mistgate/mistgate-bypass | v0.0.0-20261226153737-c940b4ca19ab | AGPL-3.0 |
 | github.com/molecule-man/go-brrr | v1.2.0 | MIT |
 | github.com/pires/go-proxyproto | v0.16.0 | Apache-2.0 |
 | github.com/quic-go/qpack | v0.6.0 | MIT |

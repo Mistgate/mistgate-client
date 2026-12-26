@@ -123,8 +123,9 @@ function since(sm: Sample, unix: number) {
 const lastAt = (b: BypassState | null) => !b ? 0 : b.check.last_unix || Math.max(0, ...b.services.flatMap((s) => s.parts.map((p) => p.at_unix ?? 0)), ...b.sites.map((s) => s.at_unix ?? 0));
 const dateOf = (unix: number) => new Date(unix * 1000).toLocaleDateString(words().locale, { day: 'numeric', month: 'short' });
 
-// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4).
-const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', unchecked: 'none', quic_off: 'tcp' };
+// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4). `stalls` (it opens
+// and the download freezes) has no words yet: "no options left" is the nearest, and it does not say that the service opens.
+const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', stalls: 'ex', unchecked: 'none', quic_off: 'tcp' };
 // the parts of the design's samples, in the order the design lists them (their names are its words)
 const PART_AT: Record<string, string[]> = { yt: ['site', 'video', 'quic'], dc: ['chat', 'voice'], tg: ['messages', 'calls'], wa: ['service'] };
 
@@ -143,7 +144,7 @@ const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i <
 // A site's row in the design's words: the row the design draws for its code, with the real name, number and time.
 function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
   // "no options left", "checking" and "not checked while the bypass is on" have no row of their own (D5): the nearest are used
-  const code = !on ? 'none' : s.outcome === 'exhausted' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
+  const code = !on ? 'none' : CODE[s.outcome] === 'ex' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
   const text = (x: string) => {
     let y = x.split(sm.old).join('\u0001'); // the time, out of the way of the number
     if (code === 'by' && s.strategy) y = y.replace(/\d+/, String(s.strategy));
