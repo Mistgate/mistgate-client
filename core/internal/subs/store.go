@@ -816,7 +816,8 @@ func (s *Store) due(now int64) []string {
 }
 
 // waits says whether a saved time is still ahead. One further away than the longest wait of its kind is of a clock that was
-// wrong, and no wait: the panel is asked once, and its answer sets the time anew. The hour is for a clock that is adjusted.
+// wrong, and no wait: the panel is asked, and its answer sets the time anew; while it gives none, it is asked
+// as after a wait that has passed. The hour is for a clock that is adjusted.
 func waits(until, now int64, longest time.Duration) bool {
 	return now < until && until-now <= int64((longest+time.Hour)/time.Second)
 }
