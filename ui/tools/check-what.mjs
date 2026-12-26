@@ -47,6 +47,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(
 const { what, isCause } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
 const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
+const { connectVPN, noteAsk } = await import('../src/live-settings.ts');
 const { words } = await import('../src/live-i18n.ts');
 
 // ---- the parts: four servers on four nodes, the chosen one is s1
@@ -314,6 +315,19 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     assert.equal(work.job?.phase, { runs: 'checking', over: 'done' }[then], then); calls = []; g1(GOING); await settle();
     assert.deepEqual([calls, kept.server, work.job?.phase], [['disconnect'], 's1', { runs: 'checking', over: 'done' }[then]], `a check ${then}: the connect that was given up goes on`); close(r);
   }
+  // cancelled, and VPN is switched on elsewhere before the late answer: on Home, in the tray (another window, the same storage), or the bypass
+  for (const where of ['Home', 'tray', 'bypass']) {
+    const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING;
+    if (where === 'Home') await connectVPN({ server: 'auto', sub: 'u1' }); else if (where === 'tray') kept.asks = String(+kept.asks + 1); else noteAsk();
+    calls = []; g1(GOING); await settle(); assert.deepEqual(calls, [], `${where}: a late answer has switched it off`); close(r);
+  }
+  // the same after the answer: "Cancel" in a window that has not heard of it
+  r = await open(silentOne); await press(r); kept.asks = String(+kept.asks + 1); calls = []; await press(r); assert.deepEqual([calls, kept.server], [[], 's1'], 'what the tray has asked for is stopped'); close(r);
+  // two are cancelled, and the first is answered last
+  { const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING; await press(r); await press(r); calls = []; g1(GOING); await settle(); assert.deepEqual(calls, ['disconnect'], 'the first goes on'); close(r); }
+  // cancelled before the connect is sent: it never is, and the bypass stays
+  for (const slow of ['subs.list', 'settings.get']) { r = await open(silentOne); const [w1, g1] = later(), had = answer[slow]; answer[slow] = w1; await press(r); await press(r); calls = []; g1(slow === 'settings.get' ? { mode: 'bypass' } : had); await settle(); assert.deepEqual(calls, [], `${slow}: sent after "Cancel"`); assert.equal(kept.server, 's1'); close(r); }
+  assert.match(readFileSync(new URL('../src/live-bypass.ts', import.meta.url), 'utf8'), /noteAsk\(\);[^\n]*\n  if \(S\.mode !== 'bypass'\)/, 'the bypass is asked for too');
   // what the attempt before the press says of its own server is not about ours
   r = await open({ ...silentOne, status: st('reconnecting', 'no_server_answers', MINE), connect: later()[0] }); await press(r);
   await emit('mg://status', st('reconnecting', '', { ...MINE, step: 'resolve' })); await emit('mg://status', st('reconnecting', 'no_server_answers', MINE)); isOf(r, { t: W.checking }); assert.deepEqual(work.tried, []); close(r);

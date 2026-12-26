@@ -2,7 +2,7 @@
 // person goes to another screen and comes back. what.ts says whether it helped; live-diag.ts draws it.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { connectVPN, pref } from './live-settings';
+import { asks, connectVPN, pref } from './live-settings';
 import type { Card, Cause, Diag, Result } from './what';
 
 type Status = { state: string; error?: string; step?: string; server?: string; server_id?: string; cannot_close?: boolean; perhaps_closed?: boolean };
@@ -124,22 +124,32 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
     }
     if (job.to) pref.set('server', job.to);
     const back = was, theirs = foreign, to = job.to;
-    const stop = () => void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
-    ours = { foreign };
-    asker = mine;
-    const s = await connectVPN({ server: pref.get('server') || 'auto', sub }) as Status;
+    let mineAsk = -1; // the number of our connect, once it is sent
+    // Whoever has asked for a connection after us, on Home or in the tray, wants it: it is theirs now
+    const stop = () => {
+      const last = asks();
+      if (mineAsk < 0 || last !== mineAsk && last !== gaveUp) return;
+      gaveUp = last;
+      void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
+    };
+    const s = await connectVPN({ server: pref.get('server') || 'auto', sub }, () => {
+      if (!alive()) return false; // cancelled before it was sent
+      ours = { foreign };
+      mineAsk = asks() + 1;
+      return true;
+    }) as Status | null;
     if (alive()) {
       sent = true;
       undo = stop;
       const now = await rpc<Status>('status'); // it may have ended before the answer came. The error of `reconnecting` may be the one of before: the next is waited for
       if (alive() && (s?.state !== 'reconnecting' || now.state !== 'reconnecting')) onStatus(now);
     }
-    else if (cancelled.delete(mine) && asker === mine) stop(); // cancelled while it was being asked for: only now is there something to stop, unless a later attempt has taken its place
+    else if (cancelled.delete(mine)) stop(); // cancelled while the service was answering: only now is there something to stop
   } catch { if (alive()) end('fail'); }
 }
 
 const cancelled = new Set<number>(); // the jobs, by `seq`
-let asker = 0; // the last one that asked for VPN
+let gaveUp = -1; // the last connect that was stopped, by its number: while nobody asks again, a late answer to an older one is stopped too
 export function cancel() {
   const j = work.job;
   if (j?.phase !== 'checking') return;

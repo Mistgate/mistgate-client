@@ -11,7 +11,7 @@ import type { DCLogic } from './dc';
 import { words } from './live-i18n';
 import { withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
-import { pref } from './live-settings';
+import { noteAsk, pref } from './live-settings';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -78,6 +78,7 @@ async function enable() {
     const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
     if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
   }
+  noteAsk(); // whatever was asked for before is not to be switched off now
   if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
   if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) await rpc('connect', {});
 }

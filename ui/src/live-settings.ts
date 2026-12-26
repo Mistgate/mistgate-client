@@ -96,17 +96,24 @@ export function startShell() {
   });
 }
 
+// How many times a connection was asked for, in this window and in the tray's: who asked last says whose it is.
+export const asks = () => Number(pref.get('asks')) || 0;
+export const noteAsk = () => pref.set('asks', String(asks() + 1));
 // What a press on "connect" does on the VPN's screens. The service takes its mode from the setting, and the setting stays
 // `bypass` after the bypass was switched off, so the VPN's own button puts it back first. A chosen server that the
 // subscription has no more is Auto here too: only Home corrects the kept choice, and it may not be open.
-export async function connectVPN(params: { server: string; sub: string }) {
+// may: asked at the last moment, for the person may have cancelled since; false sends nothing.
+export async function connectVPN(params: { server: string; sub: string }, may = () => true) {
   if (params.server !== 'auto') {
     const list = await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]);
     const servers = list.find((u) => u.id === params.sub)?.servers ?? [];
     if (servers.length && !servers.some((x) => x.id === params.server)) params = { ...params, server: 'auto' };
   }
   const s = await rpc<{ mode?: string }>('settings.get').catch(() => null);
+  if (!may()) return null;
   if (s?.mode === 'bypass') await rpc('settings.set', { mode: 'vpn' });
+  if (!may()) return null;
+  noteAsk();
   return rpc('connect', params);
 }
 
