@@ -36,17 +36,18 @@ function setLang(lang: string) {
   location.reload();
 }
 
-// What the shell (the Rust side) keeps for the window: whether the × hides to the tray, and the Run key.
-// "Connect when Windows starts" is both halves: the window starts with Windows, and the service connects on its own.
+// What the shell (the Rust side) keeps for the window: whether the × hides to the tray. The window's start with Windows is
+// not kept here: the Run key itself says it, as the installer or the switch left it.
 const flag = (key: string, fallback: boolean) => (pref.get(key) ? pref.get(key) === '1' : fallback);
-export const shellPrefs = () => ({ auto: flag('auto', false), min: flag('min', true), tray: flag('tray', true) });
-function applyShell(changed?: 'auto' | 'min' | 'tray') {
-  const p = shellPrefs();
-  void invoke('shell_prefs', { closeToTray: p.tray });
-  return changed === 'auto' || changed === 'min' ? invoke('autostart', { enabled: p.auto, minimized: p.min }).catch(() => {}) : Promise.resolve();
-}
+export const shellPrefs = () => ({ min: flag('min', true), tray: flag('tray', true) });
+const applyShell = () => void invoke('shell_prefs', { closeToTray: shellPrefs().tray });
+let written: Promise<unknown> = Promise.resolve(); // one write at a time: the last press is the last one written
+const startWithWindows = (enabled: boolean) => (written = written.then(() => invoke('autostart', { enabled, minimized: shellPrefs().min })).catch(() => {}));
+// "Start minimized" is a part of the Run value. Windows is asked for it first: something else may have removed it since the
+// switch was drawn, and it must not come back by this
+const rewriteStart = () => (written = written.then(() => invoke<boolean>('autostart_on')).then((on) => on === true && invoke('autostart', { enabled: true, minimized: shellPrefs().min })).catch(() => {}));
 export function startShell() {
-  void applyShell();
+  applyShell();
   startNotify();
   void listen<string>('mg://nav', (e) => window.dispatchEvent(new CustomEvent('mg-nav', { detail: e.payload })));
   // "Subscription page" in the side bar, "Renew subscription", the plan's cards on Home, Settings > Subscription: the
@@ -194,8 +195,10 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     loadProxy = () => rpc<Proxy>('proxy.get').then((p) => { this.proxy = p; this.setState({ px: !p.on ? 'off' : p.lan ? 'lan' : 'on' }); }, () => {});
     // the proxy starts and stops a moment after the setting changes: ask again once it has
     setProxy(patch: object) { void rpc('settings.set', patch).then(this.loadProxy).then(() => setTimeout(this.loadProxy, 700), () => {}); }
-    // Windows has its own switch for what starts with it: off there, our window does not open whatever ours says. That
-    // choice is the person's and is only told. They may change it in Windows and come back, so each return asks again.
+    // "Start with Windows" shows what the Run key says. Windows has its own switch for what starts with it: off there, our
+    // window does not open whatever ours says. That choice is the person's and is only told. They may change it in Windows
+    // and come back, so each return asks again.
+    starts = false;
     startOff = false;
     startAsk = 0;
     left = false;
@@ -204,9 +207,12 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     askStartup = () => {
       if (this.left || document.hidden) return;
       const mine = ++this.startAsk;
-      void invoke<boolean>('autostart_blocked').then((off) => off === true, () => false).then((off) => {
-        if (this.left || mine !== this.startAsk || off === this.startOff) return;
-        if (!off) this.keepFocus();
+      const is = (command: string) => invoke<boolean>(command).then((yes) => yes === true, () => false);
+      // a question waits for the writes under way: their answer is the one that counts
+      void written.then(() => Promise.all([is('autostart_on'), is('autostart_blocked')])).then(([on, off]) => {
+        if (this.left || mine !== this.startAsk || on === this.starts && off === this.startOff) return;
+        if (!on || !off) this.keepFocus();
+        this.starts = on;
         this.startOff = off;
         this.forceUpdate();
       });
@@ -221,7 +227,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
-      rpc<Settings>('settings.get').then((s) => this.apply(s), () => {});
+      const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
+      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) settings(); }));
+      settings();
       // a link from another screen may name the section it leads to
       let sec = '';
       try { sec = sessionStorage.getItem('mg.sec') ?? ''; sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
@@ -317,8 +325,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       });
     }
     // into the design's own switches, so its notes and summaries follow
+    said = 0; // how many times the service has told its settings: a slow answer to settings.get is older than what came meanwhile
     apply(s: Settings) {
-      if (!s.autoconnect) this.keepFocus();
+      this.said++;
       this.setState((old: any) => ({
         ks: s.kill_switch, ksAsk: false, pr: PR_BACK[s.protocol] ?? 'auto',
         on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, min: shellPrefs().min, tray: shellPrefs().tray,
@@ -337,16 +346,29 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       v.tg.lan = () => this.save({ lan: !on.lan });
       v.tg.game = () => this.save({ game: !on.game });
       v.tg.wl = () => this.save({ whitelist_auto: !on.wl }); // move to the channel for allowlists by itself
-      // the window's own switches live with the window; "auto" is also the service's auto-connect
+      // the window's own switches live with the window
       const shell = shellPrefs();
-      const flip = (key: 'auto' | 'min' | 'tray') => {
+      const flip = (key: 'min' | 'tray') => {
         pref.set(key, shell[key] ? '0' : '1');
-        void applyShell(key);
+        if (key === 'tray') applyShell();
+        else void rewriteStart().then(this.askStartup);
         this.setState((old: any) => ({ on: Object.assign({}, old?.on, { [key]: !shell[key] }) }));
       };
-      // what is shown is the service's setting: flip that, and bring the window's own half in line with it
-      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); const set = applyShell('auto'); if (next) { this.startOff = false; this.startAsk++; void set.then(this.askStartup); } this.save({ autoconnect: next }); };
-      v.startOff = on.auto === true && this.startOff;
+      // two switches that do not touch each other: the window starts with Windows, and the service connects when it starts
+      v.T.start = this.starts ? 'on' : '';
+      v.A.start = String(this.starts);
+      v.tg.start = () => {
+        this.starts = !this.starts;
+        this.startOff = false;
+        this.startAsk++; // an answer from before the press is not about it
+        void startWithWindows(this.starts).then(this.askStartup);
+        this.forceUpdate();
+      };
+      // until the service has said it, this one is off, not what the drawing has: a press must not do what the person did not see
+      v.T.auto = on.auto ? 'on' : '';
+      v.A.auto = String(!!on.auto);
+      v.tg.auto = () => this.save({ autoconnect: !on.auto });
+      v.startOff = this.starts && this.startOff;
       v.openStartup = () => void invoke('open_startup_settings').catch(() => {});
       // notifications: the window's own switches (live-notify reads them when something happens)
       for (const key of ['nt', 'n0', 'n1', 'n2', 'n3', 'n4'] as NotifyKey[]) {
