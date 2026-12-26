@@ -191,6 +191,134 @@ func testOnlyAWGPathTransitionReconnects(t *testing.T) {
 	}
 }
 
+// The mode of the routes changes while the VPN comes up as before: the actor hears of the change only after that, or hears
+// in time but does not know yet that Auto has picked AmneziaWG, whose way depends on the mode. Without another way there is
+// no new attempt, but the region is looked for again, as the start has cleared it.
+func TestRouteModeChangesAsTheVPNComesUp(t *testing.T) {
+	for _, test := range []struct {
+		name, protocol, from, to string
+		told                     bool // before it is up
+		starts                   uint64
+	}{
+		{"another way, heard after", "awg", "all", "smart", false, 2},
+		{"another way, heard before the pick is known", "awg", "all", "smart", true, 2},
+		{"the same way, heard after", "awg", "selected", "smart", false, 1},
+		{"the same way, heard before", "hysteria2", "all", "smart", true, 1},
+		{"no change", "awg", "all", "all", true, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := testSettings(t, "while")
+			setRouteMode(t, store, test.from)
+			fake := &slowFake{engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond}), 1, make(chan struct{})}
+			profiles := autoProfiles("p1")
+			profiles[0].Protocol = test.protocol
+			fake.SetProfiles(profiles...)
+			looked := make(chan struct{}, 8)
+			manager := NewManager(fake, store.Get, RouteState{
+				Path: func(configured settings.Settings, _ engine.Target, protocol string) string {
+					if protocol == "awg" && configured.RouteMode == "all" {
+						return "native"
+					}
+					return "forwarder"
+				},
+				Refresh: func(changed func()) { looked <- struct{}{}; changed() },
+			})
+			defer manager.Close()
+			look := func() {
+				t.Helper()
+				select {
+				case <-looked:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the region was not looked for")
+				}
+			}
+			connectAuto(t, manager)
+			waitForStarts(t, fake.Fake, 1)
+			setRouteMode(t, store, test.to)
+			if test.told {
+				manager.SettingsChanged()
+				if test.from != test.to {
+					look()
+				}
+			}
+			fake.finish(t, manager)
+			if test.starts == 2 {
+				waitForStarts(t, fake.Fake, 2)
+			}
+			if test.from != test.to {
+				look()
+			}
+			waitForManagerStatus(t, manager, func(status Status) bool { return status.State == "connected" })
+			manager.SettingsChanged()
+			staysPut(t, manager, fake.Fake, "connected", test.starts)
+			if len(looked) != 0 {
+				t.Fatal("the region was looked for again and again")
+			}
+			if targets := fake.Targets(); test.starts == 2 && !targets[1].Hold {
+				t.Fatalf("the network was open on the way: %+v", targets)
+			}
+		})
+	}
+}
+
+// routedFake comes up with the routes it is told, one attempt after another, whatever the settings are.
+type routedFake struct {
+	*engine.Fake
+	routes []string
+}
+
+func (f *routedFake) Start(ctx context.Context, target engine.Target, report func(engine.Step)) (engine.Info, error) {
+	info, err := f.Fake.Start(ctx, target, report)
+	info.Route = f.routes[min(int(f.StartCount()), len(f.routes))-1]
+	return info, err
+}
+
+// The mode changed between the look of the session and that of the engine, and back again before the VPN was up: only the
+// route that the engine came up with tells of it.
+func TestRouteModeThatTheEngineFound(t *testing.T) {
+	for _, test := range []struct {
+		mode, route string // of the settings
+		found       string // by the first attempt
+		starts      uint64
+	}{
+		{"vpn", "all", "smart:ru", 2},
+		{"vpn", "smart", "all", 2},
+		{"vpn", "all", "bypass", 2},
+		{"bypass", "all", "all", 2},
+		{"vpn", "smart", "smart:ru", 1},
+		{"vpn", "all", "all", 1},
+	} {
+		t.Run(test.mode+" "+test.route+" found "+test.found, func(t *testing.T) {
+			store := testSettings(t, "while")
+			setRouteMode(t, store, test.route)
+			if _, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"` + test.mode + `"`)}); err != nil {
+				t.Fatal(err)
+			}
+			after := test.route
+			if test.mode == "bypass" {
+				after = "bypass"
+			}
+			fake := &routedFake{engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond}), []string{test.found, after}}
+			manager := NewManager(fake, store.Get, RouteState{Path: func(configured settings.Settings, _ engine.Target, _ string) string {
+				if configured.Mode == "bypass" {
+					return "bypass"
+				}
+				if configured.RouteMode == "all" {
+					return "native"
+				}
+				return "forwarder"
+			}})
+			defer manager.Close()
+			if _, err := manager.Connect(context.Background(), engine.Target{Server: "server-a", Protocol: "awg"}); err != nil {
+				t.Fatal(err)
+			}
+			waitForStarts(t, fake.Fake, test.starts)
+			waitForManagerStatus(t, manager, func(status Status) bool { return status.State == "connected" })
+			staysPut(t, manager, fake.Fake, "connected", test.starts)
+		})
+	}
+}
+
 func setRouteMode(t *testing.T, store *settings.Store, mode string) {
 	t.Helper()
 	encoded, err := json.Marshal(mode)

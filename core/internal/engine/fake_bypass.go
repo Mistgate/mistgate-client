@@ -122,6 +122,8 @@ func (f *Fake) bypassFound(key flow.Target) flow.Found {
 		found.Outcome, found.Strategy = outAddressClosed, 0
 	case "exhausted":
 		found.Outcome, found.Strategy = outExhausted, 0
+	case "stalls":
+		found.Outcome, found.Strategy = outStalls, 0
 	default:
 		if key.Service == "yt" {
 			found.Outcome, found.Strategy = outBypass, 6
