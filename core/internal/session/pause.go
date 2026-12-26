@@ -126,7 +126,7 @@ func (m *Manager) PauseAtStart(ctx context.Context, target engine.Target, on, co
 		m.pauses.drop()
 		return false
 	}
-	if _, over := m.pauses.left(mark, true); over && !connect {
+	if _, over := m.leftAtStart(mark); over && !connect {
 		return false
 	}
 	reply := make(chan connectReply, 1)
@@ -328,6 +328,12 @@ func (m *Manager) dropPause(state *actorState) {
 	state.pausing.undropped = !m.pauses.drop()
 }
 
+// leftAtStart: a pause that was not confirmed is over too when the kill switch is "always" by now.
+func (m *Manager) leftAtStart(mark pauseMark) (left time.Duration, over bool) {
+	left, over = m.pauses.left(mark, true)
+	return left, over || m.currentSettings().KillSwitchNow() == "always" && !mark.Confirmed
+}
+
 func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pauseMark) error {
 	if m.engine == nil || state.status.State != "off" && (state.status.State != "blocked" || state.status.Error != "kill_switch") {
 		return &CodeError{Code: "not_on"}
@@ -338,8 +344,8 @@ func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pau
 	if target.Protocol == "" {
 		target.Protocol = "auto"
 	}
-	left, over := m.pauses.left(mark, true)
-	if over || m.currentSettings().KillSwitchNow() == "always" && !mark.Confirmed {
+	left, over := m.leftAtStart(mark)
+	if over {
 		state.target = target
 		state.pausing = pausing{mark: mark}
 		m.pauseOver(state)

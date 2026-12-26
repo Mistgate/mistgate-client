@@ -1001,6 +1001,9 @@ func TestPauseThatWasNotConfirmedAtStart(t *testing.T) {
 	r.pause("1h")
 	setKillSwitch(t, r.store, "always")
 	r.boot()
+	if r.start(true, false) || !r.kept() || r.fake.StartCount() != 0 {
+		t.Fatal("it connects in a loop of crashes")
+	}
 	r.start(true, true)
 	r.until("return", connected)
 	if target := r.fake.Targets()[0]; !target.Hold {
