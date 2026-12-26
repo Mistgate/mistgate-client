@@ -818,7 +818,10 @@ stopped (the table below) stays stopped, with its code in `error`, when a refres
 
 The service stores subscriptions in `<data directory>\subscriptions.bin`. On Windows the JSON state is protected
 with DPAPI for the service account, and the data directory has a protected ACL granting access only to SYSTEM and
-Administrators. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
+Administrators. `subscriptions.spare` beside it is the same bytes under the same protection, made anew after every successful
+read or write of the first (so a removed subscription is gone from both). When the first is missing or cannot be read, the
+spare takes its place: the subscriptions, the installation's number and the device keys stay, so a panel does not count the PC
+as one more device. A damaged file is kept as `subscriptions.bad`; the store starts empty only when neither can be read. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
 no secrets. URL fetches send `User-Agent: mihomo/1.19.33 Mistgate/0.0.1 (Windows)` with `x-hwid` and `x-device-os` so
 panels that recognize Mihomo return their full client profile. A URL body may be the usual plain or base64 link list,
 or a Mihomo YAML profile with a top-level `proxies` list. Only `proxies` is used; groups, rules and DNS are ignored
