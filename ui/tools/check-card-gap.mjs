@@ -30,7 +30,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
 const profile = mkdtempSync(join(tmpdir(), 'mg-gap-'));
 const child = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-const gone = new Promise((r) => child.once('exit', r));
+const gone = new Promise((r) => { child.once('exit', r); child.once('error', r); });
 try {
   const root = await new Promise((yes, no) => {
     let said = '';
@@ -44,8 +44,11 @@ try {
   await new Promise((yes, no) => { ws.onopen = yes; ws.onerror = () => no(new Error('no connection to the page')); });
   let id = 0;
   const waits = new Map();
+  const lost = (why) => { for (const [, tell] of waits) tell({ error: { message: why } }); waits.clear(); };
+  ws.onclose = () => lost('the browser is gone');
+  setTimeout(() => { lost('no end in 3 minutes'); ws.close(); }, 180_000).unref();
   ws.onmessage = (m) => { const d = JSON.parse(m.data); waits.get(d.id)?.(d); waits.delete(d.id); };
-  const send = (method, params = {}) => new Promise((yes, no) => { waits.set(++id, (d) => (d.error ? no(new Error(method + ': ' + d.error.message)) : yes(d.result))); ws.send(JSON.stringify({ id, method, params })); });
+  const send = (method, params = {}) => new Promise((yes, no) => { if (ws.readyState !== 1) return no(new Error(method + ': the browser is gone')); waits.set(++id, (d) => (d.error ? no(new Error(method + ': ' + d.error.message)) : yes(d.result))); ws.send(JSON.stringify({ id, method, params })); });
   await send('Emulation.setDeviceMetricsOverride', { width: win.width, height: win.height, deviceScaleFactor: 1, mobile: false });
 
   // the card is measured once its fonts are in and its motion is over
@@ -59,10 +62,10 @@ try {
     const h = document.querySelector('.fw-tx h2'), p = document.querySelector('.fw-tx p'), b = document.querySelector('.fw-b .cta');
     if (!p?.textContent.trim() || !b) return { no: 'no text or no button' };
     const under = [...document.querySelectorAll('.fw-bar > *')][0];
-    return { gap: b.getBoundingClientRect().top - Math.max(end(h), end(p)), h: lines(h), p: lines(p),
+    return { words: h.textContent + ' / ' + p.textContent, gap: b.getBoundingClientRect().top - Math.max(end(h), end(p)), h: lines(h), p: lines(p),
       fits: !under || document.querySelector('.fw-b').getBoundingClientRect().bottom <= under.getBoundingClientRect().top };
   })()`;
-  const seen = [], bad = [];
+  const seen = [], bad = [], words = new Map();
   let longest = false;
   for (const lang of LANGS) for (const card of CARDS) {
     const old = (await send('Runtime.evaluate', { expression: 'performance.timeOrigin', returnByValue: true })).result.value;
@@ -71,6 +74,8 @@ try {
     const got = (await send('Runtime.evaluate', { expression: measure, awaitPromise: true, returnByValue: true })).result.value;
     const name = `${lang} ${card}`;
     assert.ok(got && !got.no, `${name}: ${got?.no ?? 'nothing was measured'}`);
+    assert.ok(!words.has(got.words), `${name} shows the words of ${words.get(got.words)}: the page did not take the card or the language`);
+    words.set(got.words, name);
     seen.push(`${name} ${got.gap.toFixed(1)}`);
     longest ||= got.h === 2 && got.p === 2;
     if (got.gap < LEAST) bad.push(`${name}: ${got.gap.toFixed(1)} px between the text and the buttons, ${LEAST} is the least`);
