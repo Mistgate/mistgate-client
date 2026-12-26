@@ -351,6 +351,32 @@ fn autostart(enabled: bool, minimized: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the person has switched our start off in Windows itself (Task Manager, or Startup in its settings). The Run
+/// value stays then, and Windows keeps the choice in a value beside it: the first byte is odd when it is off. Only read:
+/// it is theirs to switch on again.
+#[tauri::command]
+fn autostart_blocked() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"), wide("Mistgate"));
+        let mut value = [0u8; 64];
+        let mut size = value.len() as u32;
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), value.as_mut_ptr().cast(), &mut size) };
+        return read == 0 && size > 0 && value[0] & 1 == 1;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+// "Startup" of the Windows settings, where the person can switch it on again.
+#[tauri::command]
+fn open_startup_settings() {
+    #[cfg(windows)]
+    shell_open("ms-settings:startupapps");
+}
+
 /// A "mistgate://add?url=<subscription link>" link, as a subscription page's "add to the app" button gives it: the
 /// https link inside, or nothing. The link carries the person's token: it is never logged, and the window only shows
 /// what it would add and asks, as for a pasted link.
@@ -482,7 +508,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, quit_now, clipboard_text, open_url, open_sign_in, pick_exe, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, pick_exe, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }
