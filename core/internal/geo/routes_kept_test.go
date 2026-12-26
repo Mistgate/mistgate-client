@@ -1,6 +1,8 @@
 package geo
 
 import (
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,13 +10,25 @@ import (
 	"testing"
 )
 
+// noNetwork: a rule that names a list has the store download it in the background. From the real host the file would come
+// while the test's folder is being removed, and Windows does not remove a folder that is not empty.
+type noNetwork struct{}
+
+func (noNetwork) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("no network in this test")
+}
+
+func openRules(dir string) (*Store, error) {
+	return Open(dir, Options{HTTPClient: &http.Client{Transport: noNetwork{}}})
+}
+
 func openedRules(t *testing.T, content string) (string, *Store) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "routes.json"), []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(dir)
+	s, err := openRules(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +50,7 @@ func changed(t *testing.T, dir string, s *Store) string {
 	if _, err := os.Stat(filepath.Join(dir, "routes.bad2")); err == nil {
 		t.Error("the second change keeps a copy of a file that is whole")
 	}
-	reopened, err := Open(dir)
+	reopened, err := openRules(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
