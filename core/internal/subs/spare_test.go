@@ -9,15 +9,17 @@ import (
 	"testing"
 )
 
+// flip stands for the encryption: what is on the disk is not plain text.
+func flip(data []byte) ([]byte, error) {
+	out := bytes.Clone(data)
+	for i := range out {
+		out[i] ^= 0x5a
+	}
+	return out, nil
+}
+
 func spareStore(t *testing.T, dir string) *Store {
 	t.Helper()
-	flip := func(data []byte) ([]byte, error) { // what is on the disk is not plain text
-		out := bytes.Clone(data)
-		for i := range out {
-			out[i] ^= 0x5a
-		}
-		return out, nil
-	}
 	store, err := openStore(dir, flip, flip, func(string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +159,7 @@ func TestAStoreThatCannotBeRead(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, fileName), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openStore(dir, identityProtection, identityProtection, func(string) error { return nil }); err == nil || err.Error() != "cannot read subscription store" {
+	if _, err := openStore(dir, flip, flip, func(string) error { return nil }); err == nil || err.Error() != "cannot read subscription store" {
 		t.Fatalf("it went on without the store: %v", err)
 	}
 	if !bytes.Equal(fileOf(t, dir, spareName), spare) {
@@ -174,7 +176,7 @@ func TestASpareThatCannotBeRead(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, spareName), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openStore(dir, identityProtection, identityProtection, func(string) error { return nil }); err == nil {
+	if _, err := openStore(dir, flip, flip, func(string) error { return nil }); err == nil {
 		t.Fatal("it started empty")
 	}
 	if info, err := os.Stat(filepath.Join(dir, spareName)); err != nil || !info.IsDir() {
