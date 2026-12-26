@@ -594,7 +594,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return status.Server
 		}
 		return ""
-	}, Logger: logger.With("src", "diag")}, func(state diag.State) {
+	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Logger: logger.With("src", "diag")}, func(state diag.State) {
 		manager.Events().Publish("diag", state)
 		if state.State == "done" { // a finished check goes to the panel when the person has the switch on
 			go reporter.Auto(context.Background(), state.Result)

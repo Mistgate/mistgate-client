@@ -38,7 +38,7 @@ func TestNeighboursDedupeByProductAndCap(t *testing.T) {
 		[]string{"WinDivert"},
 		[]string{"WireGuard Tunnel", "Intel(R) Ethernet", "Wintun Userspace Tunnel"},
 	)
-	want := []Neighbour{{"process", "WireGuard"}, {"process", "zapret"}, {"driver", "WinDivert"}, {"adapter", "Wintun"}}
+	want := []Neighbour{{"process", "WireGuard", true}, {"process", "zapret", false}, {"driver", "WinDivert", false}, {"adapter", "Wintun", false}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -57,5 +57,36 @@ func TestNeighboursDedupeByProductAndCap(t *testing.T) {
 	empty, _ := json.Marshal(neighbours(nil, nil, nil))
 	if string(empty) != "[]" {
 		t.Errorf("empty list serialises as %s", empty)
+	}
+}
+
+// Up is said of a VPN whose tunnel is up, not of a program that only runs.
+func TestNeighbourIsUpWithItsTunnel(t *testing.T) {
+	if got := neighbours(nil, nil, []string{"Example Company Tunnel"}); len(got) != 1 || got[0].Up {
+		t.Errorf("an adapter that nobody can name: %+v", got)
+	}
+	for name, c := range map[string]struct {
+		processes, adapters []string
+		up                  string
+	}{
+		"only the window is open":          {[]string{"wireguard.exe"}, nil, ""},
+		"its own adapter":                  {[]string{"openvpn.exe", "wireguard.exe"}, []string{"WireGuard Tunnel"}, "WireGuard"},
+		"an adapter without the program":   {nil, []string{"WireGuard Tunnel"}, "WireGuard"},
+		"a shared driver, one VPN runs":    {[]string{"happ.exe", "winws.exe"}, []string{"Wintun Userspace Tunnel"}, "Happ"},
+		"a shared driver, two of them run": {[]string{"happ.exe", "hiddify.exe"}, []string{"Wintun Userspace Tunnel"}, "Wintun"},
+		"no name, one VPN runs":            {[]string{"happ.exe"}, []string{"Example Company Tunnel"}, ""},
+		"lives beside another VPN":         {nil, []string{"Tailscale Tunnel"}, ""},
+		"a shared driver, nobody's":        {[]string{"winws.exe"}, []string{"Wintun Userspace Tunnel"}, ""},
+		"an ordinary adapter":              {[]string{"happ.exe"}, []string{"Intel(R) Ethernet"}, ""},
+	} {
+		up := ""
+		for _, n := range neighbours(c.processes, []string{"WinDivert"}, c.adapters) {
+			if n.Up {
+				up += n.Name
+			}
+		}
+		if up != c.up {
+			t.Errorf("%s: up %q, want %q", name, up, c.up)
+		}
 	}
 }

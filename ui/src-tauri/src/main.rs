@@ -148,6 +148,13 @@ fn open_sign_in() {
     shell_open("http://www.msftconnecttest.com/redirect");
 }
 
+// "Date & time" of the Windows settings: a wrong clock keeps the VPN from connecting, and only the person may set it.
+#[tauri::command]
+fn open_time_settings() {
+    #[cfg(windows)]
+    shell_open("ms-settings:dateandtime");
+}
+
 #[tauri::command]
 fn quit_now(app: AppHandle) {
     app.exit(0);
@@ -512,7 +519,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, pick_exe, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

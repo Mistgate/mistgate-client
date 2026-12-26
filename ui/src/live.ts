@@ -9,6 +9,7 @@ import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
+import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
@@ -305,6 +306,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       onFixStep(() => this.forceUpdate());
       rpc<{ whitelist_auto?: boolean }>('settings.get').then((r) => this.setState({ wlAuto: !!r.whitelist_auto }), () => {});
       this.takeLink();
+      // Diagnostics' "Add a subscription" led here: the form is open
+      try { if (sessionStorage.getItem('mg.add')) { sessionStorage.removeItem('mg.add'); this.addMode(true); } } catch { /* the button is in the list of subscriptions */ }
       document.addEventListener('paste', this.onPaste, true);
       document.addEventListener('click', this.onWhere, true);
       document.addEventListener('keydown', this.onKeyDown, true);
@@ -438,7 +441,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     ask(method: string, params?: object) {
       const own = method === 'connect';
-      this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : rpc(method, params), method !== 'status', own);
+      this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
     take(answer: Promise<Status>, look = true, own = false) {
       answer.then((s) => { serviceUp(); if (own) this.mine = true; this.apply(s); }, (err) => {
