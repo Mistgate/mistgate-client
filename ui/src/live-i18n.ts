@@ -55,8 +55,14 @@ type Words = {
   notify: { lost: [string, string]; backup: [string, (way: string, note?: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string] };
   // the VPN came back by itself, the subscription is good again (Status.renewed_unix): the line on Home, then the notification's title and text
   renewed: [line: string, title: string, text: string];
-  // why Auto left a path (Status.switched.reason, by the service's code; other: any code not here) and the line that says it on Home and in the notification
-  switched: { why: Record<string, string>; other: string; note: (from: string, why: string) => string };
+  // The moves between servers (live-moves.ts): the tab "Server changes" and the line on Home. {n}: a server or a protocol, {y}: why, {w}: when.
+  // why: by the service's code, "other" is any code not here; about a server, then about a protocol of one
+  mv: {
+    to: string; back: string; proto: string; path: string; pick: string; why: Record<string, [server: string, protocol: string]>; upgrade: string; return: string;
+    today: string; yesterday: string; many: (n: number, from: string, to: string, server: boolean) => string; // server: every move was to another server
+    since: (date: string) => string; sinceTime: string; week: string;
+    home: { to: string; proto: string; path: string }; when: [today: string, yesterday: string, other: string];
+  };
   // Diagnostics, the "ask for help" sheet: why the diagnostics were not sent
   // support asks for diagnostics: the message on Home and Diagnostics, the notification and the window (its parts in the order of live-ask)
   ask: Record<'title' | 'why' | 'view' | 'later' | 'you' | 'go' | 'no' | 'inside' | 'ph' | 'send' | 'sending' | 'okT' | 'nil' | 'code' | 'copy' | 'done' | 'noT' | 'soon' | 'unrun' | 'again' | 'close', string> & { parts: [name: string, what: string][]; never: string[]; size: (kb: number) => string };
@@ -92,7 +98,17 @@ const WORDS: Record<string, Words> = {
     modes: ['Only selected', 'Everything', 'Smart'],
     notify: { lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way, note) => note ? `Mistgate moved you to ${way}. ${note}.` : `The previous way stopped answering, so Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`], portal: ['The network wants you to sign in', 'Open Mistgate to get to the sign-in page'] },
     renewed: ["Subscription is active again, VPN is on", "VPN is back on", "The subscription is active again, so Mistgate connected by itself."],
-    switched: { why: { no_server_answers: 'no answer', verify_failed: 'passed no traffic', server_not_found: 'address not found', tunnel_failed: 'tunnel did not come up', session_lost: 'connection dropped', degraded: 'worked poorly' }, other: 'did not work', note: (from, why) => `Instead of ${from}: ${why}` },
+    mv: {
+      to: 'Switched to {n}', back: 'Back on {n}', proto: 'Changed protocol to {n}', path: 'New path to {n}', pick: 'You picked {n}',
+      why: {
+        no_server_answers: ['{n} didn’t answer', '{n} didn’t answer'], verify_failed: ['{n} passed no traffic', '{n} passed no traffic'], server_not_found: ['the address of {n} wasn’t found', 'the server address for {n} wasn’t found'],
+        tunnel_failed: ['couldn’t connect to {n}', 'couldn’t connect over {n}'], session_lost: ['the connection to {n} dropped', 'the {n} connection dropped'], degraded: ['{n} worked poorly', '{n} worked poorly'], other: ['{n} didn’t work', '{n} didn’t work'],
+      },
+      upgrade: 'This path is faster', return: 'It’s available on this network again', today: 'Today', yesterday: 'Yesterday',
+      many: (n, a, b, server) => `The ${server ? 'server' : 'path'} changed ${n} times ${a === b ? `at ${a}` : `between ${a} and ${b}`}`,
+      since: (d) => `The server hasn’t changed since ${d}`, sinceTime: 'The server hasn’t changed since {t}', week: 'The server hasn’t changed in 7 days',
+      home: { to: 'Switched to {n} {w}: {y}', proto: 'Changed protocol {w}: {y}', path: 'Changed path {w}: {y}' }, when: ['at\u00a0{t}', 'yesterday at\u00a0{t}', 'on {d} at\u00a0{t}'],
+    },
     ask: { title: 'Your admin asks for diagnostics', why: 'It helps fix your connection', view: 'Review', later: 'Not now', you: 'You', go: 'Goes only to your admin', no: 'Never included', parts: [['System', 'App, service and Windows versions, settings'], ['Checks', 'Latest diagnostics results'], ['Service log', 'Last 24 h, secrets already removed']], never: ['Computer name', 'Sites you open', 'Keys', 'Your IP'], inside: 'Show contents', size: (n) => `About ${n} KB`, ph: 'What happened? Optional', send: 'Send', sending: 'Sending…', okT: 'Sent to your admin', nil: 'Nothing to do', code: 'If your admin asks for a code, give this one', copy: 'Copy', done: 'Done', noT: 'Couldn’t send', soon: 'Try again later', unrun: 'No recent checks. Tick System or Service log', again: 'Try again', close: 'Close' },
     dbg: { wait: (min) => `You can send again in ${min} min`, offline: 'No connection to your admin’s server. Try again later', gone: 'Your admin no longer waits for these diagnostics', full: 'Your admin’s storage for diagnostics is full. Tell them directly', fail: 'Couldn’t send. Try again later', look: 'This is what will be sent. Check it and press Send again' },
     proxyBusy: 'Couldn’t start · port 1080 or 8080 is used by another program',
@@ -120,7 +136,17 @@ const WORDS: Record<string, Words> = {
     modes: ['Только выбранное', 'Всё', 'Умный'],
     notify: { lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way, note) => note ? `Mistgate перевёл вас на ${way}. ${note}.` : `Прежний путь перестал отвечать, поэтому Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`], portal: ['Сеть просит войти', 'Откройте Mistgate, чтобы попасть на страницу входа'] },
     renewed: ["Подписка снова действует, VPN включён", "VPN снова включён", "Подписка снова действует, Mistgate подключился сам."],
-    switched: { why: { no_server_answers: 'не ответил', verify_failed: 'не пропускал трафик', server_not_found: 'адрес не нашёлся', tunnel_failed: 'туннель не поднялся', session_lost: 'связь оборвалась', degraded: 'работал плохо' }, other: 'не работал', note: (from, why) => `Вместо ${from}: ${why}` },
+    mv: {
+      to: 'Перешли на {n}', back: 'Вернулись на {n}', proto: 'Сменили протокол на {n}', path: 'Сменили путь к серверу {n}', pick: 'Вы выбрали {n}',
+      why: {
+        no_server_answers: ['{n} не ответил', '{n} не ответил'], verify_failed: ['{n} не пропускал трафик', '{n} не пропускал трафик'], server_not_found: ['не нашли адрес сервера {n}', 'не нашли адрес сервера для {n}'],
+        tunnel_failed: ['не удалось подключиться к серверу {n}', 'не удалось подключиться по {n}'], session_lost: ['связь с сервером {n} оборвалась', 'связь по {n} оборвалась'], degraded: ['{n} работал плохо', '{n} работал плохо'], other: ['{n} не работал', '{n} не работал'],
+      },
+      upgrade: 'Этот путь быстрее', return: 'Он снова доступен в этой сети', today: 'Сегодня', yesterday: 'Вчера',
+      many: (n, a, b, server) => `${a === b ? `В ${a}` : `С ${a} до ${b}`} ${server ? 'сервер' : 'путь'} менялся ${n} ${ruForm(n, 'раз', 'раза', 'раз')}`,
+      since: (d) => `Сервер не менялся ${/^2\D/.test(d) ? 'со' : 'с'} ${d}`, sinceTime: 'Сервер не менялся с {t}', week: 'За 7 дней сервер не менялся',
+      home: { to: 'Перешли на {n} {w}: {y}', proto: 'Сменили протокол {w}: {y}', path: 'Сменили путь {w}: {y}' }, when: ['в\u00a0{t}', 'вчера в\u00a0{t}', '{d} в\u00a0{t}'],
+    },
     ask: { title: 'Администратор просит диагностику', why: 'Это поможет починить подключение', view: 'Посмотреть', later: 'Не сейчас', you: 'Вы', go: 'Уйдёт только администратору', no: 'Никогда не включаем', parts: [['Система', 'Версии приложения, службы и Windows, настройки'], ['Проверки', 'Последние результаты диагностики'], ['Журнал службы', 'Последние 24 ч, секреты уже удалены']], never: ['Имя компьютера', 'Сайты, которые вы открываете', 'Ключи', 'Ваш IP'], inside: 'Что внутри', size: (n) => `Около ${n} КБ`, ph: 'Что случилось? Необязательно', send: 'Отправить', sending: 'Отправляем…', okT: 'Отправлено администратору', nil: 'Ничего делать не нужно', code: 'Если администратор спросит код, назовите этот', copy: 'Копировать', done: 'Готово', noT: 'Не удалось отправить', soon: 'Попробуйте позже', unrun: 'Свежих проверок нет. Отметьте «Систему» или «Журнал службы»', again: 'Повторить', close: 'Закрыть' },
     dbg: { wait: (min) => `Отправить снова можно через ${min} мин`, offline: 'Нет связи с сервером администратора. Попробуйте позже', gone: 'Администратор больше не ждёт эту диагностику', full: 'У администратора закончилось место для диагностики. Сообщите ему напрямую', fail: 'Не удалось отправить. Попробуйте позже', look: 'Вот что будет отправлено. Проверьте и нажмите «Отправить» ещё раз' },
     proxyBusy: 'Не удалось запустить · порт 1080 или 8080 занят другой программой',
@@ -148,7 +174,17 @@ const WORDS: Record<string, Words> = {
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
     notify: { lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way, note) => note ? `Mistgate sizi ${way} yoluna geçirdi. ${note}.` : `Önceki yol yanıt vermeyi bıraktı; Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`], portal: ['Ağ oturum açmanızı istiyor', 'Oturum açma sayfasına gitmek için Mistgate’i açın'] },
     renewed: ["Abonelik yeniden etkin, VPN açık", "VPN yeniden açık", "Abonelik yeniden etkin, Mistgate kendiliğinden bağlandı."],
-    switched: { why: { no_server_answers: 'yanıt vermedi', verify_failed: 'trafik geçirmedi', server_not_found: 'adres bulunamadı', tunnel_failed: 'tünel açılmadı', session_lost: 'bağlantı koptu', degraded: 'kötü çalıştı' }, other: 'çalışmadı', note: (from, why) => `${from} yerine: ${why}` },
+    mv: {
+      to: '{n} sunucusuna geçildi', back: '{n} sunucusuna dönüldü', proto: 'Protokol değişti: {n}', path: 'Yol değişti: {n}', pick: 'Seçiminiz: {n}',
+      why: {
+        no_server_answers: ['{n} yanıt vermedi', '{n} yanıt vermedi'], verify_failed: ['{n} trafik geçirmedi', '{n} trafik geçirmedi'], server_not_found: ['{n} sunucusunun adresi bulunamadı', '{n} için sunucu adresi bulunamadı'],
+        tunnel_failed: ['{n} sunucusuna bağlanılamadı', '{n} ile bağlanılamadı'], session_lost: ['{n} bağlantısı koptu', '{n} bağlantısı koptu'], degraded: ['{n} kötü çalıştı', '{n} kötü çalıştı'], other: ['{n} çalışmadı', '{n} çalışmadı'],
+      },
+      upgrade: 'Bu yol daha hızlı', return: 'Bu ağda yeniden kullanılabiliyor', today: 'Bugün', yesterday: 'Dün',
+      many: (n, a, b, server) => `${a === b ? `Saat ${a}:` : `${a} ile ${b} arasında`} ${server ? 'sunucu' : 'yol'} ${n} kez değişti`,
+      since: (d) => `Sunucu ${d} tarihinden beri değişmedi`, sinceTime: '{t} saatinden beri sunucu değişmedi', week: '7 gündür sunucu değişmedi',
+      home: { to: '{n} sunucusuna geçildi ({w}): {y}', proto: 'Protokol değişti ({w}): {y}', path: 'Yol değişti ({w}): {y}' }, when: ['{t}', 'dün {t}', '{d} {t}'],
+    },
     ask: { title: 'Yöneticiniz tanılama istiyor', why: 'Bağlantınızı düzeltmeye yardımcı olur', view: 'İncele', later: 'Şimdi değil', you: 'Siz', go: 'Yalnızca yöneticinize gider', no: 'Asla eklenmez', parts: [['Sistem', 'Uygulama, hizmet ve Windows sürümleri, ayarlar'], ['Denetimler', 'Son tanılama sonuçları'], ['Hizmet günlüğü', 'Son 24 saat, gizli bilgiler çıkarıldı']], never: ['Bilgisayar adı', 'Açtığınız siteler', 'Anahtarlar', 'IP’niz'], inside: 'İçeriği göster', size: (n) => `Yaklaşık ${n} KB`, ph: 'Ne oldu? İsteğe bağlı', send: 'Gönder', sending: 'Gönderiliyor…', okT: 'Yöneticinize gönderildi', nil: 'Bir şey yapmanız gerekmiyor', code: 'Yöneticiniz kod sorarsa bunu söyleyin', copy: 'Kopyala', done: 'Bitti', noT: 'Gönderilemedi', soon: 'Daha sonra deneyin', unrun: 'Yakın zamanda denetim yapılmadı. Sistem veya Hizmet günlüğü kutusunu işaretleyin', again: 'Tekrar dene', close: 'Kapat' },
     dbg: { wait: (min) => `${min} dk sonra yeniden gönderebilirsiniz`, offline: 'Yöneticinizin sunucusuna bağlanılamadı. Daha sonra deneyin', gone: 'Yöneticiniz artık bu tanılama verisini beklemiyor', full: 'Yöneticinizin tanılama deposu dolu. Ona doğrudan bildirin', fail: 'Gönderilemedi. Daha sonra deneyin', look: 'Gönderilecek olan bu. Kontrol edip yeniden Gönder’e basın' },
     proxyBusy: 'Başlatılamadı · 1080 veya 8080 portu başka bir program tarafından kullanılıyor',
@@ -176,7 +212,17 @@ const WORDS: Record<string, Words> = {
     modes: ['仅所选', '全部', '智能'],
     notify: { lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way, note) => note ? `Mistgate 已将您切换到 ${way}。${note}。` : `原线路不再响应，Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`], portal: ['网络需要登录', '打开 Mistgate 进入登录页面'] },
     renewed: ["订阅已恢复有效，VPN 已开启", "VPN 已重新开启", "订阅已恢复有效，Mistgate 已自动连接。"],
-    switched: { why: { no_server_answers: '无响应', verify_failed: '不通流量', server_not_found: '找不到地址', tunnel_failed: '隧道未建立', session_lost: '连接中断', degraded: '质量差' }, other: '无法使用', note: (from, why) => `原线路 ${from}：${why}` },
+    mv: {
+      to: '已切换到 {n}', back: '已切回 {n}', proto: '协议已改为 {n}', path: '已更换到 {n} 的线路', pick: '您选择了 {n}',
+      why: {
+        no_server_answers: ['{n} 无响应', '{n} 无响应'], verify_failed: ['{n} 不通流量', '{n} 不通流量'], server_not_found: ['找不到 {n} 的地址', '找不到 {n} 的服务器地址'],
+        tunnel_failed: ['无法连接到 {n}', '无法通过 {n} 连接'], session_lost: ['与 {n} 的连接中断', '{n} 连接中断'], degraded: ['{n} 质量差', '{n} 质量差'], other: ['{n} 无法使用', '{n} 无法使用'],
+      },
+      upgrade: '此线路更快', return: '在此网络中已恢复可用', today: '今天', yesterday: '昨天',
+      many: (n, a, b, server) => `${a === b ? a : `${a} 至 ${b}`} ${server ? '服务器' : '线路'}切换了 ${n} 次`,
+      since: (d) => `自 ${d}以来服务器未切换过`, sinceTime: '自 {t} 以来服务器未切换过', week: '7 天内服务器未切换过',
+      home: { to: '{w} 已切换到 {n}：{y}', proto: '{w} 已更换协议：{y}', path: '{w} 已更换线路：{y}' }, when: ['{t}', '昨天 {t}', '{d} {t}'],
+    },
     ask: { title: '管理员请求诊断信息', why: '这有助于修复您的连接', view: '查看', later: '暂不', you: '您', go: '只发送给管理员', no: '绝不包含', parts: [['系统', '应用、服务和 Windows 版本，设置'], ['检查', '最新诊断结果'], ['服务日志', '最近 24 小时，敏感信息已移除']], never: ['电脑名称', '访问的网站', '密钥', '您的 IP'], inside: '查看内容', size: (n) => `约 ${n} KB`, ph: '发生了什么？（选填）', send: '发送', sending: '正在发送…', okT: '已发送给管理员', nil: '无需任何操作', code: '如果管理员询问代码，请提供此代码', copy: '复制', done: '完成', noT: '发送失败', soon: '请稍后再试', unrun: '近期没有检查结果。请勾选“系统”或“服务日志”', again: '重试', close: '关闭' },
     dbg: { wait: (min) => `${min} 分钟后可再次发送`, offline: '无法连接管理员的服务器，请稍后再试', gone: '管理员已不再等待这份诊断', full: '管理员的诊断存储已满，请直接告知对方', fail: '发送失败，请稍后再试', look: '以下是将要发送的内容，请检查后再次点击发送' },
     proxyBusy: '无法启动 · 端口 1080 或 8080 已被其他程序占用',
@@ -204,7 +250,17 @@ const WORDS: Record<string, Words> = {
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],
     notify: { lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way, note) => note ? `Mistgate شما را به ${way} منتقل کرد. ${note}.` : `مسیر قبلی دیگر پاسخ نمی‌داد؛ Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`], portal: ['شبکه ورود می‌خواهد', 'برای رفتن به صفحهٔ ورود، Mistgate را باز کنید'] },
     renewed: ["اشتراک دوباره فعال است، VPN روشن است", "VPN دوباره روشن است", "اشتراک دوباره فعال است و Mistgate خودش وصل شد."],
-    switched: { why: { no_server_answers: 'پاسخ نداد', verify_failed: 'ترافیک عبور نمی‌داد', server_not_found: 'نشانی پیدا نشد', tunnel_failed: 'تونل برقرار نشد', session_lost: 'ارتباط قطع شد', degraded: 'بد کار می‌کرد' }, other: 'کار نکرد', note: (from, why) => `به‌جای ${from}: ${why}` },
+    mv: {
+      to: 'به {n} جابه‌جا شد', back: 'به {n} برگشت', proto: 'پروتکل به {n} تغییر کرد', path: 'مسیر {n} عوض شد', pick: 'شما {n} را انتخاب کردید',
+      why: {
+        no_server_answers: ['{n} پاسخ نداد', '{n} پاسخ نداد'], verify_failed: ['{n} ترافیک عبور نمی‌داد', '{n} ترافیک عبور نمی‌داد'], server_not_found: ['نشانی {n} پیدا نشد', 'نشانی سرور برای {n} پیدا نشد'],
+        tunnel_failed: ['اتصال به {n} برقرار نشد', 'اتصال با {n} برقرار نشد'], session_lost: ['ارتباط با {n} قطع شد', 'ارتباط {n} قطع شد'], degraded: ['{n} بد کار می‌کرد', '{n} بد کار می‌کرد'], other: ['{n} کار نکرد', '{n} کار نکرد'],
+      },
+      upgrade: 'این مسیر سریع‌تر است', return: 'دوباره در این شبکه در دسترس است', today: 'امروز', yesterday: 'دیروز',
+      many: (n, a, b, server) => `${a === b ? `ساعت ${a}` : `از ${a} تا ${b}`} ${server ? 'سرور' : 'مسیر'} ${n} بار عوض شد`,
+      since: (d) => `سرور از ${d} عوض نشده است`, sinceTime: 'سرور از ساعت {t} عوض نشده است', week: 'سرور در 7 روز گذشته عوض نشده است',
+      home: { to: '{w} به {n} جابه‌جا شد: {y}', proto: '{w} پروتکل عوض شد: {y}', path: '{w} مسیر عوض شد: {y}' }, when: ['ساعت {t}', 'دیروز ساعت {t}', '{d} ساعت {t}'],
+    },
     ask: { title: 'مدیر درخواست عیب‌یابی کرده است', why: 'به رفع مشکل اتصال شما کمک می‌کند', view: 'مشاهده', later: 'الان نه', you: 'شما', go: 'فقط برای مدیر ارسال می‌شود', no: 'هرگز شامل نمی‌شود', parts: [['سیستم', 'نسخه‌های برنامه، سرویس و ویندوز، تنظیمات'], ['بررسی‌ها', 'آخرین نتایج عیب‌یابی'], ['گزارش سرویس', '۲۴ ساعت اخیر، اطلاعات محرمانه حذف شده']], never: ['نام رایانه', 'سایت‌هایی که باز می‌کنید', 'کلیدها', 'IP شما'], inside: 'نمایش محتوا', size: (n) => `حدود ${n} KB`, ph: 'چه اتفاقی افتاد؟ اختیاری', send: 'ارسال', sending: 'در حال ارسال…', okT: 'برای مدیر ارسال شد', nil: 'نیازی به کاری نیست', code: 'اگر مدیر کد خواست، این را بگویید', copy: 'کپی', done: 'تمام', noT: 'ارسال نشد', soon: 'بعداً دوباره تلاش کنید', unrun: 'بررسی تازه‌ای وجود ندارد. «سیستم» یا «گزارش سرویس» را علامت بزنید', again: 'تلاش دوباره', close: 'بستن' },
     dbg: { wait: (min) => `${min} دقیقهٔ دیگر می‌توانید دوباره بفرستید`, offline: 'اتصال به سرور مدیر برقرار نشد. بعداً دوباره تلاش کنید', gone: 'مدیر دیگر منتظر این عیب‌یابی نیست', full: 'فضای عیب‌یابی مدیر پر شده است. مستقیم به او بگویید', fail: 'ارسال نشد. بعداً دوباره تلاش کنید', look: 'این چیزی است که فرستاده می‌شود. بررسی کنید و دوباره ارسال را بزنید' },
     proxyBusy: 'راه‌اندازی نشد · درگاه 1080 یا 8080 را برنامهٔ دیگری گرفته است',

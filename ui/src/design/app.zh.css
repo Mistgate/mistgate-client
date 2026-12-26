@@ -3542,3 +3542,66 @@ a.det{text-decoration:none}
 a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transparent)}
 .tb:has(.nb) .tbs,.tb:has(.nb) .bn{display:none}
 @media (prefers-reduced-motion:reduce){.cp-dial .pr{transition:none}.nb{animation:none}}
+
+/* ---- the line about a move to another server (Home) ---- */
+.mvl{display:block;max-width:424px;margin-top:14px;padding-block:4px;padding-inline:10px 8px;border:0;border-radius:8px;background:none;color:color-mix(in oklab,var(--text) 82%,transparent);font-size:13px;line-height:18px;text-align:center;transition:background .2s ease,color .2s ease}
+.mvl span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;text-wrap:balance}
+.mvl .i{display:inline-block;vertical-align:-3px;margin-inline-start:4px;opacity:.7}
+.mvl:hover{color:var(--text);background:color-mix(in oklab,var(--text) 6%,transparent)}
+
+/* ---- the history of server changes (Diagnostics); one text for both directions ---- */
+.mvs{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;margin-block:0;margin-inline:-4px -12px;padding:0 4px 16px;scrollbar-gutter:stable;--sbc:transparent}
+.mvs:hover{--sbc:color-mix(in oklab,var(--text) 28%,transparent)}
+.mvs::-webkit-scrollbar{width:8px}
+.mvs::-webkit-scrollbar-track{background:transparent}
+.mvs::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:4px;background-clip:padding-box;background-color:var(--sbc)}
+.mvs>*{flex:none}
+.mv-d{padding:6px 8px 10px;font-size:13px;line-height:18px;font-weight:600;color:var(--text)}
+.mv-l+.mv-d{padding-top:14px}
+.mv-r{position:relative;display:grid;grid-template-columns:40px 32px minmax(0,1fr);gap:0 12px;padding:0 8px 16px}
+.mv-r time{font:500 13px/32px var(--mono);color:color-mix(in oklab,var(--text) 72%,transparent)}
+.mv-r:not(:last-child)::before{content:"";position:absolute;inset-inline-start:75px;top:36px;bottom:4px;width:2px;border-radius:1px;background:color-mix(in oklab,var(--text) 12%,transparent)}
+.mv-n{position:relative;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:color-mix(in oklab,var(--text) 9%,transparent);color:color-mix(in oklab,var(--text) 72%,transparent)}
+.mv-n img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.mv-n .i,.mv-n .gl{display:none;width:18px;height:18px}
+.mv-n.gb img,.mv-n.pr img{display:none}
+.mv-n.gb .i,.mv-n.pr .gl{display:block}
+.mv-n.pr{background:color-mix(in oklab,var(--tone-sky) 18%,transparent);color:var(--tone-sky)}
+.mv-n.cnt{background:color-mix(in oklab,var(--warning) 16%,transparent);color:var(--warning-text);font-size:14px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
+.mv-r .tx{min-width:0;display:flex;flex-direction:column;justify-content:center;min-height:32px}
+/* a long name is cut, the words around it stay; the reason has a second line first */
+.mv-p{display:flex;min-width:0;white-space:pre}
+.mv-p i,.mv-w i{flex:none;font-style:normal}
+.mv-p bdi{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mv-p{font-size:14.5px;line-height:20px;font-weight:600}
+.mv-p i{font-weight:400;color:color-mix(in oklab,var(--text) 78%,transparent)}
+.mv-now{flex:none;align-self:center;margin-inline-start:10px;padding:0 8px;border-radius:10px;background:color-mix(in oklab,var(--mint) 14%,transparent);color:var(--ok-text);font-style:normal;font-size:12px;line-height:20px;font-weight:600}
+.mv-w{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:18px;color:color-mix(in oklab,var(--text) 62%,transparent)}
+.mv-g{min-width:0;margin-top:-6px;border-radius:12px;background:color-mix(in oklab,var(--text) 5%,transparent)}
+.mv-gh{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 12px;padding:12px}
+.mv-gb{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;border:0;border-radius:4px;background:none;color:var(--text);text-align:start}
+.mv-gb b{font-size:14.5px;line-height:20px;font-weight:600;letter-spacing:-.01em}
+.mv-gh p{font-size:13px;line-height:18px;color:color-mix(in oklab,var(--text) 62%,transparent);text-wrap:pretty}
+.mv-gb .chev{width:16px;height:16px;flex:none;color:var(--muted);transition:transform .2s ease}
+.mv-g.open .chev{transform:rotate(180deg)}
+.mv-in{padding:12px 4px 0;box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 8%,transparent)}
+.mv-in .mv-r{grid-template-columns:40px 24px minmax(0,1fr);gap:0 10px;padding-bottom:14px}
+.mv-in .mv-r time{line-height:24px;font-size:12.5px}
+.mv-in .mv-r::before{inset-inline-start:69px;top:28px}
+.mv-in .mv-n,.mv-in .mv-n img{width:24px;height:24px}
+.mv-in .mv-n .i,.mv-in .mv-n .gl{width:14px;height:14px}
+.mv-in .mv-p{font-size:13.5px}
+.mv-in .tx{min-height:24px;justify-content:flex-start;padding-top:2px}
+.mv-ft{padding:10px 6px 2px;font-size:12px;color:var(--muted);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 7%,transparent)}
+.mv-e{gap:12px}
+.mv-e p{font-size:14px;color:color-mix(in oklab,var(--text) 80%,transparent)}
+.mv-sk{overflow:hidden}
+.mv-sk i{display:block;height:12px;border-radius:6px;background:color-mix(in oklab,var(--text) 7%,transparent)}
+.mv-sk .h{width:64px;margin:9px 8px 13px}
+.mv-sk p+.h{margin-top:20px}
+.mv-sk p{position:relative;display:grid;grid-template-columns:40px 1fr;align-content:start;gap:8px 56px;height:54px;padding:2px 8px}
+.mv-sk p::before{content:"";position:absolute;inset-inline-start:60px;top:0;width:32px;height:32px;border-radius:50%;background:color-mix(in oklab,var(--text) 7%,transparent)}
+.mv-sk p i:nth-child(2){width:200px}
+.mv-sk p i:nth-child(3){grid-column:2;width:136px;height:10px}
+@media (prefers-reduced-motion:no-preference){.mv-sk{animation:mv-sk 1.4s ease-in-out infinite alternate}}
+@keyframes mv-sk{to{opacity:.55}}

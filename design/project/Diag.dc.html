@@ -110,6 +110,7 @@
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>Results</button>
           <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log</button>
+          <sc-if value="{{mv.has}}" hint-placeholder-val="{{true}}"><button class="{{tCls.mv}}" role="tab" aria-selected="{{tOn.mv}}" onClick="{{tPick.mv}}"><span class="gl g-data-transfer-both" aria-hidden="true"></span>Server changes</button></sc-if>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
@@ -177,6 +178,28 @@
             </div>
           </sc-if>
         </sc-if>
+        <sc-if value="{{mv.on}}" hint-placeholder-val="{{false}}">
+          <sc-if value="{{mv.list}}" hint-placeholder-val="{{true}}">
+            <div class="mvs">
+              <sc-for list="{{mv.days}}" as="d" hint-placeholder-count="2">
+                <p class="mv-d">{{d.t}}</p><div class="mv-l">
+                <sc-for list="{{d.rows}}" as="m" hint-placeholder-count="2">
+                  <sc-if value="{{m.one}}" hint-placeholder-val="{{true}}"><div class="mv-r" data-n="{{m.n}}"><time>{{m.at}}</time><span class="mv-n {{m.nC}}" aria-hidden="true"><img src="{{m.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{m.t}}"><i>{{m.t0}}</i><bdi>{{m.tn}}</bdi><i>{{m.t1}}</i><em class="mv-now {{m.nowC}}">now</em></b><span class="mv-w {{m.wC}}" title="{{m.w}}"><i>{{m.w0}}</i><bdi>{{m.wn}}</bdi><i>{{m.w1}}</i></span></span></div></sc-if>
+                  <sc-if value="{{m.many}}" hint-placeholder-val="{{false}}">
+                    <div class="mv-r mv-gr" data-n="{{m.n}}"><time></time><span class="mv-n cnt" aria-hidden="true">{{m.k}}</span><div class="mv-g {{m.c}}">
+                      <div class="mv-gh"><button class="mv-gb" onClick="{{m.tog}}" aria-expanded="{{m.x}}"><b>{{m.t}}</b><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><p>This happens when the connection is unstable. A check will tell more</p><button class="lsb sm" onClick="{{mv.check}}">Check network</button></div>
+                      <sc-if value="{{m.open}}" hint-placeholder-val="{{false}}"><div class="mv-in"><sc-for list="{{m.sub}}" as="q" hint-placeholder-count="3"><div class="mv-r" data-n="{{q.n}}"><time>{{q.at}}</time><span class="mv-n {{q.nC}}" aria-hidden="true"><img src="{{q.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{q.t}}"><i>{{q.t0}}</i><bdi>{{q.tn}}</bdi><i>{{q.t1}}</i><em class="mv-now {{q.nowC}}">now</em></b><span class="mv-w {{q.wC}}" title="{{q.w}}"><i>{{q.w0}}</i><bdi>{{q.wn}}</bdi><i>{{q.w1}}</i></span></span></div></sc-for></div></sc-if>
+                    </div></div>
+                  </sc-if>
+                </sc-for></div>
+              </sc-for>
+            </div>
+            <sc-if value="{{mv.disk}}" hint-placeholder-val="{{true}}"><p class="mv-ft">Kept for 7 days on this PC</p></sc-if>
+          </sc-if>
+          <sc-if value="{{mv.load}}" hint-placeholder-val="{{false}}"><div class="mvs mv-sk" role="status" aria-label="Loading the history"><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p></div></sc-if>
+          <sc-if value="{{mv.empty}}" hint-placeholder-val="{{false}}"><div class="empty mv-e"><p>{{mv.emptyT}}</p></div></sc-if>
+          <sc-if value="{{mv.err}}" hint-placeholder-val="{{false}}"><div class="empty mv-e" role="status"><p>Couldn’t load the history</p><button class="lsb" onClick="{{mv.retry}}">Try again</button></div></sc-if>
+        </sc-if>
         <sc-if value="{{isLog}}" hint-placeholder-val="{{false}}">
           <div class="lgbar">
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="Search the log" aria-label="Search the log"></label>
@@ -240,7 +263,7 @@
 </div>
   <div class="dev dtop" role="toolbar" aria-label="Prototype states">
     <div class="dg"><span class="dl">Check</span><div class="ds"><button class="{{dv.ck_idle}}" onClick="{{dvSet.ck_idle}}">Not run</button><button class="{{dv.ck_run}}" onClick="{{dvSet.ck_run}}">Running</button><button class="{{dv.ck_issues}}" onClick="{{dvSet.ck_issues}}">Issues</button><button class="{{dv.ck_good}}" onClick="{{dvSet.ck_good}}">All good</button></div></div>
-    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button></div></div>
+    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button><button class="{{dv.tb_mv}}" onClick="{{dvSet.tb_mv}}">Changes</button></div></div>
     <div class="dg"><span class="dl">DNS</span><div class="ds"><button class="{{dv.dn_auto}}" onClick="{{dvSet.dn_auto}}">As is</button><button class="{{dv.dn_replaced}}" onClick="{{dvSet.dn_replaced}}">Stubs</button><button class="{{dv.dn_spoof}}" onClick="{{dvSet.dn_spoof}}">Spoofed</button><button class="{{dv.dn_both}}" onClick="{{dvSet.dn_both}}">Both</button></div></div>
     <div class="dg"><span class="dl">VPN</span><div class="ds"><button class="{{dv.vp_on}}" onClick="{{dvSet.vp_on}}">On</button><button class="{{dv.vp_off}}" onClick="{{dvSet.vp_off}}">Off</button></div></div>
   </div>
@@ -251,7 +274,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log"],"default":"res","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log","mv"],"default":"res","section":"State"},"hist":{"editor":"enum","options":["week","load","empty","error"],"default":"week","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   dnsScroll() {
     const k = ((this.state || {}).dns || this.props.dns || 'auto') + ((this.state || {}).ck || this.props.check || '');
@@ -365,14 +388,21 @@ class Component extends DCLogic {
     const dv = {}, dvSet = {};
     const devOpt = (k, v, on, fn) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = fn; };
     ['idle', 'run', 'issues', 'good'].forEach((v) => devOpt('ck', v, ck === v, () => { clearTimeout(this.tk); this.setState({ ck: v, step: v === 'run' ? 1 : 0, open: v === 'issues' ? { net0: true } : {} }); }));
-    ['res', 'log'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
+    ['res', 'log', 'mv'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
     ['auto', 'replaced', 'spoof', 'both'].forEach((v) => devOpt('dn', v, dnsK === v || (v === 'auto' && dnsK === 'ok'), () => this.setState({ dns: v, open: null, why: false })));
     ['on', 'off'].forEach((v) => devOpt('vp', v, (vp === 'off') === (v === 'off'), () => { clearTimeout(this.vt); this.setState({ vp: v }); }));
     ['closed', 'open', 'sent', 'off', 'asked'].forEach((v) => devOpt('rp', v, rep === v, () => this.setState({ rep: v, copied: false })));
     ['mg', 'basic'].forEach((v) => devOpt('md', v, md === v, () => this.setState({ md: v, rep: 'closed' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
-    const T = ['res', 'log'], tCls = {}, tOn = {}, tPick = {};
+    const T = ['res', 'log', 'mv'], tCls = {}, tOn = {}, tPick = {};
     T.forEach((k) => { tCls[k] = k === tab ? 'on' : ''; tOn[k] = k === tab ? 'true' : 'false'; tPick[k] = () => this.setState({ tab: k }); });
+    // ---- server changes, the newest first (a sample; in the app live-moves.ts gives them)
+    const hK = s0.hist || this.props.hist || 'week', gO = !!s0.mvO, FR = "Frankfurt", AM = "Amsterdam", FF = { [FR]: RES.issues.srv[0].flag, [AM]: RES.issues.srv[1].flag };
+    const mvR = (n, at, name, t, why, wn) => ({ one: true, many: false, n: n, at: at, f: FF[name] || '', nC: FF[name] ? '' : 'pr', t: t[0] + name + t[1], t0: t[0], tn: name, t1: t[1], nowC: n === 9 ? '' : 'hide', w: why[0] + wn + why[1], w0: why[0], wn: wn, w1: why[1], wC: '' });
+    const mvTo = ["Switched to ", ""], mvPr = ["Changed protocol to ", ""], mvNo = ["", " didn’t answer"], mvCut = ["the connection to ", " dropped"];
+    const mv = { has: true, on: tab === 'mv', list: hK === 'week', load: hK === 'load', empty: hK === 'empty', err: hK === 'error', disk: true, emptyT: "The server hasn’t changed in 7 days", retry: () => this.setState({ hist: 'week' }), check: () => { this.setState({ tab: 'res' }); this.start(); },
+      days: [{ t: "Today", rows: [mvR(9, '14:32', AM, mvTo, mvNo, FR), mvR(8, '12:47', 'VLESS', mvPr, mvNo, 'Hysteria2')] },
+        { t: "Yesterday", rows: [{ one: false, many: true, n: 5, k: 3, c: gO ? 'open' : '', open: gO, x: gO ? 'true' : 'false', tog: () => this.setState({ mvO: !gO }), t: "The server changed 3 times between 19:27 and 20:14", sub: [mvR(7, '20:14', FR, mvTo, mvCut, AM), mvR(6, '19:50', AM, mvTo, mvNo, FR), mvR(5, '19:27', FR, mvTo, mvNo, AM)] }] }] };
     const LF = ['all', 'warn', 'error'], lfCls = {}, lfPick = {};
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';
@@ -385,7 +415,7 @@ class Component extends DCLogic {
       ovTxt: done ? 'Checked 2 min ago' : (ck === 'run' ? 'Checking now…' : 'Not checked yet'), rTitle: tab === 'log' ? 'Service log' : 'Results',
       steps: steps, runPct: [10, 32, 54, 74, 90][step] + '%', runTime: 'About ' + ['2½ min', '1 min 50 s', '1 min 10 s', '40 s', '15 s'][step] + ' left · you stay connected',
       start: () => this.start(), cancel: () => { clearTimeout(this.tk); this.setState({ ck: 'idle' }); },
-      isRes: tab === 'res', isLog: tab === 'log', tCls: tCls, tOn: tOn, tPick: tPick,
+      isRes: tab === 'res', isLog: tab === 'log', mv: mv, tCls: tCls, tOn: tOn, tPick: tPick,
       logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length, lfN: { warn: inLog('warn').length, error: inLog('error').length },
       liveCls: s0.paused ? 'off' : '', liveTxt: s0.paused ? 'Paused' : 'Live', toggleLive: () => this.setState({ paused: !s0.paused }),
       anonCls: anon ? 'on' : '', anonOn: anon ? 'true' : 'false', toggleAnon: () => { if (anonK !== 'old') this.setState({ anonK: anon ? 'off' : 'fresh' }); }, anonBox: anonK === 'old' ? 'dis' : '', anonMore: anon,

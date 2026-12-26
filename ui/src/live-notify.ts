@@ -2,8 +2,9 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { askMark, askOf, askSeen, PROTO, renewedNow, switchNote, type Sub, type Switched } from './live';
+import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
+import { switchLine } from './live-moves';
 import type { Portal } from './live-portal';
 import { version } from '../package.json';
 
@@ -16,7 +17,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server_id?: string; protocol?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -47,6 +48,7 @@ export function startNotify() {
 
   // ---- the connection: lost for over 30 s, and back on another way
   let was: Status | null = null; // the last connected state
+  let list: Sub[] = []; // to name its server as the window does
   let lostTimer = 0;
   const status = (s: Status) => {
     signIn(s);
@@ -56,7 +58,9 @@ export function startNotify() {
       // the same session came back on another server or protocol: the service moved it
       if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const [title, body] = words().notify.backup;
-        show('n1', title, body(PROTO[s.protocol ?? '']?.[2] ?? s.protocol ?? '', s.switched && Date.now() / 1000 - s.switched.unix < 60 ? switchNote(s.switched) : undefined)); // an older note is of an earlier move
+        const known = !!s.switched && Date.now() / 1000 - s.switched.unix < 60; // an older note is of an earlier move
+        const { name, why } = switchLine(known ? s : { ...s, switched: { from_server: was.server, from_protocol: was.protocol, reason: '', unix: 0 } }, list);
+        if (s.reason !== 'upgrade' && s.reason !== 'return') show('n1', title, body(name, known ? why : undefined)); // by choice: the last way did not stop answering
       }
       // it came back by itself after a renewal: said once, the status comes again with every change
       if (renewedNow(s.renewed_unix) && get('ntf.renewed') !== String(s.renewed_unix)) {
@@ -80,7 +84,8 @@ export function startNotify() {
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();
   let first = true;
-  const subs = (list: Sub[]) => {
+  const subs = (all: Sub[]) => {
+    list = all;
     const w = words(), now = Date.now() / 1000, today = new Date().toDateString();
     const shown = (list.find((u) => u.id === get('sub')) ?? list[0])?.id;
     for (const u of list) {

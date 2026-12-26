@@ -113,14 +113,21 @@ class Component extends DCLogic {
     const dv = {}, dvSet = {};
     const devOpt = (k, v, on, fn) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = fn; };
     ['idle', 'run', 'issues', 'good'].forEach((v) => devOpt('ck', v, ck === v, () => { clearTimeout(this.tk); this.setState({ ck: v, step: v === 'run' ? 1 : 0, open: v === 'issues' ? { net0: true } : {} }); }));
-    ['res', 'log'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
+    ['res', 'log', 'mv'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
     ['auto', 'replaced', 'spoof', 'both'].forEach((v) => devOpt('dn', v, dnsK === v || (v === 'auto' && dnsK === 'ok'), () => this.setState({ dns: v, open: null, why: false })));
     ['on', 'off'].forEach((v) => devOpt('vp', v, (vp === 'off') === (v === 'off'), () => { clearTimeout(this.vt); this.setState({ vp: v }); }));
     ['closed', 'open', 'sent', 'off', 'asked'].forEach((v) => devOpt('rp', v, rep === v, () => this.setState({ rep: v, copied: false })));
     ['mg', 'basic'].forEach((v) => devOpt('md', v, md === v, () => this.setState({ md: v, rep: 'closed' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
-    const T = ['res', 'log'], tCls = {}, tOn = {}, tPick = {};
+    const T = ['res', 'log', 'mv'], tCls = {}, tOn = {}, tPick = {};
     T.forEach((k) => { tCls[k] = k === tab ? 'on' : ''; tOn[k] = k === tab ? 'true' : 'false'; tPick[k] = () => this.setState({ tab: k }); });
+    // ---- server changes, the newest first (a sample; in the app live-moves.ts gives them)
+    const hK = s0.hist || this.props.hist || 'week', gO = !!s0.mvO, FR = "Frankfurt", AM = "Amsterdam", FF = { [FR]: RES.issues.srv[0].flag, [AM]: RES.issues.srv[1].flag };
+    const mvR = (n, at, name, t, why, wn) => ({ one: true, many: false, n: n, at: at, f: FF[name] || '', nC: FF[name] ? '' : 'pr', t: t[0] + name + t[1], t0: t[0], tn: name, t1: t[1], nowC: n === 9 ? '' : 'hide', w: why[0] + wn + why[1], w0: why[0], wn: wn, w1: why[1], wC: '' });
+    const mvTo = ["Switched to ", ""], mvPr = ["Changed protocol to ", ""], mvNo = ["", " didn’t answer"], mvCut = ["the connection to ", " dropped"];
+    const mv = { has: true, on: tab === 'mv', list: hK === 'week', load: hK === 'load', empty: hK === 'empty', err: hK === 'error', disk: true, emptyT: "The server hasn’t changed in 7 days", retry: () => this.setState({ hist: 'week' }), check: () => { this.setState({ tab: 'res' }); this.start(); },
+      days: [{ t: "Today", rows: [mvR(9, '14:32', AM, mvTo, mvNo, FR), mvR(8, '12:47', 'VLESS', mvPr, mvNo, 'Hysteria2')] },
+        { t: "Yesterday", rows: [{ one: false, many: true, n: 5, k: 3, c: gO ? 'open' : '', open: gO, x: gO ? 'true' : 'false', tog: () => this.setState({ mvO: !gO }), t: "The server changed 3 times between 19:27 and 20:14", sub: [mvR(7, '20:14', FR, mvTo, mvCut, AM), mvR(6, '19:50', AM, mvTo, mvNo, FR), mvR(5, '19:27', FR, mvTo, mvNo, AM)] }] }] };
     const LF = ['all', 'warn', 'error'], lfCls = {}, lfPick = {};
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';
@@ -133,7 +140,7 @@ class Component extends DCLogic {
       ovTxt: done ? 'Checked 2 min ago' : (ck === 'run' ? 'Checking now…' : 'Not checked yet'), rTitle: tab === 'log' ? 'Service log' : 'Results',
       steps: steps, runPct: [10, 32, 54, 74, 90][step] + '%', runTime: 'About ' + ['2½ min', '1 min 50 s', '1 min 10 s', '40 s', '15 s'][step] + ' left · you stay connected',
       start: () => this.start(), cancel: () => { clearTimeout(this.tk); this.setState({ ck: 'idle' }); },
-      isRes: tab === 'res', isLog: tab === 'log', tCls: tCls, tOn: tOn, tPick: tPick,
+      isRes: tab === 'res', isLog: tab === 'log', mv: mv, tCls: tCls, tOn: tOn, tPick: tPick,
       logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length, lfN: { warn: inLog('warn').length, error: inLog('error').length },
       liveCls: s0.paused ? 'off' : '', liveTxt: s0.paused ? 'Paused' : 'Live', toggleLive: () => this.setState({ paused: !s0.paused }),
       anonCls: anon ? 'on' : '', anonOn: anon ? 'true' : 'false', toggleAnon: () => { if (anonK !== 'old') this.setState({ anonK: anon ? 'off' : 'fresh' }); }, anonBox: anonK === 'old' ? 'dis' : '', anonMore: anon,
