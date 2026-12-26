@@ -194,14 +194,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     startOff = false;
     startAsk = 0;
     left = false;
+    // the line goes with its button: the keyboard's place moves to the switch above it
+    keepFocus() { document.activeElement?.closest?.('.sx-wn')?.parentElement?.previousElementSibling?.querySelector<HTMLElement>('.sw')?.focus({ preventScroll: true }); }
     askStartup = () => {
       if (this.left || document.hidden) return;
       const mine = ++this.startAsk;
       void invoke<boolean>('autostart_blocked').then((off) => off === true, () => false).then((off) => {
         if (this.left || mine !== this.startAsk || off === this.startOff) return;
-        // the line goes with its button: the keyboard's place moves to the switch above it
-        const line = document.activeElement?.closest?.('.sx-wn')?.parentElement;
-        if (!off) line?.previousElementSibling?.querySelector<HTMLElement>('.sw')?.focus({ preventScroll: true });
+        if (!off) this.keepFocus();
         this.startOff = off;
         this.forceUpdate();
       });
@@ -313,6 +313,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     // into the design's own switches, so its notes and summaries follow
     apply(s: Settings) {
+      if (!s.autoconnect) this.keepFocus();
       this.setState((old: any) => ({
         ks: s.kill_switch, ksAsk: false, pr: PR_BACK[s.protocol] ?? 'auto',
         on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, min: shellPrefs().min, tray: shellPrefs().tray,
@@ -339,7 +340,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         this.setState((old: any) => ({ on: Object.assign({}, old?.on, { [key]: !shell[key] }) }));
       };
       // what is shown is the service's setting: flip that, and bring the window's own half in line with it
-      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); const set = applyShell('auto'); if (next) void set.then(this.askStartup); this.save({ autoconnect: next }); };
+      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); const set = applyShell('auto'); this.startOff = false; if (next) void set.then(this.askStartup); this.save({ autoconnect: next }); };
       v.startOff = on.auto === true && this.startOff;
       v.openStartup = () => void invoke('open_startup_settings').catch(() => {});
       // notifications: the window's own switches (live-notify reads them when something happens)

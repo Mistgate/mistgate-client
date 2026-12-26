@@ -92,6 +92,7 @@ for (const [on, off, want] of [[true, false, 1], [false, false, 0], [true, true,
   document.activeElement = { closest: (q) => (on && q === '.sx-wn' ? { parentElement: { previousElementSibling: { querySelector: (x) => (x === '.sw' ? sw : null) } } } : null) };
   blocked = !off; back(); await settle(); blocked = off; back(); await settle();
   assert.equal(moved, want, `focus on the button: ${on}, still off in Windows: ${off}`);
+  moved = 0; for (const autoconnect of [true, false]) { s.apply({ autoconnect }); assert.equal(moved, on && !autoconnect ? 1 : 0, `focus on the button: ${on}, and the service says: ${autoconnect}`); }
 }
 document.activeElement = null; leave(s);
 
@@ -104,6 +105,10 @@ started(); await settle();
 assert.deepEqual([asked(), shown(s)], [1, true], 'switched on here, off in Windows: no line');
 answer = {}; calls = []; s.renderVals().tg.auto(); await settle();
 assert.deepEqual([shown(s), calls.includes('autostart false'), asked()], [false, true, 0], 'our switch is off: the line stays, or Windows is asked for nothing');
+// what Windows had before the switch was off here is not shown until it has said it again
+{ s.renderVals().tg.auto(); await settle(); assert.equal(shown(s), true); s.renderVals().tg.auto(); await settle();
+  const [w, give] = later(); answer = { autostart_blocked: w }; s.renderVals().tg.auto(); await settle(); assert.deepEqual([shown(s), s.state.on.auto], [false, true], 'an old answer is shown'); give(true); await settle(); assert.equal(shown(s), true);
+  answer = {}; s.renderVals().tg.auto(); await settle(); }
 blocked = false; answer = { autostart: () => { throw 'no'; } }; calls = []; s.renderVals().tg.auto(); await settle();
 assert.deepEqual([asked(), shown(s)], [1, false], 'the command that switches it on failed: not asked, or an old answer is shown');
 leave(s);
