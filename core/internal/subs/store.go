@@ -957,7 +957,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if interruptCtx.Err() == context.Canceled {
 			return storedSubscription{}, context.Canceled
 		}
-		return storedSubscription{}, &Error{Code: fetchErrorCode(err)}
+		return storedSubscription{}, &Error{Code: s.fetchCode(err)}
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
@@ -1206,6 +1206,16 @@ func parseInterval(value string) int64 {
 		return 1
 	}
 	return hours
+}
+
+// fetchCode says why nothing came from the panel. A closed port, a broken connection and a name that is not found look the
+// same with the network and without it: "offline" is only said where there is none.
+func (s *Store) fetchCode(err error) string {
+	code := fetchErrorCode(err)
+	if code == "offline" && s.Online != nil && s.Online() {
+		return "fetch_failed"
+	}
+	return code
 }
 
 func fetchErrorCode(err error) string {

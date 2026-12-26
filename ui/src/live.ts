@@ -258,6 +258,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     subsList: Sub[] | null = null; // null until the service has answered
     pending: { text: string; sub: Sub } | null = null; // the subscription on the confirm sheet
     lastText = '';
+    noAnswer = ''; // the code of what gave no answer when a link was added
     refusal = ''; // why the add sheet's link failed, in words: the panel's own when it refuses (device limit, expired…), else ours
     offered = ''; // a link from a mistgate:// link, waiting to be put into the link field
     pasted = ''; // what was pasted into the link field, with its line breaks (the field itself drops them)
@@ -412,7 +413,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         if (img) { if (FLAG[cc]) img.setAttribute('src', FLAG[cc]); else img.removeAttribute('src'); img.setAttribute('alt', ''); }
         const title = (countryName(cc) || p.city || 'Telegram') + (countryName(cc) && p.city ? ' · ' + p.city : '');
         if (name && name.textContent !== title) name.textContent = title;
-        row.querySelector('.tgo')?.setAttribute('aria-label', words().tgAdd(title)); // the design's label names its sample place
+        row.querySelector('.tgo')?.setAttribute('aria-label', words().tgAdd(title === 'Telegram' ? '' : title)); // the design's label names its sample place
         const note = 'MTProto' + (p.via === 'relay' && p.via_country ? ` · ${this.viaWord} ${p.via_country}` : '') + (p.ipv6 ? ' · IPv6' : '');
         const text = meta && [...meta.childNodes].reverse().find((n) => n.nodeType === Node.TEXT_NODE);
         if (text && text.nodeValue !== note) text.nodeValue = note;
@@ -590,6 +591,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     addFailed(err: any) {
       const w = words(), code = String(err?.code ?? '');
       const kinds = kindList(err?.unsupported_kinds);
+      this.noAnswer = code;
       this.refusal = code === 'refused' ? String(err.message ?? '')
         : code === 'no_servers' ? (kinds && kinds !== KIND.other ? w.onlyKinds(kinds) : w.addErr.no_servers)
         : w.addErr[code] ?? w.subErr[code] ?? '';
@@ -1008,6 +1010,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (v.ad.isErr) {
         if (this.refusal) v.ad.ep = this.refusal;
         const retry = this.st().add === 'offline';
+        if (retry) v.ad.et = words().addTitle[this.noAnswer === 'timeout' ? 'service_down' : this.noAnswer] ?? v.ad.et; // the design's title blames the subscription's server; `timeout` is the service's own silence (bridge.rs)
         // "Paste another link" leads to the form, where a link can be typed, pasted or taken from a file
         v.ad.b1Go = () => (retry ? this.startAdd(this.lastText) : this.st().add === 'badlink' ? this.addMode(true) : this.setState({ add: 'none' }));
         v.ad.b2Go = () => this.setState({ add: 'none' });

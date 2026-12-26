@@ -200,7 +200,7 @@ func (s *Store) SendReport(ctx context.Context, id string, body []byte) ReportOu
 func (s *Store) postReport(ctx context.Context, target string, body []byte) (ReportOutcome, time.Duration) {
 	r, err := s.call(ctx, http.MethodPost, target, "", body, 15*time.Second, "", "Probe-Report", "1")
 	if err != nil {
-		return ReportOutcome{Code: fetchErrorCode(err)}, 0
+		return ReportOutcome{Code: s.fetchCode(err)}, 0
 	}
 	if r.status == http.StatusOK {
 		var answer struct {

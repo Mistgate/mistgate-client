@@ -9,15 +9,17 @@ const read = (file) => readFileSync(new URL('../src/' + file, import.meta.url), 
 const SCREENS = ['Main', 'Bypass', 'Routes', 'RoutesBypass', 'Diag', 'Settings', 'Tray', 'Setup'];
 // the old words; an administrator is only the one of Windows and its rights
 const OLD = {
-  en: /(?<!internet )provider|\badmin\b/i, ru: /(?<!интернет-)провайдер|(?<!права? )админ/i,
+  en: /(?<!internet )provider|\badmin(?!istrator rights)/i, ru: /(?<!интернет-)провайдер|(?<!права? )админ/i,
   zh: /服务商|管理者|管理员(?!权限)/, fa: /ارائه‌دهنده|(?<!مجوز |دسترسی )مدیر(?!یت)/, tr: /(?<!internet )sağlayıcı|yönetici(?! izni)/i,
 };
 const FINE = [/mobile internet of your provider/, />Admin asks</]; // whose network it is, is said; a label of the design's own switcher
 // the design's switchers of its states are not in the app; names are names
-const DESIGN = /^(Prototype|Report|Subscription|Other|Tray) (states|context)$|^Installer steps$|^Theme$|^Notification and theme$|^[Mm]istgate$|^Video$|^[^A-Za-z]*(\{\{[^}]*\}\}[^A-Za-z]*)*$/;
+const DESIGN = /^(Prototype|Report|Subscription|Other|Tray) (states|context)$|^Installer steps$|^Theme$|^Notification and theme$|^[Mm]istgate$|^Video$|^Kill switch$|^[^A-Za-z]*(\{\{[^}]*\}\}[^A-Za-z]*)*$/;
 // English that once stood in the translations, or that the English screens no longer say: a new import would bring it back
 const LEFT = /'updating'|Flag of |Suggested from your traffic|Test (ping|speed) of all servers|Help find blocks: share|Add proxy /;
 const labels = (html) => [...html.matchAll(/ (?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map((m) => m[1]);
+// texts of the logic: two words or more, with a small letter in them (not a class list: those have no capital)
+const phrases = (code) => [...code.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1] ?? m[2]).filter((t) => /^[A-Z][a-z’]+ [a-z’]+/.test(t));
 const lower = (s) => s.toLocaleLowerCase('tr').replaceAll('ı̇', 'i');
 
 const wrong = [], i18n = read('live-i18n.ts'), blocks = i18n.split(/^  (?=(?:en|ru|tr|zh|fa): \{)/m).slice(1);
@@ -32,6 +34,8 @@ for (const lang of Object.keys(OLD)) {
     if (lang !== 'en' && LEFT.test(whole)) wrong.push(`${name}: "${whole.match(LEFT)[0]}" is in English`);
   }
   if (lang !== 'en') for (const s of SCREENS) {
+    const said = new Set(phrases(read(`screens/en/${s}.logic.js`)));
+    for (const p of phrases(read(`screens/${lang}/${s}.logic.js`))) if (said.has(p) && !DESIGN.test(p)) wrong.push(`${lang}/${s}.logic.js: "${p}" is in English`);
     const en = new Set(labels(read(`screens/en/${s}.html`)));
     for (const l of labels(read(`screens/${lang}/${s}.html`))) if (en.has(l) && !DESIGN.test(l)) wrong.push(`${lang}/${s}.html: "${l}" is in English`);
   }
@@ -44,5 +48,7 @@ for (const file of readdirSync(new URL('../src/', import.meta.url)).filter((f) =
     if (at >= 0) wrong.push(`${file}: …${text.slice(Math.max(0, at - 40), at + 40)}…`);
   }
 }
+if (/provider/i.test(readFileSync(new URL('../../PRIVACY.md', import.meta.url), 'utf8'))) wrong.push('PRIVACY.md: "provider"');
+assert.match(read('live.ts'), /tgAdd\(title === 'Telegram' \? '' : title\)/, 'live.ts: a proxy with no place is "proxy Telegram"');
 assert.deepEqual(wrong, []);
 console.log('owner and internet provider: ok');
