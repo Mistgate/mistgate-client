@@ -83,11 +83,9 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
-		if l := state.left; l.ID != "" && l.ID != path && state.pausing.mark.Up != path {
+		// A move by choice left nothing that had failed. Where it did not come up and the session is back, the older note stands.
+		if l := state.left; state.nextReason != "upgrade" && l.ID != "" && l.ID != path && state.pausing.mark.Up != path {
 			state.status.Switched = &Switched{FromProtocol: l.Protocol, FromServer: l.Name, Reason: l.reason, Unix: time.Now().Unix()}
-		}
-		if state.nextReason == "upgrade" {
-			state.status.Switched = nil // a move by choice: nothing failed
 		}
 	}
 	m.noteMove(state, r.info)
