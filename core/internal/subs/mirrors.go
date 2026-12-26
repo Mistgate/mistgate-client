@@ -110,6 +110,7 @@ func (s *Store) inBackground(ctx context.Context, id string, noteFailure bool) (
 			case again && ok && now.UpdatedUnix != before.UpdatedUnix && !now.Halt:
 				return publicCopy(now.Subscription), nil
 			case now.Error == "device_removed", // without its key the refresh would enrol it anew, which is for a person
+				deadLinkWaits(now, s.now().Unix()),                                          // whatever the reason to ask: a person or a connect asks sooner
 				again && now.Halt && (now.RetryUnix == 0 || now.RetryUnix > s.now().Unix()), // a halt that is not due
 				again && now.NextUnix != before.NextUnix && now.NextUnix > s.now().Unix():   // the panel has said when
 				return publicCopy(now.Subscription), &Error{Code: now.Error}

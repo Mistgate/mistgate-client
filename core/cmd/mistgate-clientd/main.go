@@ -212,6 +212,22 @@ func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID strin
 	}
 }
 
+// askForSession is the refresh of refreshOnRejection. A session that no server answered hears that it began and how it ended.
+func askForSession(ctx context.Context, store *subs.Store, manager *session.Manager) func(sub string, noAnswer bool) {
+	return func(sub string, noAnswer bool) {
+		go func() {
+			if !noAnswer {
+				_, _ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
+				return
+			}
+			if !store.LeftAlone(sub) { // else nothing is asked, and it hears only the end
+				manager.Resync("running")
+			}
+			manager.Resync(store.Resync(ctx, sub))
+		}()
+	}
+}
+
 // refreshOnceMore asks for one refresh of the subscription some time after a refusal that ended the session, and not
 // oftener than `every` while the key stays refused and the subscription stays as it was (look gives its id and a mark of
 // what it is): after a renewal the server may be late again, and that is worth a request of its own. It is called off by a connection, a disconnect and any new attempt;
@@ -515,16 +531,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		}, onceMoreAfter, onceMoreEvery)
 	}
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
-		go refreshOnRejection(statuses.C, subInUse, func(sub string, noAnswer bool) {
-			go func() {
-				if !noAnswer {
-					_, _ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
-					return
-				}
-				manager.Resync("running")
-				manager.Resync(store.Resync(ctx, sub))
-			}()
-		}, time.Now)
+		go refreshOnRejection(statuses.C, subInUse, askForSession(ctx, store, manager), time.Now)
 	}
 	configured := settingsStore.Get()
 	begin, forget := whatConnectsAtStart(configured, last, store.Profiles)
