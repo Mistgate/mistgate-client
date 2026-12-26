@@ -4,6 +4,9 @@
 // Run: node --experimental-strip-types tools/check-unblock.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+
+registerHooks({ resolve: (name, from, next) => next(name === './asks' ? './asks.ts' : name, from) }); // as Vite does
 
 const idle = ['kill_switch', 'no_subscription']; // what "always" alone holds: stepping it down opens the network
 let service, calls;
