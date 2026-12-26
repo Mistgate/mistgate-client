@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"io"
 	"log/slog"
@@ -198,8 +199,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 			s.fillVersions()
 			return s, nil
 		}
-		badPath := filepath.Join(dir, "subscriptions.bad")
-		if quarantineErr := os.Rename(s.path, badPath); quarantineErr != nil {
+		if quarantineErr := aside.Keep(s.path); quarantineErr != nil {
 			return nil, errors.New("cannot quarantine unreadable subscription store")
 		}
 		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")

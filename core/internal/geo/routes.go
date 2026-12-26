@@ -3,17 +3,22 @@ package geo
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 )
 
 const (
-	maxApps    = 200 // programs per selection
-	maxAppPath = 512 // bytes of one path
+	maxCollections = 200 // per selection, like the two below
+	maxSites       = 500
+	maxApps        = 200 // programs
+	maxAppPath     = 512 // bytes of one path
 )
 
 type Selection struct {
@@ -69,20 +74,48 @@ func emptyRules() Rules {
 func (s *Store) loadRules() {
 	s.rules = emptyRules()
 	data, err := os.ReadFile(s.routesPath)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
 	var rules Rules
-	if json.Unmarshal(data, &rules) != nil {
-		return
+	var kind *json.UnmarshalTypeError // a value of another kind costs only itself: the rest has been read
+	if err == nil {
+		err = json.Unmarshal(data, &rules)
 	}
-	// An entry an older version stored and IDNA now refuses costs that entry, not the whole file.
-	for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
-		selection.Sites = slices.DeleteFunc(selection.Sites, func(site string) bool { _, ok := normalizeUserSite(site); return !ok })
+	if err == nil || errors.As(err, &kind) {
+		lost := err != nil
+		// An entry that this version refuses costs that entry, not the whole file.
+		for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
+			apps := maxApps
+			if selection == &rules.Block || selection == &rules.Bypass {
+				apps = 0
+			}
+			selection.Collections = usable(selection.Collections, maxCollections, validCollection, &lost)
+			selection.Sites = usable(selection.Sites, maxSites, func(site string) bool { _, ok := normalizeUserSite(site); return ok }, &lost)
+			selection.Apps = usable(selection.Apps, apps, func(app string) bool { _, ok := normalizeAppPath(app); return ok }, &lost)
+		}
+		if rules, err = normalizeRules(settleVersions(rules)); err == nil {
+			s.rules = rules
+		}
+		if !lost && err == nil {
+			return
+		}
 	}
-	if rules, err = normalizeRules(settleVersions(rules)); err == nil {
-		s.rules = rules
+	s.damaged = true
+	slog.Default().With("src", "geo").Warn("the route rules could not be read whole: what can be read of them is kept")
+}
+
+// usable is what can be used of a saved list. lost is set when something is left out.
+func usable(values []string, most int, valid func(string) bool, lost *bool) []string {
+	kept := make([]string, 0, len(values))
+	for _, value := range values {
+		if len(kept) < most && valid(value) {
+			kept = append(kept, value)
+		} else {
+			*lost = true
+		}
 	}
+	return kept
 }
 
 func (s *Store) GetRules() Rules {
@@ -109,6 +142,11 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 		return current, false, nil
 	}
 	data, err := json.Marshal(normalized)
+	if err == nil && s.damaged {
+		if err := aside.Keep(s.routesPath); err != nil {
+			slog.Default().With("src", "geo").Warn("no copy of the damaged route rules", "error", err)
+		}
+	}
 	if err == nil {
 		err = writeAtomic(s.routesPath, data)
 	}
@@ -117,7 +155,7 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 		s.mu.Unlock()
 		return current, false, errors.New("cannot save route rules")
 	}
-	s.rules = normalized
+	s.rules, s.damaged = normalized, false
 	s.releaseSites()
 	s.mu.Unlock()
 	s.rebuildSiteRules()
@@ -342,7 +380,7 @@ func normalizeRules(rules Rules) (Rules, error) {
 }
 
 func normalizeSelection(selection Selection, allowApps bool) (Selection, error) {
-	if len(selection.Collections) > 200 || len(selection.Sites) > 500 || len(selection.Apps) > maxApps || len(selection.Apps) != 0 && !allowApps {
+	if len(selection.Collections) > maxCollections || len(selection.Sites) > maxSites || len(selection.Apps) > maxApps || len(selection.Apps) != 0 && !allowApps {
 		return Selection{}, ErrBadRules
 	}
 	collections := make([]string, 0, len(selection.Collections))

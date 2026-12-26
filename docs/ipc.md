@@ -377,7 +377,14 @@ retried as a reconnect, so it counts there), and it does not change the user's c
 `last_server` stays, and a `connect` call goes to the server it names (an omitted or `auto` server in `reconnecting`
 means the user's original choice, not the one the retries moved to; in `blocked` it is Auto).
 
-Settings are saved as plain JSON in `<data directory>\settings.json`; a missing or broken file starts with defaults.
+Settings are saved as plain JSON in `<data directory>\settings.json`; a missing file starts with defaults. A value that this
+version does not know, as after a return to an older version, is replaced by its default in the replies and stays in the file
+until that setting is changed; an unknown `kill_switch` counts as `while` (on macOS, which has none, as `off`). Of a damaged file the settings before the damage
+are kept (`kill_switch` is written first), and before it is written over the file is copied to `settings.bad`, if
+that can be written; `routes.json` and the subscriptions have such copies too (`routes.bad`, `subscriptions.bad`). A later
+damage takes `.bad2` and `.bad3`, and only the last of the three is written over. When the
+subscriptions cannot be copied, the service does not start rather than write over them. With an unknown `mode` the service does not bring back at its start what was up,
+unless `restore` or `autoconnect` is on: these connect the VPN.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
 the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless`, `trusttunnel` or `mist` (default `auto`); `game` prefers AWG
 when protocol selection is automatic (default `false`); `route_mode` is `all`, `smart`, or `selected` (default `all`), and
@@ -645,7 +652,9 @@ A path is checked when it comes in (`routes.set`, and `routes.json` on load): an
 `<>"|?*`, no `:` after the drive, no empty, `.` or `..` parts and no part that ends in a space (a directory also not
 in a dot). It is stored in lower case with backslashes, without duplicates, sorted; at most 200 per selection. UNC
 paths, `\\?\` paths and relative paths are refused with `bad_params`, and so is a non-empty `rules.block.apps`.
-A `routes.json` from an older version without `apps` loads with empty lists.
+A `routes.json` from an older version without `apps` loads with empty lists. An entry of `routes.json` that this version
+cannot use is left out, the others stay; a file that is not JSON gives no rules. Either way it is copied to `routes.bad`
+before it is written over. A section that this version does not know is not kept.
 
 A program's rule is stronger than the rules for sites and addresses in its own direction, and nothing else. These
 stay as they are: `rules.block` (a flow to port 80 or 443 of a listed program is still read for its name and closed when
