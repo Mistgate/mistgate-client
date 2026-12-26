@@ -251,7 +251,14 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
   on = [row(53, 0), row(52, 60)]; list.scrollTop = 0; r.forceUpdate = (then) => { on = [row(54, 0), row(53, 60), row(52, 120)]; draw.call(r, then); }; await emit('mg://subs', { subs: [sub()] }); assert.equal(list.scrollTop, 0, 'at the top it shows the new row'); r.forceUpdate = draw;
   // and the focus: the button of that run, wherever the run is now
   let got = ''; const group = { ...row(51, 0), querySelector: (what) => ({ focus: () => { got = what; } }) }, button = { classList: ['mv-gb'], closest: (what) => (what === '.mv-gr' ? group : button) };
-  document.activeElement = button; on = [row(54, 0), group]; await emit('mg://subs', { subs: [sub()] }); assert.equal(got, 'button.mv-gb'); document.activeElement = document.body; list = null;
+  document.activeElement = button; on = [row(54, 0), group]; await emit('mg://subs', { subs: [sub()] }); assert.equal(got, 'button.mv-gb'); 
+  // two of its moves are left: they have rows of their own and no button, and the focus is not lost
+  got = ''; focused = 0; r.forceUpdate = (then) => { on = [row(54, 0), row(53, 60)]; draw.call(r, then); }; await emit('mg://subs', { subs: [sub()] }); r.forceUpdate = draw; assert.deepEqual([got, focused], ['', 1], 'the button of a run that is a run no more had the focus');
+  document.activeElement = document.body; list = null;
+  // the numbers begin anew, as in a service that keeps the history in memory only: the run is another one
+  if (!rows(r)[0].open) rows(r)[0].tog(); assert.equal(rows(r)[0].open, true);
+  answer['history.get'] = hist([]); await emit('mg://subs', { subs: [sub()] }); answer['history.get'] = hist([{ ...three[0], n: 60 }, ...three]); await emit('mg://subs', { subs: [sub()] });
+  assert.equal(rows(r)[0].open, false, 'moves that are gone are remembered as open');
   focused = 0; calls = []; r.renderVals().mv.check(); await settle();
   assert.deepEqual([r.state.tab, calls.includes('diag.run'), focused], ['res', true, 1], '"Check network"');
   r.setState({ tab: 'mv', ck: 'run' }); calls = []; r.renderVals().mv.check(); await settle(); assert.deepEqual([r.state.tab, calls.includes('diag.run')], ['res', false], 'one check at a time');
@@ -260,6 +267,9 @@ for (const [keep, is] of [['disk', true], ['memory', false]]) { const r = await 
 // a move is a week old at three in the afternoon, not at midnight
 { const r = await open([{ ...M('f1', 'a1'), unix: now - 7 * D + 90 }]), was = asked(); mock.timers.tick(60_000); await settle(); assert.equal(asked(), was, 'asked for before the week was over');
   answer['history.get'] = hist([]); mock.timers.tick(60_000); await settle(); assert.deepEqual([asked(), r.renderVals().mv.list], [was + 1, false], 'a move of more than a week ago stays until midnight'); mock.timers.tick(120_000); await settle(); assert.equal(asked(), was + 1); await shut(r); mock.timers.setTime(now * 1000); }
+// and so is a week without a move
+{ const r = await open(hist([], { since_unix: now - 7 * D + 150 })), was = asked(), said = () => r.renderVals().mv.emptyT.includes('in 7 days'); assert.equal(said(), false); mock.timers.tick(60_000); await settle(); assert.equal(asked(), was, 'asked for before the week was over');
+  mock.timers.tick(60_000); await settle(); assert.deepEqual([asked(), said()], [was + 1, true], 'the empty list says "since" until midnight'); mock.timers.tick(180_000); await settle(); assert.equal(asked(), was + 1); await shut(r); mock.timers.setTime(now * 1000); }
 // midnight, with the tab open
 { const r = await open([M('f1', 'a1')]); r.renderVals(); const n = drawn; mock.timers.tick(61_000); assert.equal(drawn, n); mock.timers.setTime(unix(2026, 11, 27, 0, 0, 30) * 1000); mock.timers.tick(61_000); await settle(); assert.ok(drawn > n); assert.equal(r.renderVals().mv.days[0].t, 'Yesterday');
   // the service has left out what is over 7 days old by the next one; nothing is asked between two midnights

@@ -108,8 +108,9 @@ export function startNotify() {
     }
     first = false;
   };
-  void listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs));
+  let told = false; // the service has sent a list by itself: the answer to the first question may be an older one
+  void listen<{ subs: Sub[] }>('mg://subs', (e) => { told = true; subs(e.payload.subs); });
   // the window may start before the service: then the list comes with it, for the names only
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up && !list.length) void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => { if (!list.length) list = r.subs; }, () => {}); });
-  void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => subs(r.subs), () => { first = false; });
+  void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => { if (!told) subs(r.subs); }, () => { first = false; });
 }
