@@ -69,19 +69,21 @@ var openDevice = func(mtu int) (adapterDevice, error) { return newRingDevice("Mi
 func Create(mtu int) (*Adapter, error) {
 	persistentDevice.Lock()
 	defer persistentDevice.Unlock()
-	lost := persistentDevice.pump != nil && persistentDevice.pump.gone.Load()
+	var closeErr error
 	if persistentDevice.active != nil {
-		// of an adapter that is gone there is nothing left to clear
-		if err := persistentDevice.active.Close(); err != nil && !lost {
-			return nil, fmt.Errorf("close previous Wintun session: %w", err)
-		}
+		closeErr = persistentDevice.active.Close()
 	}
-	if lost {
-		// Removed or disabled in Windows, or its driver was replaced. The device is closed only now that the driver has let
-		// go of it: see ringDevice for what the end of a living session does.
-		slog.Warn("netcfg: the adapter is gone from Windows, making a new one")
-		_ = persistentDevice.pump.native.Close()
-		persistentDevice.pump, persistentDevice.active = nil, nil
+	if pump := persistentDevice.pump; pump != nil && pump.gone.Load() { // removed or disabled in Windows, or its driver replaced
+		select {
+		case <-pump.ended:
+		case <-time.After(pumpEnds):
+			return nil, errors.New("the lost Wintun adapter is still being closed")
+		}
+		slog.Warn("netcfg: the adapter is gone from Windows, making a new one", "clearing", closeErr)
+		persistentDevice.pump, persistentDevice.active, closeErr = nil, nil, nil // of one that is gone nothing is left to clear
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("close previous Wintun session: %w", closeErr)
 	}
 	if persistentDevice.pump == nil {
 		device, err := openDevice(mtu)
@@ -535,8 +537,11 @@ type devicePump struct {
 	sizes   []int
 	size    int
 	slow    *time.Timer
-	gone    atomic.Bool // the driver has closed the ring, as it does when the adapter goes; no other error of a read proves that
+	gone    atomic.Bool   // the driver has closed the ring, as it does when the adapter goes; no other error of a read proves that
+	ended   chan struct{} // closed when nothing is read any more, and the device of an adapter that is gone is closed
 }
+
+const pumpEnds = 10 * time.Second
 
 func newDevicePump(native tun.Device) *devicePump {
 	p := &devicePump{
@@ -545,6 +550,7 @@ func newDevicePump(native tun.Device) *devicePump {
 		buffers: make([][]byte, 1),
 		sizes:   make([]int, 1),
 		slow:    time.NewTimer(time.Hour),
+		ended:   make(chan struct{}),
 	}
 	p.buffers[0] = p.buffer
 	go p.run()
@@ -552,12 +558,16 @@ func newDevicePump(native tun.Device) *devicePump {
 }
 
 func (p *devicePump) run() {
+	defer close(p.ended)
 	for {
 		p.sizes[0] = 0
 		n, err := p.native.Read(p.buffers, p.sizes, 0)
 		if err != nil {
 			if errors.Is(err, os.ErrClosed) {
 				p.gone.Store(true)
+				// Only now that the driver has let go of it (see ringDevice for what the end of a living session does), and at
+				// once: the driver may close our handles itself, and their numbers may soon be of something else.
+				_ = p.native.Close()
 			} else {
 				slog.Error("netcfg: the adapter gives no more packets", "error", err)
 			}

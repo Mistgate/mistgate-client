@@ -14,6 +14,7 @@ import (
 type windowsAdapter struct {
 	luid   uint64
 	end    chan error
+	closes chan struct{} // set: Close waits for it
 	closed atomic.Bool
 	wrote  atomic.Int32
 }
@@ -30,9 +31,15 @@ func (d *windowsAdapter) Write(bufs [][]byte, _ int) (int, error) {
 func (d *windowsAdapter) MTU() (int, error)        { return 1500, nil }
 func (d *windowsAdapter) Name() (string, error)    { return "test", nil }
 func (d *windowsAdapter) Events() <-chan tun.Event { return nil }
-func (d *windowsAdapter) Close() error             { d.closed.Store(true); return nil }
-func (d *windowsAdapter) BatchSize() int           { return 1 }
-func (d *windowsAdapter) LUID() uint64             { return d.luid }
+func (d *windowsAdapter) Close() error {
+	if d.closes != nil {
+		<-d.closes
+	}
+	d.closed.Store(true)
+	return nil
+}
+func (d *windowsAdapter) BatchSize() int { return 1 }
+func (d *windowsAdapter) LUID() uint64   { return d.luid }
 
 // windowsWithAdapters gives an adapter for each call; refuse makes the next calls fail. No interface has these LUIDs, so
 // nothing of the computer's network is touched.
@@ -66,26 +73,23 @@ func (d *windowsAdapter) ends(t *testing.T, with error) {
 	t.Helper()
 	pump := persistentDevice.pump
 	d.end <- with
-	for range 100 {
-		if len(d.end) == 0 && pump.gone.Load() == errors.Is(with, os.ErrClosed) {
-			time.Sleep(20 * time.Millisecond)
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-pump.ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the end of the reads was not noticed")
 	}
-	t.Fatal("the end of the reads was not noticed")
 }
 
 func TestALostAdapterIsReplaced(t *testing.T) {
 	made, refuse := windowsWithAdapters(t)
 	first := created(t)
 	(*made)[0].ends(t, os.ErrClosed)
+	if !(*made)[0].closed.Load() {
+		t.Error("the lost adapter was not closed at once")
+	}
 	*refuse = true
 	if _, err := Create(1500); err == nil {
 		t.Fatal("an adapter where Windows gave none")
-	}
-	if !(*made)[0].closed.Load() {
-		t.Error("the lost adapter was not closed")
 	}
 	*refuse = false
 	second := created(t)
@@ -97,6 +101,25 @@ func TestALostAdapterIsReplaced(t *testing.T) {
 	}
 	if _, err := first.Device().Write([][]byte{make([]byte, 64)}, 0); err == nil {
 		t.Error("the session before still writes")
+	}
+}
+
+// The end of the session before gives the pump back its place at the ring, and only then does it see that the ring is closed.
+func TestALossIsSeenWhileTheAdapterIsStillClosing(t *testing.T) {
+	made, _ := windowsWithAdapters(t)
+	created(t)
+	pump, slow := persistentDevice.pump, make(chan struct{})
+	(*made)[0].closes = slow
+	(*made)[0].end <- os.ErrClosed
+	for end := time.Now().Add(5 * time.Second); !pump.gone.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not noticed")
+		}
+	}
+	time.AfterFunc(100*time.Millisecond, func() { close(slow) })
+	created(t)
+	if len(*made) != 2 || !(*made)[0].closed.Load() {
+		t.Errorf("%d adapters, the lost one is closed: %v", len(*made), (*made)[0].closed.Load())
 	}
 }
 
