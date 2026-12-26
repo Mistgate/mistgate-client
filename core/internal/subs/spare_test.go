@@ -92,6 +92,9 @@ func TestARemovedSubscriptionIsNotInTheSpare(t *testing.T) {
 	if !bytes.Equal(fileOf(t, dir, fileName), fileOf(t, dir, spareName)) {
 		t.Fatal("the spare is older than the store")
 	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.old")); len(files) != 0 {
+		t.Fatalf("the old spare is still on the disk: %v", files)
+	}
 	if err := os.WriteFile(store.path, []byte("damaged"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +107,7 @@ func TestARemovedSubscriptionIsNotInTheSpare(t *testing.T) {
 func crash(t *testing.T, dir string) string {
 	t.Helper()
 	copied := t.TempDir()
-	for _, name := range []string{fileName, spareName} {
+	for _, name := range []string{fileName, spareName, spareName + ".old"} {
 		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
 			if err := os.WriteFile(filepath.Join(copied, name), data, 0600); err != nil {
 				t.Fatal(err)
@@ -143,6 +146,9 @@ func TestAStopWhileASubscriptionIsRemoved(t *testing.T) {
 	ids := func(dir string) (ids []string) {
 		for _, sub := range spareStore(t, dir).List() {
 			ids = append(ids, sub.ID)
+		}
+		if _, err := os.Stat(filepath.Join(dir, spareName+".old")); !errors.Is(err, os.ErrNotExist) {
+			t.Error("the start left what was removed on the disk")
 		}
 		if !bytes.Equal(fileOf(t, dir, fileName), fileOf(t, dir, spareName)) {
 			t.Error("the start left no spare, or an old one")
@@ -185,15 +191,23 @@ func TestARemovalThatFailedKeepsTheSpare(t *testing.T) {
 	if err := os.WriteFile(store.path, []byte("damaged"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	before, err := os.Stat(store.sparePath())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Remove(added.ID); err == nil {
 		t.Fatal("removed")
+	}
+	// the same file, not a new one: on a full disk none could be written
+	if after, err := os.Stat(store.sparePath()); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("the spare is not the one of before: %v", err)
 	}
 	if list := spareStore(t, dir).List(); len(list) != 1 || list[0].ID != added.ID {
 		t.Fatalf("the failed removal lost the spare: %v", list)
 	}
 }
 
-// Another program lets nobody delete or replace the spare: the subscription is removed, and the next start makes the spare
+// Another program lets nobody rename or replace the spare: the subscription is removed, and the next start makes the spare
 // right.
 func TestASpareThatIsHeldDoesNotStopARemoval(t *testing.T) {
 	dir := t.TempDir()
@@ -207,8 +221,10 @@ func TestASpareThatIsHeldDoesNotStopARemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := filepath.Join(store.sparePath(), "x")
-	if err := os.MkdirAll(held, 0700); err != nil {
-		t.Fatal(err)
+	for _, held := range []string{held, filepath.Join(store.asidePath(), "x")} { // nor can it be renamed
+		if err := os.MkdirAll(held, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := store.Remove(added.ID); err != nil || len(store.List()) != 0 {
 		t.Fatalf("not removed: %v", err)

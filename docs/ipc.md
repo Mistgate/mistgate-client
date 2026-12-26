@@ -819,11 +819,14 @@ stopped (the table below) stays stopped, with its code in `error`, when a refres
 The service stores subscriptions in `<data directory>\subscriptions.bin`. On Windows the JSON state is protected
 with DPAPI for the service account, and the data directory has a protected ACL granting access only to SYSTEM and
 Administrators. `subscriptions-spare.bin` beside it is the same bytes under the same protection, made anew after every
-successful read or write of the first. When a subscription is removed the spare is deleted first, then the first file is
-written, then a new spare: a stop before the first file is written leaves the subscription where it was, and after that no
-file brings it back. (In that moment there is no spare for the others.) A spare that cannot be written is deleted too. If another program holds the spare so that it cannot be deleted, the
-subscription is removed all the same and the next write or start makes the spare anew; only when the first file is damaged
-or lost before that does the old spare bring the subscription back. When the first is missing or damaged, the
+successful read or write of the first. When a subscription is removed the spare is first renamed to
+`subscriptions-spare.bin.old`, which is never read, then the first file is written, then a new spare, and the old one is
+deleted; when the first cannot be written the subscription stays and the spare gets its name back. A stop before the first
+file is written leaves the subscription where it was, and after that no file brings it back. (In that moment there is no
+spare for the others, and a start deletes the `.old`.) A spare that cannot be written is deleted too. If another program
+holds the spare so that it cannot be renamed, the subscription is removed all the same and the next write or start makes the
+spare anew; only when the first file is damaged or lost before that does the old spare bring the subscription back.
+When the first is missing or damaged, the
 spare takes its place: the subscriptions, the installation's number and the device keys stay, so a panel does not count the PC
 as one more device. A damaged file is kept as `subscriptions.bad` (the spare as `subscriptions-spare.bad`), and the store
 starts empty only when both are missing or damaged. A file that is there and cannot be read is not written over: the service

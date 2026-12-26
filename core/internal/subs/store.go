@@ -189,6 +189,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		client:  safe.FetchClient(15 * time.Second),
 		protect: protectData,
 	}
+	_ = os.Remove(s.asidePath()) // the service was stopped while it removed a subscription
 	// what the file at path holds; false: it is damaged, or there is an error
 	read := func(path string) (state diskState, data []byte, ok bool, err error) {
 		data, err = os.ReadFile(path)
@@ -454,16 +455,19 @@ func (s *Store) Remove(id string) error {
 		if sub.ID == id {
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			delete(candidate.Pending, sub.URL)
-			// The spare goes first: whatever stops the service between the writes, no spare is left that brings it back.
-			old, oldErr := os.ReadFile(s.sparePath())
-			s.dropSpare()
+			// The spare goes first, to a name that no start reads: whatever stops the service between the writes, it brings
+			// nothing back. A spare that another program holds stays, and the removal goes on.
+			moved := os.Rename(s.sparePath(), s.asidePath()) == nil
 			if err := s.save(candidate); err != nil {
-				if oldErr == nil { // it is not removed; what was the spare goes back, for the store itself may be damaged by now
-					s.keepSpare(old)
+				// It is not removed. The spare goes back as it was, for the store itself may be damaged by now: a rename
+				// needs neither its bytes nor room on the disk.
+				if moved && os.Rename(s.asidePath(), s.sparePath()) != nil {
+					slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be put back")
 				}
 				s.mu.Unlock()
 				return err
 			}
+			_ = os.Remove(s.asidePath())
 			s.state = candidate
 			delete(s.enrolled, id)
 			s.mu.Unlock()
@@ -1266,19 +1270,17 @@ func (s *Store) save(state diskState) error {
 
 func (s *Store) sparePath() string { return filepath.Join(s.dir, spareName) }
 
+// asidePath is where the spare is while a subscription is removed. It is never read.
+func (s *Store) asidePath() string { return s.sparePath() + ".old" }
+
 // keepSpare makes the spare the same as the store that was just read or written. An older one must not stay: it may hold
 // a subscription that the person has removed.
 func (s *Store) keepSpare(data []byte) {
 	if s.replace(s.sparePath(), data) == nil {
 		return
 	}
-	slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be written", "removed", s.dropSpare())
-}
-
-// dropSpare says whether the spare is gone. One that another program holds stays until the next write or start.
-func (s *Store) dropSpare() bool {
 	err := os.Remove(s.sparePath())
-	return err == nil || errors.Is(err, os.ErrNotExist)
+	slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be written", "removed", err == nil || errors.Is(err, os.ErrNotExist))
 }
 
 // replace writes a file whole or not at all.
