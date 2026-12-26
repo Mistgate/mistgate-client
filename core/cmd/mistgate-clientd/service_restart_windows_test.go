@@ -120,9 +120,47 @@ func TestAnErrorOfItsOwnIsACrashForTheNextStart(t *testing.T) {
 	if _, last := beginRun(now(), time.Hour, func(runMark) {}); !last.crashed || !last.often {
 		t.Errorf("the next start finds %+v", last)
 	}
-	executed(t, service(false), func(requests chan<- svc.ChangeRequest) { requests <- svc.ChangeRequest{Cmd: svc.Stop} })
+	stop := func(requests chan<- svc.ChangeRequest) { requests <- svc.ChangeRequest{Cmd: svc.Stop} }
+	executed(t, service(false), stop)
 	if now().Alive {
 		t.Error("a stop that was asked for leaves the mark")
+	}
+	pauseOf(t, time.Minute, time.Minute)
+	executed(t, service(true), func(requests chan<- svc.ChangeRequest) { time.Sleep(100 * time.Millisecond); stop(requests) })
+	if now().Alive {
+		t.Error("a stop in the pause after a failed start leaves the mark")
+	}
+	pauseOf(t, 0, 0)
+	executed(t, service(true), func(requests chan<- svc.ChangeRequest) { time.Sleep(30 * time.Millisecond); stop(requests) })
+	if now().Alive {
+		t.Error("a stop at the very end leaves the mark")
+	}
+}
+
+// Windows takes no request once the service says that it is stopping. One that it took before that is still handed over.
+func TestTheServiceSaysThatItIsStoppingBeforeItsLastLook(t *testing.T) {
+	pauseOf(t, 0, 0)
+	requests, status, code := make(chan svc.ChangeRequest), make(chan svc.Status), make(chan uint32, 1)
+	go func() {
+		_, exit := handler(func(context.Context, <-chan time.Duration) error { return errors.New("x") }).Execute(nil, requests, status)
+		code <- exit
+	}()
+	for {
+		select {
+		case s := <-status:
+			if s.State != svc.StopPending {
+				continue
+			}
+			requests <- svc.ChangeRequest{Cmd: svc.Stop}
+			if exit := <-code; exit != 0 {
+				t.Errorf("code %d, want 0", exit)
+			}
+			return
+		case <-code:
+			t.Fatal("it ended without a word")
+		case <-time.After(5 * time.Second):
+			t.Fatal("it did not end")
+		}
 	}
 }
 

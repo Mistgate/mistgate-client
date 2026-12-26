@@ -78,6 +78,7 @@ func (l *lastRun) up(bypass bool) {
 // the run: the process must not be gone before the mark is written. A run that ended by an error of its own keeps the mark,
 // as a crash does: ctx is cancelled after it too.
 func (l *lastRun) stoppedWith(ctx context.Context) func() {
+	noteStopped = l.stopped
 	late := context.AfterFunc(ctx, l.stopped)
 	return func() {
 		if !late() {
@@ -85,6 +86,9 @@ func (l *lastRun) stoppedWith(ctx context.Context) func() {
 		}
 	}
 }
+
+// noteStopped is for a stop that comes when the run has ended already, in the pause before the end of the service.
+var noteStopped = func() {}
 
 // whatConnectsAtStart is what the service does when it starts: "resume" (as for a tunnel that died: held as the kill switch
 // says, with the attempts going on), "connect" or nothing. After a crash the VPN that was up comes back whatever the settings

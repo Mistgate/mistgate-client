@@ -123,6 +123,7 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 		select {
 		case err := <-done:
 			if err == nil || stopping {
+				noteStopped()
 				return false, 0
 			}
 			pause := startPause
@@ -133,6 +134,7 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 		case <-leave:
 			status <- svc.Status{State: svc.StopPending}
 			if stopAsked(requests) {
+				noteStopped()
 				return false, 0
 			}
 			return true, 1
@@ -174,6 +176,7 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 			case svc.Stop, svc.Shutdown:
 				status <- svc.Status{State: svc.StopPending}
 				if leave != nil {
+					noteStopped()
 					return false, 0
 				}
 				stopping = true
