@@ -58,16 +58,33 @@ var persistentDevice struct {
 	luid   winipcfg.LUID
 }
 
+type adapterDevice interface {
+	tun.Device
+	LUID() uint64
+}
+
+// a test takes the place of Windows
+var openDevice = func(mtu int) (adapterDevice, error) { return newRingDevice("Mistgate", &adapterGUID, mtu) }
+
 func Create(mtu int) (*Adapter, error) {
 	persistentDevice.Lock()
 	defer persistentDevice.Unlock()
+	lost := persistentDevice.pump != nil && persistentDevice.pump.gone.Load()
 	if persistentDevice.active != nil {
-		if err := persistentDevice.active.Close(); err != nil {
+		// of an adapter that is gone there is nothing left to clear
+		if err := persistentDevice.active.Close(); err != nil && !lost {
 			return nil, fmt.Errorf("close previous Wintun session: %w", err)
 		}
 	}
+	if lost {
+		// Removed or disabled in Windows, or its driver was replaced. The device is closed only now that the driver has let
+		// go of it: see ringDevice for what the end of a living session does.
+		slog.Warn("netcfg: the adapter is gone from Windows, making a new one")
+		_ = persistentDevice.pump.native.Close()
+		persistentDevice.pump, persistentDevice.active = nil, nil
+	}
 	if persistentDevice.pump == nil {
-		device, err := newRingDevice("Mistgate", &adapterGUID, mtu)
+		device, err := openDevice(mtu)
 		if err != nil {
 			slog.Error("netcfg: no Wintun adapter", "error", err)
 			return nil, errors.New("cannot create Wintun adapter")
@@ -518,6 +535,7 @@ type devicePump struct {
 	sizes   []int
 	size    int
 	slow    *time.Timer
+	gone    atomic.Bool // the driver has closed the ring, as it does when the adapter goes; no other error of a read proves that
 }
 
 func newDevicePump(native tun.Device) *devicePump {
@@ -538,7 +556,9 @@ func (p *devicePump) run() {
 		p.sizes[0] = 0
 		n, err := p.native.Read(p.buffers, p.sizes, 0)
 		if err != nil {
-			if !errors.Is(err, os.ErrClosed) {
+			if errors.Is(err, os.ErrClosed) {
+				p.gone.Store(true)
+			} else {
 				slog.Error("netcfg: the adapter gives no more packets", "error", err)
 			}
 			return
