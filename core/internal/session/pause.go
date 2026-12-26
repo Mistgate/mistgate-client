@@ -83,7 +83,7 @@ type pausing struct {
 	seen    time.Duration // ended: Boot at the last look, and how long the PC has been awake since the end, or since it woke up
 	awake   time.Duration
 	failed  bool
-	unsaved bool // the file is older than mark: the next check writes it
+	unsaved bool // the file is older than mark: syncPause writes it
 	// undropped: there is no pause, but its file could not be removed: tried again (syncPause), or the next start would take it up.
 	undropped bool
 	tick      <-chan time.Time
@@ -301,9 +301,6 @@ func (m *Manager) checkPause(state *actorState) {
 		// the clock was set back: the same rest by the clock as it is now, for the window and for a reboot
 		p.mark, p.unsaved = m.pauses.anew(p.mark, left), true
 	}
-	if p.unsaved {
-		p.unsaved = m.pauses.save(p.mark) != nil
-	}
 	m.setPauseTick(state)
 }
 
@@ -316,7 +313,7 @@ func (m *Manager) pauseOver(state *actorState) {
 	}
 	state.pausing.state, state.pausing.tick, state.pausing.seen = "ended", nil, m.pauses.boot()
 	state.pausing.mark.Ended = true
-	_ = m.pauses.save(state.pausing.mark) // else the older one is over by the clock, or goes on after a crash
+	state.pausing.unsaved = m.pauses.save(state.pausing.mark) != nil // the older one may go on after a crash
 	_, _ = m.connect(state, state.target, true)
 }
 
@@ -356,6 +353,9 @@ func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pau
 
 // syncPause keeps Status.Pause true after every command, as syncLogin does with its own.
 func (m *Manager) syncPause(state *actorState) {
+	if state.pausing.unsaved {
+		state.pausing.unsaved = m.pauses.save(state.pausing.mark) != nil
+	}
 	if state.pausing.undropped {
 		state.pausing.undropped = !m.pauses.drop()
 	}

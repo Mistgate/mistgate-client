@@ -559,7 +559,6 @@ func TestPauseFileGoesWhenTheVPNIsUp(t *testing.T) {
 	}
 }
 
-// A new count that could not be written is written later.
 // A file that cannot be removed when the pause is over for the person goes later: the next start must not take it up.
 func TestPauseFileIsRemovedAgain(t *testing.T) {
 	r := newPauseRig(t, "always")
@@ -570,32 +569,40 @@ func TestPauseFileIsRemovedAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// a folder that is not empty can be neither removed nor written
-	if err := errors.Join(os.Remove(file), os.MkdirAll(filepath.Join(file, "in"), 0700)); err != nil {
-		t.Fatal(err)
-	}
-	r.connected("p1")
-	if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, data, 0600)); err != nil {
-		t.Fatal(err)
-	}
-	r.look()
-	if r.kept() || r.start(true, true) {
-		t.Fatal("the pause is there still")
-	}
-
 	// held open by another program: Windows does not remove it then, but lets it be written
-	r.pause("1h")
 	held, err := os.Open(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.Close()
 	r.connected("p1")
 	if r.kept() || r.start(true, true) {
 		t.Fatal("the pause is in the file that is held open")
 	}
+	held.Close()
+
+	// a folder that is not empty can be neither removed nor written
+	if err := errors.Join(os.RemoveAll(file), os.MkdirAll(filepath.Join(file, "in"), 0700)); err != nil {
+		t.Fatal(err)
+	}
+	manager := &Manager{pauses: r.time.pauses(r.dir)}
+	actor := &actorState{pausing: pausing{state: "ended"}}
+	manager.dropPause(actor)
+	manager.syncPause(actor)
+	if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, data, 0600)); err != nil {
+		t.Fatal(err)
+	}
+	manager.syncPause(actor)
+	if r.kept() {
+		t.Fatal("the pause is there still")
+	}
+	r.pause("1h")
+	manager.syncPause(actor)
+	if !r.kept() {
+		t.Fatal("a later pause went too")
+	}
 }
 
+// A new count that could not be written is written later.
 func TestPauseIsWrittenAgain(t *testing.T) {
 	r := newPauseRig(t, "while")
 	r.connected("p1")
@@ -614,6 +621,22 @@ func TestPauseIsWrittenAgain(t *testing.T) {
 	r.wake()
 	r.until("pause", paused)
 	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), strconv.FormatInt(want, 10)) {
+		t.Fatalf("%s, %v", data, err)
+	}
+
+	// its end too, while the server does not answer
+	r.fake.SetFailStartCode("no_server_answers")
+	if err := os.Rename(r.dir, away); err != nil {
+		t.Fatal(err)
+	}
+	r.time.pass(time.Hour)
+	r.wake()
+	r.until("end", func(s Status) bool { return s.Pause != nil && s.Pause.State == "ended" })
+	if err := os.Rename(away, r.dir); err != nil {
+		t.Fatal(err)
+	}
+	r.look()
+	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), `"ended":true`) {
 		t.Fatalf("%s, %v", data, err)
 	}
 }
