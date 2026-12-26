@@ -284,6 +284,13 @@ assert.equal(said('a1', 'f1', { reason: 'return' }), 'Switched to Frankfurt at 1
   for (const s of [ON(), st('off', { switched: Sw('f1') })]) { const x = home(s); assert.ok(!x.on && !x.mv, 'no line'); }
 }
 
+// ---- the styles: Persian and Chinese have files of their own, and the tab looks the same in them
+{
+  const rules = (file) => readFileSync(new URL('../src/design/' + file, import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^\.mv[a-z]*[-\s.>{:,]/.test(l));
+  const base = rules('app.css'); assert.ok(base.length > 30 && base.includes('.mv-gh>.lsb{grid-column:2}'));
+  for (const file of ['app.fa.css', 'app.zh.css']) assert.deepEqual(rules(file), base, `${file}: the tab's rules`);
+}
+
 // ---- the notification
 {
   answer = { status: ON('f1'), 'subs.list': { subs: [sub()] } }; startNotify(); await settle();
