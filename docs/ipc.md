@@ -1234,6 +1234,10 @@ stay. The new server's name is then asked for by the service's own sockets, sinc
 filters. Before 0.1.6 this opened the network until the new tunnel was up. If the new attempt fails, the network stays
 closed and the status is `blocked` with the attempt's code; `disconnect` opens it.
 
+While the network is held, a server's name is answered from memory. After an attempt at which the server did not answer
+the next one asks for the name again, since the server may have moved. An address where the server has answered is kept
+until it answers at another one: with no answer from any resolver, or a wrong one, the attempts go back to it.
+
 The pipe takes at most eight connections at once. A caller that is not trusted gets one answer (`status`) and is
 closed; one place is always kept for a trusted caller. The caller's file is read only from a local fixed drive (and,
 in an unsigned build, only from the service's own directory): a caller started from a network path is simply not

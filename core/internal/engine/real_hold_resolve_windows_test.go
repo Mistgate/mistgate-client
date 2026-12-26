@@ -69,7 +69,7 @@ func TestHeldRunResolvesAServerItHasNotSeen(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	r := &Real{resolved: map[string]netip.Addr{}}
+	r := &Real{resolved: map[string]serverName{}}
 	run := &realRun{ctx: ctx, hold: true}
 	r.current = run
 
