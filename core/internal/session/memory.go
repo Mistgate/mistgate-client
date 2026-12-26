@@ -92,8 +92,8 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 }
 
 // noteMove puts the move to the path that is up now into the history: from the path that was up before, with why that one
-// was left. Where the service went on from a named server that the person has just picked, it is from that server; else, where nothing was up, from the path that failed first. A first connect that nothing went wrong with is
-// no move.
+// was left. Where the service went on from a named server that the person has just picked, it is from that server; else,
+// where nothing was up, from the path that failed first. A first connect that nothing went wrong with is no move.
 func (m *Manager) noteMove(state *actorState, info engine.Info) {
 	if info.Route == "bypass" || info.ServerID == "" { // no server
 		state.up = MovePath{}
