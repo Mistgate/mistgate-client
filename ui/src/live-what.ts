@@ -126,6 +126,7 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
     const back = was, theirs = foreign, to = job.to;
     const stop = () => void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
     ours = { foreign };
+    asker = mine;
     const s = await connectVPN({ server: pref.get('server') || 'auto', sub }) as Status;
     if (alive()) {
       sent = true;
@@ -133,15 +134,16 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
       const now = await rpc<Status>('status'); // it may have ended before the answer came. The error of `reconnecting` may be the one of before: the next is waited for
       if (alive() && (s?.state !== 'reconnecting' || now.state !== 'reconnecting')) onStatus(now);
     }
-    else if (cancelled === mine && work.job?.phase !== 'checking') stop(); // cancelled while it was being asked for: only now is there something to stop
+    else if (cancelled.delete(mine) && asker === mine) stop(); // cancelled while it was being asked for: only now is there something to stop, unless a later attempt has taken its place
   } catch { if (alive()) end('fail'); }
 }
 
-let cancelled = 0;
+const cancelled = new Set<number>(); // the jobs, by `seq`
+let asker = 0; // the last one that asked for VPN
 export function cancel() {
   const j = work.job;
   if (j?.phase !== 'checking') return;
-  cancelled = seq;
+  cancelled.add(seq);
   const asked = sent, stop = undo;
   drop();
   if (j.how === 'check') { if (asked) void rpc('diag.cancel').catch(() => {}); } else { if (j.to) pref.set('server', was); stop?.(); }

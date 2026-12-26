@@ -304,6 +304,16 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   r = await open({ ...silentOne, status: st('sign_in', '', MINE) }); await press(r); calls = []; cancel(); await settle(); assert.deepEqual([calls, kept.server], [['connect s1'], 's1'], 'open for a sign-in'); close(r);
   // cancelled, and pressed again before the first answer: the late one does not end the second
   { const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING; await press(r); calls = []; g1(GOING); await settle(); assert.deepEqual(calls, []); isOf(r, { t: W.checking }); close(r); }
+  // the same, and the second is on by then. Cancelled, and a check of the network instead, which runs, is cancelled too or is over: VPN is stopped
+  { const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING; await press(r); await emit('mg://status', ON('s3')); isOf(r, { t: W.helped }); calls = []; g1(GOING); await settle(); assert.deepEqual(calls, [], 'a late answer has switched off the VPN that is on'); close(r); }
+  for (const then of ['runs', 'cancelled', 'over']) {
+    const [w1, g1] = later(), { start } = await import('../src/live-what.ts');
+    r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r);
+    void start({ how: 'check', from: 'server', card: r.card }, answer.status, answer['diag.get']); await settle();
+    if (then === 'cancelled') cancel(); else if (then === 'over') await emit('mg://diag', diag(NEW));
+    assert.equal(work.job?.phase, { runs: 'checking', over: 'done' }[then], then); calls = []; g1(GOING); await settle();
+    assert.deepEqual([calls, kept.server, work.job?.phase], [['disconnect'], 's1', { runs: 'checking', over: 'done' }[then]], `a check ${then}: the connect that was given up goes on`); close(r);
+  }
   // what the attempt before the press says of its own server is not about ours
   r = await open({ ...silentOne, status: st('reconnecting', 'no_server_answers', MINE), connect: later()[0] }); await press(r);
   await emit('mg://status', st('reconnecting', '', { ...MINE, step: 'resolve' })); await emit('mg://status', st('reconnecting', 'no_server_answers', MINE)); isOf(r, { t: W.checking }); assert.deepEqual(work.tried, []); close(r);
