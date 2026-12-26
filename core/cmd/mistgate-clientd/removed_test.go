@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -204,5 +205,75 @@ func TestOnlyAPersonReturnsARemovedDevice(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// No server answers, and the link is dead: the service leaves the link alone, and the session is told so and goes on.
+func TestASessionHearsOfALinkThatIsLeftAlone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var requests, status atomic.Int32
+	status.Store(http.StatusOK)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte("hy2://a@plain.example:443#Plain"))
+	}))
+	defer server.Close()
+	old := http.DefaultTransport // the store's client uses it
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	store, err := subs.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := store.Add(ctx, server.URL+"/sub/tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status.Store(http.StatusNotFound)
+	if _, err := store.Refresh(ctx, sub.ID); err == nil {
+		t.Fatal("the link is not dead")
+	}
+	fake := engine.NewFake(engine.FakeConfig{FailStartCode: "no_server_answers"})
+	profiles, _ := store.Profiles()
+	fake.SetProfiles(profiles...)
+	manager := newSession(fake, store, func() settings.Settings { return settings.Settings{LastSub: sub.ID, KillSwitch: "while"} }, session.RouteState{})
+	defer manager.Close()
+	seen, err := manager.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go refreshOnRejection(seen.C, func(string) string { return sub.ID }, askForSession(ctx, store, manager), time.Now)
+	before := requests.Load()
+	if _, err := manager.Connect(ctx, engine.Target{Server: sub.Servers[0].ID, Protocol: "auto", Sub: sub.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		now, _ := manager.Status(ctx)
+		if now.Resync == "failed" {
+			break
+		}
+		if i == 300 {
+			t.Fatalf("the session was not told: %+v", now)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := requests.Load() - before; n != 0 {
+		t.Errorf("%d requests to a link that is left alone", n)
+	}
+	fake.SetFailStartCode("") // the servers are back: a person's connect works as ever
+	if _, err := manager.Connect(ctx, engine.Target{Server: sub.Servers[0].ID, Protocol: "auto", Sub: sub.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		now, _ := manager.Status(ctx)
+		if now.State == "connected" && now.Resync == "" {
+			return
+		}
+		if i == 300 {
+			t.Fatalf("no connection: %+v", now)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

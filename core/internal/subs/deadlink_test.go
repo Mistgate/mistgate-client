@@ -84,6 +84,93 @@ func TestADeadLinkIsAskedOnceADay(t *testing.T) {
 	}
 }
 
+// Every request that the service makes by itself keeps the pause, whatever it is for: no server that answers, a refused key,
+// the window that came to the front. A session is told at once that nothing came of it.
+func TestNothingOfTheServicesOwnBreaksThePause(t *testing.T) {
+	ctx := context.Background()
+	roads := map[string]func(*Store, string) string{
+		"no server answers": func(s *Store, id string) string {
+			if got := s.Resync(ctx, id); got != "failed" {
+				return "the session hears " + got
+			}
+			return ""
+		},
+		"the window or a refused key": func(s *Store, id string) string {
+			if _, err := s.RefreshInBackground(ctx, id); errorCode(err) != "bad_link" {
+				return "no word of the dead link"
+			}
+			return ""
+		},
+		"once more after a refusal": func(s *Store, id string) string {
+			if errorCode(s.RefreshQuietly(ctx, id)) != "bad_link" {
+				return "no word of the dead link"
+			}
+			return ""
+		},
+	}
+	for name, ask := range roads {
+		t.Run(name, func(t *testing.T) {
+			panel, store, id, now := plainStore(t)
+			panel.plainAnswers(http.StatusNotFound)
+			ticks(panel, store, now, 3*day)
+			for ticks(panel, store, now, 10*time.Minute) == 0 { // the day begins
+			}
+			before, was := panel.asked(), store.state.Subscriptions[0].apiState
+			for range 23 * 6 {
+				if wrong := ask(store, id); wrong != "" {
+					t.Fatal(wrong)
+				}
+				*now = now.Add(10 * time.Minute)
+			}
+			if n := panel.asked() - before; n != 0 {
+				t.Errorf("%d requests within the pause", n)
+			}
+			if is := store.state.Subscriptions[0].apiState; is.Dead != was.Dead || is.NextUnix != was.NextUnix {
+				t.Errorf("the pause has moved: %d until %d, was %d until %d", is.Dead, is.NextUnix, was.Dead, was.NextUnix)
+			}
+			*now = now.Add(time.Hour + time.Minute) // the day is over
+			if wrong := ask(store, id); wrong != "" || panel.asked() != before+1 {
+				t.Errorf("after the pause: %q, %d requests", wrong, panel.asked()-before)
+			}
+			if _, err := store.Refresh(ctx, id); errorCode(err) != "bad_link" || panel.asked() != before+2 {
+				t.Errorf("by hand, within the new pause: %v, %d requests", err, panel.asked()-before)
+			}
+			store.RefreshBeforeConnect(ctx, id)
+			if panel.asked() != before+3 {
+				t.Error("a person's connect, within the new pause, did not ask")
+			}
+		})
+	}
+}
+
+// A link that works, and a device with a key, have no such pause: the service asks as often as it has reason to.
+func TestALivingSubscriptionHasNoPause(t *testing.T) {
+	ctx := context.Background()
+	panel, store, id, _ := plainStore(t)
+	keyed, keyedStore, sub := managedStore(t)
+	syncs := func() int { n, _, _ := keyed.counts(); return n }
+	for _, c := range []struct {
+		name  string
+		store *Store
+		id    string
+		asked func() int
+	}{{"a link", store, id, panel.asked}, {"a key", keyedStore, sub.ID, syncs}} {
+		before := c.asked()
+		if got := c.store.Resync(ctx, c.id); got != "same" {
+			t.Errorf("%s: the session hears %s", c.name, got)
+		}
+		if _, err := c.store.RefreshInBackground(ctx, c.id); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if err := c.store.RefreshQuietly(ctx, c.id); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if n := c.asked() - before; n != 3 {
+			t.Errorf("%s: %d requests of three", c.name, n)
+		}
+	}
+}
+
 // Another provider may say 404 for half an hour: nobody is left with the old servers for a day.
 func TestALinkThatIsDeadForAMomentIsBackSoon(t *testing.T) {
 	panel, store, _, now := plainStore(t)

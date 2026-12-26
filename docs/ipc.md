@@ -337,7 +337,8 @@ shared with that refresh (the panel counts 30 requests an hour per device, a `30
 as `subs.refresh` does. Values: `running` (the request is on its way), then how it ended: `changed` (the panel gave other
 paths: a `reconnecting` session makes its next attempt at once
 instead of waiting for the retry delay), `same` (a `304`, or the same paths: the retries go on as before, the cause
-is more likely the network) or `failed` (the panel did not answer or refused). `resync_unix` is when the value was set.
+is more likely the network) or `failed` (the panel did not answer or refused, or the link is dead and its wait is not
+over, so nothing was asked). `resync_unix` is when the value was set.
 Both keys stay while the session keeps trying, and are gone once it connects, is stopped or `connect` is called; they
 are absent otherwise. A first `connect` that ended in `error` with `no_server_answers` gets one new attempt after
 `changed`, as if the person pressed it again: the status goes to `connecting` and keeps `resync: "changed"` until that
@@ -795,7 +796,9 @@ must select a server that still exists.
 
 A `url` subscription that is not managed and gets `bad_link` keeps its servers. Once its ordinary interval has passed, the
 service asks again 30 minutes after such an answer, then after 1, 2, 4, 8 and 16 hours, and once a day from then on.
-`subs.refresh` asks at once, and so does a connect (unless the link was refreshed, or asked by a connect, in the last 5
+Everything that the service or the window asks by itself keeps this wait: after a refused key, when no server answers,
+and `subs.refresh` with `auto`, which answers the stored error at once.
+`subs.refresh` without `auto` asks at once, and so does a person's connect (unless the link was refreshed, or asked by a connect, in the last 5
 minutes); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
 blocked before its link went dead is not asked again by the service: it waits for a refresh by hand.
 No answer (`offline`, `fetch_failed`, `service_error`) neither
