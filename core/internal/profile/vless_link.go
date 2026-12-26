@@ -73,9 +73,11 @@ func ParseVLESSLink(raw string) (*VLESS, error) {
 	}
 	// xhttp's "extra" is Xray's own JSON. Of it the padding is taken (the server may insist on it) and the xmux (how
 	// connections are shared; client-side only). A xmux this build cannot read is dropped, not held against the link:
-	// the defaults are safe, and the link works without it.
-	// ponytail: downloadSettings, the sc* limits, noGRPCHeader and the other fields are not read; add them when a server needs them.
-	if extra := q.Get("extra"); extra != "" && transport == "xhttp" {
+	// the defaults are safe, and the link works without it. What the server has to agree with is read by SetXHTTPExtra.
+	// ponytail: not read are the client's own habits (scMinPostsIntervalMs, sessionIDTable, h2Params) and downloadSettings:
+	// the download goes the way of the upload, which is the same server.
+	extra := q.Get("extra")
+	if extra != "" && transport == "xhttp" {
 		var e struct {
 			XPaddingBytes json.RawMessage `json:"xPaddingBytes"`
 			XMux          json.RawMessage `json:"xmux"`
@@ -93,5 +95,13 @@ func ParseVLESSLink(raw string) (*VLESS, error) {
 	if err != nil {
 		return nil, errors.New("invalid VLESS link")
 	}
-	return ParseVLESS(encoded)
+	path, err := ParseVLESS(encoded)
+	var object map[string]json.RawMessage // anything else says nothing, and is left out as before
+	if err != nil || transport != "xhttp" || json.Unmarshal([]byte(extra), &object) != nil || object == nil {
+		return path, err
+	}
+	if err := path.SetXHTTPExtra([]byte(extra)); err != nil {
+		return nil, err
+	}
+	return path, nil
 }
