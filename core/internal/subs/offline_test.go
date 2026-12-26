@@ -36,3 +36,46 @@ func TestOfflineIsSaidOnlyWithoutTheNetwork(t *testing.T) {
 		}
 	}
 }
+
+// A server that answers with an error is not silent, and an answer that is no error and no subscription is not one either.
+func TestAnErrorOfTheServerIsNoSilence(t *testing.T) {
+	var status int
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	defer server.Close()
+	same := func(data []byte) ([]byte, error) { return data, nil }
+	store, err := openStore(t.TempDir(), same, same, func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.client = server.Client()
+	link := server.URL + "/sub/one"
+	for name, ask := range map[string]func() error{
+		"a new link":   func() error { _, err := store.preview(context.Background(), link, ""); return err },
+		"an enrolment": func() error { _, err := store.enrol(context.Background(), link, "hwid", "key", ""); return err },
+		"a sync": func() error {
+			_, err := store.syncNow(context.Background(), storedSubscription{Subscription: Subscription{ID: "u1", Kind: "url"}, URL: link, Base: link, Key: "key"})
+			return err
+		},
+	} {
+		for code, want := range map[int]string{204: "fetch_failed", 400: "server_error", 429: "server_error", 500: "server_error", 503: "server_error", 522: "server_error"} {
+			status = code
+			if got := errorCode(ask()); got != want {
+				t.Errorf("%s, %d: %s, want %s", name, code, got, want)
+			}
+		}
+	}
+	if !unanswered("server_error") {
+		t.Error("an error of the server is taken for an answer about the subscription")
+	}
+}
+
+// The panel's address is silent, and a mirror brings the panel's own error.
+func TestAnErrorThroughAMirror(t *testing.T) {
+	p, m := newPanel(t, false), newMirrorTestServer(t)
+	s := mirrorTestStore(t, p, m)
+	s.state.Subscriptions[0].Base = "https://127.0.0.1:1"
+	m.status, m.body = 500, `{"error":"internal"}`
+	if _, err := s.Refresh(context.Background(), "test"); errorCode(err) != "server_error" || m.count.Load() == 0 {
+		t.Errorf("%v, %d requests to the mirror", err, m.count.Load())
+	}
+}
