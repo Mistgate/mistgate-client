@@ -51,6 +51,7 @@ type Real struct {
 	gatewayMu            sync.Mutex
 	current              *realRun
 	resolved             map[string]serverName // the servers' names (names_windows.go)
+	namesFile            sync.Mutex            // taken before mu
 	noFirewall           atomic.Bool
 	unsure               atomic.Bool            // the last Hold left rules that may close the network, or not
 	rulesRefused         bool                   // the last change of the rules was refused; with mu held
@@ -102,7 +103,8 @@ type realRun struct {
 	firewallDown bool
 	again        bool                // refused rules wait to be tried again
 	bypass       bool                // the run of the bypass: no server, nothing to probe
-	names        map[string]usedName // with Real.mu held
+	names        map[string]usedName // with Real.mu held, as reached
+	reached      netip.Addr          // where the server has answered
 
 	lastRX      uint64
 	lastTX      uint64
@@ -954,6 +956,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	} else {
 		adapter, err := netcfg.Create(awgMTU)
 		if err != nil {
+			r.namesUntried(run)
 			return Info{}, failure("no_server_answers", "AmneziaWG handshake: create adapter")
 		}
 		if !run.tunnel.setAdapter(adapter) {
@@ -1764,6 +1767,9 @@ func (r *Real) resolveServer(ctx context.Context, run *realRun, host string, hol
 	key := nameKey(host)
 	if address, err := netip.ParseAddr(host); err == nil {
 		return address.Unmap(), nil
+	}
+	if address, ok := r.usedAlready(run, key); ok {
+		return address, nil
 	}
 	var known serverName
 	if hold {

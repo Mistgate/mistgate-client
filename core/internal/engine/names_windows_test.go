@@ -43,12 +43,15 @@ type movingServer struct {
 
 func newMovingServer(t *testing.T, killSwitch string) *movingServer {
 	m := &movingServer{dns: firstHome, alive: []netip.Addr{firstHome}, rules: newFakeRules(t)}
-	resolver, public, hysteria, path := ownResolver, askPublic, startHysteria, safe.CachePath
-	t.Cleanup(func() { ownResolver, askPublic, startHysteria, safe.CachePath = resolver, public, hysteria, path })
+	resolver, system, public, hysteria, path := ownResolver, net.DefaultResolver, askPublic, startHysteria, safe.CachePath
+	t.Cleanup(func() {
+		ownResolver, net.DefaultResolver, askPublic, startHysteria, safe.CachePath = resolver, system, public, hysteria, path
+	})
 	safe.CachePath = filepath.Join(t.TempDir(), "resolved-hosts.json")
 	ownResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("no resolver") // the answers come from askPublic, which is asked next
 	}}
+	net.DefaultResolver = ownResolver
 	askPublic = func(context.Context, string, func(netip.Addr) bool) ([]netip.Addr, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -204,9 +207,15 @@ func TestANameThatNeverWorkedIsAskedForEachTime(t *testing.T) {
 	m.lives(firstHome)
 	m.attempt(t, "a")
 	m.attempt(t, "a")
+	if m.asked != 2 {
+		t.Errorf("the name was asked for %d times in two attempts", m.asked)
+	}
 	m.lives(secondHome, secondHome)
 	if !m.attempt(t, "a") {
 		t.Error("the server was not found")
+	}
+	if m.asked != 1 {
+		t.Errorf("the name was asked for %d times at the last attempt", m.asked)
 	}
 	m.went(t, firstHome, firstHome, secondHome)
 }
@@ -276,6 +285,57 @@ func TestALateFailureDoesNotTouchTheNextAttempt(t *testing.T) {
 	}
 	if got := r.resolved["a.invalid"]; got != want {
 		t.Errorf("the late attempt left %+v, want %+v", got, want)
+	}
+}
+
+// A server with several names, as TrustTunnel and Mist have them: all are looked up before the first is tried.
+func TestSeveralNamesOfOneServer(t *testing.T) {
+	r := &Real{resolved: map[string]serverName{}}
+	begin := func() *realRun {
+		run := &realRun{ctx: context.Background()}
+		r.current = run
+		_ = r.useName(run, "a.invalid", firstHome, false)
+		_ = r.useName(run, "b.invalid", secondHome, false)
+		return run
+	}
+	asks := func(when string, a, b bool) {
+		t.Helper()
+		if got := [2]bool{r.resolved["a.invalid"].ask, r.resolved["b.invalid"].ask}; got != [2]bool{a, b} {
+			t.Errorf("%s: asked for again: %v, want %v", when, got, [2]bool{a, b})
+		}
+	}
+	r.namesFailed(begin(), failure("no_server_answers", "test"))
+	asks("nobody answered", true, true)
+	run := begin()
+	r.namesWorked(run, firstHome)
+	asks("one answered", false, false) // or every loss after this would ask for the other
+	if r.resolved["b.invalid"].worked || !r.resolved["a.invalid"].worked {
+		t.Error("the name that did not answer counts as one that did")
+	}
+	r.namesFailed(run, failure("verify_failed", "test"))
+	asks("the one that answered carries nothing", true, false)
+}
+
+// One name with two ports is one question, and one address for both, whatever a resolver would say the second time.
+func TestAnAttemptHasOneAddressForAName(t *testing.T) {
+	m := newMovingServer(t, "while")
+	run := &realRun{ctx: context.Background(), cancel: func() {}, tunnel: &realTunnel{}}
+	m.current = run
+	first, err := m.resolveServer(run.ctx, run, "a.invalid", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.lives(secondHome)
+	m.resolved["a.invalid"] = serverName{address: firstHome, ask: true}
+	if again, err := m.resolveServer(run.ctx, run, "A.invalid.", true); err != nil || again != first || m.asked != 0 {
+		t.Errorf("the second port: %v, %v after %v, asked %d times", again, err, first, m.asked)
+	}
+	m.resolved["a.invalid"] = serverName{address: firstHome, worked: true}
+	run.names["a.invalid"] = usedName{address: firstHome}
+	m.namesUntried(run) // no adapter for AmneziaWG: nothing was sent
+	m.namesFailed(run, failure("no_server_answers", "test"))
+	if m.resolved["a.invalid"].ask {
+		t.Error("an attempt that sent nothing counts against the address")
 	}
 }
 
