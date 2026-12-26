@@ -88,16 +88,18 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // a link was added and nothing answered: only the subscription's own silence is said to be its server's
   {
     const silent = Object.assign(new Main(), { state: { ...new Main().state, add: 'offline' } }).renderVals().ad.et, w = words();
-    for (const [code, title] of [['fetch_failed', silent], ['timeout', w.addTitle.service_down], ['offline', w.addTitle.offline], ['service_down', w.addTitle.service_down]]) {
+    for (const [code, title] of [['fetch_failed', silent], ['timeout', w.addTitle.service_down], ['offline', w.addTitle.offline], ['server_error', w.addTitle.server_error], ['service_down', w.addTitle.service_down]]) {
       const h = home(); h.addFailed({ code: code === 'offline' ? 'service_down' : 'offline' }); h.addFailed({ code }); // the second try says its own
       const { ad } = h.renderVals();
       assert.deepEqual([ad.isErr, ad.et], [true, title], `${lang}, a link and ${code}: another title`);
       assert.ok(ad.ep && !ad.ep.startsWith(ad.et), `${lang}, a link and ${code}: the line under the title is empty or repeats it: ${ad.ep}`);
       assert.ok(code === 'fetch_failed' || w.addErr[code] === ad.ep, `${lang}, a link and ${code}: another line`);
     }
-    if (lang === 'ru') assert.deepEqual(w.addTitle, { offline: 'Нет интернета', service_down: 'Служба Mistgate не отвечает' });
+    if (lang === 'ru') assert.deepEqual(w.addTitle, { offline: 'Нет интернета', server_error: 'Сервер подписки ответил ошибкой', service_down: 'Служба Mistgate не отвечает' });
+    // the subscription that is kept says it too, before the time of the copy
+    for (const [code, said] of [['server_error', w.addTitle.server_error], ['fetch_failed', w.keep.fetch_failed]]) assert.ok(JSON.stringify(home([{ ...sub, error: code, updated_unix: 1 }]).renderVals()).includes(`"${said} · `), `${lang}, ${code}: the line of the subscription`);
     { const h = home(); h.addFailed({ code: 'offline' }); h.setState({ add: 'badlink' }); assert.equal(h.renderVals().ad.et, Object.assign(new Main(), { state: { ...new Main().state, add: 'badlink' } }).renderVals().ad.et, `${lang}: a bad link has the title of no answer`); }
-    assert.equal(new Set([silent, w.addTitle.offline, w.addTitle.service_down]).size, 3, `${lang}: titles of a failed link are the same`);
+    assert.equal(new Set([silent, ...Object.values(w.addTitle)]).size, 4, `${lang}: titles of a failed link are the same`);
     assert.ok(!/\s\s|undefined/.test(w.tgAdd('') + w.tgAdd('X')) && w.tgAdd('X').includes('X') && w.tgAdd('') !== w.tgAdd('X'), `${lang}: the label of a Telegram proxy's button: ${w.tgAdd('')}`);
   }
   // the service is not there: the tray says so, and its big button opens Home instead of a connect that cannot be

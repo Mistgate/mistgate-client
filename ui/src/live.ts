@@ -589,7 +589,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         },
       );
     }
-    // The sheet for a link that failed. No answer from the service or the provider is not a bad link: it gets the
+    // The sheet for a link that failed. No answer from the service or the VPN owner's server, or an error of it, is not a bad link: it gets the
     // "try again" sheet. The words, when there are any, replace the design's text, which would only guess.
     addFailed(err: any) {
       const w = words(), code = String(err?.code ?? '');
@@ -598,7 +598,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.refusal = code === 'refused' ? String(err.message ?? '')
         : code === 'no_servers' ? (kinds && kinds !== KIND.other ? w.onlyKinds(kinds) : w.addErr.no_servers)
         : w.addErr[code] ?? w.subErr[code] ?? '';
-      this.setState({ add: ['offline', 'fetch_failed', 'service_down', 'timeout'].includes(code) ? 'offline' : 'badlink' });
+      this.setState({ add: ['offline', 'fetch_failed', 'server_error', 'service_down', 'timeout'].includes(code) ? 'offline' : 'badlink' });
     }
     // One more subscription: the design's own first-subscription form, in place of the stage, with a way back.
     // (It used to read the clipboard at once and call whatever was there a bad link.)

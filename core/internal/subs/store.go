@@ -965,7 +965,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	case http.StatusOK:
 	default:
-		return storedSubscription{}, &Error{Code: "fetch_failed"}
+		return storedSubscription{}, &Error{Code: statusCode(response.StatusCode)}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if interruptCtx.Err() == context.Canceled {
@@ -1216,6 +1216,15 @@ func (s *Store) fetchCode(err error) string {
 		return "fetch_failed"
 	}
 	return code
+}
+
+// statusCode says of an answer that is no subscription whether the server told of an error. That is no silence, though it
+// tells as little of the subscription: unanswered.
+func statusCode(status int) string {
+	if status >= 400 {
+		return "server_error"
+	}
+	return "fetch_failed"
 }
 
 func fetchErrorCode(err error) string {

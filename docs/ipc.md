@@ -835,14 +835,15 @@ trip in whole milliseconds (at least 1). A server that does not answer within 3 
 is left out of `rtt`; the whole call stops after 20 seconds. An unknown `sub` answers `unknown_subscription`.
 
 Subscription errors use `bad_link`, `insecure_link`, `no_servers`, `unsupported_format`, `refused`, `offline`,
-`fetch_failed`, `service_error`, `unknown_subscription`, and `no_link` (`subs.link` only); `subs.add` can also answer with
+`fetch_failed`, `server_error`, `service_error`, `unknown_subscription`, and `no_link` (`subs.link` only); `subs.add` can also answer with
 the enrol codes below (a link that moves a subscription to a rotated link). `too_many_requests` is never a subscription's
-`error`: a `429` from the panel's sync or enrol is `fetch_failed` (its `Retry-After` moves the next sync), and the code
+`error`: a `429` from the panel's sync or enrol is `server_error` (its `Retry-After` moves the next sync), and the code
 itself comes only from `debug.send` and `report.send`. `no_servers` carries two more optional fields in the RPC error,
 so that the window can say what the link holds instead of calling it a bad link: `unsupported` (how many links or proxies
 were left out) and `unsupported_kinds` (kind -> count, the same as `Subscription.unsupported_kinds`; see there). The
 other errors have neither. `offline` is said only when the PC has no network: a server that refuses, breaks the connection or
-whose name is not found is `fetch_failed`. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
+whose name is not found is `fetch_failed`. `server_error` is an answer with an HTTP error (400 and above) that says nothing of the link (`401`, `403`,
+`404` and `410` of a link that is not managed are `bad_link`) or of the device. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
 no `proxies` list) have no more fields: the code says it. Managed subscriptions add the codes below. `connect` returns `no_subscription` if the selected subscription or
 server is no longer present. Removing a subscription does not stop an active tunnel; a later reconnect or connect
 must select a server that still exists.
@@ -854,7 +855,7 @@ and `subs.refresh` with `auto`, which answers the stored error at once.
 `subs.refresh` without `auto` asks at once, and so does a person's connect (unless the link was refreshed, or asked by a connect, in the last 5
 minutes; when Auto chooses among all the subscriptions, each dead link is asked, for 3 seconds together, shared between them); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
 blocked before its link went dead is not asked again by the service: it waits for a refresh by hand.
-No answer (`offline`, `fetch_failed`, `service_error`) neither
+No answer (`offline`, `fetch_failed`, `server_error`, `service_error`) neither
 begins nor ends it: the RPC error says it, and `error` stays `bad_link`. In the same way a subscription that the panel has
 stopped (the table below) stays stopped, with its code in `error`, when a refresh by hand gets no answer.
 
@@ -985,6 +986,7 @@ A managed subscription reports its state in `error`; `subs.refresh` also returns
 | `error` | `managed` | Servers | Automatic refresh | The window says |
 |---|---|---|---|---|
 | `offline`, `fetch_failed` | any | kept | goes on | Cannot reach the panel; the saved servers still work |
+| `server_error` | any | kept | goes on | The panel's server answered with an error; the saved servers still work |
 | `unsupported_format` | true | kept | goes on | This panel is newer than the app; update the app |
 | `inactive` | true | none | goes on | The subscription is not active; `notice` is the panel's text or the status (`disabled`, `expired`, `limited`) |
 | `app_disabled` | true | none | goes on | The owner switched the app off for this person; the device stays, and the servers return by themselves when it is switched on |
@@ -1001,10 +1003,10 @@ accepts the device the subscription is managed and on the usual schedule again (
 store only, `Subscription` does not show it). The other refusals wait for the person: asking again would change nothing,
 or would use up a device slot. When the plain answer is a placeholder that cannot be read as servers (it would fail with
 `no_servers`, `bad_link` or `unsupported_format`), `subs.add` and `subs.refresh` answer with the refusal's code instead,
-and a refresh keeps it in `error` with the same stop; a first add saves nothing then. Any other enrol or first-sync failure also leaves basic mode with `fetch_failed` or `offline` in `error` (a stopped subscription, or one with a dead link, keeps its code when the plain answer is such a placeholder; `device_blocked` stays when it was there: the service asks again at the time of the block, or within 10 minutes when it was a connect that had the link answered but no time to enrol), and
+and a refresh keeps it in `error` with the same stop; a first add saves nothing then. Any other enrol or first-sync failure also leaves basic mode with `fetch_failed`, `server_error` or `offline` in `error` (a stopped subscription, or one with a dead link, keeps its code when the plain answer is such a placeholder; `device_blocked` stays when it was there: the service asks again at the time of the block, or within 10 minutes when it was a connect that had the link answered but no time to enrol), and
 is repeated with the same device key at the next refresh. Adding a link of the same panel while a subscription is in
 `link_changed` moves that subscription to the new link (one subscription, not two). Adding a link that is already
-managed refreshes it. `unreachable` in the contract is `offline` or `fetch_failed` here.
+managed refreshes it. `unreachable` in the contract is `offline`, `fetch_failed` or `server_error` here.
 
 The `diag` event sends the full Diagnostic State after each state or progress change. Log events include `src` in the
 same shape returned by `log.get`. `log.get` returns `{"entries": [...]}` with entries shaped as

@@ -528,7 +528,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 	if code := replyCode(r.body); noRetryCodes[code] || code == "device_removed" {
 		return "", &Error{Code: code}
 	}
-	return "", &Error{Code: "fetch_failed"}
+	return "", &Error{Code: statusCode(r.status)}
 }
 
 // manage enrols this device on a panel that announced the Client API and takes the first sync. If anything fails the
@@ -665,9 +665,9 @@ func (s *Store) dropPending(link string) {
 	_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
 }
 
-// unanswered says whether a code means that the panel has said nothing.
+// unanswered says whether a code means that the panel has said nothing of the subscription.
 func unanswered(code string) bool {
-	return code == "fetch_failed" || code == "offline" || code == "service_error"
+	return code == "fetch_failed" || code == "server_error" || code == "offline" || code == "service_error"
 }
 
 // askedInEarnest says whether a request that got no answer counts as the one that was due: not the short one of a connect,
@@ -708,6 +708,8 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
 		baseCode = s.fetchCode(err)
+	} else {
+		baseCode = statusCode(r.status)
 	}
 	verdict := mirrors.Verdict{}
 	if err == nil {
@@ -748,6 +750,9 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		}
 		if d := mirrors.RetryAfter(r.header); !fromMirror && d > 0 && (r.status == 429 || r.status >= 500) {
 			st.NextUnix = now.Unix() + int64(d/time.Second)
+		}
+		if fromMirror && r.status >= 400 { // its own address may have been silent, and the panel was not
+			baseCode = statusCode(r.status)
 		}
 		return fail(baseCode)
 	}
