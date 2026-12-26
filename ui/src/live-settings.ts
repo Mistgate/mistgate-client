@@ -43,6 +43,9 @@ export const shellPrefs = () => ({ min: flag('min', true), tray: flag('tray', tr
 const applyShell = () => void invoke('shell_prefs', { closeToTray: shellPrefs().tray });
 let written: Promise<unknown> = Promise.resolve(); // one write at a time: the last press is the last one written
 const startWithWindows = (enabled: boolean) => (written = written.then(() => invoke('autostart', { enabled, minimized: shellPrefs().min })).catch(() => {}));
+// "Start minimized" is a part of the Run value. Windows is asked for it first: something else may have removed it since the
+// switch was drawn, and it must not come back by this
+const rewriteStart = () => (written = written.then(() => invoke<boolean>('autostart_on')).then((on) => on === true && invoke('autostart', { enabled: true, minimized: shellPrefs().min })).catch(() => {}));
 export function startShell() {
   applyShell();
   startNotify();
@@ -348,7 +351,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const flip = (key: 'min' | 'tray') => {
         pref.set(key, shell[key] ? '0' : '1');
         if (key === 'tray') applyShell();
-        else if (this.starts) void startWithWindows(true).then(this.askStartup); // the Run value carries it; without one it waits
+        else void rewriteStart().then(this.askStartup);
         this.setState((old: any) => ({ on: Object.assign({}, old?.on, { [key]: !shell[key] }) }));
       };
       // two switches that do not touch each other: the window starts with Windows, and the service connects when it starts

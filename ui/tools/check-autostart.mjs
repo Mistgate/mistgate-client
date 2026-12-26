@@ -129,6 +129,13 @@ for (const starts of [true, false]) {
   calls = []; press(s, 'min'); await settle(); press(s, 'tray'); await settle();
   assert.deepEqual(calls.filter((c) => /^autostart |^shell/.test(c)), [...(starts ? ['autostart true true'] : []), 'shell_prefs'], 'start minimized again, and the tray'); press(s, 'tray'); leave(s);
 }
+// the Run value was removed while the window stayed in front: the switch still shows on, and "start minimized" brings nothing back
+s = await open({ run: true, blocked: false }); run = false; calls = []; press(s, 'min'); await settle();
+assert.deepEqual([calls.filter((c) => /^autostart /.test(c)), both(s)[0], run], [[], 'false', false], 'a Run value that was removed came back'); press(s, 'min'); await settle(); leave(s);
+// chosen while there was no Run value: the switch writes it as it was chosen
+s = await open({ run: false, blocked: false }); press(s, 'min'); await settle(); calls = []; press(s, 'start'); await settle(); assert.deepEqual(calls.filter((c) => /^autostart /.test(c)), ['autostart true false']); press(s, 'min'); await settle(); leave(s);
+// switched on and at once "start minimized": it waits for the write before it, and is written too
+s = await open({ run: false, blocked: false }); calls = []; press(s, 'start'); press(s, 'min'); await settle(); assert.deepEqual([calls.filter((c) => /^autostart /.test(c)).length, run], [2, true], 'the change of "start minimized" was lost'); press(s, 'min'); await settle(); leave(s);
 
 // one write at a time, and a question waits for them: the last press is what is written and shown
 s = await open({ run: false, blocked: false }); { const [w1, end1] = later(), [w2, end2] = later(), turns = [w1, w2]; calls = [];
