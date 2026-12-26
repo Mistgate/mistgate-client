@@ -1227,6 +1227,9 @@ SID, so a console run cannot install them. The dynamic session ends with the pro
 network until Windows has started the service again: it is told to do that after 1 second (the first two crashes of a
 day) and after 5 seconds (every later one), and the service holds the network and reconnects as soon as it is up.
 Measured on a test machine: 1.2 to 1.4 seconds of open network, 5.3 on the third crash.
+Windows does the same when the service ends by itself with an error (its pipe failed, a file of its own cannot be
+opened). An error in the first 30 seconds is one that is likely to come back, so the service waits 10 seconds before it
+ends, and the network is open for that time too. A service that was told to stop ends with code 0 and is not started again.
 
 Choosing another server while connected (a `connect` in the `connected` state, or while an attempt has its tunnel
 up) keeps the network held for the new attempt when the kill switch is not `off`: the old tunnel goes, the filters
@@ -1351,7 +1354,7 @@ restart after a first `connect` that never came up holds nothing.
 
 ### After a crash of the service
 
-A service that crashed or was killed brings back what was up (`last_up`), with any kill switch, `off` included, and whatever
+A service that crashed, was killed or ended by an error of its own brings back what was up (`last_up`), with any kill switch, `off` included, and whatever
 `autoconnect` and `restore` say. It is the resume described above: `reconnecting`, with the usual retries; with the kill
 switch `off` the network stays open meanwhile. The target is `last_server` and `last_sub`. The bypass comes back only if the
 bypass was up: a service that dies on its way from the VPN to the bypass (`mode` was changed) brings nothing back. Nothing
