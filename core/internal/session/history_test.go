@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,8 +138,8 @@ func TestHistoryOfAPickThatFailedFirst(t *testing.T) {
 	wantMoves(t, manager, "p1>p2  person")
 }
 
-// A connect of the service's own is not the person's: here the one after the subscription was asked for again.
-func TestHistoryOfAConnectOfTheService(t *testing.T) {
+// The server the person picked did not answer until the subscription was asked for again: still their pick.
+func TestHistoryOfAPickThatCameUpLater(t *testing.T) {
 	manager, fake, connect, up := historyManager(t, "reconnect", "p1", "p2")
 	connect("p1")
 	up("p1")
@@ -148,7 +149,52 @@ func TestHistoryOfAConnectOfTheService(t *testing.T) {
 	fake.SetFailing()
 	manager.Resync("changed")
 	up("p2")
-	wantMoves(t, manager, "p1>p2  service")
+	wantMoves(t, manager, "p1>p2  person")
+}
+
+// The person leaves a live session for something that does not come up at once.
+func TestHistoryOfAConnectThatWentElsewhere(t *testing.T) {
+	manager, fake, connect, up := historyManager(t, "next", "p1", "p2", "p3")
+	connect("p3")
+	up("p3")
+	fake.SetFailing("p1")
+	connect("auto") // p1 fails, p2 comes up: from where they were
+	up("p2")
+	wantMoves(t, manager, "p3>p2  person auto")
+	fake.SetFailing("p1", "p2")
+	manager.NetworkChanged("wake", time.Hour)
+	up("p3")
+	fake.SetFailing("p1", "p3")
+	manager.NetworkChanged("wake", time.Hour)
+	up("p2")
+	starts := fake.StartCount()
+	fake.SetFailing("p1", "p2")
+	manager.NetworkChanged("wake", time.Hour)
+	waitForStarts(t, fake, starts+1)
+	connect("p1") // while the session is coming back: it does not answer, and "next" goes on from it
+	up("p3")
+	moves := told(manager.Moves())
+	if last := moves[len(moves)-1]; !strings.HasPrefix(last, "p1>p3 no_server_answers service") {
+		t.Fatalf("history = %q", moves)
+	}
+}
+
+// Another path was tried after a change of the settings and failed: the session is where it was.
+func TestHistoryOfAReconnectThatCameBack(t *testing.T) {
+	manager, fake, connect, up := historyManager(t, "reconnect", "p1", "p2", "p3")
+	fake.SetFailing("p1")
+	connect("auto")
+	up("p2")
+	was := told(manager.Moves())
+	fake.SetFailing("p1", "p3")
+	fake.SetProfiles(autoProfiles("p1", "p3")...)
+	fake.SetStale(true)
+	manager.SubscriptionsChanged() // p2 is gone, the others do not answer yet
+	starts := fake.StartCount()
+	waitForStarts(t, fake, starts+2)
+	fake.SetFailing("p1")
+	up("p3")
+	wantMoves(t, manager, append(was, "p2>p3  service auto")...)
 }
 
 // The subscription has no such path any more: a move of the service's, though a person began the session, and nothing failed.
@@ -258,7 +304,12 @@ func TestHistoryGoesWithTheSubscription(t *testing.T) {
 	h.add(h.pathOf("c", "C", ""), h.pathOf("c", "C2", ""), "", "service", false)
 	h.add(h.pathOf("c", "C", ""), h.pathOf("a", "A", ""), "", "service", false)
 	from := h.pathOf("a", "A", "")
+	h.Flush()
 	live = []string{"two"}
+	h.Flush() // no window asks and nothing moves
+	if data, _ := os.ReadFile(filepath.Join(dir, historyFile)); strings.Contains(string(data), `"one"`) {
+		t.Fatalf("the file after the subscription was removed: %s", data)
+	}
 	if got := ids(h.Moves()); !slices.Equal(got, []uint64{3}) {
 		t.Fatalf("after the subscription was removed: %v", got)
 	}
@@ -282,10 +333,78 @@ func TestHistoryAndAClockThatWasAhead(t *testing.T) {
 	if got := ids(h.Moves()); !slices.Equal(got, []uint64{3, 1}) {
 		t.Fatalf("shown: %v", got)
 	}
-	h = testHistory(t, "", c)
-	h.kept.Since = c.now().Add(time.Hour).Unix()
-	if got := h.Moves().SinceUnix; got != c.now().Unix() {
-		t.Fatalf("since %d, now %d", got, c.now().Unix())
+	// far ahead: what is gone is said to be, also later
+	c.advance(historyKeep + time.Hour)
+	if got := h.Moves(); len(got.Moves) != 0 {
+		t.Fatalf("far ahead: %+v", got)
+	}
+	c.advance(-historyKeep - 30*time.Minute)
+	back := c.now().Unix()
+	h.Moves()
+	c.advance(time.Hour)
+	if got := h.Moves().SinceUnix; got != back {
+		t.Fatalf("since %d, the clock was right again at %d", got, back)
+	}
+}
+
+// A refresh took the path out of the list while the session went to it.
+func TestHistoryOfAPathThatLeftTheList(t *testing.T) {
+	dir := t.TempDir()
+	history := OpenHistory(dir)
+	var removed atomic.Bool
+	history.SubOf = func(string) string { return "" }
+	history.Subs = func() []string {
+		if removed.Load() {
+			return nil
+		}
+		return []string{"sub"}
+	}
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond})
+	fake.SetProfiles(autoProfiles("p1", "p2")...)
+	manager := NewManager(fake, testSettings(t, "off").Get, RouteState{History: history})
+	defer manager.Close()
+	for _, server := range []string{"p1", "p2"} {
+		if _, err := manager.Connect(context.Background(), engine.Target{Server: server, Protocol: "auto", Sub: "sub"}); err != nil {
+			t.Fatal(err)
+		}
+		waitForManagerStatus(t, manager, func(s Status) bool { return s.State == "connected" && s.ServerID == server })
+	}
+	wantMoves(t, manager, "p1>p2  person")
+	history.Flush()
+	inFile := func() bool {
+		data, err := os.ReadFile(filepath.Join(dir, historyFile))
+		return err != nil || strings.Contains(string(data), `"p1"`)
+	}
+	if !inFile() {
+		t.Fatal("the move is not in the file")
+	}
+	removed.Store(true)
+	manager.SubscriptionsChanged() // nobody asks for the history
+	waitUntilTrue(t, func() bool { history.mu.Lock(); defer history.mu.Unlock(); return len(history.kept.Moves) == 0 })
+	history.Flush() // waits for the one under way
+	if inFile() {
+		t.Fatal("the move is in the file still")
+	}
+}
+
+// The network could not be closed after a sign-in when the person picked Auto: the connect that follows is theirs, and what
+// was lost before is not told as its reason.
+func TestHistoryOfAConnectAfterASignIn(t *testing.T) {
+	times := still
+	times.tick = 5 * time.Millisecond
+	r := newLoginRig(t, "while", times)
+	r.open()
+	r.fake.SetFailing()
+	r.fake.SetProfiles(autoProfiles("p2")...)
+	r.fake.SetHoldResult(false)
+	connectTo(t, r.Manager, "auto")
+	r.fake.SetHoldResult(true)
+	status := waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	if status.Switched != nil {
+		t.Fatalf("switched = %+v", status.Switched)
+	}
+	if got := told(r.Moves()); !slices.Equal(got, []string{"p1>p2  person auto"}) {
+		t.Fatalf("history = %q", got)
 	}
 }
 

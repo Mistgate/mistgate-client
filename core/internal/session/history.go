@@ -115,8 +115,12 @@ func (h *History) add(from, to MovePath, reason, by string, picked bool) {
 
 // prune drops what is too old, too much or of a subscription that is gone. The caller holds mu.
 func (h *History) prune() {
-	before := len(h.kept.Moves)
-	oldest := h.now().Add(-historyKeep).Unix()
+	before, since := len(h.kept.Moves), h.kept.Since
+	now := h.now()
+	oldest := now.Add(-historyKeep).Unix()
+	// Nothing is missing from Since on: a clock that runs ahead drops moves too early, and one that is right again finds a
+	// Since that has not come yet.
+	h.kept.Since = min(max(h.kept.Since, oldest), now.Unix())
 	var subs []string
 	if h.Subs != nil {
 		subs = h.Subs()
@@ -125,10 +129,10 @@ func (h *History) prune() {
 		return m.Unix < oldest || h.Subs != nil && !(slices.Contains(subs, m.From.Sub) && slices.Contains(subs, m.To.Sub))
 	})
 	if over := len(h.kept.Moves) - historyMax; over > 0 {
-		h.kept.Since = max(h.kept.Since, h.kept.Moves[over].Unix)
+		h.kept.Since = min(max(h.kept.Since, h.kept.Moves[over-1].Unix+1), now.Unix())
 		h.kept.Moves = slices.Delete(h.kept.Moves, 0, over)
 	}
-	h.dirty = h.dirty || len(h.kept.Moves) != before
+	h.dirty = h.dirty || len(h.kept.Moves) != before || h.kept.Since < since
 }
 
 // Moves is the history as it is now.
@@ -137,12 +141,9 @@ func (h *History) Moves() Moves {
 	defer h.mu.Unlock()
 	h.prune()
 	now := h.now()
-	out := Moves{Kept: "memory", SinceUnix: max(h.kept.Since, now.Add(-historyKeep).Unix()), Moves: []Move{}}
+	out := Moves{Kept: "memory", SinceUnix: h.kept.Since, Moves: []Move{}}
 	if h.path != "" {
 		out.Kept = "disk"
-	}
-	if out.SinceUnix > now.Unix() { // it began, or was cut, while the clock was ahead
-		out.SinceUnix = now.Unix()
 	}
 	for _, move := range slices.Backward(h.kept.Moves) {
 		if move.Unix <= now.Unix() { // noted while the clock was ahead: its time would be a wrong one
@@ -155,11 +156,12 @@ func (h *History) Moves() Moves {
 	return out
 }
 
-// Flush writes what has changed. The service calls it when it stops.
+// Flush drops what is not to be kept any more and writes what has changed. The service calls it when it stops.
 func (h *History) Flush() {
 	h.io.Lock()
 	defer h.io.Unlock()
 	h.mu.Lock()
+	h.prune()
 	if h.path == "" || !h.dirty {
 		h.mu.Unlock()
 		return

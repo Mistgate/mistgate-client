@@ -181,16 +181,22 @@ named server.
 ```
 
 A move is noted when the path it goes to is up, before the `status` with `connected` goes out: a window that reads the
-history again at that event has it. `from` is the first path that failed; when none did, the path that was up before. So a
-first connect that went from a path that did not answer to another one is a move too, with a named server as with Auto. The
-same path again is none, nor is a `connect` after `disconnect`, nor anything in the bypass, nor attempts that all failed.
+history again at that event has it. `from` is the path that was up before. When none was, it is the first path that failed:
+a first connect that went from a path that did not answer to another one is a move too, with a named server as with Auto.
+So it is when the server the person picked did not come up and the session went on to another (`on_server_down`): from the
+one they picked, by the service. The same path again is none, nor is a `connect` after `disconnect`, nor anything in the
+bypass, nor attempts that all failed.
 
-- `reason`: a code as in `switched`, or `upgrade` (to a quicker path, or back from the path for allowlists). Empty when nothing
-  failed: the person's connect, a changed setting, a path that is no longer in the subscription.
+- `reason`: why `from` was left: a code as in `switched`, or `upgrade` (to a quicker path, or back from the path for
+  allowlists). Empty when it did not fail (the person's connect, a changed setting, a path that is no longer in the
+  subscription) or when it is not known any more.
 - `by`: `person` when they connected while the session was there, `service` otherwise. `auto`: Auto picked the path in `to`, so
   `person` with `auto` is a press on Connect that landed elsewhere, not a pick of that server.
-- `name` is the one the list had then, `sub` the subscription's id. There are no addresses and no sites.
+- `from` and `to` may have the same name: a provider that changes a server's key makes another path of it.
+- `name` is the one the list had then, `sub` the subscription's id. There are no addresses and no sites, except
+  where the author of a link named a server by its address.
 - `n` only grows: it is the order, whatever the clock did. Moves noted while the clock was ahead are left out until then.
+  A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so.
 - `since_unix`: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
 - `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router).
 

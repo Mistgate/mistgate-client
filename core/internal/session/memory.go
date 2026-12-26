@@ -91,26 +91,40 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 	state.nextReason, state.deadPath, state.left = "", "", leftPath{}
 }
 
-// noteMove puts the move to the path that is up now into the history: from the path that failed first, or, when none did or
-// that very one is up after all, from the one that was up before. A first connect that nothing went wrong with is no move.
+// noteMove puts the move to the path that is up now into the history: from the path that was up before, with why that one
+// was left. Where none was, or the server a person picked did not come up and the session went on from it, from the path
+// that failed first. A first connect that nothing went wrong with is no move.
 func (m *Manager) noteMove(state *actorState, info engine.Info) {
 	if info.Route == "bypass" || info.ServerID == "" { // no server
 		state.up = MovePath{}
 		return
 	}
-	from, by := state.left, "service"
-	if from.ID == "" || from.ID == info.ServerID || state.nextReason == "upgrade" {
-		from = leftPath{MovePath: state.up}
-		if state.nextReason == "upgrade" {
-			from.reason = "upgrade"
-		} else if state.person {
-			by = "person"
-		}
+	from, reason, by, left := state.up, "", "service", state.left
+	pickFailed := state.person && !isAuto(state.userServer) && left.ID != "" && left.ID != info.ServerID
+	switch {
+	case from.ID == "" || pickFailed:
+		from, reason = left.MovePath, left.reason
+	case state.nextReason == "upgrade":
+		reason = "upgrade"
+	case left.ID == from.ID:
+		reason = left.reason
 	}
-	state.up, state.person = m.history.pathOf(info.ServerID, info.Server, info.Protocol), false
+	if state.person && state.up.ID != "" && !pickFailed {
+		by = "person"
+	}
+	state.up, state.person = m.movePath(state, info), false
 	if from.ID != "" && from.ID != info.ServerID {
-		m.history.add(from.MovePath, state.up, from.reason, by, state.status.Auto)
+		m.history.add(from, state.up, reason, by, state.status.Auto)
 	}
+}
+
+// movePath names a path for the history. One that a refresh has just taken out of the list is of the session's subscription.
+func (m *Manager) movePath(state *actorState, info engine.Info) MovePath {
+	path := m.history.pathOf(info.ServerID, info.Server, info.Protocol)
+	if path.Sub == "" {
+		path.Sub = state.target.Sub
+	}
+	return path
 }
 
 // noteRTT: the first good probe of a connection that came up, by when the engine has measured the path's round trip.

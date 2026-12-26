@@ -827,7 +827,7 @@ func (m *Manager) run() {
 					}
 					if code != "offline" && state.left.ID == "" && request.info.ServerID != "" {
 						// the first path to fail is the one the move is made from
-						state.left = leftPath{MovePath: m.history.pathOf(request.info.ServerID, request.info.Server, request.info.Protocol), reason: code}
+						state.left = leftPath{MovePath: m.movePath(&state, request.info), reason: code}
 					}
 					// the reason is the engine's own fixed wording; any other error may name an address
 					var failed *engine.Failure
@@ -1090,6 +1090,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		if target.Server != "" {
 			state.target, state.userServer = target, target.Server
 		}
+		state.left = leftPath{} // what was lost is not why this one begins
 		return state.status, nil
 	}
 	// a boot connect waiting for the network is a first connect still: a person's connect over it starts afresh
@@ -1135,7 +1136,6 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 	state.nextReason, state.prefer, state.proofFreezes, state.returned = "", "", 0, false
 	state.left, state.status.Switched = leftPath{}, nil
 	state.endedBy, state.renewed, state.status.RenewedUnix = "", false, 0
-	state.person = false // the caller knows
 	state.shortDeath = ""
 	// a session that is brought back holds the network as the kill switch says, whoever began it: it is no boot connect,
 	// whose retries leave the network open
@@ -1288,6 +1288,7 @@ func (m *Manager) subscriptionsChanged(state *actorState) {
 	if hadHint {
 		m.hub.Publish("status", state.status)
 	}
+	go m.history.Flush() // the moves of a subscription that was removed go from the disk now
 	if m.auto.Paths != nil && m.auto.PathIDs != nil {
 		// the ids come from the subscriptions' parsed profiles: not work for the actor
 		go func() { m.auto.Paths.Keep(m.auto.PathIDs()) }()
