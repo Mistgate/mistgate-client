@@ -1,6 +1,7 @@
 package subs
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -32,6 +33,7 @@ import (
 
 const (
 	fileName                   = "subscriptions.bin"
+	spareName                  = "subscriptions-spare.bin" // the same bytes once more, for when the first cannot be read
 	maxBodyBytes               = 4 << 20
 	maxPublicSubscriptionBytes = ipcsize.MaxLineBytes / 4
 	defaultIntervalHours       = 12
@@ -187,24 +189,60 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		client:  safe.FetchClient(15 * time.Second),
 		protect: protectData,
 	}
-	data, err := os.ReadFile(s.path)
-	if err == nil {
+	_ = os.Remove(s.asidePath()) // the service was stopped while it removed a subscription
+	// what the file at path holds; false: it is damaged, or there is an error
+	read := func(path string) (state diskState, data []byte, ok bool, err error) {
+		data, err = os.ReadFile(path)
+		for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ { // another program may hold it for a moment
+			time.Sleep(200 * time.Millisecond)
+			data, err = os.ReadFile(path)
+		}
+		if err != nil {
+			return state, nil, false, err
+		}
 		plain, decryptErr := unprotectData(data)
-		var state diskState
-		if decryptErr == nil && json.Unmarshal(plain, &state) == nil && validInstallID(state.InstallID) {
-			if state.Subscriptions == nil {
-				state.Subscriptions = []storedSubscription{}
-			}
-			s.state = state
-			s.fillVersions()
-			return s, nil
+		ok = decryptErr == nil && json.Unmarshal(plain, &state) == nil && validInstallID(state.InstallID)
+		if state.Subscriptions == nil {
+			state.Subscriptions = []storedSubscription{}
 		}
-		if quarantineErr := aside.Keep(s.path); quarantineErr != nil {
-			return nil, errors.New("cannot quarantine unreadable subscription store")
+		return state, data, ok, nil
+	}
+	state, data, ok, readErr := read(s.path)
+	if ok {
+		s.state = state
+		s.fillVersions()
+		if spare, err := os.ReadFile(s.sparePath()); err != nil || !bytes.Equal(spare, data) {
+			s.keepSpare(data)
 		}
-		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")
-	} else if !errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	// A file that is there and cannot be read may be whole: it is not written over, neither is the spare below.
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return nil, errors.New("cannot read subscription store")
+	}
+	damaged := readErr == nil
+	if damaged && aside.Keep(s.path) != nil {
+		return nil, errors.New("cannot quarantine unreadable subscription store")
+	}
+	// The spare has the install id and the device keys too: with new ones the panel would count this PC as one more device.
+	spare, _, ok, err := read(s.sparePath())
+	if ok {
+		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", !damaged)
+		s.state = spare
+		s.fillVersions()
+		if err := s.save(s.state); err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("cannot read the spare copy of the subscription store")
+	}
+	if err == nil && aside.Keep(s.sparePath()) != nil {
+		return nil, errors.New("cannot quarantine unreadable subscription store")
+	}
+	if damaged || err == nil {
+		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")
 	}
 	id, err := installID()
 	if err != nil {
@@ -417,10 +455,19 @@ func (s *Store) Remove(id string) error {
 		if sub.ID == id {
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			delete(candidate.Pending, sub.URL)
+			// The spare goes first, to a name that no start reads: whatever stops the service between the writes, it brings
+			// nothing back. A spare that another program holds stays, and the removal goes on.
+			moved := os.Rename(s.sparePath(), s.asidePath()) == nil
 			if err := s.save(candidate); err != nil {
+				// It is not removed. The spare goes back as it was, for the store itself may be damaged by now: a rename
+				// needs neither its bytes nor room on the disk.
+				if moved && os.Rename(s.asidePath(), s.sparePath()) != nil {
+					slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be put back")
+				}
 				s.mu.Unlock()
 				return err
 			}
+			_ = os.Remove(s.asidePath())
 			s.state = candidate
 			delete(s.enrolled, id)
 			s.mu.Unlock()
@@ -1224,6 +1271,30 @@ func (s *Store) save(state diskState) error {
 	if err != nil {
 		return errors.New("cannot protect subscription store")
 	}
+	if err := s.replace(s.path, data); err != nil {
+		return err
+	}
+	s.keepSpare(data)
+	return nil
+}
+
+func (s *Store) sparePath() string { return filepath.Join(s.dir, spareName) }
+
+// asidePath is where the spare is while a subscription is removed. It is never read.
+func (s *Store) asidePath() string { return s.sparePath() + ".old" }
+
+// keepSpare makes the spare the same as the store that was just read or written. An older one must not stay: it may hold
+// a subscription that the person has removed.
+func (s *Store) keepSpare(data []byte) {
+	if s.replace(s.sparePath(), data) == nil {
+		return
+	}
+	err := os.Remove(s.sparePath())
+	slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be written", "removed", err == nil || errors.Is(err, os.ErrNotExist))
+}
+
+// replace writes a file whole or not at all.
+func (s *Store) replace(path string, data []byte) error {
 	temp, err := os.CreateTemp(s.dir, ".subscriptions-*.tmp")
 	if err != nil {
 		return errors.New("cannot write subscription store")
@@ -1239,7 +1310,7 @@ func (s *Store) save(state diskState) error {
 	if err != nil {
 		return errors.New("cannot write subscription store")
 	}
-	if err := os.Rename(tempPath, s.path); err != nil {
+	if err := os.Rename(tempPath, path); err != nil {
 		return errors.New("cannot replace subscription store")
 	}
 	return nil
