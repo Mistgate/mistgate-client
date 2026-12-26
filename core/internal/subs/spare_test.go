@@ -181,6 +181,16 @@ func TestARemovalThatFailedKeepsTheSpare(t *testing.T) {
 	if !bytes.Equal(fileOf(t, dir, fileName), fileOf(t, dir, spareName)) {
 		t.Fatal("the spare is not the store")
 	}
+	// the store was damaged while the service ran: the spare is the one good copy
+	if err := os.WriteFile(store.path, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Remove(added.ID); err == nil {
+		t.Fatal("removed")
+	}
+	if list := spareStore(t, dir).List(); len(list) != 1 || list[0].ID != added.ID {
+		t.Fatalf("the failed removal lost the spare: %v", list)
+	}
 }
 
 // Another program lets nobody delete or replace the spare: the subscription is removed, and the next start makes the spare

@@ -454,11 +454,12 @@ func (s *Store) Remove(id string) error {
 		if sub.ID == id {
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			delete(candidate.Pending, sub.URL)
-			// The spare goes first: whatever stops the service between the writes, no file is left that brings it back.
+			// The spare goes first: whatever stops the service between the writes, no spare is left that brings it back.
+			old, oldErr := os.ReadFile(s.sparePath())
 			s.dropSpare()
 			if err := s.save(candidate); err != nil {
-				if data, readErr := os.ReadFile(s.path); readErr == nil { // it is not removed: the others need their spare
-					s.keepSpare(data)
+				if oldErr == nil { // it is not removed; what was the spare goes back, for the store itself may be damaged by now
+					s.keepSpare(old)
 				}
 				s.mu.Unlock()
 				return err
