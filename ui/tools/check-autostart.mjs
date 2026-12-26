@@ -130,6 +130,21 @@ for (const starts of [true, false]) {
   assert.deepEqual(calls.filter((c) => /^autostart |^shell/.test(c)), [...(starts ? ['autostart true true'] : []), 'shell_prefs'], 'start minimized again, and the tray'); press(s, 'tray'); leave(s);
 }
 
+// one write at a time, and a question waits for them: the last press is what is written and shown
+s = await open({ run: false, blocked: false }); { const [w1, end1] = later(), [w2, end2] = later(), turns = [w1, w2]; calls = [];
+  answer = { autostart: () => turns.shift()?.() };
+  press(s, 'start'); press(s, 'start'); back(); await settle();
+  assert.deepEqual([calls, both(s)[0]], [['autostart true true'], 'false'], 'the second write, or a question, did not wait for the first');
+  end1(); await settle(); assert.deepEqual([calls.filter((c) => !/^autostart_/.test(c)), asked(), both(s)[0]], [['autostart true true', 'autostart false true'], 0, 'false'], 'asked between the writes');
+  end2(); await settle(); assert.ok(asked() > 0 && both(s)[0] === 'false'); }
+leave(s);
+// the service is not there when the screen is opened: nothing is shown as on, a press asks for what it shows, and the setting comes with the service
+{ let up = false; s = await open({ auto: false, answer: { 'settings.get': () => { if (!up) throw { code: 'service_down' }; return { kill_switch: 'while', lan: true, protocol: 'auto', game: false, autoconnect: auto }; } } });
+  assert.deepEqual([both(s)[1], s.renderVals().T.auto], ['false', ''], 'the service has not said its setting, and the switch says on');
+  up = auto = true; events['mg://service'].forEach((f) => f({ payload: { up: false } })); await settle(); assert.equal(both(s)[1], 'false');
+  events['mg://service'].forEach((f) => f({ payload: { up: true } })); await settle(); assert.deepEqual([both(s)[1], s.renderVals().T.auto], ['true', 'on'], 'the service is back, and its setting is not');
+  calls = []; press(s, 'auto'); assert.deepEqual(calls, ['settings.set {"autoconnect":false}']); await settle(); leave(s); }
+
 // ---- our switch, and Windows has its own off
 s = await open({ run: false }); calls = [];
 const [starts, started] = later(); answer = { autostart: starts };
@@ -193,7 +208,7 @@ for (const [lang, [text, button]] of Object.entries(WORDS)) {
   assert.equal(new (await drawing(lang))().renderVals().startOff, false, `${lang}: the drawing shows the line by itself`);
 }
 
-// ---- the app's half, by its text: no test runs it, and a slip there would only leave the line out
+// ---- the app's half, by its text: no test runs it, and a slip there would leave the line out, or show the first switch off for good
 const rust = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const command = (name) => rust.match(new RegExp(`#\\[tauri::command\\]\\nfn ${name}\\(\\)[^]*?\\n}\\n`))?.[0] ?? '';
 const reads = command('autostart_blocked'), on = command('autostart_on'), RUN = String.raw`Software\Microsoft\Windows\CurrentVersion\Run`;

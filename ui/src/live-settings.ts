@@ -41,7 +41,8 @@ function setLang(lang: string) {
 const flag = (key: string, fallback: boolean) => (pref.get(key) ? pref.get(key) === '1' : fallback);
 export const shellPrefs = () => ({ min: flag('min', true), tray: flag('tray', true) });
 const applyShell = () => void invoke('shell_prefs', { closeToTray: shellPrefs().tray });
-const startWithWindows = (enabled: boolean) => invoke('autostart', { enabled, minimized: shellPrefs().min }).catch(() => {});
+let written: Promise<unknown> = Promise.resolve(); // one write at a time: the last press is the last one written
+const startWithWindows = (enabled: boolean) => (written = written.then(() => invoke('autostart', { enabled, minimized: shellPrefs().min })).catch(() => {}));
 export function startShell() {
   applyShell();
   startNotify();
@@ -204,7 +205,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       if (this.left || document.hidden) return;
       const mine = ++this.startAsk;
       const is = (command: string) => invoke<boolean>(command).then((yes) => yes === true, () => false);
-      void Promise.all([is('autostart_on'), is('autostart_blocked')]).then(([on, off]) => {
+      // a question waits for the writes under way: their answer is the one that counts
+      void written.then(() => Promise.all([is('autostart_on'), is('autostart_blocked')])).then(([on, off]) => {
         if (this.left || mine !== this.startAsk || on === this.starts && off === this.startOff) return;
         if (!on || !off) this.keepFocus();
         this.starts = on;
@@ -222,7 +224,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
-      rpc<Settings>('settings.get').then((s) => this.apply(s), () => {});
+      const settings = () => void rpc<Settings>('settings.get').then((s) => this.apply(s), () => {});
+      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) settings(); }));
+      settings();
       // a link from another screen may name the section it leads to
       let sec = '';
       try { sec = sessionStorage.getItem('mg.sec') ?? ''; sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
@@ -355,6 +359,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         void startWithWindows(this.starts).then(this.askStartup);
         this.forceUpdate();
       };
+      // until the service has said it, this one is off, not what the drawing has: a press must not do what the person did not see
+      v.T.auto = on.auto ? 'on' : '';
+      v.A.auto = String(!!on.auto);
       v.tg.auto = () => this.save({ autoconnect: !on.auto });
       v.startOff = this.starts && this.startOff;
       v.openStartup = () => void invoke('open_startup_settings').catch(() => {});
