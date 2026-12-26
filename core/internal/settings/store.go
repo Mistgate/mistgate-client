@@ -1,11 +1,16 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,7 +18,10 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
-const fileName = "settings.json"
+const (
+	fileName    = "settings.json"
+	damagedName = "settings.damaged.json" // the last file that could not be read whole
+)
 
 type Settings struct {
 	KillSwitch  string `json:"kill_switch"`
@@ -58,7 +66,16 @@ type Store struct {
 	changes      chan struct{}
 	noKillSwitch bool
 	off          bool // the person has disconnected, and nobody has connected since
+	// What the file has and this version does not take: settings of a newer version, and values that it does not know. They
+	// stay in the file until the setting is chosen anew, so that a return to that version finds them.
+	kept    map[string]json.RawMessage
+	damaged []byte // the file as it was, until it is put aside
+	lost    bool
 }
+
+// Damaged: there was a settings file and it could not be read whole. What stood before the damage is kept, the rest is
+// the defaults.
+func (s *Store) Damaged() bool { return s.lost }
 
 var ErrBadParams = errors.New("bad settings parameters")
 var ErrKillSwitchUnsupported = errors.New("kill switch is unavailable in this macOS build")
@@ -109,29 +126,52 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 	if err != nil {
 		return nil, errors.New("cannot read settings")
 	}
-	var patch map[string]json.RawMessage
-	if json.Unmarshal(data, &patch) != nil || patch == nil {
-		return s, nil
+	patch, whole := readWhole(data)
+	if !whole {
+		s.damaged, s.lost = data, true
+		slog.Warn("the settings file is damaged: what can be read of it is kept", "settings", len(patch))
 	}
-	// Do not discard a valid saved protection choice if an unrelated setting is invalid.
-	if noKillSwitch {
-		apply(&s.value, "kill_switch", patch["kill_switch"])
-	}
-	value := defaults
+	// One value that is not known here says nothing about the others. For the kill switch that means "while": it holds the
+	// network as firmly as "always" does whenever the VPN was up, and does not close the internet of a person who never
+	// asked for that.
+	s.kept = make(map[string]json.RawMessage)
 	for key, raw := range patch {
-		if !knownKey(key) {
-			continue
-		}
-		if !apply(&value, key, raw) {
-			return s, nil
+		if !apply(&s.value, key, raw) {
+			s.kept[key] = raw
+			if knownKey(key) {
+				slog.Warn("a saved setting is not known to this version, its default is used", "setting", key)
+			}
 		}
 	}
-	// A downgrade must not discard other preferences, including the kill switch.
-	if !profile.MistAvailable && value.Protocol == "mist" {
-		value.Protocol = "auto"
+	if !profile.MistAvailable && s.value.Protocol == "mist" {
+		s.value.Protocol = "auto"
+		s.kept["protocol"] = patch["protocol"]
 	}
-	s.value = value
 	return s, nil
+}
+
+// readWhole reads the settings one after another, so that a file that is cut or spoilt gives those before the damage. The
+// kill switch is written first.
+func readWhole(data []byte) (map[string]json.RawMessage, bool) {
+	patch := make(map[string]json.RawMessage)
+	d := json.NewDecoder(bytes.NewReader(data))
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return patch, false
+	}
+	for d.More() {
+		name, err := d.Token()
+		key, ok := name.(string)
+		var raw json.RawMessage
+		if err != nil || !ok || d.Decode(&raw) != nil {
+			return patch, false
+		}
+		patch[key] = raw
+	}
+	if _, err := d.Token(); err != nil {
+		return patch, false
+	}
+	_, err := d.Token()
+	return patch, errors.Is(err, io.EOF)
 }
 
 func (s *Store) Get() Settings {
@@ -179,22 +219,54 @@ func (s *Store) set(patch map[string]json.RawMessage) (Settings, error) {
 	if _, explicit := patch["kill_switch"]; explicit && s.noKillSwitch && value.KillSwitch != "off" {
 		return s.value, ErrKillSwitchUnsupported
 	}
-	if value == s.value {
+	kept := maps.Clone(s.kept)
+	for key := range patch {
+		delete(kept, key)
+	}
+	if value == s.value && len(kept) == len(s.kept) {
 		return s.value, nil
 	}
-	data, err := json.Marshal(value)
+	data, err := encode(value, kept)
 	if err != nil {
 		return s.value, errors.New("cannot encode settings")
+	}
+	if s.damaged != nil {
+		if err := save(filepath.Join(filepath.Dir(s.path), damagedName), s.damaged); err != nil {
+			slog.Warn("the damaged settings file could not be put aside")
+		}
 	}
 	if err := save(s.path, data); err != nil {
 		return s.value, err
 	}
-	s.value = value
+	s.value, s.kept, s.damaged = value, kept, nil
 	select {
 	case s.changes <- struct{}{}:
 	default:
 	}
 	return value, nil
+}
+
+// encode is the settings as the file has them: ours in their order, then what is kept of a newer version.
+func encode(value Settings, kept map[string]json.RawMessage) ([]byte, error) {
+	data, err := json.Marshal(value)
+	if err != nil || len(kept) == 0 {
+		return data, err
+	}
+	var file map[string]json.RawMessage
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, err
+	}
+	first := file["kill_switch"]
+	maps.Copy(file, kept)
+	if raw, ok := kept["kill_switch"]; ok {
+		first = raw
+	}
+	delete(file, "kill_switch")
+	rest, err := json.Marshal(file)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat([]byte(`{"kill_switch":`), first, []byte(","), rest[1:]), nil
 }
 
 func (s *Store) Changes() <-chan struct{} { return s.changes }
