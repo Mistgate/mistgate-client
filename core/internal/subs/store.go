@@ -33,7 +33,7 @@ import (
 
 const (
 	fileName                   = "subscriptions.bin"
-	spareName                  = "subscriptions.spare" // the same bytes once more, for when the first cannot be read
+	spareName                  = "subscriptions-spare.bin" // the same bytes once more, for when the first cannot be read
 	maxBodyBytes               = 4 << 20
 	maxPublicSubscriptionBytes = ipcsize.MaxLineBytes / 4
 	defaultIntervalHours       = 12
@@ -189,9 +189,14 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		client:  safe.FetchClient(15 * time.Second),
 		protect: protectData,
 	}
-	// what the file at path holds; false: no such file, or it cannot be read
+	// what the file at path holds; false: it is damaged, or there is an error
 	read := func(path string) (state diskState, data []byte, ok bool, err error) {
-		if data, err = os.ReadFile(path); err != nil {
+		data, err = os.ReadFile(path)
+		for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ { // another program may hold it for a moment
+			time.Sleep(200 * time.Millisecond)
+			data, err = os.ReadFile(path)
+		}
+		if err != nil {
 			return state, nil, false, err
 		}
 		plain, decryptErr := unprotectData(data)
@@ -210,6 +215,10 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		}
 		return s, nil
 	}
+	// A file that is there and cannot be read may be whole: it is not written over, neither is the spare below.
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return nil, errors.New("cannot read subscription store")
+	}
 	damaged := readErr == nil
 	if damaged && aside.Keep(s.path) != nil {
 		return nil, errors.New("cannot quarantine unreadable subscription store")
@@ -217,7 +226,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	// The spare has the install id and the device keys too: with new ones the panel would count this PC as one more device.
 	spare, _, ok, err := read(s.sparePath())
 	if ok {
-		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", errors.Is(readErr, os.ErrNotExist))
+		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", !damaged)
 		s.state = spare
 		s.fillVersions()
 		if err := s.save(s.state); err != nil {
@@ -225,8 +234,8 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		}
 		return s, nil
 	}
-	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-		return nil, errors.New("cannot read subscription store")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("cannot read the spare copy of the subscription store")
 	}
 	if err == nil && aside.Keep(s.sparePath()) != nil {
 		return nil, errors.New("cannot quarantine unreadable subscription store")

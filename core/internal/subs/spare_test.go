@@ -34,7 +34,7 @@ func fileOf(t *testing.T, dir, name string) []byte {
 	return data
 }
 
-// The store's file is damaged, gone or cannot be read at all: the subscriptions, this PC's number for the panel and the
+// The store's file is damaged, empty or gone: the subscriptions, this PC's number for the panel and the
 // keys come from the spare, and both files are whole again.
 func TestTheSpareTakesThePlaceOfALostStore(t *testing.T) {
 	for name, spoil := range map[string]func(path string) error{
@@ -141,18 +141,46 @@ func TestBothCopiesDamaged(t *testing.T) {
 	if list := spareStore(t, dir).List(); len(list) != 0 {
 		t.Fatalf("%v", list)
 	}
-	if string(fileOf(t, dir, "subscriptions.bad")) != "one" || string(fileOf(t, dir, "subscriptions.bad2")) != "two" {
+	if string(fileOf(t, dir, "subscriptions.bad")) != "one" || string(fileOf(t, dir, "subscriptions-spare.bad")) != "two" {
 		t.Fatal("a damaged copy was not kept")
 	}
 }
 
-// A store that is there and cannot be read is no reason to start with nothing.
+// A store that is there and cannot be read may be whole: the start fails and touches neither file, though the spare is good.
 func TestAStoreThatCannotBeRead(t *testing.T) {
 	dir := t.TempDir()
+	spareStore(t, dir)
+	spare := fileOf(t, dir, spareName)
+	if err := os.Remove(filepath.Join(dir, fileName)); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(dir, fileName), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := openStore(dir, identityProtection, identityProtection, func(string) error { return nil }); err == nil || err.Error() != "cannot read subscription store" {
-		t.Fatalf("it tried to start with nothing: %v", err)
+		t.Fatalf("it went on without the store: %v", err)
+	}
+	if !bytes.Equal(fileOf(t, dir, spareName), spare) {
+		t.Fatal("the spare was written over")
+	}
+}
+
+// The store is damaged and the spare cannot be read now: starting empty would write over the one good copy.
+func TestASpareThatCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, fileName), []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, spareName), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openStore(dir, identityProtection, identityProtection, func(string) error { return nil }); err == nil {
+		t.Fatal("it started empty")
+	}
+	if info, err := os.Stat(filepath.Join(dir, spareName)); err != nil || !info.IsDir() {
+		t.Fatalf("the spare is not as it was: %v", err)
+	}
+	if string(fileOf(t, dir, fileName)) != "damaged" {
+		t.Fatal("the store was written over")
 	}
 }
