@@ -15,7 +15,7 @@
 <div class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
+  <nav class="rail" aria-label="分区">
     <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="ZhMain.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">主页</span></a>
     <a class="rb on" href="ZhRoutes.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">路由</span></a>
@@ -38,13 +38,13 @@
     <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="ZhMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
     </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="ZhMain.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="ZhMain.dc.html" title="打开主页"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="最小化到托盘"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="最大化"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="关闭窗口"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -52,7 +52,7 @@
       <section class="rt-l">
         <h1 class="h1x">路由</h1>
         <p class="rt-sub">决定哪些流量走 VPN</p>
-        <div class="mgrp" role="radiogroup" aria-label="Routing mode">
+        <div class="mgrp" role="radiogroup" aria-label="路由模式">
           <div class="mrow {{mExc}}">
             <button class="mr-b" role="radio" aria-checked="{{isExc}}" onClick="{{setExc}}">
               <span class="rd" aria-hidden="true"></span>
@@ -60,7 +60,7 @@
             </button>
             <sc-if value="{{isExc}}" hint-placeholder-val="{{true}}">
               <div class="reg">
-                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="Local sites of {{R.name}}. Change region">
+                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="{{R.name}}的本地网站。更改地区">
                   <sc-if value="{{R.hasFlag}}" hint-placeholder-val="{{true}}"><img class="rfl" src="{{R.flag}}" alt="" width="20" height="20"></sc-if>
                   <sc-if value="{{R.noFlag}}" hint-placeholder-val="{{false}}"><span class="rfl none"><span class="gl g-internet" aria-hidden="true"></span></span></sc-if>
                   <span>{{R.chip}}</span>
@@ -69,7 +69,7 @@
                 </button>
                 <p class="reg-up {{regUpCls}}">{{regUp}}</p>
                 <sc-if value="{{regOpen}}" hint-placeholder-val="{{false}}">
-                  <div class="regpop" role="listbox" aria-label="Region">
+                  <div class="regpop" role="listbox" aria-label="地区">
                     <p class="pop-h">哪些本地网站保持直连</p>
                     <sc-for list="{{regs}}" as="r" hint-placeholder-count="5">
                       <button class="ro {{r.cls}}" role="option" aria-selected="{{r.on}}" onClick="{{r.pick}}">
@@ -104,17 +104,17 @@
         </div>
       </section>
 
-      <section class="lcard" aria-label="Rules">
+      <section class="lcard" aria-label="规则">
         <sc-if value="{{notAll}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{notLists}}" hint-placeholder-val="{{true}}">
           <div class="rh">
             <div class="rh-t"><b>{{cardTitle}}</b></div>
             <div class="rh-a">
               <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="{{updT}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
-              <button class="lsb" onClick="{{openLists}}" title="Manage list sources"><span class="gl g-list" aria-hidden="true"></span><span>列表</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+              <button class="lsb" onClick="{{openLists}}" title="列表来源"><span class="gl g-list" aria-hidden="true"></span><span>列表</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
           </div>
-          <div class="utabs" role="tablist" aria-label="What to route">
+          <div class="utabs" role="tablist" aria-label="选择要路由的内容">
             <button class="{{vCls.col}}" role="tab" aria-selected="{{vOn.col}}" onClick="{{vPick.col}}"><span class="gl g-view-grid" aria-hidden="true"></span>合集<span class="k">{{cnt}}</span></button>
             <button class="{{vCls.apps}}" role="tab" aria-selected="{{vOn.apps}}" onClick="{{vPick.apps}}"><span class="gl g-app-window" aria-hidden="true"></span>应用<span class="k">{{appCnt}}</span></button>
             <button class="{{vCls.sites}}" role="tab" aria-selected="{{vOn.sites}}" onClick="{{vPick.sites}}"><span class="gl g-internet" aria-hidden="true"></span>网站<span class="k">{{siteCnt}}</span></button>
@@ -123,9 +123,9 @@
 
           <sc-if value="{{isCol}}" hint-placeholder-val="{{true}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="搜索 88 个合集" aria-label="Search collections"></label>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="搜索 88 个合集" aria-label="查找合集"></label>
             </div>
-            <div class="cats {{catM}}" role="tablist" aria-label="Categories" style="--px:{{catX}}px;--pw:{{catW}}px">
+            <div class="cats {{catM}}" role="tablist" aria-label="类别" style="--px:{{catX}}px;--pw:{{catW}}px">
               <sc-for list="{{cats}}" as="c" hint-placeholder-count="6">
                 <button class="cat {{c.cls}}" role="tab" aria-selected="{{c.on}}" onClick="{{c.pick}}"><span class="gl g-{{c.g}}" aria-hidden="true"></span>{{c.label}}</button>
               </sc-for>
@@ -142,8 +142,8 @@
 
           <sc-if value="{{isApps}}" hint-placeholder-val="{{false}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="搜索 {{appTotal}} 个应用" aria-label="Search apps"></label>
-              <button class="lsb" title="Choose a program file"><span class="gl g-folder-plus" aria-hidden="true"></span><span>添加 .exe</span></button>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="搜索 {{appTotal}} 个应用" aria-label="查找应用"></label>
+              <button class="lsb" title="选择程序文件"><span class="gl g-folder-plus" aria-hidden="true"></span><span>添加 .exe</span></button>
             </div>
             <sc-if value="{{hasApps}}" hint-placeholder-val="{{true}}">
               <p class="found"><span class="pulse" aria-hidden="true"></span>在此电脑上找到 {{appTotal}} 个应用 · 运行中的在前<button class="lnk">重新扫描</button></p>
@@ -168,7 +168,7 @@
 
           <sc-if value="{{isSites}}" hint-placeholder-val="{{false}}">
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="添加网站，例如 example.com" aria-label="Add a site" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="添加网站，例如 example.com" aria-label="添加网站" spellcheck="false"></label>
               <button class="addb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加</button>
             </div>
             <p class="hint">包含子域名。可一次粘贴多个，每行一个</p>
@@ -179,11 +179,11 @@
             <p class="sec-h">您的网站<span class="n">{{siteCnt}}</span></p>
             <div class="slist">
               <sc-for list="{{sites}}" as="s" hint-placeholder-count="2">
-                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="Remove {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="移除 {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
               </sc-for>
             </div>
             </sc-if>
-            <p class="sec-h">根据您的流量推荐<span class="n new">自动</span></p>
+            <p class="sec-h">在此线路上打不开<span class="n new">自动</span><small>此列表仅保存在这台电脑上</small></p>
             <div class="slist">
               <sc-for list="{{sugs}}" as="s" hint-placeholder-count="3">
                 <div class="site sug"><span class="mono sand"><span class="gl g-flash" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="addb sm" onClick="{{s.add}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加</button></div>
@@ -204,7 +204,7 @@
               </div>
             </div>
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="粘贴列表链接：.txt、.lst、.srs、geosite" aria-label="List link" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="粘贴列表链接：.txt、.lst、.srs、geosite" aria-label="列表链接" spellcheck="false"></label>
               <button class="addb" onClick="{{addList}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加</button>
             </div>
             <p class="hint">域名、IP 和子网。各列表间的重复项会自动合并</p>
@@ -213,8 +213,8 @@
                 <div class="src {{o.cls}}">
                   <span class="mono {{o.tone}}"><span class="gl g-{{o.g}}" aria-hidden="true"></span></span>
                   <span class="tx"><b><span class="rn">{{o.name}}</span><span class="rtag {{o.biCls}}">内置</span></b><span class="{{o.mcls}}">{{o.meta}}<sc-if value="{{o.err}}" hint-placeholder-val="{{false}}"><button class="lnk" onClick="{{o.retry}}">重试</button></sc-if></span></span>
-                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="Remove {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
-                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="Use {{o.name}}"></button>
+                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="移除 {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
+                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="使用 {{o.name}}"></button>
                 </div>
               </sc-for>
             </div>
@@ -229,7 +229,7 @@
             <div class="rh-t"><b>{{allT}}</b></div>
             <span class="rh-n {{offN}}"><i aria-hidden="true"></i>连接后生效</span>
           </div>
-          <div class="sch rise {{schCls}}" aria-label="Every app and site goes through the encrypted tunnel; nothing goes direct">
+          <div class="sch rise {{schCls}}" aria-label="所有应用和网站都经过加密隧道，没有直连">
             <svg viewBox="0 0 520 250" aria-hidden="true">
               <path class="ln" d="M82 100 H164"/>
               <path class="tube" d="M236 100 H318"/>
@@ -247,7 +247,7 @@
             <span class="nl" style="left:38.46%;top:61%">Mistgate<small>{{tunSub}}</small></span>
             <div class="nd srv" style="left:66.9%;top:40%"><img src="/_blob/b9d142e1783ba5a3056edc5da7cdd20f" alt=""><span class="gl g-server" aria-hidden="true"></span></div>
             <span class="nl" style="left:66.9%;top:61%">{{srvName}}<small>{{srvSub}}</small></span>
-            <div class="bub sky" style="left:91.15%;top:14%" title="Video"><span class="gl g-play" aria-hidden="true"></span></div>
+            <div class="bub sky" style="left:91.15%;top:14%" title="视频"><span class="gl g-play" aria-hidden="true"></span></div>
             <div class="bub lav" style="left:91.15%;top:40%"><span class="gl g-chat-bubble" aria-hidden="true"></span></div>
             <div class="bub mint" style="left:91.15%;top:66%"><span class="gl g-internet" aria-hidden="true"></span></div>
           </div>
@@ -375,11 +375,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "来自您的服务商", "由 Mistgate 挑选并保持更新", true], ["itdog", "itdoginfo/allow-domains", "社区列表，每日更新", false], ["hoax", "hoaxisr/rulesets", "sing-box 规则集", false], ["url", "自定义 URL", "您自己的列表链接", false]];
+    const SRC = [["prov", "来自 VPN 所有者", "由 Mistgate 挑选并保持更新", true], ["itdog", "itdoginfo/allow-domains", "社区列表，每日更新", false], ["hoax", "hoaxisr/rulesets", "sing-box 规则集", false], ["url", "自定义 URL", "您自己的列表链接", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate 服务商", "shield-check", "lav", 52140, "2 小时前更新", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 小时前更新", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "昨天更新", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "您的链接 · 2 小时前更新", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "更新失败 · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN 所有者", "shield-check", "lav", 52140, "2 小时前更新", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 小时前更新", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "昨天更新", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "您的链接 · 2 小时前更新", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "更新失败 · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('en-US');
@@ -438,7 +438,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? '刚刚' : '2 小时前'),
+      updTxt: upd === 'busy' ? '正在更新' : (upd === 'done' ? '刚刚' : '2 小时前'),
       updLong: upd === 'busy' ? '正在更新 88 个合集…' : (upd === 'done' ? '刚刚更新 · 88 个合集' : '2 小时前更新 · 88 个合集'),
       updBtn: upd === 'busy' ? '正在更新…' : '立即更新', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? '正在更新…' : (upd === 'done' ? '已更新' : '全部更新'),

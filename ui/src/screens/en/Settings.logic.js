@@ -79,8 +79,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: 'Ends in 2 days, 92% of data used', s: 'Renew on the subscription page so VPN keeps working', b: 'Renew' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: 'All 5 devices are in use', s: 'To add another computer or phone, remove one on the subscription page', b: 'Open page' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: 'This PC was removed from the subscription', s: 'It was removed on the subscription page. VPN won’t connect until you add it back', b: 'Add again' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'Can’t reach your provider', s: 'Mistgate works on the saved copy. Servers and plan may be out of date', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'Your provider’s panel is older', s: 'Finding blocks and help from your admin aren’t available until they update it. Everything else works', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'The subscription server isn’t answering', s: 'Mistgate works on the saved copy. Servers and plan may be out of date', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'The VPN owner’s panel is older', s: 'Finding blocks and their help aren’t available until they update it. Everything else works', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: 'From My subscription · today', s: 'Maintenance on Nov 14, 02:00–04:00. Servers in Germany may restart once', b: 'Support' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -142,7 +142,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', 'Provider’s', PANEL], ['mint', 'Mint', '#7dd3a0'], ['lavender', 'Lavender', '#b8acf2'], ['sky', 'Sky', '#8ec8ea'], ['sand', 'Sand', '#dcc68c'], ['rose', 'Rose', '#e6a6b0'], ['sage', 'Sage', '#b3cc8f']];
+    const ACC = [['panel', 'Owner’s', PANEL], ['mint', 'Mint', '#7dd3a0'], ['lavender', 'Lavender', '#b8acf2'], ['sky', 'Sky', '#8ec8ea'], ['sand', 'Sand', '#dcc68c'], ['rose', 'Rose', '#e6a6b0'], ['sage', 'Sage', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -168,7 +168,7 @@ class Component extends DCLogic {
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'Retry' : (syncing ? 'Updating' : 'Update now'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? 'Remove this subscription' : 'Sign out of this PC', outS: basic ? 'Its servers disappear from Mistgate. You can add the link again later' : 'Frees one device slot. To come back, you’ll need the link again', outB: basic ? 'Remove' : 'Sign out',
-      repSub: basic ? 'Not available for link subscriptions' : (sb === 'old' ? 'Your provider’s panel doesn’t support this yet' : 'Anonymous · goes to My subscription'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? 'Not available for link subscriptions' : (sb === 'old' ? 'The VPN owner’s panel doesn’t support this yet' : 'Anonymous · goes to My subscription'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? 'Last sent today at 13:58 · 4 times this week' : 'Nothing has been sent from this PC',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? 'Cleared' : 'Clear log', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),

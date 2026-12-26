@@ -79,8 +79,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: 'Закончится через 2 дня, израсходовано 92% трафика', s: 'Продлите на странице подписки, чтобы VPN продолжал работать', b: 'Продлить' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: 'Заняты все 5 устройств', s: 'Чтобы добавить ещё компьютер или телефон, удалите одно устройство на странице подписки', b: 'Открыть страницу' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: 'Этот ПК удалён из подписки', s: 'Его удалили на странице подписки. VPN не подключится, пока вы не добавите его снова', b: 'Добавить снова' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'Нет связи с провайдером', s: 'Mistgate работает по сохранённой копии. Серверы и тариф могли устареть', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'У вашего провайдера старая панель', s: 'Поиск блокировок и помощь администратора недоступны, пока панель не обновят. Всё остальное работает', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'Сервер подписки не отвечает', s: 'Mistgate работает по сохранённой копии. Серверы и тариф могли устареть', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'У владельца VPN старая панель', s: 'Поиск блокировок и его помощь недоступны, пока панель не обновят. Всё остальное работает', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: 'От «Моей подписки» · сегодня', s: 'Техработы 14 ноября, 02:00–04:00. Серверы в Германии могут один раз перезапуститься', b: 'Поддержка' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -142,7 +142,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', 'Провайдера', PANEL], ['mint', 'Мята', '#7dd3a0'], ['lavender', 'Лаванда', '#b8acf2'], ['sky', 'Небо', '#8ec8ea'], ['sand', 'Песок', '#dcc68c'], ['rose', 'Роза', '#e6a6b0'], ['sage', 'Шалфей', '#b3cc8f']];
+    const ACC = [['panel', 'Владельца VPN', PANEL], ['mint', 'Мята', '#7dd3a0'], ['lavender', 'Лаванда', '#b8acf2'], ['sky', 'Небо', '#8ec8ea'], ['sand', 'Песок', '#dcc68c'], ['rose', 'Роза', '#e6a6b0'], ['sage', 'Шалфей', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -168,7 +168,7 @@ class Component extends DCLogic {
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'Повторить' : (syncing ? 'Обновление' : 'Обновить сейчас'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? 'Удалить эту подписку' : 'Выйти на этом ПК', outS: basic ? 'Серверы подписки исчезнут из Mistgate. Ссылку можно добавить снова' : 'Освободит одно место для устройства. Чтобы вернуться, снова понадобится ссылка', outB: basic ? 'Удалить' : 'Выйти',
-      repSub: basic ? 'Недоступно для подписок по ссылке' : (sb === 'old' ? 'Панель вашего провайдера это пока не поддерживает' : 'Анонимно · получает «Моя подписка»'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? 'Недоступно для подписок по ссылке' : (sb === 'old' ? 'Панель владельца VPN это пока не поддерживает' : 'Анонимно · получает «Моя подписка»'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? 'Последняя отправка сегодня в 13:58 · 4 раза за неделю' : 'С этого ПК ничего не отправлялось',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? 'Очищено' : 'Очистить журнал', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),

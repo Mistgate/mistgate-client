@@ -79,8 +79,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: '2 天后到期，流量已用 92%', s: '请在订阅页面续订，以便 VPN 继续工作', b: '续订' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: '5 台设备名额已用完', s: '若要添加其他电脑或手机，请在订阅页面移除一台设备', b: '打开页面' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: '这台电脑已从订阅中移除', s: '它已在订阅页面被移除。重新添加之前 VPN 无法连接', b: '重新添加' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: '无法连接服务商', s: 'Mistgate 正在使用已保存的副本。服务器和套餐信息可能已过期', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: '您服务商的面板版本较旧', s: '在服务商更新面板之前，发现封锁和管理员协助不可用。其他功能正常', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: '订阅服务器没有响应', s: 'Mistgate 正在使用已保存的副本。服务器和套餐信息可能已过期', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'VPN 所有者的面板版本较旧', s: '在对方更新面板之前，发现封锁和对方的协助不可用。其他功能正常', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: '来自“我的订阅” · 今天', s: '11月14日 02:00–04:00 维护。德国的服务器可能会重启一次', b: '客服' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -142,7 +142,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', '服务商配色', PANEL], ['mint', '薄荷', '#7dd3a0'], ['lavender', '薰衣草', '#b8acf2'], ['sky', '天蓝', '#8ec8ea'], ['sand', '沙色', '#dcc68c'], ['rose', '玫瑰', '#e6a6b0'], ['sage', '鼠尾草', '#b3cc8f']];
+    const ACC = [['panel', '所有者配色', PANEL], ['mint', '薄荷', '#7dd3a0'], ['lavender', '薰衣草', '#b8acf2'], ['sky', '天蓝', '#8ec8ea'], ['sand', '沙色', '#dcc68c'], ['rose', '玫瑰', '#e6a6b0'], ['sage', '鼠尾草', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -168,7 +168,7 @@ class Component extends DCLogic {
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? '重试' : (syncing ? '正在更新' : '立即更新'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? '移除此订阅' : '在此电脑上退出', outS: basic ? '其服务器将从 Mistgate 中消失。之后可以再次添加链接' : '释放一个设备名额。若要恢复，需要再次使用链接', outB: basic ? '移除' : '退出',
-      repSub: basic ? '链接订阅不可用' : (sb === 'old' ? '您服务商的面板暂不支持此功能' : '匿名 · 发送给“我的订阅”'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? '链接订阅不可用' : (sb === 'old' ? 'VPN 所有者的面板暂不支持此功能' : '匿名 · 发送给“我的订阅”'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? '上次发送：今天 13:58 · 本周 4 次' : '这台电脑尚未发送任何内容',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? '已清除' : '清除日志', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),

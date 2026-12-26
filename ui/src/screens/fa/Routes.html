@@ -1,7 +1,7 @@
 <div dir="rtl" class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
+  <nav class="rail" aria-label="بخش‌ها">
     <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="Main.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">خانه</span></a>
     <a class="rb on" href="Routes.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">مسیرها</span></a>
@@ -24,13 +24,13 @@
     <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
     </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="Main.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="Main.dc.html" title="باز کردن خانه"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="کوچک کردن به سینی سیستم"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="بزرگ کردن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="بستن پنجره"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -38,7 +38,7 @@
       <section class="rt-l">
         <h1 class="h1x">مسیرها</h1>
         <p class="rt-sub">تعیین کنید چه چیزی از VPN بگذرد</p>
-        <div class="mgrp" role="radiogroup" aria-label="Routing mode">
+        <div class="mgrp" role="radiogroup" aria-label="حالت مسیرها">
           <div class="mrow {{mExc}}">
             <button class="mr-b" role="radio" aria-checked="{{isExc}}" onClick="{{setExc}}">
               <span class="rd" aria-hidden="true"></span>
@@ -46,7 +46,7 @@
             </button>
             <sc-if value="{{isExc}}" hint-placeholder-val="{{true}}">
               <div class="reg">
-                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="Local sites of {{R.name}}. Change region">
+                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="سایت‌های محلی {{R.name}}. تغییر منطقه">
                   <sc-if value="{{R.hasFlag}}" hint-placeholder-val="{{true}}"><img class="rfl" src="{{R.flag}}" alt="" width="20" height="20"></sc-if>
                   <sc-if value="{{R.noFlag}}" hint-placeholder-val="{{false}}"><span class="rfl none"><span class="gl g-internet" aria-hidden="true"></span></span></sc-if>
                   <span>{{R.chip}}</span>
@@ -55,7 +55,7 @@
                 </button>
                 <p class="reg-up {{regUpCls}}">{{regUp}}</p>
                 <sc-if value="{{regOpen}}" hint-placeholder-val="{{false}}">
-                  <div class="regpop" role="listbox" aria-label="Region">
+                  <div class="regpop" role="listbox" aria-label="منطقه">
                     <p class="pop-h">کدام سایت‌های محلی مستقیم بمانند</p>
                     <sc-for list="{{regs}}" as="r" hint-placeholder-count="5">
                       <button class="ro {{r.cls}}" role="option" aria-selected="{{r.on}}" onClick="{{r.pick}}">
@@ -90,17 +90,17 @@
         </div>
       </section>
 
-      <section class="lcard" aria-label="Rules">
+      <section class="lcard" aria-label="قوانین">
         <sc-if value="{{notAll}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{notLists}}" hint-placeholder-val="{{true}}">
           <div class="rh">
             <div class="rh-t"><b>{{cardTitle}}</b></div>
             <div class="rh-a">
               <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="{{updT}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
-              <button class="lsb" onClick="{{openLists}}" title="Manage list sources"><span class="gl g-list" aria-hidden="true"></span><span>فهرست‌ها</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+              <button class="lsb" onClick="{{openLists}}" title="منابع فهرست‌ها"><span class="gl g-list" aria-hidden="true"></span><span>فهرست‌ها</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
           </div>
-          <div class="utabs" role="tablist" aria-label="What to route">
+          <div class="utabs" role="tablist" aria-label="چه چیزی مسیردهی شود">
             <button class="{{vCls.col}}" role="tab" aria-selected="{{vOn.col}}" onClick="{{vPick.col}}"><span class="gl g-view-grid" aria-hidden="true"></span>مجموعه‌ها<span class="k">{{cnt}}</span></button>
             <button class="{{vCls.apps}}" role="tab" aria-selected="{{vOn.apps}}" onClick="{{vPick.apps}}"><span class="gl g-app-window" aria-hidden="true"></span>برنامه‌ها<span class="k">{{appCnt}}</span></button>
             <button class="{{vCls.sites}}" role="tab" aria-selected="{{vOn.sites}}" onClick="{{vPick.sites}}"><span class="gl g-internet" aria-hidden="true"></span>سایت‌ها<span class="k">{{siteCnt}}</span></button>
@@ -109,9 +109,9 @@
 
           <sc-if value="{{isCol}}" hint-placeholder-val="{{true}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در 88 مجموعه" aria-label="Search collections"></label>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در 88 مجموعه" aria-label="جستجوی مجموعه"></label>
             </div>
-            <div class="cats {{catM}}" role="tablist" aria-label="Categories" style="--px:{{catX}}px;--pw:{{catW}}px">
+            <div class="cats {{catM}}" role="tablist" aria-label="دسته‌ها" style="--px:{{catX}}px;--pw:{{catW}}px">
               <sc-for list="{{cats}}" as="c" hint-placeholder-count="6">
                 <button class="cat {{c.cls}}" role="tab" aria-selected="{{c.on}}" onClick="{{c.pick}}"><span class="gl g-{{c.g}}" aria-hidden="true"></span>{{c.label}}</button>
               </sc-for>
@@ -128,8 +128,8 @@
 
           <sc-if value="{{isApps}}" hint-placeholder-val="{{false}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در {{appTotal}} برنامه" aria-label="Search apps"></label>
-              <button class="lsb" title="Choose a program file"><span class="gl g-folder-plus" aria-hidden="true"></span><span>افزودن exe</span></button>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در {{appTotal}} برنامه" aria-label="جستجوی برنامه"></label>
+              <button class="lsb" title="انتخاب فایل برنامه"><span class="gl g-folder-plus" aria-hidden="true"></span><span>افزودن exe</span></button>
             </div>
             <sc-if value="{{hasApps}}" hint-placeholder-val="{{true}}">
               <p class="found"><span class="pulse" aria-hidden="true"></span>‏{{appTotal}} برنامه در این رایانه پیدا شد · ابتدا موارد در حال اجرا<button class="lnk">جست‌وجوی دوباره</button></p>
@@ -154,7 +154,7 @@
 
           <sc-if value="{{isSites}}" hint-placeholder-val="{{false}}">
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="افزودن سایت، مثلاً example.com" aria-label="Add a site" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="افزودن سایت، مثلاً example.com" aria-label="افزودن سایت" spellcheck="false"></label>
               <button class="addb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>افزودن</button>
             </div>
             <p class="hint">زیردامنه‌ها هم شامل می‌شوند. می‌توانید چند مورد را هم‌زمان جای‌گذاری کنید — هر خط یکی</p>
@@ -165,11 +165,11 @@
             <p class="sec-h">سایت‌های شما<span class="n">{{siteCnt}}</span></p>
             <div class="slist">
               <sc-for list="{{sites}}" as="s" hint-placeholder-count="2">
-                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="Remove {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="حذف {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
               </sc-for>
             </div>
             </sc-if>
-            <p class="sec-h">پیشنهاد بر اساس ترافیک شما<span class="n new">خودکار</span></p>
+            <p class="sec-h">در این مسیر باز نشدند<span class="n new">خودکار</span><small>این فهرست فقط روی این رایانه است</small></p>
             <div class="slist">
               <sc-for list="{{sugs}}" as="s" hint-placeholder-count="3">
                 <div class="site sug"><span class="mono sand"><span class="gl g-flash" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="addb sm" onClick="{{s.add}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>افزودن</button></div>
@@ -190,7 +190,7 @@
               </div>
             </div>
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="لینک فهرست را جای‌گذاری کنید — txt، lst، srs، geosite" aria-label="List link" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="لینک فهرست را جای‌گذاری کنید — txt، lst، srs، geosite" aria-label="لینک فهرست" spellcheck="false"></label>
               <button class="addb" onClick="{{addList}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>افزودن</button>
             </div>
             <p class="hint">دامنه‌ها، IPها و زیرشبکه‌ها. موارد تکراری خودکار ادغام می‌شوند</p>
@@ -199,8 +199,8 @@
                 <div class="src {{o.cls}}">
                   <span class="mono {{o.tone}}"><span class="gl g-{{o.g}}" aria-hidden="true"></span></span>
                   <span class="tx"><b><span class="rn">{{o.name}}</span><span class="rtag {{o.biCls}}">داخلی</span></b><span class="{{o.mcls}}">{{o.meta}}<sc-if value="{{o.err}}" hint-placeholder-val="{{false}}"><button class="lnk" onClick="{{o.retry}}">تلاش دوباره</button></sc-if></span></span>
-                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="Remove {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
-                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="Use {{o.name}}"></button>
+                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="حذف {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
+                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="استفاده از {{o.name}}"></button>
                 </div>
               </sc-for>
             </div>
@@ -215,7 +215,7 @@
             <div class="rh-t"><b>{{allT}}</b></div>
             <span class="rh-n {{offN}}"><i aria-hidden="true"></i>پس از اتصال</span>
           </div>
-          <div class="sch rise {{schCls}}" aria-label="Every app and site goes through the encrypted tunnel; nothing goes direct">
+          <div class="sch rise {{schCls}}" aria-label="همهٔ برنامه‌ها و سایت‌ها از تونل رمزگذاری‌شده می‌گذرند؛ هیچ‌چیز مستقیم نیست">
             <svg viewBox="0 0 520 250" aria-hidden="true">
               <path class="ln" d="M82 100 H164"/>
               <path class="tube" d="M236 100 H318"/>
@@ -233,7 +233,7 @@
             <span class="nl" style="right:38.46%;top:61%">Mistgate<small>{{tunSub}}</small></span>
             <div class="nd srv" style="right:66.9%;top:40%"><img src="/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg" alt=""><span class="gl g-server" aria-hidden="true"></span></div>
             <span class="nl" style="right:66.9%;top:61%">{{srvName}}<small>{{srvSub}}</small></span>
-            <div class="bub sky" style="right:91.15%;top:14%" title="Video"><span class="gl g-play" aria-hidden="true"></span></div>
+            <div class="bub sky" style="right:91.15%;top:14%" title="ویدیو"><span class="gl g-play" aria-hidden="true"></span></div>
             <div class="bub lav" style="right:91.15%;top:40%"><span class="gl g-chat-bubble" aria-hidden="true"></span></div>
             <div class="bub mint" style="right:91.15%;top:66%"><span class="gl g-internet" aria-hidden="true"></span></div>
           </div>
