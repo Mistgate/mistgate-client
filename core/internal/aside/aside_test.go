@@ -46,4 +46,7 @@ func TestACopyThatCannotBeMadeIsAnError(t *testing.T) {
 	if Keep(path) == nil {
 		t.Error("no copy and no error")
 	}
+	if files, _ := os.ReadDir(filepath.Dir(path)); len(files) != 4 {
+		t.Errorf("%d files, want the file and three directories: a part of a copy is left", len(files))
+	}
 }

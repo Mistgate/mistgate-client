@@ -382,7 +382,8 @@ version does not know, as after a return to an older version, is replaced by its
 until that setting is changed; an unknown `kill_switch` counts as `while` (on macOS, which has none, as `off`). Of a damaged file the settings before the damage
 are kept (`kill_switch` is written first), and before it is written over the file is copied to `settings.bad`, if
 that can be written; `routes.json` and the subscriptions have such copies too (`routes.bad`, `subscriptions.bad`). A later
-damage takes `.bad2` and `.bad3`, and only the last of the three is written over. With an unknown `mode` the service does not bring back at its start what was up,
+damage takes `.bad2` and `.bad3`, and only the last of the three is written over. When the
+subscriptions cannot be copied, the service does not start rather than write over them. With an unknown `mode` the service does not bring back at its start what was up,
 unless `restore` or `autoconnect` is on: these connect the VPN.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
 the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless`, `trusttunnel` or `mist` (default `auto`); `game` prefers AWG
@@ -653,7 +654,7 @@ in a dot). It is stored in lower case with backslashes, without duplicates, sort
 paths, `\\?\` paths and relative paths are refused with `bad_params`, and so is a non-empty `rules.block.apps`.
 A `routes.json` from an older version without `apps` loads with empty lists. An entry of `routes.json` that this version
 cannot use is left out, the others stay; a file that is not JSON gives no rules. Either way it is copied to `routes.bad`
-before it is written over.
+before it is written over. A section that this version does not know is not kept.
 
 A program's rule is stronger than the rules for sites and addresses in its own direction, and nothing else. These
 stay as they are: `rules.block` (a flow to port 80 or 443 of a listed program is still read for its name and closed when

@@ -37,16 +37,21 @@ func Keep(path string) error {
 	if to == "" {
 		to = base + names[len(names)-1]
 	}
-	file, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	// under another name until it is whole: half a copy would hold the place of a good one for ever
+	temp, err := os.CreateTemp(filepath.Dir(path), ".aside-*.tmp")
 	if err != nil {
 		return errors.New("cannot keep the damaged file")
 	}
-	_, err = file.Write(data)
+	defer os.Remove(temp.Name())
+	_, err = temp.Write(data)
 	if err == nil {
-		err = file.Sync()
+		err = temp.Sync()
 	}
-	if closeErr := file.Close(); err == nil {
+	if closeErr := temp.Close(); err == nil {
 		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(temp.Name(), to)
 	}
 	if err != nil {
 		return errors.New("cannot keep the damaged file")
