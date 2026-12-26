@@ -676,7 +676,8 @@ func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
 		now := s.now().Unix()
 		for _, sub := range s.state.Subscriptions {
 			if sub.ID == id {
-				return sub.Kind == "url" && (!sub.Halt || sub.Error == "device_blocked") && now-sub.UpdatedUnix >= fresh && now-s.triedBeforeConnect[id] >= fresh
+				return sub.Kind == "url" && (!sub.Halt || sub.Error == "device_blocked") &&
+					!within(now, sub.UpdatedUnix, fresh) && !within(now, s.triedBeforeConnect[id], fresh)
 			}
 		}
 		return false
@@ -723,7 +724,9 @@ func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, sy
 		plan += strconv.FormatInt(sub.ExpireUnix/3600, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "
 		ended := sub.ExpireUnix > 0 && sub.ExpireUnix <= s.now().Unix() || sub.TotalBytes > 0 && sub.UsedBytes >= sub.TotalBytes
 		valid = valid || !ended && !sub.Halt
-		synced = max(synced, sub.UpdatedUnix)
+		if sub.UpdatedUnix <= s.now().Unix() { // else of a clock that was wrong: it would be newer than every refusal
+			synced = max(synced, sub.UpdatedUnix)
+		}
 	}
 	if found {
 		paths = hex.EncodeToString(digest.Sum(nil))
@@ -792,9 +795,9 @@ func (s *Store) due(now int64) []string {
 	defer s.mu.RUnlock()
 	var ids []string
 	for _, sub := range s.state.Subscriptions {
-		halted := sub.Halt && (sub.RetryUnix == 0 || now < sub.RetryUnix)
+		halted := sub.Halt && (sub.RetryUnix == 0 || retryWaits(sub, now))
 		if sub.Error == "device_blocked" { // an older build wrote no time
-			halted = now < sub.RetryUnix
+			halted = retryWaits(sub, now)
 		}
 		if sub.Kind != "url" || halted || deadLinkWaits(sub, now) {
 			continue
@@ -803,18 +806,37 @@ func (s *Store) due(now int64) []string {
 		if hours < 1 {
 			hours = defaultIntervalHours
 		}
-		if sub.Key != "" && now >= sub.NextUnix ||
-			sub.Key == "" && (sub.Error == "device_blocked" || sub.UpdatedUnix == 0 || now >= sub.UpdatedUnix && (now-sub.UpdatedUnix)/int64(time.Hour/time.Second) >= hours) {
+		const hour = int64(time.Hour / time.Second)
+		done := (now-sub.UpdatedUnix)/hour < hours && (sub.UpdatedUnix-now)/hour < min(hours, 24)
+		if sub.Key != "" && !syncWaits(sub, now) || sub.Key == "" && (sub.Error == "device_blocked" || sub.UpdatedUnix == 0 || !done) {
 			ids = append(ids, sub.ID)
 		}
 	}
 	return ids
 }
 
-// deadLinkWaits says whether the service leaves a dead link alone for now. A time further away than any wait is of a clock
-// that was wrong.
+// waits says whether a saved time is still ahead. One further away than the longest wait of its kind is of a clock that was
+// wrong, and no wait: the panel is asked once, and its answer sets the time anew. The hour is for a clock that is adjusted.
+func waits(until, now int64, longest time.Duration) bool {
+	return now < until && until-now <= int64((longest+time.Hour)/time.Second)
+}
+
+// within: the two times are less than that far apart, whichever is later.
+func within(a, b, seconds int64) bool { return max(a-b, b-a) < seconds }
+
+// deadLinkWaits says whether the service leaves a dead link alone for now.
 func deadLinkWaits(sub storedSubscription, now int64) bool {
-	return sub.Dead > 0 && now < sub.NextUnix && sub.NextUnix-now <= int64(deadLinkMost/time.Second)
+	return sub.Dead > 0 && waits(sub.NextUnix, now, deadLinkMost)
+}
+
+// retryWaits is the pause of a refusal or a block. What they stop stays stopped after it, until the panel says otherwise.
+func retryWaits(sub storedSubscription, now int64) bool {
+	return waits(sub.RetryUnix, now, retryAfterRefusal)
+}
+
+// syncWaits: the panel's interval with its random part, or the wait it asked for, which is a day at most.
+func syncWaits(sub storedSubscription, now int64) bool {
+	return waits(sub.NextUnix, now, max(time.Duration(sub.SyncEvery+sub.SyncEvery/10+1)*time.Second, 24*time.Hour))
 }
 
 func (s *Store) preview(ctx context.Context, text, id string) (storedSubscription, error) {
