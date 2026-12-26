@@ -1065,7 +1065,7 @@ a check starts nothing and answers with the state. A request is not held to the 
   the ladder has opened the target since (a tie goes to the check). The ladder is heard only when a result is new or it ran a ladder, so a win that changes nothing is not seen: the answer
   of a check can then stay until the memory's time moves, an hour at most. `stalls` writes nothing either, and stands until a check has
   another result for the target, whatever the memory and the ladder say: the ladder calls a connection open at its first bytes, which come here too.
-  Like every answer of a check it is gone when the network changes, also when the same one comes back (sleep, a lost connection), and when the bypass is
+  Like every answer of a check it is gone when the network changes, also when the same one comes back (a sleep of 120 seconds or more, a lost connection), and when the bypass is
   turned off; the memory may then say `self` for the same target. The time of a result from the memory moves once an
   hour at most, and is to the day once the service has been restarted. With neither, `unchecked`.
   `checking` is `true` for a target of the check under way that is not ready yet; its `outcome` is still the previous one.

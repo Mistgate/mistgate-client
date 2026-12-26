@@ -110,11 +110,12 @@ for (const lang of ['ru', 'en']) {
     b.check = { ...b.check, running: true, first: true };
     x = both();
     for (const v of [x.s, x.dt]) assert.ok(v.chipT !== mark && !v.hasNote && v.parts.every((p) => p.o !== mark), `${of}: a part that is being checked is said to freeze`);
+    assert.notEqual(x.tile.way, capital, `${of}: the tile of a service that is being checked`);
     // the part that freezes is ready last: the services after its own are drawn as ready, in their places, and counted
     const svc = (id, ...parts) => ({ id, on: true, parts: parts.map(([name, o, checking]) => ({ id: name, outcome: o, at_unix, ...(checking ? { checking } : {}) })) });
-    b.catalog.services = ['yt', 'dc', 'wa'].map((id) => ({ id, name: id, icon: 'x', categories: ['popular'], ways: true }));
+    b.catalog.services = ['yt', 'dc', 'wa', 'tg'].map((id) => ({ id, name: id, icon: 'x', categories: ['popular'], ways: true }));
     for (const [first, old] of [[true, 'unchecked'], [false, 'self'], [false, 'stalls']]) {
-      b.services = [svc('yt', ['site', 'self'], ['video', old, true]), svc('dc', ['chat', 'self'], ['voice', 'self']), svc('wa', ['service', 'address_closed'])];
+      b.services = [svc('yt', ['site', 'self'], ['video', old, true]), svc('dc', ['chat', 'self'], ['voice', 'self']), svc('wa', ['service', 'address_closed']), { ...svc('tg', ['messages', 'self']), on: false }];
       b.check = { ...b.check, running: true, first };
       const all = { rules: { ...rules, bypass: { ...rules.bypass, collections: ['service:yt', 'service:dc', 'service:wa'] } } };
       for (const f of events['mg://routes']) f({ payload: all });
@@ -123,7 +124,7 @@ for (const lang of ['ru', 'en']) {
       const y = home.renderVals(), z = routes.renderVals(), n = /(?<!\d)4\D+5(?!\d)/, at = `${of}, ${old} being checked`;
       assert.deepEqual(y.svcs.map((v) => v.name), ['yt', 'dc', 'wa'], `${at}: the services have changed places`);
       assert.deepEqual([y.segs.length, y.segs[2].c], [3, 'sg-bad'], `${at}: the segments have changed places`);
-      for (const [what, text] of [['the head', y.headS], ['the step', y.stepN], ['the step on Routes', z.stepN], ...(first ? [] : [['the button', y.reS], ['the button on Routes', z.reS]])]) assert.match(String(text), n, `${at}: the count in ${what}`);
+      for (const [what, text] of [['the head', y.headS], ['the step', y.stepN], ...(first ? [] : [['the button', y.reS]])]) assert.match(String(text), n, `${at}: the count in ${what}`);
       assert.ok(y.svcs.slice(1).every((v) => v.parts.every((p) => !/p-chk|re\b/.test(p.c))), `${at}: a service that is ready is drawn as being checked`);
       if (!first) continue;
       assert.equal(y.svcs[2].chipC, 'bad', `${at}: a closed service waits for the end of the check`);

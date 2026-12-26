@@ -265,12 +265,21 @@ func TestKeepBypassShortOnAMeteredNetwork(t *testing.T) {
 		if c := l.nextCheck(); c.probe.Short != metered {
 			t.Errorf("metered %v: short = %v", metered, c.probe.Short)
 		}
-		waitFor(t, "the check is over", func() bool { return !l.r.BypassState(false).Check.Running })
-		if _, err := l.r.BypassCheck(); err != nil {
-			t.Fatal(err)
-		}
-		if c := l.nextCheck(); c.probe.Short != metered {
-			t.Errorf("metered %v, asked for: short = %v", metered, c.probe.Short)
+		// The state says that a check is over a moment before the run takes the next one, so it is asked for until it comes.
+		var asked lifecycleCheck
+		waitFor(t, "a check that was asked for", func() bool {
+			if _, err := l.r.BypassCheck(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case asked = <-l.checks:
+				return true
+			default:
+				return false
+			}
+		})
+		if asked.probe.Short != metered {
+			t.Errorf("metered %v, asked for: short = %v", metered, asked.probe.Short)
 		}
 		l.stop()
 	}

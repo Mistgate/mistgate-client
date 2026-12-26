@@ -255,7 +255,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.net = tile;
       const all = this.rows.flatMap((r) => r.parts);
       v.headS = counted(when(v.headS).replace(was, () => tile.t), all);
-      v.reS = counted(when(v.reS), all);
+      v.reS = phase() === 're' ? counted(when(v.reS), all) : when(v.reS);
       v.stepN = counted(v.stepN, all);
       v.allN = n;
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
@@ -324,8 +324,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false, froze: false, at: 0 }];
     }
     ids() { return readyFirst(super.ids() as string[], (id) => this.parts(id)); }
-    all() { return this.ids().flatMap((id) => this.parts(id)); }
-    doneN() { return readyN(this.all()); }
+    doneN() { return readyN(this.ids().flatMap((id) => this.parts(id))); }
 
     // ---- the rules: what the service has is put into the design's state, what the person changes there is sent
     apply() {
@@ -378,8 +377,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b);
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
-      v.reS = counted(when(v.reS), this.all());
-      v.stepN = counted(v.stepN, this.all());
+      v.reS = when(v.reS);
       v.tbs = { ...v.tbs, go: () => this.toggle() };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
