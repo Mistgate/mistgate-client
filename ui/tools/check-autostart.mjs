@@ -109,6 +109,9 @@ assert.deepEqual([shown(s), calls.includes('autostart false'), asked()], [false,
 { s.renderVals().tg.auto(); await settle(); assert.equal(shown(s), true); s.renderVals().tg.auto(); await settle();
   const [w, give] = later(); answer = { autostart_blocked: w }; s.renderVals().tg.auto(); await settle(); assert.deepEqual([shown(s), s.state.on.auto], [false, true], 'an old answer is shown'); give(true); await settle(); assert.equal(shown(s), true);
   answer = {}; s.renderVals().tg.auto(); await settle(); }
+// nor is an answer to a question from before the press
+{ const [w, give] = later(), [run, ran] = later(); answer = { autostart_blocked: w, autostart: run }; back(); s.renderVals().tg.auto(); await settle(); give(true); await settle();
+  assert.equal(shown(s), false, 'an answer to an older question is shown'); answer = {}; ran(); await settle(); assert.equal(shown(s), true); s.renderVals().tg.auto(); await settle(); }
 blocked = false; answer = { autostart: () => { throw 'no'; } }; calls = []; s.renderVals().tg.auto(); await settle();
 assert.deepEqual([asked(), shown(s)], [1, false], 'the command that switches it on failed: not asked, or an old answer is shown');
 leave(s);
