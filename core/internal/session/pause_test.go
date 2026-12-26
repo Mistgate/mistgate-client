@@ -626,6 +626,7 @@ func TestPauseFailedInTime(t *testing.T) {
 	r.time.pass(15 * time.Minute)
 	r.wake()
 	r.until("end", func(s Status) bool { return s.State == "reconnecting" && s.Step == "" })
+	r.awake(20 * time.Second)
 	r.time.pass(3 * time.Hour) // asleep between two attempts
 	if s := r.until("status", func(Status) bool { return true }); s.Pause == nil || s.Pause.Failed {
 		t.Fatalf("before word of the wake-up: %+v", s.Pause)

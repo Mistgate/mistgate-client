@@ -78,7 +78,7 @@ type PauseStatus struct {
 type pausing struct {
 	state   string // "", on, ended
 	mark    pauseMark
-	seen    time.Duration // ended: Boot at the last look, and how long the PC was awake since the end
+	seen    time.Duration // ended: Boot at the last look, and how long the PC has been awake since the end, or since it woke up
 	awake   time.Duration
 	failed  bool
 	unsaved bool // the file is older than mark: the next check writes it
@@ -360,6 +360,8 @@ func (m *Manager) notePause(state *actorState) bool {
 			at := m.pauses.boot()
 			if gap := at - p.seen; gap < pauseAsleep {
 				p.awake += gap
+			} else {
+				p.awake = 0 // the network of a PC that has just woken up may not be there yet
 			}
 			p.seen = at
 			p.failed = p.failed || state.status.State == "error" || state.status.State == "blocked" || p.awake >= pauseFailed
