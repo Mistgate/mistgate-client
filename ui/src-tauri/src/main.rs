@@ -352,15 +352,19 @@ fn autostart(enabled: bool, minimized: bool) -> Result<(), String> {
 }
 
 /// Whether the person has switched our start off in Windows itself (Task Manager, or Startup in its settings). The Run
-/// value stays then, and Windows keeps the choice in a value beside it: the first byte is odd when it is off. Only read:
-/// it is theirs to switch on again.
+/// value stays then, and Windows keeps the choice in a value beside it: the first byte is odd when it is off. Without a
+/// Run value there is nothing to switch on in Windows, though the choice may still be there. Only read: it is theirs.
 #[tauri::command]
 fn autostart_blocked() -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_SZ};
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
         let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"), wide("Mistgate"));
+        let run = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        if unsafe { RegGetValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } != 0 {
+            return false;
+        }
         let mut value = [0u8; 64];
         let mut size = value.len() as u32;
         let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), value.as_mut_ptr().cast(), &mut size) };

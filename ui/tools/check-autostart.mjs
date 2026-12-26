@@ -58,7 +58,7 @@ const open = async (has = {}) => {
 const shown = (s) => s.renderVals().startOff;
 const leave = (s) => { s.componentWillUnmount(); };
 
-// ---- the line, and the four reasons for none
+// ---- the line, and the reasons for none
 let s = await open();
 assert.deepEqual([shown(s), asked()], [true, 1], 'switched off in Windows, our switch is on: no line');
 assert.ok(!calls.some((c) => /^(autostart |settings\.set)/.test(c)), `Mistgate has changed something by itself: ${calls}`);
@@ -141,5 +141,16 @@ for (const [lang, [text, button]] of Object.entries(WORDS)) {
   assert.equal(under.match(/<button class="lsb" onClick="\{\{openStartup\}\}">([^<]*)<svg/)?.[1], button, `${lang}: the button`);
   assert.equal(new (await drawing(lang))().renderVals().startOff, false, `${lang}: the drawing shows the line by itself`);
 }
+
+// ---- the app's half, by its text: no test runs it, and a slip there would only leave the line out
+const rust = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const command = (name) => rust.match(new RegExp(`#\\[tauri::command\\]\\nfn ${name}\\(\\)[^]*?\\n}\\n`))?.[0] ?? '';
+const reads = command('autostart_blocked'), RUN = String.raw`Software\Microsoft\Windows\CurrentVersion\Run`;
+assert.ok(rust.includes('r"HKCU\\' + RUN + '"') && reads.includes(`run = wide(r"${RUN}")`), 'the Run key is not the one that is written');
+assert.ok(reads.includes(String.raw`(wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"), wide("Mistgate"))`), 'where Windows keeps the choice');
+assert.match(reads, /RRF_RT_REG_SZ, .*\) } != 0 \{\n\s+return false;/, 'without a Run value there is nothing to switch on in Windows');
+assert.ok(reads.includes('return read == 0 && size > 0 && value[0] & 1 == 1;'), 'an odd first byte is off');
+assert.ok(command('open_startup_settings').includes('shell_open("ms-settings:startupapps")'), 'the page of the Windows settings');
+for (const name of ['autostart_blocked', 'open_startup_settings']) assert.match(rust, new RegExp(`generate_handler!\\[[^\\]]*\\b${name}\\b`), `the window cannot ask for ${name}`);
 assert.deepEqual(lost, [], 'a refusal that nobody took');
 console.log('autostart: switched off in Windows is said under our switch, only while it is so, in 5 languages');
