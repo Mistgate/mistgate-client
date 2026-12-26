@@ -7,6 +7,9 @@ import "strings"
 type Neighbour struct {
 	Kind string `json:"kind"` // process, driver or adapter
 	Name string `json:"name"` // the product's name as a user knows it
+	// Up: a VPN that may be in Mistgate's way now, for its tunnel adapter is up. Not a program that only runs, not an
+	// adapter that nobody can name (a company's own, say), and not Tailscale, which lives beside another VPN.
+	Up bool `json:"up,omitempty"`
 }
 
 const maxNeighbours = 10
@@ -28,6 +31,12 @@ var neighbourAdapters = []struct{ part, product string }{
 	{"wireguard", "WireGuard"}, {"amnezia", "AmneziaVPN"}, {"openvpn", "OpenVPN"}, {"tap-windows", "TAP-Windows"},
 	{"sing-tun", "sing-box"}, {"tailscale", "Tailscale"}, {"wiresock", "WireSock"}, {"wintun", "Wintun"}, {"tap-", "TAP-Windows"}, {"tunnel", "VPN adapter"},
 }
+
+// dpiTools are no VPN: they have no tunnel that could be up.
+var dpiTools = map[string]bool{"zapret": true, "GoodbyeDPI": true, "ByeDPI": true}
+
+// sharedDrivers: adapters of a driver that many VPNs use, which do not tell whose the tunnel is.
+var sharedDrivers = map[string]bool{"Wintun": true, "TAP-Windows": true}
 
 func processProduct(exe string) string {
 	exe = strings.ToLower(exe)
@@ -63,7 +72,7 @@ func neighbours(processes, drivers, adapters []string) []Neighbour {
 				return
 			}
 		}
-		found = append(found, Neighbour{kind, product})
+		found = append(found, Neighbour{Kind: kind, Name: product})
 	}
 	for _, exe := range processes {
 		add("process", processProduct(exe))
@@ -71,10 +80,32 @@ func neighbours(processes, drivers, adapters []string) []Neighbour {
 	for _, name := range drivers {
 		add("driver", name)
 	}
+	// the VPNs that run, before the adapters are added
+	vpns := []int{}
+	for i, n := range found {
+		if n.Kind == "process" && !dpiTools[n.Name] {
+			vpns = append(vpns, i)
+		}
+	}
 	for _, description := range adapters {
+		product := adapterProduct(description)
 		// an adapter nobody can name adds nothing once a product is known: it is most likely that product's own
-		if product := adapterProduct(description); product != "VPN adapter" || len(found) == 0 {
+		if product != "VPN adapter" || len(found) == 0 {
 			add("adapter", product)
+		}
+		// Whose tunnel is up: the product the adapter names; for a shared driver the one VPN that runs, and with several of
+		// them the driver's own entry says that it is one of these.
+		switch {
+		case product == "VPN adapter" || product == "Tailscale" || sharedDrivers[product] && len(vpns) == 0:
+			continue
+		case sharedDrivers[product] && len(vpns) == 1:
+			found[vpns[0]].Up = true
+			continue
+		}
+		for i := range found {
+			if product != "" && found[i].Name == product {
+				found[i].Up = true
+			}
 		}
 	}
 	return found

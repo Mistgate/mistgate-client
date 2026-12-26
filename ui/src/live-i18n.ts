@@ -39,6 +39,7 @@ type Words = {
   // why the last update failed while the saved copy goes on, by the service's code (the head of the "stale" line)
   keep: Record<KeepCode, string>;
   // the add sheet, for a link that failed with no words of the panel's own (they win), by the service's code
+  addTitle: Record<string, string>; // the add sheet's title where it is not the subscription's server that is silent
   addErr: Record<AddCode, string>;
   onlyKinds: (kinds: string) => string; // the add sheet, "no_servers": what the subscription holds instead
   // other VPNs and DPI-bypass tools running on this machine (the design has no row for them yet)
@@ -56,8 +57,8 @@ type Words = {
   notify: { lost: [string, string]; backup: [string, (way: string, note?: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string] };
   // the VPN came back by itself, the subscription is good again (Status.renewed_unix): the line on Home, then the notification's title and text
   renewed: [line: string, title: string, text: string];
+  tgAdd: (place: string) => string; // the label of a Telegram proxy's button; the place may be unknown
   // why Auto left a path (Status.switched.reason, by the service's code; other: any code not here) and the line that says it on Home and in the notification
-  tgAdd: (place: string) => string; // the label of a Telegram proxy's button
   switched: { why: Record<string, string>; other: string; note: (from: string, why: string) => string };
   // Diagnostics, the "ask for help" sheet: why the diagnostics were not sent
   // support asks for diagnostics: the message on Home and Diagnostics, the notification and the window (its parts in the order of live-ask)
@@ -67,6 +68,14 @@ type Words = {
   synced: (time: string) => string; // Settings, Subscription: when it was last taken from the provider
   chk: [vpn: string, direct: string, blocked: string, all: string, on: string, notSelected: string, goesDirect: string, notException: string];
   lists: { region: (cc: string) => string; entries: (n: string) => string; updated: (time: string) => string; failed: string; checking: string }; // rows of the Lists sheet
+  // Diagnostics, "What to do" (what.ts): a card's title, the line under it and its button; what follows the button; the facts
+  // and the rows that go with a reason. {n}: a server's or a program's name, {t}: a time ("3 days", "2 hours ago")
+  wd: Record<'ended' | 'endedAt' | 'endedS' | 'traffic' | 'trafficS' | 'page' | 'removed' | 'removedS' | 'add' | 'portal' | 'portalS' | 'signIn' | 'ks' | 'ksS' | 'connect'
+    | 'offline' | 'offlineS' | 'again' | 'behind' | 'ahead' | 'clockS' | 'time' | 'other' | 'otherAny' | 'otherS' | 'key' | 'keyS' | 'refresh' | 'server' | 'serverS' | 'to'
+    | 'start' | 'startS' | 'retry' | 'noflow' | 'noflowS' | 'cert' | 'certS' | 'ipv6' | 'ipv6S' | 'pick' | 'silent' | 'silentS' | 'tip' | 'nothing' | 'nothingS' | 'routes' | 'ok' | 'okS' | 'old' | 'oldS'
+    | 'checking' | 'cancel' | 'helped' | 'helpedS' | 'subOk' | 'done' | 'also' | 'no' | 'nomore' | 'renewed' | 'renewedB' | 'signed' | 'fixed' | 'check' | 'fail'
+    | 'more' | 'recheck' | 'notRun' | 'noNet' | 'cant' | 'cantS' | 'waits' | 'accepted' | 'pc' | 'pcBehind' | 'pcAhead' | 'badCert' | 'badCertS' | 'needV6' | 'refused' | 'refusedS' | 'silentOne' | 'silentOneS', string>
+    & { rows: Record<'portal' | 'ks' | 'offline', [name: string, verdict: string, meta: string]> };
 };
 
 const ruForm = (n: number, one: string, few: string, many: string) =>
@@ -83,7 +92,8 @@ const WORDS: Record<string, Words> = {
     dnsReplaced: "Some site addresses are replaced on this network", dnsReplacedLine: (n, m) => `${n} of ${m} test sites got a replaced address`, foreignCut: "Some foreign sites are cut off on this network",
     subErr: {"device_removed":"This device was removed from the subscription · add the link again","device_blocked":"This device is blocked by the VPN owner","link_changed":"The link was replaced · paste the new one","device_limit":"Device limit reached · remove a device on the subscription page","device_exists":"This device is already registered · remove it on the subscription page","app_disabled":"The app is switched off for this account · ask the VPN owner","disabled":"The subscription is turned off by the VPN owner","expired":"The subscription has expired","limited":"The traffic is used up","client_api_off":"The VPN owner doesn’t allow the app for this subscription · ask them","user_inactive":"The subscription isn’t active · ask the VPN owner","too_many_requests":"Too many requests · wait a few minutes and try again"},
     keep: {"offline":"No internet","fetch_failed":"The subscription server didn’t answer","unsupported_format":"Update the app to read this subscription"},
-    addErr: {"offline":"No internet connection. Connect to a network and try again","service_down":"Mistgate’s background service isn’t answering. Wait a moment and try again","timeout":"No answer in time. Try again in a minute","insecure_link":"A link without encryption (http) isn’t accepted. Ask for a link that starts with https","no_servers":"This subscription has no servers the app can use","unsupported_format":"The app can’t read this kind of subscription. Update the app or ask the VPN owner for another link","service_error":"The app couldn’t add this. Try again, and restart Mistgate if it repeats"},
+    addTitle: { offline: 'No internet', service_down: 'The Mistgate service is not responding' },
+    addErr: {"offline":"Connect to a network and try again","service_down":"Wait a moment and try again","timeout":"No answer in time. Try again in a minute","insecure_link":"A link without encryption (http) isn’t accepted. Ask for a link that starts with https","no_servers":"This subscription has no servers the app can use","unsupported_format":"The app can’t read this kind of subscription. Update the app or ask the VPN owner for another link","service_error":"The app couldn’t add this. Try again, and restart Mistgate if it repeats"},
     onlyKinds: (k) => `The subscription has only protocols the app doesn’t support: ${k}`,
     neighbours: ["Other VPN programs","Found","They can break the connection: close them while Mistgate is on"],
     throttled: "Speed through the VPN falls after the first seconds",
@@ -94,7 +104,7 @@ const WORDS: Record<string, Words> = {
     modes: ['Only selected', 'Everything', 'Smart'],
     notify: { lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way, note) => note ? `Mistgate moved you to ${way}. ${note}.` : `The previous way stopped answering, so Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`], portal: ['The network wants you to sign in', 'Open Mistgate to get to the sign-in page'] },
     renewed: ["Subscription is active again, VPN is on", "VPN is back on", "The subscription is active again, so Mistgate connected by itself."],
-    tgAdd: (p) => `Add proxy ${p} to Telegram`,
+    tgAdd: (p) => `Add proxy ${p && p + ' '}to Telegram`,
     switched: { why: { no_server_answers: 'no answer', verify_failed: 'passed no traffic', server_not_found: 'address not found', tunnel_failed: 'tunnel did not come up', session_lost: 'connection dropped', degraded: 'worked poorly' }, other: 'did not work', note: (from, why) => `Instead of ${from}: ${why}` },
     ask: { title: 'The VPN owner asks for diagnostics', why: 'It helps fix your connection', view: 'Review', later: 'Not now', you: 'You', go: 'Goes only to the VPN owner', no: 'Never included', parts: [['System', 'App, service and Windows versions, settings'], ['Checks', 'Latest diagnostics results'], ['Service log', 'Last 24 h, secrets already removed']], never: ['Computer name', 'Sites you open', 'Keys', 'Your IP'], inside: 'Show contents', size: (n) => `About ${n} KB`, ph: 'What happened? Optional', send: 'Send', sending: 'Sending…', okT: 'Sent to the VPN owner', nil: 'Nothing to do', code: 'If the VPN owner asks for a code, give this one', copy: 'Copy', done: 'Done', noT: 'Couldn’t send', soon: 'Try again later', unrun: 'No recent checks. Tick System or Service log', again: 'Try again', close: 'Close' },
     dbg: { wait: (min) => `You can send again in ${min} min`, offline: 'No connection to the VPN owner’s server. Try again later', gone: 'The VPN owner no longer waits for these diagnostics', full: 'The VPN owner’s storage for diagnostics is full. Tell them directly', fail: 'Couldn’t send. Try again later', look: 'This is what will be sent. Check it and press Send again' },
@@ -102,6 +112,25 @@ const WORDS: Record<string, Words> = {
     synced: (t) => `Updated ${t}`,
     chk: ['VPN', 'Direct', 'Blocked', 'Rule: Everything mode', 'Rule: “%s” is on', 'Rule: not in your selection', 'Rule: “%s” goes direct', 'Rule: not an exception'],
     lists: { region: (cc) => `Addresses of ${cc}`, entries: (n) => `${n} entries`, updated: (t) => `updated ${t}`, failed: 'Couldn’t update', checking: 'Checking the link…' },
+    wd: {
+      ended: 'The subscription ended', endedAt: 'The subscription ended {t}', endedS: 'Ask the VPN owner to renew it, the link stays the same', traffic: 'The subscription has no traffic left',
+      trafficS: 'Wait for the reset or ask the VPN owner to add more', page: 'Open subscription page', removed: 'This PC was removed from the subscription', removedS: 'Add the link again', add: 'Add a subscription',
+      portal: 'The network wants you to sign in', portalS: 'Open its page and sign in', signIn: 'Open sign-in page', ks: 'The internet is blocked while VPN is off', ksS: 'This is how “Block internet without VPN” works',
+      connect: 'Connect VPN', offline: 'This PC has no internet', offlineS: 'Check the Wi-Fi or the cable, then try again', again: 'Check again', behind: 'The PC clock is {t} behind', ahead: 'The PC clock is {t} ahead',
+      clockS: 'Servers may refuse the connection because of this', time: 'Open time settings', other: 'Another VPN is running: {n}', otherAny: 'Another VPN is running',
+      otherS: 'Two at once get in each other’s way. Close it, then check again', key: 'The server didn’t accept the key', keyS: 'The subscription may have changed. Update it', refresh: 'Update subscription', server: '{n} doesn’t answer',
+      serverS: '{n} does, you can switch to it', to: 'Switch to {n}', start: 'VPN didn’t start on this PC', startS: 'Another VPN or an antivirus may be in the way', retry: 'Try again', noflow: 'Nothing opens through VPN',
+      noflowS: 'The server answers, but sites don’t load through it', cert: 'The server’s certificate didn’t match', certS: 'Connecting to it isn’t safe', ipv6: 'This network has no IPv6', ipv6S: '{n} needs it',
+      pick: 'Choose another server', silent: 'No server answers', silentS: 'There is internet, but the servers are silent. This network may not let them through, or they are down. It can’t be told from here',
+      tip: 'Share internet from your phone and check again. If it works there, the first network is the reason', nothing: 'The check found nothing',
+      nothingS: 'Servers answer and the network lets them through. If one site doesn’t open, look it up in Routes', routes: 'Open Routes', ok: 'Everything works', okS: 'Servers answer and the network lets them through',
+      old: 'Checked {t}', oldS: 'Check again', checking: 'Checking whether it helped…', cancel: 'Cancel', helped: 'That helped', helpedS: '{n} answers, VPN is on', subOk: 'The subscription is active again', done: 'Done',
+      also: 'That didn’t help: {n} doesn’t answer either', no: 'That didn’t help', nomore: 'That didn’t help. No other cause in sight', renewed: 'Renewed? Let’s check the subscription', renewedB: 'Check subscription',
+      signed: 'Signed in? Let’s check the network', fixed: 'Fixed the time? Let’s check the connection', check: 'Check', fail: 'Couldn’t check', more: 'Also found: {n}', recheck: 'Check the network again', notRun: 'Not checked',
+      noNet: 'No connection', cant: 'Can’t check', cantS: 'The servers don’t answer', waits: 'waiting for sign-in', accepted: '{n} accepted', pc: 'PC clock', pcBehind: '{t} behind', pcAhead: '{t} ahead', badCert: 'Didn’t match',
+      badCertS: 'Answers, but its certificate didn’t match', needV6: 'Needs IPv6, and this network has none',
+      refused: 'Refused', refusedS: 'Answers, but doesn’t accept the connection', silentOne: 'No answer', silentOneS: 'No way to it got an answer', rows: { portal: ['Network sign-in', 'Waiting', 'Without a sign-in this network gives no internet'], ks: ['Protection', 'Internet is blocked', '“Block internet without VPN”: “Always”'], offline: ['Internet', 'None', 'No address answers'] },
+    },
   },
   ru: {
     locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
@@ -112,7 +141,8 @@ const WORDS: Record<string, Words> = {
     dnsReplaced: "В этой сети подменяют адреса некоторых сайтов", dnsReplacedLine: (n, m) => `Подменён адрес у ${n} из ${m} проверенных сайтов`, foreignCut: "Часть зарубежных сайтов в этой сети недоступна",
     subErr: {"device_removed":"Это устройство удалено из подписки · добавьте ссылку заново","device_blocked":"Это устройство заблокировано владельцем VPN","link_changed":"Ссылку заменили · вставьте новую","device_limit":"Достигнут лимит устройств · удалите одно на странице подписки","device_exists":"Это устройство уже зарегистрировано · удалите его на странице подписки","app_disabled":"Приложение отключено для этого аккаунта · обратитесь к владельцу VPN","disabled":"Подписка отключена владельцем VPN","expired":"Срок подписки истёк","limited":"Трафик израсходован","client_api_off":"Владелец VPN не разрешает приложение для этой подписки · обратитесь к нему","user_inactive":"Подписка не активна · обратитесь к владельцу VPN","too_many_requests":"Слишком много запросов · подождите несколько минут и повторите"},
     keep: {"offline":"Нет интернета","fetch_failed":"Сервер подписки не ответил","unsupported_format":"Обновите приложение, чтобы читать эту подписку"},
-    addErr: {"offline":"Нет интернета. Подключитесь к сети и повторите","service_down":"Служба Mistgate не отвечает. Подождите немного и повторите","timeout":"Ответ не пришёл вовремя. Повторите через минуту","insecure_link":"Ссылка без шифрования (http) не принимается. Попросите ссылку, которая начинается с https","no_servers":"В подписке нет серверов, которые приложение умеет использовать","unsupported_format":"Приложение не умеет читать такую подписку. Обновите приложение или попросите у владельца VPN другую ссылку","service_error":"Приложению не удалось это добавить. Повторите; если не помогает, перезапустите Mistgate"},
+    addTitle: { offline: 'Нет интернета', service_down: 'Служба Mistgate не отвечает' },
+    addErr: {"offline":"Подключитесь к сети и повторите","service_down":"Подождите немного и повторите","timeout":"Ответ не пришёл вовремя. Повторите через минуту","insecure_link":"Ссылка без шифрования (http) не принимается. Попросите ссылку, которая начинается с https","no_servers":"В подписке нет серверов, которые приложение умеет использовать","unsupported_format":"Приложение не умеет читать такую подписку. Обновите приложение или попросите у владельца VPN другую ссылку","service_error":"Приложению не удалось это добавить. Повторите; если не помогает, перезапустите Mistgate"},
     onlyKinds: (k) => `В подписке только протоколы, которые приложение не поддерживает: ${k}`,
     neighbours: ["Другие VPN-программы","Найдены","Они могут мешать соединению: закройте их, пока включён Mistgate"],
     throttled: "Скорость через VPN падает после первых секунд",
@@ -123,7 +153,7 @@ const WORDS: Record<string, Words> = {
     modes: ['Только выбранное', 'Всё', 'Умный'],
     notify: { lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way, note) => note ? `Mistgate перевёл вас на ${way}. ${note}.` : `Прежний путь перестал отвечать, поэтому Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`], portal: ['Сеть просит войти', 'Откройте Mistgate, чтобы попасть на страницу входа'] },
     renewed: ["Подписка снова действует, VPN включён", "VPN снова включён", "Подписка снова действует, Mistgate подключился сам."],
-    tgAdd: (p) => `Добавить прокси ${p} в Telegram`,
+    tgAdd: (p) => `Добавить прокси ${p && p + ' '}в Telegram`,
     switched: { why: { no_server_answers: 'не ответил', verify_failed: 'не пропускал трафик', server_not_found: 'адрес не нашёлся', tunnel_failed: 'туннель не поднялся', session_lost: 'связь оборвалась', degraded: 'работал плохо' }, other: 'не работал', note: (from, why) => `Вместо ${from}: ${why}` },
     ask: { title: 'Владелец VPN просит диагностику', why: 'Это поможет починить подключение', view: 'Посмотреть', later: 'Не сейчас', you: 'Вы', go: 'Уйдёт только владельцу VPN', no: 'Никогда не включаем', parts: [['Система', 'Версии приложения, службы и Windows, настройки'], ['Проверки', 'Последние результаты диагностики'], ['Журнал службы', 'Последние 24 ч, секреты уже удалены']], never: ['Имя компьютера', 'Сайты, которые вы открываете', 'Ключи', 'Ваш IP'], inside: 'Что внутри', size: (n) => `Около ${n} КБ`, ph: 'Что случилось? Необязательно', send: 'Отправить', sending: 'Отправляем…', okT: 'Отправлено владельцу VPN', nil: 'Ничего делать не нужно', code: 'Если владелец VPN спросит код, назовите этот', copy: 'Копировать', done: 'Готово', noT: 'Не удалось отправить', soon: 'Попробуйте позже', unrun: 'Свежих проверок нет. Отметьте «Систему» или «Журнал службы»', again: 'Повторить', close: 'Закрыть' },
     dbg: { wait: (min) => `Отправить снова можно через ${min} мин`, offline: 'Нет связи с сервером владельца VPN. Попробуйте позже', gone: 'Владелец VPN больше не ждёт эту диагностику', full: 'У владельца VPN закончилось место для диагностики. Сообщите ему напрямую', fail: 'Не удалось отправить. Попробуйте позже', look: 'Вот что будет отправлено. Проверьте и нажмите «Отправить» ещё раз' },
@@ -131,6 +161,25 @@ const WORDS: Record<string, Words> = {
     synced: (t) => `Обновлено ${t}`,
     chk: ['VPN', 'Напрямую', 'Заблокирован', 'Правило: режим «Всё»', 'Правило: «%s» включено', 'Правило: нет в вашем выборе', 'Правило: «%s» идёт напрямую', 'Правило: не исключение'],
     lists: { region: (cc) => `Адреса ${cc}`, entries: (n) => `записей: ${n}`, updated: (t) => `обновлён ${t}`, failed: 'Не удалось обновить', checking: 'Проверяем ссылку…' },
+    wd: {
+      ended: 'Подписка закончилась', endedAt: 'Подписка закончилась {t}', endedS: 'Попросите владельца VPN продлить её, ссылка останется той же', traffic: 'Трафик подписки закончился',
+      trafficS: 'Дождитесь сброса или попросите владельца VPN добавить', page: 'Открыть страницу подписки', removed: 'Этот компьютер убрали из подписки', removedS: 'Добавьте ссылку ещё раз', add: 'Добавить подписку',
+      portal: 'Сеть просит войти', portalS: 'Откройте её страницу и войдите', signIn: 'Открыть страницу входа', ks: 'Интернет закрыт, пока VPN выключен', ksS: 'Так работает «Блокировать интернет без VPN»', connect: 'Подключить VPN',
+      offline: 'На компьютере нет интернета', offlineS: 'Проверьте Wi-Fi или кабель и повторите', again: 'Проверить ещё раз', behind: 'Часы компьютера отстают на {t}', ahead: 'Часы компьютера спешат на {t}',
+      clockS: 'Из-за этого серверы могут не принять подключение', time: 'Открыть настройки времени', other: 'Работает ещё один VPN: {n}', otherAny: 'Работает ещё один VPN',
+      otherS: 'Вдвоём они мешают друг другу. Закройте его и проверьте ещё раз', key: 'Сервер не принял ключ', keyS: 'Подписка могла измениться. Обновите её', refresh: 'Обновить подписку', server: '{n} не отвечает',
+      serverS: '{n} отвечает, можно перейти на него', to: 'Перейти на {n}', start: 'VPN не запустился на этом компьютере', startS: 'Мог помешать другой VPN или антивирус', retry: 'Повторить', noflow: 'Через VPN ничего не открывается',
+      noflowS: 'Сервер отвечает, но сайты через него не загружаются', cert: 'Сертификат сервера не подошёл', certS: 'Подключаться к нему небезопасно', ipv6: 'В этой сети нет IPv6', ipv6S: 'Он нужен серверу {n}',
+      pick: 'Выбрать другой сервер', silent: 'Ни один сервер не отвечает', silentS: 'Интернет есть, а серверы молчат. Их может не пропускать эта сеть, или они сами не работают. Отсюда это не различить',
+      tip: 'Раздайте интернет с телефона и проверьте снова. Если там заработает, дело в первой сети', nothing: 'Проверка ничего не нашла',
+      nothingS: 'Серверы отвечают, сеть их пропускает. Если не открывается один сайт, посмотрите его в «Маршрутах»', routes: 'Открыть «Маршруты»', ok: 'Всё работает', okS: 'Серверы отвечают, сеть их пропускает',
+      old: 'Проверка сделана {t}', oldS: 'Проверьте ещё раз', checking: 'Проверяем, помогло ли…', cancel: 'Отменить', helped: 'Помогло', helpedS: '{n} отвечает, VPN подключён', subOk: 'Подписка снова действует', done: 'Готово',
+      also: 'Не помогло: {n} тоже не отвечает', no: 'Не помогло', nomore: 'Не помогло. Другой причины не видно', renewed: 'Продлили? Проверим подписку', renewedB: 'Проверить подписку', signed: 'Вошли? Проверим сеть',
+      fixed: 'Исправили время? Проверим подключение', check: 'Проверить', fail: 'Не удалось проверить', more: 'Ещё нашли: {n}', recheck: 'Проверить сеть ещё раз', notRun: 'Не проверяли', noNet: 'Нет подключения', cant: 'Не проверить',
+      cantS: 'Серверы не отвечают', waits: 'ждёт входа', accepted: '{n} приняли', pc: 'Часы компьютера', pcBehind: 'Отстают на {t}', pcAhead: 'Спешат на {t}', badCert: 'Не подошёл', badCertS: 'Отвечает, но сертификат не подошёл',
+      needV6: 'Нужен IPv6, а в этой сети его нет',
+      refused: 'Отказал', refusedS: 'Отвечает, но не принимает подключение', silentOne: 'Не отвечает', silentOneS: 'Ни один путь не получил ответа', rows: { portal: ['Вход в сеть', 'Ждёт входа', 'Без входа эта сеть не пускает в интернет'], ks: ['Защита', 'Интернет закрыт', '«Блокировать интернет без VPN»: «Всегда»'], offline: ['Интернет', 'Нет', 'Не отвечает ни один адрес'] },
+    },
   },
   tr: {
     locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "İnternet sağlayıcısı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
@@ -141,7 +190,8 @@ const WORDS: Record<string, Words> = {
     dnsReplaced: "Bu ağda bazı site adresleri değiştiriliyor", dnsReplacedLine: (n, m) => `${m} test sitesinden ${n} tanesinin adresi değiştirilmiş`, foreignCut: "Bu ağda bazı yabancı siteler kesiliyor",
     subErr: {"device_removed":"Bu cihaz abonelikten kaldırıldı · bağlantıyı yeniden ekleyin","device_blocked":"Bu cihaz VPN sahibi tarafından engellendi","link_changed":"Bağlantı değiştirildi · yenisini yapıştırın","device_limit":"Cihaz sınırına ulaşıldı · abonelik sayfasında bir cihazı kaldırın","device_exists":"Bu cihaz zaten kayıtlı · abonelik sayfasında kaldırın","app_disabled":"Uygulama bu hesap için kapatıldı · VPN sahibine başvurun","disabled":"Abonelik VPN sahibi tarafından kapatıldı","expired":"Aboneliğin süresi doldu","limited":"Trafik tükendi","client_api_off":"VPN sahibi bu abonelikte uygulamaya izin vermiyor · VPN sahibine başvurun","user_inactive":"Abonelik etkin değil · VPN sahibine başvurun","too_many_requests":"Çok fazla istek · birkaç dakika bekleyip tekrar deneyin"},
     keep: {"offline":"İnternet yok","fetch_failed":"Abonelik sunucusu yanıt vermedi","unsupported_format":"Bu aboneliği okumak için uygulamayı güncelleyin"},
-    addErr: {"offline":"İnternet bağlantısı yok. Bir ağa bağlanıp tekrar deneyin","service_down":"Mistgate hizmeti yanıt vermiyor. Biraz bekleyip tekrar deneyin","timeout":"Zamanında yanıt gelmedi. Bir dakika sonra tekrar deneyin","insecure_link":"Şifrelenmemiş (http) bağlantı kabul edilmez. https ile başlayan bir bağlantı isteyin","no_servers":"Bu abonelikte uygulamanın kullanabileceği sunucu yok","unsupported_format":"Uygulama bu tür aboneliği okuyamıyor. Uygulamayı güncelleyin ya da VPN sahibinden başka bir bağlantı isteyin","service_error":"Uygulama bunu ekleyemedi. Tekrar deneyin; sürerse Mistgate’i yeniden başlatın"},
+    addTitle: { offline: 'İnternet yok', service_down: 'Mistgate hizmeti yanıt vermiyor' },
+    addErr: {"offline":"Bir ağa bağlanıp tekrar deneyin","service_down":"Biraz bekleyip tekrar deneyin","timeout":"Zamanında yanıt gelmedi. Bir dakika sonra tekrar deneyin","insecure_link":"Şifrelenmemiş (http) bağlantı kabul edilmez. https ile başlayan bir bağlantı isteyin","no_servers":"Bu abonelikte uygulamanın kullanabileceği sunucu yok","unsupported_format":"Uygulama bu tür aboneliği okuyamıyor. Uygulamayı güncelleyin ya da VPN sahibinden başka bir bağlantı isteyin","service_error":"Uygulama bunu ekleyemedi. Tekrar deneyin; sürerse Mistgate’i yeniden başlatın"},
     onlyKinds: (k) => `Abonelikte yalnızca uygulamanın desteklemediği protokoller var: ${k}`,
     neighbours: ["Diğer VPN programları","Bulundu","Bağlantıyı bozabilirler: Mistgate açıkken onları kapatın"],
     throttled: "VPN üzerinden hız ilk saniyelerden sonra düşüyor",
@@ -152,7 +202,7 @@ const WORDS: Record<string, Words> = {
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
     notify: { lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way, note) => note ? `Mistgate sizi ${way} yoluna geçirdi. ${note}.` : `Önceki yol yanıt vermeyi bıraktı; Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`], portal: ['Ağ oturum açmanızı istiyor', 'Oturum açma sayfasına gitmek için Mistgate’i açın'] },
     renewed: ["Abonelik yeniden etkin, VPN açık", "VPN yeniden açık", "Abonelik yeniden etkin, Mistgate kendiliğinden bağlandı."],
-    tgAdd: (p) => `${p} proxy’sini Telegram’a ekle`,
+    tgAdd: (p) => (p ? `${p} proxy’sini Telegram’a ekle` : 'Proxy’yi Telegram’a ekle'),
     switched: { why: { no_server_answers: 'yanıt vermedi', verify_failed: 'trafik geçirmedi', server_not_found: 'adres bulunamadı', tunnel_failed: 'tünel açılmadı', session_lost: 'bağlantı koptu', degraded: 'kötü çalıştı' }, other: 'çalışmadı', note: (from, why) => `${from} yerine: ${why}` },
     ask: { title: 'VPN sahibi tanılama istiyor', why: 'Bağlantınızı düzeltmeye yardımcı olur', view: 'İncele', later: 'Şimdi değil', you: 'Siz', go: 'Yalnızca VPN sahibine gider', no: 'Asla eklenmez', parts: [['Sistem', 'Uygulama, hizmet ve Windows sürümleri, ayarlar'], ['Denetimler', 'Son tanılama sonuçları'], ['Hizmet günlüğü', 'Son 24 saat, gizli bilgiler çıkarıldı']], never: ['Bilgisayar adı', 'Açtığınız siteler', 'Anahtarlar', 'IP’niz'], inside: 'İçeriği göster', size: (n) => `Yaklaşık ${n} KB`, ph: 'Ne oldu? İsteğe bağlı', send: 'Gönder', sending: 'Gönderiliyor…', okT: 'VPN sahibine gönderildi', nil: 'Bir şey yapmanız gerekmiyor', code: 'VPN sahibi kod sorarsa bunu söyleyin', copy: 'Kopyala', done: 'Bitti', noT: 'Gönderilemedi', soon: 'Daha sonra deneyin', unrun: 'Yakın zamanda denetim yapılmadı. Sistem veya Hizmet günlüğü kutusunu işaretleyin', again: 'Tekrar dene', close: 'Kapat' },
     dbg: { wait: (min) => `${min} dk sonra yeniden gönderebilirsiniz`, offline: 'VPN sahibinin sunucusuna bağlanılamadı. Daha sonra deneyin', gone: 'VPN sahibi artık bu tanılama verisini beklemiyor', full: 'VPN sahibinin tanılama deposu dolu. Ona doğrudan bildirin', fail: 'Gönderilemedi. Daha sonra deneyin', look: 'Gönderilecek olan bu. Kontrol edip yeniden Gönder’e basın' },
@@ -160,6 +210,25 @@ const WORDS: Record<string, Words> = {
     synced: (t) => `Güncellendi: ${t}`,
     chk: ['VPN', 'Doğrudan', 'Engelli', 'Kural: “Her şey” modu', 'Kural: “%s” açık', 'Kural: seçiminizde yok', 'Kural: “%s” doğrudan gider', 'Kural: istisna değil'],
     lists: { region: (cc) => `${cc} adresleri`, entries: (n) => `${n} kayıt`, updated: (t) => `güncellendi: ${t}`, failed: 'Güncellenemedi', checking: 'Bağlantı kontrol ediliyor…' },
+    wd: {
+      ended: 'Abonelik sona erdi', endedAt: 'Abonelik {t} sona erdi', endedS: 'VPN sahibinden uzatmasını isteyin, bağlantı aynı kalır', traffic: 'Abonelikte trafik kalmadı',
+      trafficS: 'Sıfırlanmasını bekleyin veya VPN sahibinden eklemesini isteyin', page: 'Abonelik sayfasını aç', removed: 'Bu bilgisayar abonelikten kaldırıldı', removedS: 'Bağlantıyı yeniden ekleyin', add: 'Abonelik ekle',
+      portal: 'Ağ oturum açmanızı istiyor', portalS: 'Sayfasını açın ve oturum açın', signIn: 'Oturum açma sayfasını aç', ks: 'VPN kapalıyken internet kapalı', ksS: '“VPN yokken interneti engelle” böyle çalışır', connect: 'VPN’e bağlan',
+      offline: 'Bu bilgisayarda internet yok', offlineS: 'Wi-Fi’yi veya kabloyu kontrol edip yeniden deneyin', again: 'Yeniden denetle', behind: 'Bilgisayarın saati {t} geri', ahead: 'Bilgisayarın saati {t} ileri',
+      clockS: 'Sunucular bu yüzden bağlantıyı kabul etmeyebilir', time: 'Saat ayarlarını aç', other: 'Başka bir VPN çalışıyor: {n}', otherAny: 'Başka bir VPN çalışıyor',
+      otherS: 'İkisi birlikte birbirini engeller. Onu kapatıp yeniden denetleyin', key: 'Sunucu anahtarı kabul etmedi', keyS: 'Abonelik değişmiş olabilir. Güncelleyin', refresh: 'Aboneliği güncelle', server: '{n} yanıt vermiyor',
+      serverS: '{n} yanıt veriyor, ona geçebilirsiniz', to: '{n} sunucusuna geç', start: 'VPN bu bilgisayarda başlamadı', startS: 'Başka bir VPN veya antivirüs engellemiş olabilir', retry: 'Tekrar dene',
+      noflow: 'VPN üzerinden hiçbir şey açılmıyor', noflowS: 'Sunucu yanıt veriyor ama siteler onun üzerinden yüklenmiyor', cert: 'Sunucunun sertifikası uymadı', certS: 'Ona bağlanmak güvenli değil', ipv6: 'Bu ağda IPv6 yok',
+      ipv6S: '{n} için IPv6 gerekiyor', pick: 'Başka sunucu seç', silent: 'Hiçbir sunucu yanıt vermiyor',
+      silentS: 'İnternet var ama sunucular sessiz. Bu ağ onları geçirmiyor olabilir ya da kendileri çalışmıyordur. Buradan ayırt edilemez', tip: 'Telefonunuzdan internet paylaşıp yeniden denetleyin. Orada çalışırsa sorun ilk ağdadır',
+      nothing: 'Denetim bir şey bulmadı', nothingS: 'Sunucular yanıt veriyor, ağ onları geçiriyor. Tek bir site açılmıyorsa ona “Rotalar”da bakın', routes: '“Rotalar”ı aç', ok: 'Her şey çalışıyor',
+      okS: 'Sunucular yanıt veriyor, ağ onları geçiriyor', old: 'Denetim {t} yapıldı', oldS: 'Yeniden denetleyin', checking: 'İşe yarayıp yaramadığı denetleniyor…', cancel: 'İptal', helped: 'İşe yaradı',
+      helpedS: '{n} yanıt veriyor, VPN bağlı', subOk: 'Abonelik yeniden geçerli', done: 'Bitti', also: 'İşe yaramadı: {n} de yanıt vermiyor', no: 'İşe yaramadı', nomore: 'İşe yaramadı. Başka bir neden görünmüyor',
+      renewed: 'Uzattınız mı? Aboneliği denetleyelim', renewedB: 'Aboneliği denetle', signed: 'Oturum açtınız mı? Ağı denetleyelim', fixed: 'Saati düzelttiniz mi? Bağlantıyı denetleyelim', check: 'Denetle', fail: 'Denetlenemedi',
+      more: 'Ayrıca bulundu: {n}', recheck: 'Ağı yeniden denetle', notRun: 'Denetlenmedi', noNet: 'Bağlantı yok', cant: 'Denetlenemiyor', cantS: 'Sunucular yanıt vermiyor', waits: 'oturum bekliyor', accepted: '{n} kabul etti',
+      pc: 'Bilgisayarın saati', pcBehind: '{t} geri', pcAhead: '{t} ileri', badCert: 'Uymadı', badCertS: 'Yanıt veriyor ama sertifikası uymadı', needV6: 'IPv6 gerekiyor, bu ağda yok',
+      refused: 'Reddetti', refusedS: 'Yanıt veriyor ama bağlantıyı kabul etmiyor', silentOne: 'Yanıt yok', silentOneS: 'Hiçbir yoldan yanıt gelmedi', rows: { portal: ['Ağda oturum', 'Bekleniyor', 'Oturum açılmadan bu ağ internet vermez'], ks: ['Koruma', 'İnternet kapalı', '“VPN yokken interneti engelle”: “Her zaman”'], offline: ['İnternet', 'Yok', 'Hiçbir adres yanıt vermiyor'] },
+    },
   },
   zh: {
     locale: 'zh-CN', bypass: '绕过', ethernet: '以太网', stalls: ["下载中断", "能打开，但下载中断", "运营商在传输最初几 KB 后中断下载。绕过没有帮助，请尝试 VPN"], wl: ["白名单专用","有响应","无响应"], trayMenu: ["打开 Mistgate", "退出"], noCert: '未验证', noCertFull: '不验证证书', days: (n) => `${n} 天`, left: (d) => `剩余 ${d}`, until: (d) => `至 ${d}`,
@@ -170,7 +239,8 @@ const WORDS: Record<string, Words> = {
     dnsReplaced: "此网络会替换部分网站的地址", dnsReplacedLine: (n, m) => `${m} 个测试网站中有 ${n} 个的地址被替换`, foreignCut: "此网络屏蔽了部分境外网站",
     subErr: {"device_removed":"此设备已从订阅中移除 · 请重新添加链接","device_blocked":"此设备已被 VPN 所有者封禁","link_changed":"链接已更换 · 请粘贴新链接","device_limit":"设备数已达上限 · 请在订阅页面移除一台设备","device_exists":"此设备已注册 · 请在订阅页面将其移除","app_disabled":"此账户已停用本应用 · 请联系 VPN 所有者","disabled":"订阅已被 VPN 所有者停用","expired":"订阅已到期","limited":"流量已用完","client_api_off":"VPN 所有者不允许此订阅使用本应用 · 请联系 VPN 所有者","user_inactive":"订阅未生效 · 请联系 VPN 所有者","too_many_requests":"请求过于频繁 · 请等几分钟再试"},
     keep: {"offline":"无网络","fetch_failed":"订阅服务器没有响应","unsupported_format":"请更新应用以读取此订阅"},
-    addErr: {"offline":"没有网络连接。请连接网络后重试","service_down":"Mistgate 服务没有响应。请稍等后重试","timeout":"等待响应超时。请一分钟后重试","insecure_link":"不接受未加密（http）的链接。请索取以 https 开头的链接","no_servers":"此订阅中没有应用可用的服务器","unsupported_format":"应用无法读取这种订阅。请更新应用，或向 VPN 所有者索取其他链接","service_error":"应用无法添加此订阅。请重试；若仍失败，请重启 Mistgate"},
+    addTitle: { offline: '无网络', service_down: 'Mistgate 服务没有响应' },
+    addErr: {"offline":"请连接网络后重试","service_down":"请稍等后重试","timeout":"等待响应超时。请一分钟后重试","insecure_link":"不接受未加密（http）的链接。请索取以 https 开头的链接","no_servers":"此订阅中没有应用可用的服务器","unsupported_format":"应用无法读取这种订阅。请更新应用，或向 VPN 所有者索取其他链接","service_error":"应用无法添加此订阅。请重试；若仍失败，请重启 Mistgate"},
     onlyKinds: (k) => `订阅中只有应用不支持的协议：${k}`,
     neighbours: ["其他 VPN 程序","已发现","它们可能干扰连接：使用 Mistgate 时请关闭它们"],
     throttled: "通过 VPN 的速度在最初几秒后下降",
@@ -181,7 +251,7 @@ const WORDS: Record<string, Words> = {
     modes: ['仅所选', '全部', '智能'],
     notify: { lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way, note) => note ? `Mistgate 已将您切换到 ${way}。${note}。` : `原线路不再响应，Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`], portal: ['网络需要登录', '打开 Mistgate 进入登录页面'] },
     renewed: ["订阅已恢复有效，VPN 已开启", "VPN 已重新开启", "订阅已恢复有效，Mistgate 已自动连接。"],
-    tgAdd: (p) => `将代理 ${p} 添加到 Telegram`,
+    tgAdd: (p) => (p ? `将代理 ${p} 添加到 Telegram` : '将代理添加到 Telegram'),
     switched: { why: { no_server_answers: '无响应', verify_failed: '不通流量', server_not_found: '找不到地址', tunnel_failed: '隧道未建立', session_lost: '连接中断', degraded: '质量差' }, other: '无法使用', note: (from, why) => `原线路 ${from}：${why}` },
     ask: { title: 'VPN 所有者请求诊断信息', why: '这有助于修复您的连接', view: '查看', later: '暂不', you: '您', go: '只发送给 VPN 所有者', no: '绝不包含', parts: [['系统', '应用、服务和 Windows 版本，设置'], ['检查', '最新诊断结果'], ['服务日志', '最近 24 小时，敏感信息已移除']], never: ['电脑名称', '访问的网站', '密钥', '您的 IP'], inside: '查看内容', size: (n) => `约 ${n} KB`, ph: '发生了什么？（选填）', send: '发送', sending: '正在发送…', okT: '已发送给 VPN 所有者', nil: '无需任何操作', code: '如果 VPN 所有者询问代码，请提供此代码', copy: '复制', done: '完成', noT: '发送失败', soon: '请稍后再试', unrun: '近期没有检查结果。请勾选“系统”或“服务日志”', again: '重试', close: '关闭' },
     dbg: { wait: (min) => `${min} 分钟后可再次发送`, offline: '无法连接 VPN 所有者的服务器，请稍后再试', gone: 'VPN 所有者已不再等待这份诊断', full: 'VPN 所有者的诊断存储已满，请直接告知对方', fail: '发送失败，请稍后再试', look: '以下是将要发送的内容，请检查后再次点击发送' },
@@ -189,6 +259,17 @@ const WORDS: Record<string, Words> = {
     synced: (t) => `更新于 ${t}`,
     chk: ['VPN', '直连', '已拦截', '规则：“全部”模式', '规则：“%s”已开启', '规则：不在您的选择中', '规则：“%s”直连', '规则：不在例外中'],
     lists: { region: (cc) => `${cc} 地址`, entries: (n) => `${n} 条`, updated: (t) => `更新于 ${t}`, failed: '更新失败', checking: '正在检查链接…' },
+    wd: {
+      ended: '订阅已到期', endedAt: '订阅已于{t}到期', endedS: '请让 VPN 所有者续期，链接保持不变', traffic: '订阅流量已用完', trafficS: '请等待重置，或让 VPN 所有者增加流量', page: '打开订阅页面', removed: '这台电脑已从订阅中移除', removedS: '请重新添加链接', add: '添加订阅', portal: '网络需要登录',
+      portalS: '打开它的页面并登录', signIn: '打开登录页面', ks: 'VPN 关闭期间互联网已关闭', ksS: '这是“无 VPN 时阻断网络”的作用', connect: '连接 VPN', offline: '这台电脑没有互联网', offlineS: '请检查 Wi-Fi 或网线，然后重试', again: '再次检查', behind: '电脑时钟慢了{t}', ahead: '电脑时钟快了{t}',
+      clockS: '服务器可能因此拒绝连接', time: '打开时间设置', other: '另一个 VPN 正在运行：{n}', otherAny: '另一个 VPN 正在运行', otherS: '两个 VPN 会互相干扰。请关闭它，然后再次检查', key: '服务器未接受密钥', keyS: '订阅可能已变更，请更新订阅', refresh: '更新订阅', server: '{n} 没有响应', serverS: '{n} 有响应，可以切换过去',
+      to: '切换到 {n}', start: 'VPN 未能在这台电脑上启动', startS: '可能受到其他 VPN 或杀毒软件的影响', retry: '重试', noflow: '通过 VPN 无法打开任何内容', noflowS: '服务器有响应，但网站无法通过它加载', cert: '服务器证书不匹配', certS: '连接到它不安全', ipv6: '此网络没有 IPv6', ipv6S: '{n} 需要 IPv6',
+      pick: '选择其他服务器', silent: '没有服务器响应', silentS: '互联网正常，但服务器没有回应。可能是此网络不放行，也可能是服务器本身没有运行。从这里无法区分', tip: '用手机共享网络，然后再次检查。如果在那里可以使用，问题就在原来的网络', nothing: '检查没有发现问题', nothingS: '服务器有响应，网络也放行。如果只有某个网站打不开，请在“路由”中查看它', routes: '打开“路由”',
+      ok: '一切正常', okS: '服务器有响应，网络也放行', old: '检查于{t}完成', oldS: '请再次检查', checking: '正在检查是否有效…', cancel: '取消', helped: '有效', helpedS: '{n} 有响应，VPN 已连接', subOk: '订阅已恢复有效', done: '完成', also: '没有用：{n} 也没有响应', no: '没有用', nomore: '没有用。看不到其他原因',
+      renewed: '续期了吗？来检查订阅', renewedB: '检查订阅', signed: '登录了吗？来检查网络', fixed: '时间改好了吗？来检查连接', check: '检查', fail: '无法检查', more: '还发现：{n}', recheck: '再次检查网络', notRun: '未检查', noNet: '无连接', cant: '无法检查', cantS: '服务器没有响应', waits: '等待登录',
+      accepted: '{n} 已接受', pc: '电脑时钟', pcBehind: '慢了{t}', pcAhead: '快了{t}', badCert: '不匹配', badCertS: '有响应，但证书不匹配', needV6: '需要 IPv6，而此网络没有',
+      refused: '已拒绝', refusedS: '有响应，但不接受连接', silentOne: '无响应', silentOneS: '所有线路都没有得到响应', rows: { portal: ['网络登录', '等待登录', '不登录，此网络就不提供互联网'], ks: ['保护', '互联网已关闭', '“无 VPN 时阻断网络”：“始终”'], offline: ['互联网', '无', '没有任何地址响应'] },
+    },
   },
   fa: {
     locale: 'fa-IR-u-ca-gregory-nu-latn', bypass: 'دور زدن', ethernet: 'اترنت', stalls: ["دانلود قطع می‌شود", "باز می‌شود، اما دانلود قطع می‌شود", "اپراتور دانلود را پس از چند کیلوبایت اول قطع می‌کند. دور زدن کمکی نکرد، VPN را امتحان کنید"], wl: ["برای لیست‌های سفید","پاسخ می‌دهد","پاسخ نمی‌دهد"], trayMenu: ["بازکردن Mistgate", "خروج"], noCert: 'بدون بررسی', noCertFull: 'بدون بررسی گواهی', days: (n) => `${n} روز`, left: (d) => `${d} مانده`, until: (d) => `تا ${d}`,
@@ -199,7 +280,8 @@ const WORDS: Record<string, Words> = {
     dnsReplaced: "در این شبکه نشانی برخی سایت‌ها جایگزین می‌شود", dnsReplacedLine: (n, m) => `نشانی ${n} سایت از ${m} سایت آزمایشی جایگزین شده است`, foreignCut: "برخی سایت‌های خارجی در این شبکه قطع هستند",
     subErr: {"device_removed":"این دستگاه از اشتراک حذف شده است · لینک را دوباره اضافه کنید","device_blocked":"این دستگاه توسط صاحب VPN مسدود شده است","link_changed":"لینک عوض شده است · لینک جدید را وارد کنید","device_limit":"به سقف دستگاه‌ها رسیده‌اید · یک دستگاه را در صفحهٔ اشتراک حذف کنید","device_exists":"این دستگاه قبلاً ثبت شده است · آن را در صفحهٔ اشتراک حذف کنید","app_disabled":"برنامه برای این حساب خاموش شده است · با صاحب VPN تماس بگیرید","disabled":"اشتراک توسط صاحب VPN غیرفعال شده است","expired":"مهلت اشتراک تمام شده است","limited":"ترافیک تمام شده است","client_api_off":"صاحب VPN استفاده از برنامه را برای این اشتراک مجاز نکرده است · با صاحب VPN تماس بگیرید","user_inactive":"اشتراک فعال نیست · با صاحب VPN تماس بگیرید","too_many_requests":"درخواست‌ها بیش از حد است · چند دقیقه صبر کنید و دوباره امتحان کنید"},
     keep: {"offline":"اینترنت قطع است","fetch_failed":"سرور اشتراک پاسخ نداد","unsupported_format":"برای خواندن این اشتراک برنامه را به‌روز کنید"},
-    addErr: {"offline":"اتصال اینترنت وجود ندارد. به شبکه وصل شوید و دوباره امتحان کنید","service_down":"سرویس Mistgate پاسخ نمی‌دهد. کمی صبر کنید و دوباره امتحان کنید","timeout":"پاسخ به‌موقع نرسید. یک دقیقه بعد دوباره امتحان کنید","insecure_link":"لینک بدون رمزگذاری (http) پذیرفته نمی‌شود. لینکی بخواهید که با https شروع شود","no_servers":"در این اشتراک سروری که برنامه بتواند استفاده کند نیست","unsupported_format":"برنامه این نوع اشتراک را نمی‌خواند. برنامه را به‌روز کنید یا از صاحب VPN لینک دیگری بخواهید","service_error":"برنامه نتوانست این را اضافه کند. دوباره امتحان کنید؛ اگر تکرار شد، Mistgate را دوباره راه‌اندازی کنید"},
+    addTitle: { offline: 'اینترنت قطع است', service_down: 'سرویس Mistgate پاسخ نمی‌دهد' },
+    addErr: {"offline":"به شبکه وصل شوید و دوباره امتحان کنید","service_down":"کمی صبر کنید و دوباره امتحان کنید","timeout":"پاسخ به‌موقع نرسید. یک دقیقه بعد دوباره امتحان کنید","insecure_link":"لینک بدون رمزگذاری (http) پذیرفته نمی‌شود. لینکی بخواهید که با https شروع شود","no_servers":"در این اشتراک سروری که برنامه بتواند استفاده کند نیست","unsupported_format":"برنامه این نوع اشتراک را نمی‌خواند. برنامه را به‌روز کنید یا از صاحب VPN لینک دیگری بخواهید","service_error":"برنامه نتوانست این را اضافه کند. دوباره امتحان کنید؛ اگر تکرار شد، Mistgate را دوباره راه‌اندازی کنید"},
     onlyKinds: (k) => `در اشتراک فقط پروتکل‌هایی است که برنامه پشتیبانی نمی‌کند: ${k}`,
     neighbours: ["برنامه‌های VPN دیگر","پیدا شد","ممکن است اتصال را مختل کنند: هنگام روشن بودن Mistgate آن‌ها را ببندید"],
     throttled: "سرعت از طریق VPN پس از چند ثانیهٔ اول افت می‌کند",
@@ -210,7 +292,7 @@ const WORDS: Record<string, Words> = {
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],
     notify: { lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way, note) => note ? `Mistgate شما را به ${way} منتقل کرد. ${note}.` : `مسیر قبلی دیگر پاسخ نمی‌داد؛ Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`], portal: ['شبکه ورود می‌خواهد', 'برای رفتن به صفحهٔ ورود، Mistgate را باز کنید'] },
     renewed: ["اشتراک دوباره فعال است، VPN روشن است", "VPN دوباره روشن است", "اشتراک دوباره فعال است و Mistgate خودش وصل شد."],
-    tgAdd: (p) => `افزودن پروکسی ${p} به Telegram`,
+    tgAdd: (p) => `افزودن پروکسی ${p && p + ' '}به Telegram`,
     switched: { why: { no_server_answers: 'پاسخ نداد', verify_failed: 'ترافیک عبور نمی‌داد', server_not_found: 'نشانی پیدا نشد', tunnel_failed: 'تونل برقرار نشد', session_lost: 'ارتباط قطع شد', degraded: 'بد کار می‌کرد' }, other: 'کار نکرد', note: (from, why) => `به‌جای ${from}: ${why}` },
     ask: { title: 'صاحب VPN درخواست عیب‌یابی کرده است', why: 'به رفع مشکل اتصال شما کمک می‌کند', view: 'مشاهده', later: 'الان نه', you: 'شما', go: 'فقط برای صاحب VPN ارسال می‌شود', no: 'هرگز شامل نمی‌شود', parts: [['سیستم', 'نسخه‌های برنامه، سرویس و ویندوز، تنظیمات'], ['بررسی‌ها', 'آخرین نتایج عیب‌یابی'], ['گزارش سرویس', '۲۴ ساعت اخیر، اطلاعات محرمانه حذف شده']], never: ['نام رایانه', 'سایت‌هایی که باز می‌کنید', 'کلیدها', 'IP شما'], inside: 'نمایش محتوا', size: (n) => `حدود ${n} KB`, ph: 'چه اتفاقی افتاد؟ اختیاری', send: 'ارسال', sending: 'در حال ارسال…', okT: 'برای صاحب VPN ارسال شد', nil: 'نیازی به کاری نیست', code: 'اگر صاحب VPN کد خواست، این را بگویید', copy: 'کپی', done: 'تمام', noT: 'ارسال نشد', soon: 'بعداً دوباره تلاش کنید', unrun: 'بررسی تازه‌ای وجود ندارد. «سیستم» یا «گزارش سرویس» را علامت بزنید', again: 'تلاش دوباره', close: 'بستن' },
     dbg: { wait: (min) => `${min} دقیقهٔ دیگر می‌توانید دوباره بفرستید`, offline: 'اتصال به سرور صاحب VPN برقرار نشد. بعداً دوباره تلاش کنید', gone: 'صاحب VPN دیگر منتظر این عیب‌یابی نیست', full: 'فضای عیب‌یابی صاحب VPN پر شده است. مستقیم به او بگویید', fail: 'ارسال نشد. بعداً دوباره تلاش کنید', look: 'این چیزی است که فرستاده می‌شود. بررسی کنید و دوباره ارسال را بزنید' },
@@ -218,6 +300,25 @@ const WORDS: Record<string, Words> = {
     synced: (t) => `به‌روزرسانی ${t}`,
     chk: ['VPN', 'مستقیم', 'مسدود', 'قاعده: حالت «همه‌چیز»', 'قاعده: «%s» روشن است', 'قاعده: در انتخاب شما نیست', 'قاعده: «%s» مستقیم می‌رود', 'قاعده: استثنا نیست'],
     lists: { region: (cc) => `نشانی‌های ${cc}`, entries: (n) => `${n} مورد`, updated: (t) => `به‌روزرسانی ${t}`, failed: 'به‌روزرسانی نشد', checking: 'در حال بررسی لینک…' },
+    wd: {
+      ended: 'اشتراک تمام شده است', endedAt: 'اشتراک {t} تمام شد', endedS: 'از صاحب VPN بخواهید آن را تمدید کند، لینک همان می‌ماند', traffic: 'ترافیک اشتراک تمام شده است', trafficS: 'تا بازنشانی صبر کنید یا از صاحب VPN بخواهید اضافه کند',
+      page: 'باز کردن صفحهٔ اشتراک', removed: 'این رایانه از اشتراک حذف شده است', removedS: 'لینک را دوباره اضافه کنید', add: 'افزودن اشتراک', portal: 'شبکه ورود می‌خواهد', portalS: 'صفحهٔ آن را باز کنید و وارد شوید',
+      signIn: 'باز کردن صفحهٔ ورود', ks: 'تا وقتی VPN خاموش است، اینترنت بسته است', ksS: '«قطع اینترنت بدون VPN» همین‌طور کار می‌کند', connect: 'اتصال VPN', offline: 'این رایانه اینترنت ندارد',
+      offlineS: 'Wi-Fi یا کابل را بررسی کنید و دوباره تلاش کنید', again: 'بررسی دوباره', behind: 'ساعت رایانه {t} عقب است', ahead: 'ساعت رایانه {t} جلو است', clockS: 'ممکن است سرورها به همین دلیل اتصال را نپذیرند',
+      time: 'باز کردن تنظیمات زمان', other: 'یک VPN دیگر روشن است: {n}', otherAny: 'یک VPN دیگر روشن است', otherS: 'دو VPN با هم مزاحم یکدیگرند. آن را ببندید و دوباره بررسی کنید', key: 'سرور کلید را نپذیرفت',
+      keyS: 'شاید اشتراک تغییر کرده باشد. آن را به‌روزرسانی کنید', refresh: 'به‌روزرسانی اشتراک', server: '{n} پاسخ نمی‌دهد', serverS: '{n} پاسخ می‌دهد، می‌توانید به آن بروید', to: 'رفتن به {n}', start: '‏VPN روی این رایانه اجرا نشد',
+      startS: 'شاید VPN دیگر یا آنتی‌ویروس مانع شده باشد', retry: 'تلاش دوباره', noflow: 'از طریق VPN چیزی باز نمی‌شود', noflowS: 'سرور پاسخ می‌دهد، اما سایت‌ها از طریق آن باز نمی‌شوند', cert: 'گواهی سرور مطابقت نداشت',
+      certS: 'اتصال به آن امن نیست', ipv6: 'این شبکه IPv6 ندارد', ipv6S: '{n} به آن نیاز دارد', pick: 'انتخاب سرور دیگر', silent: 'هیچ سروری پاسخ نمی‌دهد',
+      silentS: 'اینترنت وصل است، اما سرورها ساکت‌اند. شاید این شبکه جلوی آن‌ها را می‌گیرد یا خودشان کار نمی‌کنند. از اینجا نمی‌توان تشخیص داد',
+      tip: 'از تلفن خود اینترنت به اشتراک بگذارید و دوباره بررسی کنید. اگر آنجا کار کرد، مشکل از شبکهٔ اول است', nothing: 'بررسی چیزی پیدا نکرد',
+      nothingS: 'سرورها پاسخ می‌دهند و شبکه آن‌ها را عبور می‌دهد. اگر فقط یک سایت باز نمی‌شود، آن را در «مسیرها» ببینید', routes: 'باز کردن «مسیرها»', ok: 'همه‌چیز کار می‌کند', okS: 'سرورها پاسخ می‌دهند و شبکه آن‌ها را عبور می‌دهد',
+      old: 'بررسی {t} انجام شد', oldS: 'دوباره بررسی کنید', checking: 'در حال بررسی اینکه کمک کرد یا نه…', cancel: 'لغو', helped: 'کمک کرد', helpedS: '{n} پاسخ می‌دهد، VPN وصل است', subOk: 'اشتراک دوباره فعال است', done: 'تمام',
+      also: 'کمک نکرد: {n} هم پاسخ نمی‌دهد', no: 'کمک نکرد', nomore: 'کمک نکرد. دلیل دیگری دیده نمی‌شود', renewed: 'تمدید کردید؟ اشتراک را بررسی کنیم', renewedB: 'بررسی اشتراک', signed: 'وارد شدید؟ شبکه را بررسی کنیم',
+      fixed: 'زمان را درست کردید؟ اتصال را بررسی کنیم', check: 'بررسی', fail: 'بررسی نشد', more: 'موارد دیگر: {n}', recheck: 'بررسی دوبارهٔ شبکه', notRun: 'بررسی نشده', noNet: 'اتصال ندارد', cant: 'قابل بررسی نیست',
+      cantS: 'سرورها پاسخ نمی‌دهند', waits: 'در انتظار ورود', accepted: '{n} پذیرفتند', pc: 'ساعت رایانه', pcBehind: '{t} عقب است', pcAhead: '{t} جلو است', badCert: 'مطابقت نداشت', badCertS: 'پاسخ می‌دهد، اما گواهی آن مطابقت نداشت',
+      needV6: 'به IPv6 نیاز دارد، ولی این شبکه آن را ندارد',
+      refused: 'نپذیرفت', refusedS: 'پاسخ می‌دهد، اما اتصال را نمی‌پذیرد', silentOne: 'بدون پاسخ', silentOneS: 'از هیچ راهی پاسخی نیامد', rows: { portal: ['ورود به شبکه', 'در انتظار ورود', 'این شبکه بدون ورود اینترنت نمی‌دهد'], ks: ['محافظت', 'اینترنت بسته است', '«قطع اینترنت بدون VPN»: «همیشه»'], offline: ['اینترنت', 'ندارد', 'هیچ نشانی‌ای پاسخ نمی‌دهد'] },
+    },
   },
 };
 
@@ -232,11 +333,18 @@ export function words() {
   if (built?.lang !== lang) built = { lang, value: build() };
   return built.value;
 }
+// a length of time in the one unit a person would say it in: 36 hours, then days
+function span(sec: number): [n: number, unit: 'minute' | 'hour' | 'day'] {
+  const minutes = Math.max(1, Math.round(sec / 60)), hours = Math.round(sec / 3600);
+  return minutes < 60 ? [minutes, 'minute'] : hours < 48 && hours !== 24 ? [hours, 'hour'] : [Math.round(hours / 24), 'day'];
+}
 function build() {
   const w = WORDS[document.documentElement.lang] ?? WORDS.en;
   const number = new Intl.NumberFormat(w.locale, { maximumFractionDigits: 1 });
   const day = new Intl.DateTimeFormat(w.locale, { day: 'numeric', month: w === WORDS.en ? 'short' : 'long' });
   const clock = new Intl.DateTimeFormat(w.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const back = new Intl.RelativeTimeFormat(w.locale, { numeric: 'always' });
+  const glue = (text: string) => text.replace(/^(\d+) /, '$1\u00a0'); // the number stays with its word
   return {
     ...w,
     // looked up by the service's code, which is any string
@@ -251,5 +359,8 @@ function build() {
     date: (unix: number) => day.format(unix * 1000),
     time: (unix: number) => clock.format(unix * 1000),
     size: (bytes: number) => `${number.format(bytes / 2 ** 30)} ${w.gb}`,
+    // "3 days ago", "2 hours ago", "5 minutes ago"; a length: "2 days", "3 hours"
+    ago: (sec: number) => { const [n, unit] = span(sec); return glue(back.format(-n, unit)); },
+    long: (sec: number) => { const [n, unit] = span(sec); return glue(new Intl.NumberFormat(w.locale, { style: 'unit', unit, unitDisplay: 'long' }).format(n)); },
   };
 }

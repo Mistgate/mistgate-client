@@ -56,7 +56,7 @@ func (s *Store) personLock(ctx context.Context) error {
 	s.doneWaiting()
 	if err := ctx.Err(); err != nil {
 		s.opMu.Unlock()
-		return &Error{Code: fetchErrorCode(err)}
+		return &Error{Code: s.fetchCode(err)}
 	}
 	return nil
 }

@@ -293,7 +293,7 @@ func refreshOnceMore(statuses <-chan session.Event, look func(serverID string) (
 			case "connected":
 				callOff()
 				asked = time.Time{}
-			case "off", "connecting", "reconnecting":
+			case "off", "connecting", "reconnecting", "paused":
 				callOff()
 			case "error", "blocked":
 				if status.Error != "auth_rejected" || timer != nil {
@@ -516,6 +516,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	history := openHistory(dataDir, store)
 	defer history.Flush() // after the manager has closed, as the memory
 	routeState.History = history
+	routeState.Pauses = session.Pauses{Dir: dataDir, Boot: sinceBoot, Zone: systemZone}
 	manager := newSession(eng, store, settingsStore.Get, routeState)
 	defer manager.Close()
 	manager.Portal = &session.Portal{Ask: diag.AskLogin, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }}
@@ -523,7 +524,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	// or coming back all send it through the tunnel or not at all
 	store.Direct = func() bool {
 		status, err := manager.Status(ctx)
-		return err == nil && (status.State == "off" || status.State == "error")
+		return err == nil && (status.State == "off" || status.State == "error" || status.State == "paused")
 	}
 	// a path whose address is IPv6 is marked for the window when the device has none
 	store.IPv6 = engine.HasIPv6
@@ -575,7 +576,9 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	if last.crashed {
 		logger.Warn("the service ended without being stopped", "often", last.often, "vpn_was_up", configured.LastUp, "now", begin)
 	}
-	beginAtStart(ctx, manager, begin, forget, settingsStore, thisRun)
+	if !goOnWithPause(ctx, manager, configured, last) {
+		beginAtStart(ctx, manager, begin, forget, settingsStore, thisRun)
+	}
 	reporter := &probereport.Reporter{Subs: store, Log: logger.With("src", "report"), Memory: memory}
 	go everyHour(ctx, func() {
 		history.Moves() // drops what is older than 7 days, also when no window asks
@@ -594,7 +597,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return status.Server
 		}
 		return ""
-	}, Logger: logger.With("src", "diag")}, func(state diag.State) {
+	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Logger: logger.With("src", "diag")}, func(state diag.State) {
 		manager.Events().Publish("diag", state)
 		if state.State == "done" { // a finished check goes to the panel when the person has the switch on
 			go reporter.Auto(context.Background(), state.Result)

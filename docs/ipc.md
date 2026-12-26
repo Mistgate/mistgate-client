@@ -80,6 +80,8 @@ at home or on the same PC is a real case.
 | `status` | — | Status |
 | `connect` | `{"server": "auto" \| "<server id>", "protocol": "auto" \| "hysteria2" \| "awg" \| "vless" \| "trusttunnel" \| "mist", "sub": "<subscription id>"}` (all optional) | Status |
 | `disconnect` | — | Status |
+| `pause` | `{"for": "15m" \| "1h" \| "tomorrow", "confirmed": false}` (`confirmed` optional) | Status; `needs_confirm`, `not_on`, `pause_not_saved` (see "Pause") |
+| `pause.end` | — | Status; connects now, does nothing without a pause (see "Pause") |
 | `portal.open` | — | Status; `no_portal` when no sign-in page was found or the network is not held (see "A network that asks to sign in") |
 | `portal.close` | `signed_in` (bool, `false` when left out) | Status |
 | `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}` | `{}`; the events then arrive on this connection |
@@ -188,9 +190,11 @@ not come up and the session went on to another (`on_server_down`): from the one 
 ended by itself (`error`, `blocked`) still counts as where the VPN was, until the status is `off` or the person disconnects.
 The same path again is none, nor is a `connect` after `disconnect`, nor anything in the bypass, nor attempts that all failed.
 
-- `reason`: why `from` was left: a code as in `switched`, or `upgrade` (to a quicker path, or back from the path for
-  allowlists). Empty when it did not fail (the person's connect, a changed setting, a path that is no longer in the
-  subscription) or when it is not known any more. With `person` it is there when Auto tried that very path first and it failed.
+- `reason`: why `from` was left: a code as in `switched`, or a move by choice: `upgrade` (to a path that has proved much
+  quicker) or `return` (from the path for allowlists back to an ordinary one, which is within reach again in this
+  network; it says nothing of its speed; `reason` in the status is `upgrade` for both). Empty when it did not fail (the
+  person's connect, a changed setting, a path that is no longer in the subscription) or when it is not known any more.
+  With `person` it is there when Auto tried that very path first and it failed.
 - `by`: `person` when they connected while the session was there, `service` otherwise. `auto`: Auto picked the path in `to`, so
   `person` with `auto` is a press on Connect that landed elsewhere, not a pick of that server.
 - `from` and `to` may have the same name: a provider that changes a server's key makes another path of it.
@@ -199,7 +203,7 @@ The same path again is none, nor is a `connect` after `disconnect`, nor anything
 - `n` only grows: it is the order, whatever the clock did. Moves noted while the clock was ahead are left out until then.
   A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so (it is the
   time of the answer, until the clock has caught up). Moves noted while it was more than 7 days behind go when it is right.
-- `since_unix`: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
+- `since_unix` is always there, with no moves too: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
 - `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router).
 
 The moves of a subscription go when it is removed. The history is in no report, no debug log and no event.
@@ -322,7 +326,7 @@ the application as a connection that closes right after it opens.
 {"state": "off", "step": "", "since_unix": 0, "server": "", "server_id": "", "protocol": "", "route": "", "error": ""}
 ```
 
-`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked` · `sign_in` (the network is open for a sign-in page, see "A network that asks to sign in").
+`state`: `off` · `connecting` · `connected` · `reconnecting` · `error` · `blocked` · `sign_in` (the network is open for a sign-in page, see "A network that asks to sign in") · `paused` (see "Pause").
 `step` while connecting or retrying: `resolve` · `handshake` · `tunnel` · `verify`; `step_unix` is when the step began
 (absent before the first one). Most steps take seconds; `handshake` of a `dnstunnel` path takes up to 90 s, the time
 its session needs to come up. `error`: a code such as `no_server_answers`,
@@ -355,7 +359,8 @@ starts a normal connect with the network held, and the subscription is refreshed
 held and reports `blocked` with `kill_switch`, otherwise it opens the network. A first
 user-initiated `connect` failure ends in `error` with the network open (but for the changes named above). In `always` the network is held already, so a
 failed first `connect` goes the way of a dropped session: `reconnecting` with the attempt's error code and the usual
-retries (and a network change starts an attempt at once); only `auth_rejected`, `unsupported_os` and `no_subscription` end in `blocked`.
+retries (and a network change starts an attempt at once; in one that the service began itself, `offline` is no failure of a
+server); only `auth_rejected`, `unsupported_os` and `no_subscription` end in `blocked`.
 
 While the server in use (connecting or connected) is one marked `purpose: whitelist`, the status carries
 `purpose: "whitelist"`, and `whitelist_by_rule: true` when `whitelist_auto` chose it. `whitelist_hint: true` says "the
@@ -408,7 +413,7 @@ sends a handshake to the other servers of the round (the same set `"next"` walks
 those of `auto`, 3 s each) and goes to the one that answered with the smallest round trip in the first wave that answers. If none answers, it goes to the next server in
 list order, as `"next"` does. `status.server` shows the new server once that attempt has finished (the pick itself takes
 a few seconds). Everything else in the paragraph above holds. This applies only to retries
-of a session that was connected or is reconnecting, never to the first `connect` (in `always` a failed first `connect` is
+of a session that was connected or is reconnecting, and to those after a pause, never to the first `connect` (in `always` a failed first `connect` is
 retried as a reconnect, so it counts there), and it does not change the user's choice:
 `last_server` stays, and a `connect` call goes to the server it names (an omitted or `auto` server in `reconnecting`
 means the user's original choice, not the one the retries moved to; in `blocked` it is Auto).
@@ -440,7 +445,7 @@ Connection settings added after the first ones (all keys of `settings.get` / `se
 |---|---|---|---|
 | `on_server_down` | `reconnect`, `next`, `fastest` | `reconnect` | What the retries do when the server stays down: keep trying the same server, move to the next server of the subscription, or move to the one that answers soonest (see the reconnect text above) |
 | `auto_switch` | `true`, `false` | `true` | Whether Auto may move to another path by itself while the connection works but is poor (see "degraded" above). `false`: only when the connection has stopped working (it still moves for a freeze, and back from the path for allowlists, see "Back from the path for allowlists" above); it also stops the move to a quicker path of an idle connection ("Upgrade"). The background probes go on |
-| `whitelist_auto` | `true`, `false` | `false` | When the ordinary servers of the subscription have all failed in a row (each twice) in a session that was up, move to the subscription's server marked `purpose: whitelist`. With `on_server_down: "reconnect"` the retries then walk the ordinary servers first, when the subscription has such a server. The session stays on that server until the person reconnects or picks another; an Auto that has the memory also goes back to an ordinary path that answers the background probes again (see "Back from the path for allowlists" above) |
+| `whitelist_auto` | `true`, `false` | `false` | When the ordinary servers of the subscription have all failed in a row (each twice) in a session that was up, after a pause, or with `always` in a first connect too, move to the subscription's server marked `purpose: whitelist`. With `on_server_down: "reconnect"` the retries then walk the ordinary servers first, when the subscription has such a server. The session stays on that server until the person reconnects or picks another; an Auto that has the memory also goes back to an ordinary path that answers the background probes again (see "Back from the path for allowlists" above) |
 | `restore` | `true`, `false` | `false` | Bring the VPN back when the service starts if it was on when the service stopped (see Auto-connect) |
 | `dns` | `auto`, or one or two IP addresses joined with a comma | `auto` | The tunnel's DNS servers. `auto` takes the first that exists of: the profile's own (AmneziaWG), the panel's (managed subscriptions, see "The panel's DNS"), `1.1.1.1` and `1.0.0.1` |
 | `mtu` | `0`, or `1280` to `1500` | `0` | The tunnel adapter's MTU. `0` is automatic |
@@ -836,7 +841,8 @@ the enrol codes below (a link that moves a subscription to a rotated link). `too
 itself comes only from `debug.send` and `report.send`. `no_servers` carries two more optional fields in the RPC error,
 so that the window can say what the link holds instead of calling it a bad link: `unsupported` (how many links or proxies
 were left out) and `unsupported_kinds` (kind -> count, the same as `Subscription.unsupported_kinds`; see there). The
-other errors have neither. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
+other errors have neither. `offline` is said only when the PC has no network: a server that refuses, breaks the connection or
+whose name is not found is `fetch_failed`. `insecure_link` (an `http://` link) and `unsupported_format` (a JSON body, or a profile with
 no `proxies` list) have no more fields: the code says it. Managed subscriptions add the codes below. `connect` returns `no_subscription` if the selected subscription or
 server is no longer present. Removing a subscription does not stop an active tunnel; a later reconnect or connect
 must select a server that still exists.
@@ -854,7 +860,20 @@ stopped (the table below) stays stopped, with its code in `error`, when a refres
 
 The service stores subscriptions in `<data directory>\subscriptions.bin`. On Windows the JSON state is protected
 with DPAPI for the service account, and the data directory has a protected ACL granting access only to SYSTEM and
-Administrators. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
+Administrators. `subscriptions-spare.bin` beside it is the same bytes under the same protection, made anew after every
+successful read or write of the first. When a subscription is removed the spare is first renamed to
+`subscriptions-spare.bin.old`, which is never read, then the first file is written, then a new spare, and the old one is
+deleted; when the first cannot be written the subscription stays and the spare gets its name back. A stop before the first
+file is written leaves the subscription where it was, and after that no file brings it back. (In that moment there is no
+spare for the others, and a start deletes the `.old`. If another program holds the `.old`, it stays until the next start or
+removal, and a removal that failed cannot give the spare its name back.) A spare that cannot be written is deleted too. If another program
+holds the spare so that it cannot be renamed, the subscription is removed all the same and the next write or start makes the
+spare anew; only when the first file is damaged or lost before that does the old spare bring the subscription back.
+When the first is missing or damaged, the
+spare takes its place: the subscriptions, the installation's number and the device keys stay, so a panel does not count the PC
+as one more device. A damaged file is kept as `subscriptions.bad` (the spare as `subscriptions-spare.bad`), and the store
+starts empty only when both are missing or damaged. A file that is there and cannot be read is not written over: the service
+does not start. On macOS both files are sealed with one key, so the spare does not help when the key is lost. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
 no secrets. URL fetches send `User-Agent: mihomo/1.19.33 Mistgate/0.0.1 (Windows)` with `x-hwid` and `x-device-os` so
 panels that recognize Mihomo return their full client profile. A URL body may be the usual plain or base64 link list,
 or a Mihomo YAML profile with a top-level `proxies` list. Only `proxies` is used; groups, rules and DNS are ignored
@@ -1082,6 +1101,72 @@ The fake engine runs the checks with no network (below).
 `allowlist`, `closed` (`address_closed`), `exhausted` or `stalls`; unset, `yt` is `bypass` with strategy 6 and the rest `self`. Each
 target takes 600 ms.
 
+## Pause
+
+`pause` takes the VPN down, opens the network and brings the VPN back by itself: in 15 minutes (`15m`), in an hour
+(`1h`), or at 6:00 (`tomorrow`: the nearest 6:00 by the clock of the PC, or the one after it when that is an hour away
+or less). It works in `connected`, `connecting` and `reconnecting`, and in `paused`, where the time begins anew;
+elsewhere (`off`, `error`, `blocked`, `sign_in`: the VPN is not on) and in the bypass it answers `not_on`, and only
+there. The answer comes when the VPN is down and the network is open; a refusal is told to the caller alone, not as an
+event. When the promise cannot be written down it answers `pause_not_saved` and the VPN stays as it was.
+
+With the kill switch `always` the network is not open without the VPN, so there `pause` needs `confirmed: true`, the
+person's yes to this one pause; without it the answer is `needs_confirm` and nothing changes. The setting stays
+`always`. Turned to `always` during a pause that was not confirmed, it ends the pause at once.
+
+The status carries `pause` during a pause, and after it until the VPN is up again:
+
+```json
+{"state": "paused", "server": "auto", "pause": {"state": "on", "until_unix": 1766760000, "open": true}}
+```
+
+- `state`: `on`, or `ended`: the time is over and the VPN is not up yet. Gone when it is up, and when the person
+  connects or disconnects.
+- `until_unix`: when it ends, or ended.
+- `open`: the network is open, without the VPN; also where the firewall refused to close it (`cannot_close`).
+- `failed`: `true` when it has `ended` and the VPN did not come back: the session ended, or it is not up after 30
+  seconds (counted from the wake-up when the PC slept meanwhile). It comes as a `status` event at that moment and stays
+  until the VPN is up, so a window needs no count of its own and one that was opened later sees it as well; a service
+  that starts again counts anew. This is the moment to tell the person; attempts go on all the same where the state is
+  `reconnecting`.
+
+At the end the service connects to what the person had chosen. With `off` and `while` the network stays open until the
+VPN is up, as in a first `connect`, also when the server does not answer (and as there, a change of `dns`, `mtu` or the
+route mode holds it for the attempt that follows); with `always` it is closed at the end. Attempts go on as in
+`reconnecting`, also in `always` while no server answers; only a refusal ends them (`auth_rejected`, `no_subscription`,
+`unsupported_os`), in `error`, or in `blocked` with `always` and where the attempt held the network.
+
+The VPN was on before the pause, so these attempts go on with that session and are no first `connect`: `on_server_down`
+and `whitelist_auto` count as in `reconnecting`, with every kill switch, also when the service or the PC started
+meanwhile, and the network stays as open as above. They begin with the server the person chose, not with the one the
+service had moved to, and the count of failures begins anew. An attempt without a network (`offline`) is no failure of a
+server here: a PC that wakes up may have none yet. With the defaults (`reconnect`, `false`) the attempts stay with the
+chosen server. A pause that began in `connecting` or `reconnecting` ends in the same way, also when the VPN had not been
+up yet: the person wanted it on, and the service has promised to bring it back.
+
+`connect`, with any server, and `pause.end` end the pause and connect; `disconnect` ends it and leaves the VPN off (in
+`always`: the network closed). `connect` and `pause.end` are the person's own and work as any first `connect`: the
+person looks at the window, sees at once when it failed, and can pick another server. So with `off` and `while` a
+failure ends in `error`, `on_server_down` does not count, and the service owes nothing any more; also when `connect`
+comes after the end, while the service still tries. Name the server there: without `server` it is `auto`. Changed
+settings take effect when the pause ends. `pause.end` does nothing where no pause is `on`: after the end the attempts go
+on by themselves. A subscription is refreshed directly meanwhile, as in `off`. A pause is no move in `history.get`, nor
+is a VPN that comes back on the path it was on. When the chosen server failed and another one came up after the pause,
+that is a move, from the one that failed first, by the service.
+
+The pause is in `pause.json` in the data directory, so it outlives a restart, an update and a reboot, in `always` too.
+If its time ran out meanwhile, the service connects when it starts, whatever `autoconnect` and `restore` say; not after
+too many crashes in a row: then the service does what "After a crash of the service" says, and with `while` that may
+close the network. A pause whose file cannot be read is over: the VPN comes back at once.
+
+A pause ends when the clock reaches its end or when its whole length has passed, whichever is first, sleep included: a
+PC that wakes up after the end connects at once. So a clock set back does not make it longer; `until_unix` then moves
+with the clock. After a reboot nothing tells how long the PC was off but its clock. When that is more than a minute
+before the beginning of the pause as the service starts, after a reboot or not, the pause is over: rather too early than
+too late. Set back by less than has passed, it adds at most that, and what is left is never more than was left when the
+service last counted it. A new time zone does not move the end, nor does the change to summer time or back, so in those
+two nights of the year `tomorrow` ends an hour off.
+
 ## A network that asks to sign in
 
 Hotels, trains and cafes let a device out only after a page of theirs. With the network held by the kill switch the person
@@ -1169,7 +1254,9 @@ The State shape is:
 
 `state` is `idle`, `running`, `done`, or `failed`. While running, `step` is 0 (`servers`) through 4 (`foreign`);
 step 1 (`route`) is skipped in this slice. `pct` advances through the check. A failed state has `error` `offline`,
-`no_subscription`, or `cancelled`.
+`no_subscription`, or `cancelled`. `other_network` (absent when false) is `true` when `result` was made on another network than the
+one this machine is on now, and with `error` `offline` when there is a network now. Only the answer of `diag.get` has it, and no
+event tells of the change: ask again while the state is on the screen.
 
 A completed `result` has this shape:
 
@@ -1186,7 +1273,8 @@ A completed `result` has this shape:
   "path_mtu": {"verdict":"ok","mtu":1492,"need":1340,"reason":""},
   "freeze": {"verdict":"ok","targets":[{"name":"cloudflare","bytes":131072,"verdict":"ok"}]},
   "speed": {"verdict":"ok","down_mbps":42.5,"up_mbps":18.3,"first_mbps":44.1,"last_mbps":41.0,"server":"server name"},
-  "neighbours": [{"kind":"process","name":"zapret"},{"kind":"driver","name":"WinDivert"},{"kind":"adapter","name":"WireGuard"}]
+  "neighbours": [{"kind":"process","name":"zapret"},{"kind":"driver","name":"WinDivert"},{"kind":"adapter","name":"WireGuard","up":true}],
+  "clock_off_s": -172800
 }
 ```
 
@@ -1251,7 +1339,15 @@ the verdict and the five numbers only.
 `process` (a known DPI-bypass tool, VPN or proxy core is running), `driver` (the WinDivert packet-interception driver
 is running) or `adapter` (another VPN's tunnel adapter, such as WireGuard, Wintun or TAP, is up). `name` is the
 product's name as a user knows it; a product appears once, at most 10 entries, the list is empty when nothing is
-found and on non-Windows builds. It carries no paths, process ids or command lines. It is read when the run starts.
+found and on non-Windows builds. `up` (absent when false) is `true` for a VPN whose tunnel adapter is up now; a program that
+only runs has none. An adapter of a driver that many VPNs share (Wintun, TAP) counts for the one VPN that runs; when several run,
+`up` is in the driver's own entry, and when none that is known does, nowhere. Neither has it an adapter that nobody can name, nor
+Tailscale, which lives beside another VPN. It carries no paths, process ids or command lines. It is read when the run starts.
+
+`clock_off_s` is how many seconds this machine's clock is ahead (behind: negative) of the time that the freeze test's hosts
+tell in their answers. It is absent under an hour, or when no host told it. When none of the downloads told a time (most often they all failed), two of the hosts are
+asked once more by a client that checks the certificate's name and chain but not its dates: with a clock that is years off
+every certificate looks out of date. With this value present, `foreign` without an open host does not mean that there is no internet.
 
 “Outside the tunnel” means each diagnostic socket selects the physical IPv4 default-route interface, even while a
 VPN tunnel is active. AmneziaWG handshake sockets and the sockets of a VLESS check use the same interface. The check does not add tunnel routes; the

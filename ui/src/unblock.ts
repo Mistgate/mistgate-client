@@ -1,5 +1,6 @@
 // "Unblock internet", on Home and in the tray: one press opens the network, whatever holds it.
 import { invoke } from '@tauri-apps/api/core';
+import { disconnectVPN } from './asks';
 
 type Status = { state: string; error: string; cannot_close?: boolean };
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
@@ -11,5 +12,5 @@ const idleHold = (s: Status | null) => !!s && (s.state === 'blocked' && s.error 
 // and stepping that down opens it. Where "always" alone holds it already, that is enough, and a disconnect would also
 // call off the return after a renewal (docs/ipc.md).
 export async function unblock(now: Status | null) {
-  if (idleHold(now) || idleHold(await rpc<Status>('disconnect'))) await rpc('settings.set', { kill_switch: 'while' });
+  if (idleHold(now) || idleHold(await disconnectVPN<Status>())) await rpc('settings.set', { kill_switch: 'while' });
 }
