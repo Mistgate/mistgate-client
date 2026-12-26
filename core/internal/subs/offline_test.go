@@ -40,7 +40,14 @@ func TestOfflineIsSaidOnlyWithoutTheNetwork(t *testing.T) {
 // A server that answers with anything but a subscription is not silent.
 func TestAnErrorOfTheServerIsNoSilence(t *testing.T) {
 	var status int
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	location, body := "", ""
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if location != "" {
+			w.Header().Set("Location", location)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
 	defer server.Close()
 	same := func(data []byte) ([]byte, error) { return data, nil }
 	store, err := openStore(t.TempDir(), same, same, func(string) error { return nil })
@@ -63,6 +70,17 @@ func TestAnErrorOfTheServerIsNoSilence(t *testing.T) {
 				t.Errorf("%s, %d: %s, want %s", name, code, got, want)
 			}
 		}
+		status, body = 500, strings.Repeat(" ", maxBodyBytes+1)
+		if got := errorCode(ask()); got != "server_error" {
+			t.Errorf("%s, 500 with a page too large to read: %s", name, got)
+		}
+		status, body = 302, ""
+		for _, location = range []string{"http://127.0.0.1:1/", "/sub/one"} { // to a place that is not asked, and round in a circle
+			if got := errorCode(ask()); got != "server_error" {
+				t.Errorf("%s, a redirect to %s: %s", name, location, got)
+			}
+		}
+		location = ""
 	}
 	if !unanswered("server_error") {
 		t.Error("an error of the server is taken for an answer about the subscription")

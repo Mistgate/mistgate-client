@@ -475,7 +475,10 @@ func (s *Store) call(ctx context.Context, method, target, bearer string, body []
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if err != nil || len(data) > maxBodyBytes {
-		return reply{}, errors.New("unreadable answer")
+		if response.StatusCode == http.StatusOK || ctx.Err() != nil {
+			return reply{}, errors.New("unreadable answer")
+		}
+		data = nil // the status says enough: the server has answered with an error
 	}
 	return reply{response.StatusCode, response.Header, data}, nil
 }
