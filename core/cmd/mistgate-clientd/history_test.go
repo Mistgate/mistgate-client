@@ -48,6 +48,10 @@ func TestHistoryGoesWithTheSubscriptions(t *testing.T) {
 	}
 	manager.Close()
 	history.Flush()
+	// The next service has subscriptions of its own: a late Flush of the first one has nothing to write.
+	if store, err = subs.Open(dir); err != nil {
+		t.Fatal(err)
+	}
 	history = openHistory(dir, store)
 	moves, _ := json.Marshal(history.Moves())
 	if text := string(moves); !strings.Contains(text, `"name":"First"`) || !strings.Contains(text, `"name":"Second"`) || strings.Contains(text, ".example") {
