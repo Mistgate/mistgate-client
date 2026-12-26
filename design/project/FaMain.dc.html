@@ -15,7 +15,7 @@
 <div dir="rtl" class="desk">
 <div class="mg app t-{{theme}} a-{{accent}} {{wavingCls}} {{brC}}" style="--ox:692px;--oy:270px;{{brStyle}}">
 
-  <nav class="rail" aria-label="Sections">
+  <nav class="rail" aria-label="بخش‌ها">
     <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb on" href="FaMain.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">خانه</span></a>
     <a class="rb" href="FaRoutes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">مسیرها</span></a>
@@ -38,9 +38,9 @@
     </div>
     </sc-if>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="کوچک کردن به سینی سیستم"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="بزرگ کردن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="بستن پنجره"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -53,8 +53,8 @@
           <div class="onb">
             <div class="onb-logo rise" aria-hidden="true"><i></i><i></i><img src="{{logo}}" alt="" width="54" height="54"></div>
             <h2 class="onb-t rise d1">اشتراک خود را اضافه کنید</h2>
-            <p class="onb-s rise d1">لینک ارائه‌دهنده VPN را جای‌گذاری کنید — سرورها فوراً ظاهر می‌شوند</p>
-            <label class="onb-in rise d2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><input type="text" placeholder="https://…, vless://… or tt://…" aria-label="Subscription link" spellcheck="false"><button class="onb-go" onClick="{{addSub}}" aria-label="افزودن اشتراک"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></label>
+            <p class="onb-s rise d1">لینک صاحب VPN را جای‌گذاری کنید — سرورها فوراً ظاهر می‌شوند</p>
+            <label class="onb-in rise d2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><input type="text" placeholder="https://…، vless://… یا tt://…" aria-label="لینک اشتراک" spellcheck="false"><button class="onb-go" onClick="{{addSub}}" aria-label="افزودن اشتراک"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></label>
             <button class="clip rise d2" onClick="{{addSub}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="12" height="16" rx="2.5"/><path d="M9.5 4.5V3.5h5v1"/><path d="M9.5 11h5M9.5 14.5h3"/></svg><span>لینکی در کلیپ‌بورد پیدا شد</span><b>استفاده</b></button>
             <p class="onb-alt rise d3"><button onClick="{{addFile}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/><path d="M12 11.5v5M9.5 14l2.5 2.5 2.5-2.5"/></svg>درون‌ریزی از فایل</button><i aria-hidden="true"></i><a href="https://vpn.example.com" target="_blank" rel="noopener">لینک را از کجا بگیرم؟</a></p>
             <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="onb-ks rise d3"><p role="status">{{ksT}}</p><button class="cta ghost" onClick="{{csUnblock}}">رفع مسدودی اینترنت</button></div></sc-if>
@@ -118,8 +118,8 @@
         <sc-if value="{{fl.off}}" hint-placeholder-val="{{true}}">
         <div class="top">
           <sc-if value="{{isOn}}" hint-placeholder-val="{{true}}">
-            <div class="chips2 rise"><p class="chip" role="status"><span class="dot live"></span>متصل</p><a class="rchip" href="FaRoutes.dc.html" title="Open routes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>همه به‌جز سایت‌های RU<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
-            <p class="timer rise d1" aria-label="Connected for">{{timer}}</p>
+            <div class="chips2 rise"><p class="chip" role="status"><span class="dot live"></span>متصل</p><a class="rchip" href="FaRoutes.dc.html" title="باز کردن مسیرها"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>همه به‌جز سایت‌های RU<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
+            <p class="timer rise d1" aria-label="مدت اتصال">{{timer}}</p>
           </sc-if>
           <sc-if value="{{isIng}}" hint-placeholder-val="{{false}}">
             <p class="ttl rise" role="status">{{ingT}}</p>
@@ -195,7 +195,7 @@
           </div>
           </sc-if>
           <sc-if value="{{isOn}}" hint-placeholder-val="{{true}}">
-            <div class="spd rise d2" role="group" aria-label="Speed and latency">
+            <div class="spd rise d2" role="group" aria-label="سرعت و تأخیر">
               <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>{{down}} <small>مگابیت/ثانیه</small></span>
               <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>{{up}} <small>مگابیت/ثانیه</small></span>
               <span>{{msTxt.cur}} <small>میلی‌ثانیه</small></span>
@@ -207,22 +207,22 @@
             <p class="cta-sub cs-note rise d2">{{csNoteT}}</p>
           </sc-if>
           <sc-if value="{{offOk}}" hint-placeholder-val="{{false}}">
-            <p class="offrow rise d2"><a class="rchip" href="FaRoutes.dc.html" title="Open routes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>همه به‌جز سایت‌های RU<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></p>
+            <p class="offrow rise d2"><a class="rchip" href="FaRoutes.dc.html" title="باز کردن مسیرها"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>همه به‌جز سایت‌های RU<svg class="i s14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></p>
           </sc-if>
         </div>
         </sc-if>
       </section>
       <sc-if value="{{hasPlan}}" hint-placeholder-val="{{true}}">
       <div class="plan" aria-label="اشتراک">
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Subscription: {{sub.tV}} {{sub.tS}}. Open subscription page">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="اشتراک: {{sub.tV}} {{sub.tS}}. باز کردن صفحهٔ اشتراک">
           <span class="gauge lav {{sub.tG}}" style="--p:{{sub.tP}};--n:{{sub.tN}}" aria-hidden="true"><sc-if value="{{sub.tInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.tFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></sc-if></span>
           <span class="tx"><span class="k">اشتراک</span><b>{{sub.tV}}</b><span class="s {{sub.tG}}">{{sub.tS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Data: {{sub.dV}} {{sub.dS}}. Open subscription page">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="ترافیک: {{sub.dV}} {{sub.dS}}. باز کردن صفحهٔ اشتراک">
           <span class="gauge sky {{sub.dG}}" style="--p:{{sub.dP}};--n:{{sub.dN}}" aria-hidden="true"><sc-if value="{{sub.dInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.dFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg></sc-if></span>
           <span class="tx"><span class="k">حجم</span><b>{{sub.dV}}</b><span class="s {{sub.dG}}">{{sub.dS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Devices: {{sub.vV}} {{sub.vS}}. Open subscription page">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="دستگاه‌ها: {{sub.vV}} {{sub.vS}}. باز کردن صفحهٔ اشتراک">
           <span class="gauge mint slots {{sub.vG}}" style="--p:{{sub.vP}};--n:{{sub.vN}}" aria-hidden="true"><sc-if value="{{sub.vInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.vFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1.8 18h10.4"/><rect x="16.5" y="8.5" width="5.5" height="11" rx="1.6"/></svg></sc-if></span>
           <span class="tx"><span class="k">دستگاه‌ها</span><b>{{sub.vV}}</b><span class="s {{sub.vG}}">{{sub.vS}}</span></span>
         </a>
@@ -244,13 +244,13 @@
     <section class="servers {{svCls}} {{svHi}}" aria-label="سرورها">
       <div class="sv-h">
         <div class="subwrap">
-          <button class="subsel" onClick="{{toggleSubs}}" aria-expanded="{{subsOpen}}" aria-haspopup="listbox" aria-label="Subscription: {{sub.name}}. Switch">
+          <button class="subsel" onClick="{{toggleSubs}}" aria-expanded="{{subsOpen}}" aria-haspopup="listbox" aria-label="اشتراک: {{sub.name}}. تغییر">
             <span class="sav {{sub.tone}}">{{sub.ini}}</span>
             <span class="tx"><b><span class="snm">{{sub.name}}</span><span class="srct {{sub.srcCls}}">{{sub.srcT}}</span></b><span class="{{sub.metaC}}">{{sub.meta}}</span></span>
             <svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <sc-if value="{{subsOpen}}" hint-placeholder-val="{{false}}">
-            <div class="subpop" role="listbox" aria-label="Subscriptions">
+            <div class="subpop" role="listbox" aria-label="اشتراک‌ها">
               <p class="pop-h">اشتراک‌های شما</p>
               <sc-for list="{{subs}}" as="u" hint-placeholder-count="4">
                 <div class="so {{u.cls}}" role="option" aria-selected="{{u.on}}">
@@ -260,7 +260,7 @@
                   </button>
                   <span class="so-r">
                   <svg class="i ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-                  <button class="so-more" onClick="{{u.menu}}" aria-label="Actions for {{u.name}}" aria-expanded="{{u.mOpen}}" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></svg></button>
+                  <button class="so-more" onClick="{{u.menu}}" aria-label="کارهای {{u.name}}" aria-expanded="{{u.mOpen}}" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></svg></button>
                   </span>
                   <sc-if value="{{u.mOpen}}" hint-placeholder-val="{{false}}">
                     <div class="somenu" role="menu">
@@ -274,13 +274,13 @@
                 </div>
               </sc-for>
               <div class="sp2" role="separator"></div>
-              <button class="so add" onClick="{{toggleSubs}}"><span class="sav add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tx"><b>افزودن اشتراک</b><span>لینک ارائه‌دهنده را جای‌گذاری کنید</span></span></button>
+              <button class="so add" onClick="{{toggleSubs}}"><span class="sav add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="tx"><b>افزودن اشتراک</b><span>لینک صاحب VPN را جای‌گذاری کنید</span></span></button>
             </div>
           </sc-if>
         </div>
       </div>
       <div class="sv-tabs">
-        <div class="seg" role="tablist" aria-label="Server type">
+        <div class="seg" role="tablist" aria-label="نوع سرور">
           <button role="tab" class="{{vpnTabCls}}" aria-selected="{{isVpn}}" onClick="{{tabVpn}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.4 3 8.2 7 9.5 4-1.3 7-5.1 7-9.5V6z"/></svg>سرورهای VPN <span class="k">{{srvN}}</span></button>
           <button role="tab" class="{{tgTabCls}}" aria-selected="{{isTg}}" onClick="{{tabTg}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>پروکسی‌های تلگرام <span class="k">{{tgN}}</span></button>
         </div>
@@ -309,10 +309,10 @@
       <div class="srow">
         <label class="search">
           <svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-          <input type="search" placeholder="کشور یا شهر" aria-label="Find a server">
+          <input type="search" placeholder="کشور یا شهر" aria-label="یافتن سرور">
           <kbd>Ctrl K</kbd>
         </label>
-        <button class="icb ping {{allBusy}}" aria-label="Test speed of all servers" title="Test ping of all servers" onClick="{{pingAll}}"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 18.5a9.2 9.2 0 1 1 16.8 0"/><path d="M12 6.2v1.6M5.9 9.3l1.1 1M18.1 9.3l-1.1 1"/><path class="ndl" d="M12 14.2 16.3 9.6"/><circle cx="12" cy="14.2" r="1.6"/></svg></button>
+        <button class="icb ping {{allBusy}}" aria-label="سنجش تأخیر همهٔ سرورها" title="سنجش تأخیر همهٔ سرورها" onClick="{{pingAll}}"><svg class="i s16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 18.5a9.2 9.2 0 1 1 16.8 0"/><path d="M12 6.2v1.6M5.9 9.3l1.1 1M18.1 9.3l-1.1 1"/><path class="ndl" d="M12 14.2 16.3 9.6"/><circle cx="12" cy="14.2" r="1.6"/></svg></button>
         <button class="icb sync {{refCls}}" aria-label="به‌روزرسانی اشتراک" title="{{updT}}" onClick="{{refreshSub}}"><svg class="i s16 rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg></button>
       </div>
 
@@ -326,22 +326,22 @@
         <sc-for list="{{rows}}" as="n" hint-placeholder-count="8">
         <div class="r {{n.rcls}} {{n.vrow}}" onMouseEnter="{{n.hin}}" onMouseLeave="{{n.hout}}">
           <button class="rsel" aria-pressed="{{n.on}}" onClick="{{n.pick}}">
-            <span class="fl"><img src="{{n.flag}}" alt="Flag of {{n.country}}"></span>
+            <span class="fl"><img src="{{n.flag}}" alt="پرچم {{n.country}}"></span>
             <span class="nm"><b><span class="nmt">{{n.country}}<span class="c">{{n.suf}}</span></span><span class="mk {{n.mkc}}">{{n.mark}}</span><sc-if value="{{n.now}}" hint-placeholder-val="{{false}}"><span class="now">اکنون</span></sc-if></b></span>
             <span class="vchip sm {{n.vc}}"><span class="gl g-{{n.vi}}" aria-hidden="true"></span>{{n.vt}}</span><span class="pis {{n.pisC}}" role="img" aria-label="{{n.label}}" title="{{n.label}}"><sc-if value="{{n.h2}}" hint-placeholder-val="{{true}}"><span class="pi h2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></span></sc-if><sc-if value="{{n.vless}}" hint-placeholder-val="{{true}}"><span class="pi vless"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></span></sc-if><sc-if value="{{n.awg}}" hint-placeholder-val="{{false}}"><span class="pi awg"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></span></sc-if><sc-if value="{{n.tt}}" hint-placeholder-val="{{false}}"><span class="pi tt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></span></sc-if></span>
           </button>
-          <button class="sig {{n.sig}} {{n.sigX}}" onClick="{{n.ping}}" aria-label="Test latency to {{n.id}}" title="Test latency"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="sp" aria-hidden="true"></span><span class="v">{{n.ms}}<small>میلی‌ثانیه</small></span></button>
+          <button class="sig {{n.sig}} {{n.sigX}}" onClick="{{n.ping}}" aria-label="سنجش تأخیر تا {{n.id}}" title="سنجش تأخیر"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="sp" aria-hidden="true"></span><span class="v">{{n.ms}}<small>میلی‌ثانیه</small></span></button>
         </div>
         </sc-for>
         <p class="lbl lblw {{badLbl}}" id="srv-trouble"><span>مشکل‌دار در این شبکه</span><a href="FaDiag.dc.html">چرا؟</a></p>
         <sc-for list="{{rowsBad}}" as="n" hint-placeholder-count="2">
         <div class="r {{n.rcls}} {{n.vrow}}" onMouseEnter="{{n.hin}}" onMouseLeave="{{n.hout}}">
           <button class="rsel" aria-pressed="{{n.on}}" onClick="{{n.pick}}">
-            <span class="fl"><img src="{{n.flag}}" alt="Flag of {{n.country}}"></span>
+            <span class="fl"><img src="{{n.flag}}" alt="پرچم {{n.country}}"></span>
             <span class="nm"><b><span class="nmt">{{n.country}}<span class="c">{{n.suf}}</span></span><span class="mk {{n.mkc}}">{{n.mark}}</span><sc-if value="{{n.now}}" hint-placeholder-val="{{false}}"><span class="now">اکنون</span></sc-if></b></span>
             <span class="vchip sm {{n.vc}}"><span class="gl g-{{n.vi}}" aria-hidden="true"></span>{{n.vt}}</span><span class="pis {{n.pisC}}" role="img" aria-label="{{n.label}}" title="{{n.label}}"><sc-if value="{{n.h2}}" hint-placeholder-val="{{true}}"><span class="pi h2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></span></sc-if><sc-if value="{{n.vless}}" hint-placeholder-val="{{true}}"><span class="pi vless"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></span></sc-if><sc-if value="{{n.awg}}" hint-placeholder-val="{{false}}"><span class="pi awg"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></span></sc-if><sc-if value="{{n.tt}}" hint-placeholder-val="{{false}}"><span class="pi tt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19v-6.5a7.5 7.5 0 0 1 15 0V19"/><path d="M9.5 19v-6a2.5 2.5 0 0 1 5 0v6"/></svg></span></sc-if></span>
           </button>
-          <button class="sig {{n.sig}} {{n.sigX}}" onClick="{{n.ping}}" aria-label="Test latency to {{n.id}}" title="Test latency"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="sp" aria-hidden="true"></span><span class="v">{{n.ms}}<small>میلی‌ثانیه</small></span></button>
+          <button class="sig {{n.sig}} {{n.sigX}}" onClick="{{n.ping}}" aria-label="سنجش تأخیر تا {{n.id}}" title="سنجش تأخیر"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="sp" aria-hidden="true"></span><span class="v">{{n.ms}}<small>میلی‌ثانیه</small></span></button>
         </div>
         </sc-for>
       </div>
@@ -370,22 +370,22 @@
       <p class="tg-note rise"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.01"/></svg>تلگرام با این پروکسی‌ها حتی وقتی VPN خاموش است کار می‌کند</p>
       <div class="list tg rise d1" aria-label="پروکسی‌های تلگرام">
         <div class="r tgr">
-          <span class="fl"><img src="/_blob/858b6a863219a306c2c367366862ba62" alt="Flag of Finland"></span>
+          <span class="fl"><img src="/_blob/858b6a863219a306c2c367366862ba62" alt="پرچم فنلاند"></span>
           <span class="nm"><b><span class="nmt">فنلاند<span class="c"> · هلسینکی</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>‏MTProto · درگاه 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">39<small>میلی‌ثانیه</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Add proxy Finland, Helsinki to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-label="افزودن پروکسی فنلاند، هلسینکی به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
-          <span class="fl"><img src="/_blob/36a15227713f5fed7fa96d99b57f5075" alt="Flag of Netherlands"></span>
+          <span class="fl"><img src="/_blob/36a15227713f5fed7fa96d99b57f5075" alt="پرچم هلند"></span>
           <span class="nm"><b><span class="nmt">هلند<span class="c"> · آمستردام</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>‏MTProto · درگاه 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">48<small>میلی‌ثانیه</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Add proxy Netherlands, Amsterdam to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-label="افزودن پروکسی هلند، آمستردام به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
-          <span class="fl"><img src="/_blob/b9d142e1783ba5a3056edc5da7cdd20f" alt="Flag of Germany"></span>
+          <span class="fl"><img src="/_blob/b9d142e1783ba5a3056edc5da7cdd20f" alt="پرچم آلمان"></span>
           <span class="nm"><b>آلمان</b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>‏MTProto · درگاه 443</span></span>
           <span class="sig q2"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">52<small>میلی‌ثانیه</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Add proxy Germany to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-label="افزودن پروکسی آلمان به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
       </div>
       <sc-if value="{{tgWarn}}" hint-placeholder-val="{{false}}">
@@ -404,7 +404,7 @@
 
   <sc-if value="{{rmOpen}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{rmCancel}}"></div>
-    <div class="sheet conf" role="alertdialog" aria-label="Remove subscription">
+    <div class="sheet conf" role="alertdialog" aria-label="حذف اشتراک">
       <span class="cf-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg></span>
       <b class="cf-t">{{rmTitle}}</b>
       <p class="cf-p">{{rmText}}</p>
@@ -430,7 +430,7 @@
           <div class="ad-dev"><span class="ad-slots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="me"></i><i></i><i></i></span><span class="tx"><b>این رایانه دستگاه 3 از 5 خواهد بود</b><span>می‌توانید دستگاه‌ها را در صفحه اشتراک حذف کنید</span></span></div>
         </sc-if>
         <sc-if value="{{ad.isBasic}}" hint-placeholder-val="{{false}}">
-          <p class="ad-note"><span class="gl g-info-circle" aria-hidden="true"></span>بدون پنل ارائه‌دهنده کار می‌کند؛ برای همین گزارش مسدودی‌ها و کمک مدیر در دسترس نیست</p>
+          <p class="ad-note"><span class="gl g-info-circle" aria-hidden="true"></span>بدون پنل Mistgate کار می‌کند؛ برای همین گزارش مسدودی‌ها و کمک صاحب VPN در دسترس نیست</p>
         </sc-if>
         <div class="ad-a"><button class="lsb" onClick="{{ad.close}}">الان نه</button><button class="addb" onClick="{{ad.go}}">{{ad.goT}}</button></div>
         <p class="ad-n">تا دکمه را نزنید چیزی اضافه نمی‌شود</p>
@@ -443,7 +443,7 @@
       </sc-if>
       <sc-if value="{{ad.isConsent}}" hint-placeholder-val="{{false}}">
         <div class="ad-cs-h"><span class="mono lav"><span class="gl g-shield-search" aria-hidden="true"></span></span><span class="tx"><b>به یافتن مسدودی‌ها کمک می‌کنید؟</b><span>اختیاری است. بعداً می‌توانید در تنظیمات تغییرش دهید</span></span></div>
-        <div class="ad-cs-t"><span class="tx"><b>ارسال گزارش ناشناس مسدودی‌ها</b><span>ارائه‌دهنده می‌بیند چه چیزی مسدود می‌شود و سرورها را سریع‌تر درست می‌کند</span></span><button class="sw {{ad.consentCls}}" role="switch" aria-checked="{{ad.consentAria}}" aria-label="ارسال گزارش ناشناس مسدودی‌ها" onClick="{{ad.toggleConsent}}"></button></div>
+        <div class="ad-cs-t"><span class="tx"><b>ارسال گزارش ناشناس مسدودی‌ها</b><span>صاحب VPN می‌بیند چه چیزی مسدود می‌شود و سرورها را سریع‌تر درست می‌کند</span></span><button class="sw {{ad.consentCls}}" role="switch" aria-checked="{{ad.consentAria}}" aria-label="ارسال گزارش ناشناس مسدودی‌ها" onClick="{{ad.toggleConsent}}"></button></div>
         <ul class="ad-cs-l">
           <li class="y"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>کدام سرورها و پروتکل‌ها در شبکه شما کار نمی‌کنند</li>
           <li class="y"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>اپراتور اینترنت و منطقه شما</li>
@@ -744,7 +744,7 @@ class Component extends DCLogic {
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
     const net = () => this.setState({ cs: 'cpb', cpLeft: 300 });
-    const ACT = { check: ['بررسی شبکه'], help: ['درخواست کمک از مدیر'], again: ['تلاش دوباره', again], connect: ['اتصال VPN', again], unblock: ['رفع مسدودی اینترنت', open], fix: ['رفع مشکل', fix], retry: ['دوباره امتحان کنید', fix], ask: ['در پنجره ویندوز تأیید کنید', () => {}], get: ['دانلود Mistgate'],
+    const ACT = { check: ['بررسی شبکه'], help: ['کمک از صاحب VPN'], again: ['تلاش دوباره', again], connect: ['اتصال VPN', again], unblock: ['رفع مسدودی اینترنت', open], fix: ['رفع مشکل', fix], retry: ['دوباره امتحان کنید', fix], ask: ['در پنجره ویندوز تأیید کنید', () => {}], get: ['دانلود Mistgate'],
       other: ['انتخاب سرور دیگر', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
       refresh: [this.st().ref ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی اشتراک', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
       signin: ['باز کردن صفحهٔ ورود', net], more: ['۵ دقیقهٔ دیگر باز شود', net], skip: ['الان نه', open], done: ['وارد شدم', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], shut: ['اکنون بسته شود', () => this.setState({ cs: 'cpd' })] };
@@ -774,7 +774,7 @@ class Component extends DCLogic {
       pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
-    const BLK = { none: ['افزودن اشتراک', 'لینک ارائه‌دهنده VPN را جای‌گذاری کنید تا سرورها دریافت شوند', ''], expired: ['اشتراک منقضی شده', 'برای اتصال دوباره، آن را تمدید کنید', 'bad'], nosrv: ['هنوز سروری نیست', 'اشتراک شما اکنون سروری ندارد', ''], removed: ['این رایانه حذف شده', 'دیگر در اشتراک نیست، برای همین VPN وصل نمی‌شود', 'bad'] };
+    const BLK = { none: ['افزودن اشتراک', 'لینک صاحب VPN را جای‌گذاری کنید تا سرورها دریافت شوند', ''], expired: ['اشتراک منقضی شده', 'برای اتصال دوباره، آن را تمدید کنید', 'bad'], nosrv: ['هنوز سروری نیست', 'اشتراک شما اکنون سروری ندارد', ''], removed: ['این رایانه حذف شده', 'دیگر در اشتراک نیست، برای همین VPN وصل نمی‌شود', 'bad'] };
     /*BRANDS*/const BRS = {"polar": {"name": "Polar VPN", "host": "polar.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%232f6fed'/%3E%3Cpath d='M24 8.5l3.7 11.8L39.5 24l-11.8 3.7L24 39.5l-3.7-11.8L8.5 24l11.8-3.7z' fill='%23fff'/%3E%3C/svg%3E", "shape": "round", "ini": "P", "dark": {"raw": "#2f6fed", "accent": "#558efa", "ink": "#0c0c0e", "text": "#558efb", "moved": true, "c_ink": 6.2, "c_text": 5.8}, "light": {"raw": "#2f6fed", "accent": "#2f6fed", "ink": "#ffffff", "text": "#2f6fed", "moved": false, "c_ink": 4.5, "c_text": 4.5}}, "sunline": {"name": "Sunline", "host": "sunline.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 44'%3E%3Ccircle cx='22' cy='22' r='9' fill='%23ffb800'/%3E%3Cg stroke='%23ffb800' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M22 3.5v4.5M22 36v4.5M3.5 22H8M36 22h4.5M9 9l3.2 3.2M31.8 31.8L35 35M35 9l-3.2 3.2M12.2 31.8L9 35'/%3E%3C/g%3E%3Ctext x='50' y='30' font-family='Arial,Helvetica,sans-serif' font-size='24' font-weight='700' letter-spacing='-.5' fill='%231b1b1f'%3Esunline%3C/text%3E%3C/svg%3E", "shape": "wide", "ini": "S", "dark": {"raw": "#ffd400", "accent": "#ffd400", "ink": "#0c0c0e", "text": "#ffd400", "moved": false, "c_ink": 13.7, "c_text": 12.7}, "light": {"raw": "#ffd400", "accent": "#efc705", "ink": "#0c0c0e", "text": "#8a7203", "moved": true, "c_ink": 12.0, "c_text": 4.7}}, "onyx": {"name": "Onyx Net", "host": "onyx.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23141416'/%3E%3Ccircle cx='24' cy='24' r='10.5' fill='none' stroke='%23fff' stroke-width='5'/%3E%3C/svg%3E", "shape": "square", "ini": "O", "dark": {"raw": "#141416", "accent": "#929294", "ink": "#0c0c0e", "text": "#929295", "moved": true, "c_ink": 6.3, "c_text": 5.9}, "light": {"raw": "#141416", "accent": "#141416", "ink": "#ffffff", "text": "#141416", "moved": false, "c_ink": 18.4, "c_text": 18.4}}};/*END*/
     const BR = BRS[this.props.brand] || null, BT = BR ? BR[theme] : null;
     const brTok = BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '';
@@ -813,7 +813,7 @@ class Component extends DCLogic {
       tryGo: () => { if (wlTrying) return; clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ sel: 'wl', cs: '', pop: false, wlTry: true, phase: 'ing', sw: false, wave: false, cstep: 2 }); this.t1 = setTimeout(() => { this.setState({ phase: 'on', secs: 0, wave: true, wlTry: false }); this.wlEnd(); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }, 2100); } };
     // ---- баннер в шапке: один, самый важный ----
     const bnK = this.st().bn !== undefined ? this.st().bn : (this.props.banner || 'none');
-    const BN = { news: ['megaphone', 'از ارائه‌دهنده شما', 'تعمیرات در 14 نوامبر، 02:00 تا 04:00', 'FaSettings.dc.html', '', ''], debug: ['lifebelt', 'مدیر درخواست عیب‌یابی کرده است', 'به رفع مشکل اتصال شما کمک می‌کند', 'FaDiag.dc.html', 'ارسال', ''], update: ['cloud-download', '‏Mistgate 1.5.0 آماده است', 'برای تکمیل، راه‌اندازی مجدد کنید', 'FaSettings.dc.html', 'راه‌اندازی دوباره', ''], newver: ['warning-circle', 'برخی سرورها به نسخه تازه‌تر Mistgate نیاز دارند', 'برای استفاده از آن‌ها به‌روزرسانی کنید', 'FaSettings.dc.html', 'به‌روزرسانی', 'warn'] };
+    const BN = { news: ['megaphone', 'از صاحب VPN', 'تعمیرات در 14 نوامبر، 02:00 تا 04:00', 'FaSettings.dc.html', '', ''], debug: ['lifebelt', 'صاحب VPN درخواست عیب‌یابی کرده است', 'به رفع مشکل اتصال شما کمک می‌کند', 'FaDiag.dc.html', 'ارسال', ''], update: ['cloud-download', '‏Mistgate 1.5.0 آماده است', 'برای تکمیل، راه‌اندازی مجدد کنید', 'FaSettings.dc.html', 'راه‌اندازی دوباره', ''], newver: ['warning-circle', 'برخی سرورها به نسخه تازه‌تر Mistgate نیاز دارند', 'برای استفاده از آن‌ها به‌روزرسانی کنید', 'FaSettings.dc.html', 'به‌روزرسانی', 'warn'] };
     const bnD = blk === 'none' ? null : BN[bnK];
     const bn = bnD ? { on: true, icon: bnD[0], t: bnD[1], s: bnD[2], sC: bnD[4] ? 'hide' : '', href: bnD[3], act: bnD[4], hasAct: !!bnD[4], tone: bnD[5], close: () => this.setState({ bn: 'none' }) } : { on: false };
     // ---- плашка детектора: не больше одной ----
@@ -822,7 +822,7 @@ class Component extends DCLogic {
     const det = DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
-    const AERR = { badlink: ['link', 'این لینک کار نمی‌کند', 'شاید اشتباه تایپ شده یا جایگزین شده باشد. دوباره از صفحه اشتراک کپی کنید', 'جای‌گذاری لینک دیگر', 'بستن', ''], limit: ['laptop', 'هر 5 دستگاه در حال استفاده‌اند', 'یکی را در صفحه اشتراک حذف کنید و دوباره تلاش کنید — لینک همین‌جا می‌ماند', 'بازکردن صفحه اشتراک', 'تلاش دوباره', 'warn'], expired: ['calendar', 'این اشتراک تمام شده است', 'در 2 نوامبر تمام شد. تمدیدش کنید تا همین لینک دوباره کار کند', 'تمدید', 'بستن', 'bad'], offline: ['cloud-xmark', 'دسترسی به ارائه‌دهنده ممکن نیست', 'سرور آن پاسخ نمی‌دهد. لینک شما مشکلی ندارد — یک دقیقه دیگر دوباره تلاش کنید', 'تلاش دوباره', 'بستن', ''] };
+    const AERR = { badlink: ['link', 'این لینک کار نمی‌کند', 'شاید اشتباه تایپ شده یا جایگزین شده باشد. دوباره از صفحه اشتراک کپی کنید', 'جای‌گذاری لینک دیگر', 'بستن', ''], limit: ['laptop', 'هر 5 دستگاه در حال استفاده‌اند', 'یکی را در صفحه اشتراک حذف کنید و دوباره تلاش کنید — لینک همین‌جا می‌ماند', 'بازکردن صفحه اشتراک', 'تلاش دوباره', 'warn'], expired: ['calendar', 'این اشتراک تمام شده است', 'در 2 نوامبر تمام شد. تمدیدش کنید تا همین لینک دوباره کار کند', 'تمدید', 'بستن', 'bad'], offline: ['cloud-xmark', 'سرور اشتراک پاسخ نمی‌دهد', 'لینک شما مشکلی ندارد — یک دقیقه دیگر دوباره تلاش کنید', 'تلاش دوباره', 'بستن', ''] };
     const adErr = AERR[adK], adBasic = adK === 'basic', first = si === 5;
     const ad = { open: adK !== 'none' && adK !== 'drop', isDrop: adK === 'drop', isCheck: adK === 'check', isConfirm: adK === 'confirm' || adBasic, isMg: adK === 'confirm', isBasic: adBasic, isConsent: adK === 'consent', isErr: !!adErr,
       style: adBasic ? '' : brTok, c: adErr ? 'conf' : '', name: adBasic ? 'servers.json' : (BR ? BR.name : 'اشتراک من'), host: adBasic ? 'فایل روی این رایانه' : (BR ? BR.host : 'vpn.example.com'),
@@ -854,11 +854,11 @@ class Component extends DCLogic {
       showBar: !stg && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'نیازی به کاری نیست' : cs === 'rec' || cs === 'rf' ? 'معمولاً چند ثانیه طول می‌کشد' : 'اتصال هر چند ثانیه بررسی می‌شود',
       csUnblock: open,
       blk: !!stg, notBlk: !stg, blkKs: !!stg && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: stg ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
-      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'هنوز پروکسی‌ای نیست' : 'این اشتراک پروکسی تلگرام ندارد', tgeS: blk === 'none' ? 'به‌محض افزودن اشتراک اینجا نمایش داده می‌شوند' : 'ارائه‌دهنده هنوز آن‌ها را اضافه نکرده', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
+      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'هنوز پروکسی‌ای نیست' : 'این اشتراک پروکسی تلگرام ندارد', tgeS: blk === 'none' ? 'به‌محض افزودن اشتراک اینجا نمایش داده می‌شوند' : 'صاحب VPN هنوز آن‌ها را اضافه نکرده', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '‏%s مورد مشکل‌دار'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
       updT: '3 دقیقه پیش به‌روز شد',
-      seT: blk === 'none' ? 'هنوز سروری نیست' : 'این اشتراک سروری ندارد', seS: blk === 'none' ? 'به‌محض افزودن اشتراک اینجا نمایش داده می‌شوند' : 'شاید ارائه‌دهنده در حال به‌روزرسانی آن باشد. چند دقیقه دیگر دوباره تلاش کنید',
+      seT: blk === 'none' ? 'هنوز سروری نیست' : 'این اشتراک سروری ندارد', seS: blk === 'none' ? 'به‌محض افزودن اشتراک اینجا نمایش داده می‌شوند' : 'شاید صاحب VPN در حال به‌روزرسانی آن باشد. چند دقیقه دیگر دوباره تلاش کنید',
       svCls: blk === 'expired' ? 'dim' : '',
       refCls: ref ? 'busy' : '', refTxt: ref ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی اشتراک',
       refreshSub: () => { const n = NODES.length || 8; this.setState({ ref: true }); setTimeout(() => this.setState({ ref: false, svN: n }), 1300); },
@@ -882,7 +882,7 @@ class Component extends DCLogic {
       sub: subV, subs: subs,
       rmOpen: this.st().rmAsk !== undefined && this.st().rmAsk !== null, rmName: this.st().rmAsk != null ? SUBS[this.st().rmAsk].name : '',
       rmTitle: this.st().rmAsk != null ? (SUBS[this.st().rmAsk].src === 'mg' ? 'از «%s» خارج می‌شوید؟' : '‏«%s» حذف شود؟').replace('%s', SUBS[this.st().rmAsk].name) : '',
-      rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'این رایانه از اشتراک خارج می‌شود و یک جای دستگاه آزاد می‌کند. سرورهای آن از Mistgate حذف می‌شوند. برای بازگشت دوباره به لینک نیاز دارید.' : 'سرورهای آن از Mistgate حذف می‌شوند. در سمت ارائه‌دهنده چیزی تغییر نمی‌کند و بعداً می‌توانید لینک را دوباره اضافه کنید.',
+      rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'این رایانه از اشتراک خارج می‌شود و یک جای دستگاه آزاد می‌کند. سرورهای آن از Mistgate حذف می‌شوند. برای بازگشت دوباره به لینک نیاز دارید.' : 'سرورهای آن از Mistgate حذف می‌شوند. برای صاحب VPN چیزی تغییر نمی‌کند و بعداً می‌توانید لینک را دوباره اضافه کنید.',
       rmBtn: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'خروج' : 'حذف',
       rmCancel: () => this.setState({ rmAsk: null }),
       rmDo: () => { const i = this.st().rmAsk; const g = gone.concat([i]); const left = [0, 1, 2, 3].filter((k) => g.indexOf(k) < 0); this.setState({ gone: g, rmAsk: null, si: i === si ? (left.length ? left[0] : 5) : si, subsPop: false }); }, subsOpen: !!subsOpen, toggleSubs: () => this.setState({ subsPop: !subsOpen, pop: false }),

@@ -412,7 +412,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         if (img) { if (FLAG[cc]) img.setAttribute('src', FLAG[cc]); else img.removeAttribute('src'); img.setAttribute('alt', ''); }
         const title = (countryName(cc) || p.city || 'Telegram') + (countryName(cc) && p.city ? ' · ' + p.city : '');
         if (name && name.textContent !== title) name.textContent = title;
-        row.querySelector('.tgo')?.setAttribute('aria-label', title); // the design's label names its sample place
+        row.querySelector('.tgo')?.setAttribute('aria-label', words().tgAdd(title)); // the design's label names its sample place
         const note = 'MTProto' + (p.via === 'relay' && p.via_country ? ` · ${this.viaWord} ${p.via_country}` : '') + (p.ipv6 ? ' · IPv6' : '');
         const text = meta && [...meta.childNodes].reverse().find((n) => n.nodeType === Node.TEXT_NODE);
         if (text && text.nodeValue !== note) text.nodeValue = note;

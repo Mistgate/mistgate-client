@@ -75,6 +75,31 @@ func runAsService(run func(context.Context, <-chan time.Duration) error) (bool, 
 
 type handler func(context.Context, <-chan time.Duration) error
 
+// Windows starts the service again when it ends with an error (setRecovery), and does not tell one that cannot start from
+// one that was stopped by an error after weeks of work. The first would go round every few seconds for ever, so it waits
+// before it ends. Variables for the tests.
+var (
+	startPeriod = 30 * time.Second
+	startPause  = 10 * time.Second
+)
+
+// stopAsked: a request to stop was on its way when the service said that it is stopping. After that Windows takes no more of
+// them, and it must not start again a service that was told to stop.
+func stopAsked(requests <-chan svc.ChangeRequest) bool {
+	wait := time.After(100 * time.Millisecond)
+	for {
+		select {
+		case request := <-requests:
+			if request.Cmd == svc.Stop || request.Cmd == svc.Shutdown {
+				return true
+			}
+		case <-wait:
+			return false
+		}
+	}
+}
+
+// Execute ends with code 0 whenever it was told to stop, whatever run says then, and with code 1 after an error of its own.
 func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -82,6 +107,8 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 	powerEvents := make(chan time.Duration, 1)
 	go func() { done <- run(ctx, powerEvents) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptPowerEvent}
+	started, stopping := time.Now(), false
+	var leave <-chan time.Time // set: run has failed at the start, and the service is about to end
 	var suspendedAt time.Time
 	var pendingSleep time.Duration
 	var resumeTimer *time.Timer
@@ -95,10 +122,22 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 	for {
 		select {
 		case err := <-done:
-			if err != nil {
-				return true, 1
+			if err == nil || stopping {
+				noteStopped()
+				return false, 0
 			}
-			return false, 0
+			pause := startPause
+			if time.Since(started) >= startPeriod {
+				pause = 0
+			}
+			leave = time.After(pause)
+		case <-leave:
+			status <- svc.Status{State: svc.StopPending}
+			if stopAsked(requests) {
+				noteStopped()
+				return false, 0
+			}
+			return true, 1
 		case request := <-requests:
 			switch request.Cmd {
 			case svc.Interrogate:
@@ -136,6 +175,11 @@ func (run handler) Execute(_ []string, requests <-chan svc.ChangeRequest, status
 				}
 			case svc.Stop, svc.Shutdown:
 				status <- svc.Status{State: svc.StopPending}
+				if leave != nil {
+					noteStopped()
+					return false, 0
+				}
+				stopping = true
 				cancel()
 			}
 		case <-resumeC:
@@ -198,19 +242,26 @@ func install(args []string) error {
 		return err
 	}
 	defer service.Close()
-	// A crash takes the kill switch's rules with it, and the network is open until the service is back: measured live,
-	// the old delays (2 s, 10 s, a minute) were exactly how long traffic left outside the tunnel. So it comes back at
-	// once; the last delay repeats for every later crash of the day, and is longer only so that a service that dies at
-	// its start does not spin. Not fatal if it cannot be set.
+	setRecovery(service) // not fatal if it cannot be set
+	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return err
+	}
+	return nil
+}
+
+// setRecovery tells Windows to start the service again when it has crashed, and also when it has ended by itself with an
+// error, which Windows takes for an ordinary stop unless told otherwise.
+//
+// The end takes the kill switch's rules with it, and the network is open until the service is back: measured live, the old
+// delays (2 s, 10 s, a minute) were exactly how long traffic left outside the tunnel. So it comes back at once; the last
+// delay repeats for every later end of the day, and is longer only so that a service that dies at its start does not spin.
+func setRecovery(service *mgr.Service) {
 	_ = service.SetRecoveryActions([]mgr.RecoveryAction{
 		{Type: mgr.ServiceRestart, Delay: time.Second},
 		{Type: mgr.ServiceRestart, Delay: time.Second},
 		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
 	}, 24*3600)
-	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
-		return err
-	}
-	return nil
+	_ = service.SetRecoveryActionsOnNonCrashFailures(true)
 }
 
 func serviceConfiguration() mgr.Config {

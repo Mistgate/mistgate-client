@@ -100,11 +100,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "From your provider", "Picked and kept current by Mistgate", true], ["itdog", "itdoginfo/allow-domains", "Community lists, updated daily", false], ["hoax", "hoaxisr/rulesets", "sing-box rule sets", false], ["url", "Custom URL", "Your own list link", false]];
+    const SRC = [["prov", "From the VPN owner", "Picked and kept current by Mistgate", true], ["itdog", "itdoginfo/allow-domains", "Community lists, updated daily", false], ["hoax", "hoaxisr/rulesets", "sing-box rule sets", false], ["url", "Custom URL", "Your own list link", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate provider", "shield-check", "lav", 52140, "Updated 2h ago", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "Updated 2h ago", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Updated yesterday", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Your link · updated 2h ago", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Couldn’t update · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN owner", "shield-check", "lav", 52140, "Updated 2h ago", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "Updated 2h ago", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Updated yesterday", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Your link · updated 2h ago", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Couldn’t update · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('en-US');

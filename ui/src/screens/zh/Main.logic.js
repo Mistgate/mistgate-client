@@ -238,7 +238,7 @@ class Component extends DCLogic {
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
     const net = () => this.setState({ cs: 'cpb', cpLeft: 300 });
-    const ACT = { check: ['检查网络'], help: ['向管理员求助'], again: ['重试', again], connect: ['连接 VPN', again], unblock: ['解除阻断', open], fix: ['修复', fix], retry: ['再试一次', fix], ask: ['请在 Windows 窗口中确认', () => {}], get: ['下载 Mistgate'],
+    const ACT = { check: ['检查网络'], help: ['向 VPN 所有者求助'], again: ['重试', again], connect: ['连接 VPN', again], unblock: ['解除阻断', open], fix: ['修复', fix], retry: ['再试一次', fix], ask: ['请在 Windows 窗口中确认', () => {}], get: ['下载 Mistgate'],
       other: ['选择其他服务器', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
       refresh: [this.st().ref ? '正在更新…' : '更新订阅', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
       signin: ['打开登录页面', net], more: ['再开放 5 分钟', net], skip: ['暂不', open], done: ['我已登录', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], shut: ['立即关闭', () => this.setState({ cs: 'cpd' })] };
@@ -268,7 +268,7 @@ class Component extends DCLogic {
       pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
-    const BLK = { none: ['添加订阅', '粘贴 VPN 服务商提供的链接以获取服务器', ''], expired: ['订阅已到期', '续订后可再次连接', 'bad'], nosrv: ['暂无服务器', '您的订阅目前没有服务器', ''], removed: ['这台电脑已被移除', '它已不在订阅中，因此 VPN 无法连接', 'bad'] };
+    const BLK = { none: ['添加订阅', '粘贴 VPN 所有者提供的链接以获取服务器', ''], expired: ['订阅已到期', '续订后可再次连接', 'bad'], nosrv: ['暂无服务器', '您的订阅目前没有服务器', ''], removed: ['这台电脑已被移除', '它已不在订阅中，因此 VPN 无法连接', 'bad'] };
     /*BRANDS*/const BRS = {"polar": {"name": "Polar VPN", "host": "polar.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%232f6fed'/%3E%3Cpath d='M24 8.5l3.7 11.8L39.5 24l-11.8 3.7L24 39.5l-3.7-11.8L8.5 24l11.8-3.7z' fill='%23fff'/%3E%3C/svg%3E", "shape": "round", "ini": "P", "dark": {"raw": "#2f6fed", "accent": "#558efa", "ink": "#0c0c0e", "text": "#558efb", "moved": true, "c_ink": 6.2, "c_text": 5.8}, "light": {"raw": "#2f6fed", "accent": "#2f6fed", "ink": "#ffffff", "text": "#2f6fed", "moved": false, "c_ink": 4.5, "c_text": 4.5}}, "sunline": {"name": "Sunline", "host": "sunline.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 44'%3E%3Ccircle cx='22' cy='22' r='9' fill='%23ffb800'/%3E%3Cg stroke='%23ffb800' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M22 3.5v4.5M22 36v4.5M3.5 22H8M36 22h4.5M9 9l3.2 3.2M31.8 31.8L35 35M35 9l-3.2 3.2M12.2 31.8L9 35'/%3E%3C/g%3E%3Ctext x='50' y='30' font-family='Arial,Helvetica,sans-serif' font-size='24' font-weight='700' letter-spacing='-.5' fill='%231b1b1f'%3Esunline%3C/text%3E%3C/svg%3E", "shape": "wide", "ini": "S", "dark": {"raw": "#ffd400", "accent": "#ffd400", "ink": "#0c0c0e", "text": "#ffd400", "moved": false, "c_ink": 13.7, "c_text": 12.7}, "light": {"raw": "#ffd400", "accent": "#efc705", "ink": "#0c0c0e", "text": "#8a7203", "moved": true, "c_ink": 12.0, "c_text": 4.7}}, "onyx": {"name": "Onyx Net", "host": "onyx.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23141416'/%3E%3Ccircle cx='24' cy='24' r='10.5' fill='none' stroke='%23fff' stroke-width='5'/%3E%3C/svg%3E", "shape": "square", "ini": "O", "dark": {"raw": "#141416", "accent": "#929294", "ink": "#0c0c0e", "text": "#929295", "moved": true, "c_ink": 6.3, "c_text": 5.9}, "light": {"raw": "#141416", "accent": "#141416", "ink": "#ffffff", "text": "#141416", "moved": false, "c_ink": 18.4, "c_text": 18.4}}};/*END*/
     const BR = BRS[this.props.brand] || null, BT = BR ? BR[theme] : null;
     const brTok = BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '';
@@ -307,7 +307,7 @@ class Component extends DCLogic {
       tryGo: () => { if (wlTrying) return; clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ sel: 'wl', cs: '', pop: false, wlTry: true, phase: 'ing', sw: false, wave: false, cstep: 2 }); this.t1 = setTimeout(() => { this.setState({ phase: 'on', secs: 0, wave: true, wlTry: false }); this.wlEnd(); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }, 2100); } };
     // ---- баннер в шапке: один, самый важный ----
     const bnK = this.st().bn !== undefined ? this.st().bn : (this.props.banner || 'none');
-    const BN = { news: ['megaphone', '来自您的服务商', '11月14日 02:00–04:00 维护', 'Settings.dc.html', '', ''], debug: ['lifebelt', '管理员请求诊断信息', '这有助于修复您的连接', 'Diag.dc.html', '发送', ''], update: ['cloud-download', 'Mistgate 1.5.0 已就绪', '重启以完成更新', 'Settings.dc.html', '重启', ''], newver: ['warning-circle', '部分服务器需要新版 Mistgate', '更新后即可使用', 'Settings.dc.html', '更新', 'warn'] };
+    const BN = { news: ['megaphone', '来自 VPN 所有者', '11月14日 02:00–04:00 维护', 'Settings.dc.html', '', ''], debug: ['lifebelt', 'VPN 所有者请求诊断信息', '这有助于修复您的连接', 'Diag.dc.html', '发送', ''], update: ['cloud-download', 'Mistgate 1.5.0 已就绪', '重启以完成更新', 'Settings.dc.html', '重启', ''], newver: ['warning-circle', '部分服务器需要新版 Mistgate', '更新后即可使用', 'Settings.dc.html', '更新', 'warn'] };
     const bnD = blk === 'none' ? null : BN[bnK];
     const bn = bnD ? { on: true, icon: bnD[0], t: bnD[1], s: bnD[2], sC: bnD[4] ? 'hide' : '', href: bnD[3], act: bnD[4], hasAct: !!bnD[4], tone: bnD[5], close: () => this.setState({ bn: 'none' }) } : { on: false };
     // ---- плашка детектора: не больше одной ----
@@ -316,7 +316,7 @@ class Component extends DCLogic {
     const det = DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
-    const AERR = { badlink: ['link', '此链接无效', '链接可能有误或已被替换。请从订阅页面重新复制', '粘贴其他链接', '关闭', ''], limit: ['laptop', '5 台设备名额已用完', '请在订阅页面移除一台设备后重试 — 链接会保留在这里', '打开订阅页面', '重试', 'warn'], expired: ['calendar', '此订阅已结束', '它已于 11月2日结束。续订后同一链接即可继续使用', '续订', '关闭', 'bad'], offline: ['cloud-xmark', '无法连接服务商', '服务商的服务器没有响应。您的链接没有问题 — 请一分钟后重试', '重试', '关闭', ''] };
+    const AERR = { badlink: ['link', '此链接无效', '链接可能有误或已被替换。请从订阅页面重新复制', '粘贴其他链接', '关闭', ''], limit: ['laptop', '5 台设备名额已用完', '请在订阅页面移除一台设备后重试 — 链接会保留在这里', '打开订阅页面', '重试', 'warn'], expired: ['calendar', '此订阅已结束', '它已于 11月2日结束。续订后同一链接即可继续使用', '续订', '关闭', 'bad'], offline: ['cloud-xmark', '订阅服务器没有响应', '您的链接没有问题 — 请一分钟后重试', '重试', '关闭', ''] };
     const adErr = AERR[adK], adBasic = adK === 'basic', first = si === 5;
     const ad = { open: adK !== 'none' && adK !== 'drop', isDrop: adK === 'drop', isCheck: adK === 'check', isConfirm: adK === 'confirm' || adBasic, isMg: adK === 'confirm', isBasic: adBasic, isConsent: adK === 'consent', isErr: !!adErr,
       style: adBasic ? '' : brTok, c: adErr ? 'conf' : '', name: adBasic ? 'servers.json' : (BR ? BR.name : '我的订阅'), host: adBasic ? '这台电脑上的文件' : (BR ? BR.host : 'vpn.example.com'),
@@ -348,11 +348,11 @@ class Component extends DCLogic {
       showBar: !stg && !fl.on, csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? '无需任何操作' : cs === 'rec' || cs === 'rf' ? '通常只需几秒钟' : '每隔几秒检查一次连接',
       csUnblock: open,
       blk: !!stg, notBlk: !stg, blkKs: !!stg && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: stg ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
-      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? '暂无代理' : '此订阅不含 Telegram 代理', tgeS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : '服务商尚未添加', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
+      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? '暂无代理' : '此订阅不含 Telegram 代理', tgeS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : 'VPN 所有者尚未添加', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s 个有问题'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
       updT: '3 分钟前更新',
-      seT: blk === 'none' ? '暂无服务器' : '此订阅没有服务器', seS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : '服务商可能正在更新。请几分钟后重试',
+      seT: blk === 'none' ? '暂无服务器' : '此订阅没有服务器', seS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : 'VPN 所有者可能正在更新。请几分钟后重试',
       svCls: blk === 'expired' ? 'dim' : '',
       refCls: ref ? 'busy' : '', refTxt: ref ? '正在更新…' : '更新订阅',
       refreshSub: () => { const n = NODES.length || 8; this.setState({ ref: true }); setTimeout(() => this.setState({ ref: false, svN: n }), 1300); },
@@ -376,7 +376,7 @@ class Component extends DCLogic {
       sub: subV, subs: subs,
       rmOpen: this.st().rmAsk !== undefined && this.st().rmAsk !== null, rmName: this.st().rmAsk != null ? SUBS[this.st().rmAsk].name : '',
       rmTitle: this.st().rmAsk != null ? (SUBS[this.st().rmAsk].src === 'mg' ? '退出“%s”？' : '移除“%s”？').replace('%s', SUBS[this.st().rmAsk].name) : '',
-      rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? '这台电脑将退出订阅并释放一个设备名额。其服务器将从 Mistgate 中消失。若要恢复，需要再次使用链接。' : '其服务器将从 Mistgate 中消失。服务商一侧不会有任何变化，之后可以再次添加链接。',
+      rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? '这台电脑将退出订阅并释放一个设备名额。其服务器将从 Mistgate 中消失。若要恢复，需要再次使用链接。' : '其服务器将从 Mistgate 中消失。VPN 所有者那边不会有任何变化，之后可以再次添加链接。',
       rmBtn: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? '退出' : '移除',
       rmCancel: () => this.setState({ rmAsk: null }),
       rmDo: () => { const i = this.st().rmAsk; const g = gone.concat([i]); const left = [0, 1, 2, 3].filter((k) => g.indexOf(k) < 0); this.setState({ gone: g, rmAsk: null, si: i === si ? (left.length ? left[0] : 5) : si, subsPop: false }); }, subsOpen: !!subsOpen, toggleSubs: () => this.setState({ subsPop: !subsOpen, pop: false }),

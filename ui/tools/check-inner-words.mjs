@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 // English words of this look that a person does read, and how many times: translated on purpose
 const READ = {
   Main: { slow: 2, unavailable: 2, via: 2, direct: 1, devices: 1, servers: 2, protocols: 1 },
-  Routes: { entries: 1, duplicates: 1, 'en-US': 1 },
+  Routes: { updating: 1, entries: 1, duplicates: 1, 'en-US': 1 },
   Tray: {},
   Settings: { and: 1, address: 1, addresses: 1, en: 1 },
 };

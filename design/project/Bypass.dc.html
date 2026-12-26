@@ -214,7 +214,7 @@
           <p class="y"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>The method is picked automatically for your network</p>
           <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>Does not hide your address or encrypt traffic</p>
           <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>Powerless when the address itself is blocked or the network allows only listed sites</p>
-          <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>No speed guarantee, and it may stop working after changes at your provider</p>
+          <p class="n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>No speed guarantee, and it may stop working after changes at your internet provider</p>
         </div>
         <div class="bp-col" style="--c:var(--mint)">
           <b><i></i>VPN</b>
@@ -322,9 +322,9 @@ class Component extends DCLogic {
           if (bad) { chipC = 'bad'; chipT = 'does not open'; } else if (deep) { chipC = 'lav'; chipT = 'searching'; } else if (anySlow) { chipC = 'warn'; chipT = 'slow'; } else { chipC = 'ice'; chipT = 'opens'; }
           if ((bad || deep || anySlow) && hasSub) act = { t: 'Via VPN', c: '', go: () => this.setState({ vpn: Object.assign({}, vpn, { [d.id]: true }) }) };
           if (main === 'wl') note = null;
-          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'The address is blocked by the provider with any method. Bypass cannot help here' + (hasSub ? '' : ', a VPN will help') };
+          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'The address is blocked by your internet provider with any method. Bypass cannot help here' + (hasSub ? '' : ', a VPN will help') };
           else if (deep) note = { c: '', i: 'timer', t: 'Quick search did not help, searching deeper in the background. This takes minutes' + (hasSub ? ', meanwhile you can use VPN' : '') };
-          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Your provider throttles video. Bypass may not lift that' + (hasSub ? '' : ', a VPN will help') };
+          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Your internet provider throttles video. Bypass may not lift that' + (hasSub ? '' : ', a VPN will help') };
           else if (d.id === 'tg') note = { c: '', i: 'info-circle', t: 'Works while Mistgate is running' };
           else if (d.id === 'dc') note = { c: '', i: 'info-circle', t: 'Voice is checked on your first call: it needs a signed-in account' };
         }
@@ -347,12 +347,12 @@ class Component extends DCLogic {
     const sites = [['forum.example.com', 'self', ''], ['video.example.com', 'by', 'method 3'], ['files.example.com', 'ip', '']].map((r) => {
       const o = off ? 'none' : vpn[r[0]] ? 'vpn' : net === 'mobile' ? 'wl' : r[1], bad = o === 'ip' || o === 'wl';
       const chip = { none: ['neu', 'not checked'], vpn: ['lav', 'via VPN'], self: ['neu', 'opens on its own'], by: ['ice', 'with bypass'], ip: ['bad', 'blocked'], wl: ['bad', 'blocked'] }[o]; if (o === 'vpn') chip[1] = 'via VPN';
-      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · checked ' + ago : o === 'none' ? 'bypass is off' : o === 'vpn' ? 'goes through the server' : o === 'ip' ? 'address blocked by the provider' : o === 'wl' ? 'the network allows only listed sites' : 'checked ' + ago, chipC: chip[0], chipT: chip[1],
+      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · checked ' + ago : o === 'none' ? 'bypass is off' : o === 'vpn' ? 'goes through the server' : o === 'ip' ? 'address blocked by your internet provider' : o === 'wl' ? 'the network allows only listed sites' : 'checked ' + ago, chipC: chip[0], chipT: chip[1],
         hasAct: (bad && hasSub) || o === 'vpn', actT: o === 'vpn' ? 'Back' : 'Via VPN', go: () => this.setState({ vpn: Object.assign({}, vpn, { [r[0]]: o !== 'vpn' }) }) };
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Mobile' : 'Wi‑Fi', s: mode === 're' ? 'new, just now' : mobile ? 'new, 2 min ago' : 'method saved', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Does not hide your address or encrypt', a: 'Details', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube is throttled by your provider', a: hasSub ? 'Via VPN' : 'Details', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube is throttled by your internet provider', a: hasSub ? 'Via VPN' : 'Details', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Looking for a method for ' + deepName + ' in the background', a: 'Details', go: () => this.setState({ tab: 'svc', about: true }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};

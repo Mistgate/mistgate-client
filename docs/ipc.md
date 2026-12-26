@@ -418,7 +418,14 @@ retried as a reconnect, so it counts there), and it does not change the user's c
 `last_server` stays, and a `connect` call goes to the server it names (an omitted or `auto` server in `reconnecting`
 means the user's original choice, not the one the retries moved to; in `blocked` it is Auto).
 
-Settings are saved as plain JSON in `<data directory>\settings.json`; a missing or broken file starts with defaults.
+Settings are saved as plain JSON in `<data directory>\settings.json`; a missing file starts with defaults. A value that this
+version does not know, as after a return to an older version, is replaced by its default in the replies and stays in the file
+until that setting is changed; an unknown `kill_switch` counts as `while` (on macOS, which has none, as `off`). Of a damaged file the settings before the damage
+are kept (`kill_switch` is written first), and before it is written over the file is copied to `settings.bad`, if
+that can be written; `routes.json` and the subscriptions have such copies too (`routes.bad`, `subscriptions.bad`). A later
+damage takes `.bad2` and `.bad3`, and only the last of the three is written over. When the
+subscriptions cannot be copied, the service does not start rather than write over them. With an unknown `mode` the service does not bring back at its start what was up,
+unless `restore` or `autoconnect` is on: these connect the VPN.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
 the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless`, `trusttunnel` or `mist` (default `auto`); `game` prefers AWG
 when protocol selection is automatic (default `false`); `route_mode` is `all`, `smart`, or `selected` (default `all`), and
@@ -686,7 +693,9 @@ A path is checked when it comes in (`routes.set`, and `routes.json` on load): an
 `<>"|?*`, no `:` after the drive, no empty, `.` or `..` parts and no part that ends in a space (a directory also not
 in a dot). It is stored in lower case with backslashes, without duplicates, sorted; at most 200 per selection. UNC
 paths, `\\?\` paths and relative paths are refused with `bad_params`, and so is a non-empty `rules.block.apps`.
-A `routes.json` from an older version without `apps` loads with empty lists.
+A `routes.json` from an older version without `apps` loads with empty lists. An entry of `routes.json` that this version
+cannot use is left out, the others stay; a file that is not JSON gives no rules. Either way it is copied to `routes.bad`
+before it is written over. A section that this version does not know is not kept.
 
 A program's rule is stronger than the rules for sites and addresses in its own direction, and nothing else. These
 stay as they are: `rules.block` (a flow to port 80 or 443 of a listed program is still read for its name and closed when
@@ -798,7 +807,9 @@ Invalid route data and over-limit selections return `bad_params`.
 Site list lines may be bare (`example.com`), dot-prefixed (`.example.com`), wildcard-prefixed
 (`*.example.com`), or plus-wildcard-prefixed (`+.example.com`). All four forms include the name and its
 subdomains; a bare TLD such as `.ua` matches that TLD and its subdomains. Blank lines, `#` and `//` comments, and
-invalid lines are skipped. A list with no valid domain is refused.
+invalid lines are skipped. So is a large zone where anyone registers names (`com`, `net`, `org`, `xyz` and the like, though not every small one, in any of
+the four forms): it would send a large part of the internet one way. The zones of a country, a city or a language (`.сайт`, `.онлайн`) are taken. A person's own entry may be an open zone too. A list with
+no valid domain is refused.
 
 For TCP to ports 80 and 443, the forwarder reads at most 4 KiB for up to 300 ms when site rules are configured (port 443 also in `smart` and `selected` without them, for `suggest`). It
 uses an HTTP `Host` header or TLS ClientHello SNI, then replays the bytes to the chosen exit. Other TCP ports, UDP,
@@ -840,7 +851,7 @@ service asks again 30 minutes after such an answer, then after 1, 2, 4, 8 and 16
 Everything that the service or the window asks by itself keeps this wait: after a refused key, when no server answers,
 and `subs.refresh` with `auto`, which answers the stored error at once.
 `subs.refresh` without `auto` asks at once, and so does a person's connect (unless the link was refreshed, or asked by a connect, in the last 5
-minutes); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
+minutes; when Auto chooses among all the subscriptions, each dead link is asked, for 3 seconds together, shared between them); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
 blocked before its link went dead is not asked again by the service: it waits for a refresh by hand.
 No answer (`offline`, `fetch_failed`, `service_error`) neither
 begins nor ends it: the RPC error says it, and `error` stays `bad_link`. In the same way a subscription that the panel has
@@ -905,8 +916,15 @@ outer encryption at all (`security=none`, as some providers give it: the network
 (`type=tcp`), `xhttp`, `ws`, `httpupgrade` or `grpc`, with `sni`, `fp`, `pbk`, `sid`, `spx`, `flow` (Vision, on raw with
 TLS or REALITY), `path`, `host`, `mode`, `alpn`, and from xhttp's `extra` the padding and the `xmux` (`maxConcurrency`,
 `maxConnections`, `cMaxReuseTimes`, `hMaxRequestTimes`, `hMaxReusableSecs`: a number or `from-to`; `hKeepAlivePeriod` in
-seconds; what the link does not give stays at the client's default; the rest of `extra` is not read, and an `xmux` the
-client cannot read is left out without refusing the link). gRPC takes `serviceName` (required, at most 128 printable
+seconds; what the link does not give stays at the client's default, and an `xmux` the client cannot read is left out
+without refusing the link). Of `extra` are also read the fields a server insists on: `headers`, `noGRPCHeader`,
+`xPaddingObfsMode` with `xPaddingKey`, `xPaddingHeader`, `xPaddingPlacement` and `xPaddingMethod`, `uplinkHTTPMethod`,
+`sessionIDPlacement` and `sessionIDKey` (also `sessionPlacement`, `sessionKey`), `seqPlacement`, `seqKey`,
+`uplinkDataPlacement`, `uplinkDataKey`, `uplinkChunkSize`, `scMaxEachPostBytes`; a Mihomo proxy has them in `xhttp-opts`
+under Mihomo's names, with `x-padding-bytes`. A place the client does not know refuses the link (`transport`);
+headers that cannot be sent (also `Host`, `Connection`, `Upgrade`, `Transfer-Encoding`), such a method and a chunk size that
+cannot be used are left out.
+`downloadSettings` is not used: the download goes the way of the upload. gRPC takes `serviceName` (required, at most 128 printable
 characters), `mode=gun|multi` (`gun` by default) and `authority` (the HTTP/2 `:authority`; `host` is taken when there is
 no `authority`); in a Mihomo proxy it is `network: grpc` with `grpc-opts: {grpc-service-name}`. As in Xray, gRPC needs no
 TLS, and REALITY carries only raw, xhttp and gRPC (not ws or httpupgrade). HTTP upgrade takes `path` and `host`; in a
@@ -924,8 +942,10 @@ kinds, and whatever does not fit (a name that does not look like a kind, a thirt
 is counted in `other`. Nothing of a server is in it: no address, name, key, id or path. The key is left out when nothing
 is unsupported, on a managed subscription (its servers come from `sync`), and on a subscription saved by an older build
 until its next refresh; `subs.preview`, `subs.add`, `subs.refresh` and `subs.list` carry it like `unsupported`.
-Port hopping is accepted from Hysteria2 `ports: "from-to"` profiles and the `mport` or `host:from-to` link forms;
-`hop-interval` is in seconds. If every profile proxy uses a refusal endpoint (`0.0.0.0`, `127.0.0.1`, `::`, or port
+Port hopping is accepted from Hysteria2 `ports` of a profile, with or without `port`, and from the `mport` and
+`host:ports` link forms. Ports are a list of ports and `from-to` ranges, separated by commas (in `ports` and `mport` also by `/`); in a link
+`host:port,from-to` is the server's port and its range. `hop-interval` is in seconds; of `"15-30"` the shorter is taken, and less
+than 5 counts as 5. If every profile proxy uses a refusal endpoint (`0.0.0.0`, `127.0.0.1`, `::`, or port
 0/1), the refresh fails with `refused`, its first proxy name becomes `notice`, and existing servers are kept. A first
 add also fails with `refused`; the RPC error message carries the notice.
 
@@ -1334,12 +1354,19 @@ SID, so a console run cannot install them. The dynamic session ends with the pro
 network until Windows has started the service again: it is told to do that after 1 second (the first two crashes of a
 day) and after 5 seconds (every later one), and the service holds the network and reconnects as soon as it is up.
 Measured on a test machine: 1.2 to 1.4 seconds of open network, 5.3 on the third crash.
+Windows does the same when the service ends by itself with an error (its pipe failed, a file of its own cannot be
+opened). An error in the first 30 seconds is one that is likely to come back, so the service waits 10 seconds before it
+ends, and the network is open for that time too. A service that was told to stop ends with code 0 and is not started again.
 
 Choosing another server while connected (a `connect` in the `connected` state, or while an attempt has its tunnel
 up) keeps the network held for the new attempt when the kill switch is not `off`: the old tunnel goes, the filters
 stay. The new server's name is then asked for by the service's own sockets, since Windows' resolver is behind the
 filters. Before 0.1.6 this opened the network until the new tunnel was up. If the new attempt fails, the network stays
 closed and the status is `blocked` with the attempt's code; `disconnect` opens it.
+
+While the network is held, an attempt takes a server's address from memory. After one that the server did not answer, or
+answered and then carried nothing, the next asks for the name again, since the server may have moved. An address where the server has answered is kept
+until it answers at another one: with no answer from any resolver, or a wrong one, the attempts go back to it.
 
 The pipe takes at most eight connections at once. A caller that is not trusted gets one answer (`status`) and is
 closed; one place is always kept for a trusted caller. The caller's file is read only from a local fixed drive (and,
@@ -1454,7 +1481,7 @@ restart after a first `connect` that never came up holds nothing.
 
 ### After a crash of the service
 
-A service that crashed or was killed brings back what was up (`last_up`), with any kill switch, `off` included, and whatever
+A service that crashed, was killed or ended by an error of its own brings back what was up (`last_up`), with any kill switch, `off` included, and whatever
 `autoconnect` and `restore` say. It is the resume described above: `reconnecting`, with the usual retries; with the kill
 switch `off` the network stays open meanwhile. The target is `last_server` and `last_sub`. The bypass comes back only if the
 bypass was up: a service that dies on its way from the VPN to the bypass (`mode` was changed) brings nothing back. Nothing

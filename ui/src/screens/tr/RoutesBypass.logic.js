@@ -84,9 +84,9 @@ class Component extends DCLogic {
         if (bad) { st = 'bad'; way = 'Açılmıyor'; } else if (deep) { st = 'deep'; way = 'Yöntem aranıyor'; } else if (anySlow) { st = 'slow'; way = 'Yavaş'; meta = '1,4 Mbps'; } else if (main === 'self') { st = 'self'; way = 'Kendiliğinden açılıyor'; } else { st = 'ok'; way = 'Atlatmayla'; meta = src[0].m.replace(/^.*· /, ''); }
         if ((bad || deep || anySlow) && hasSub) act = { t: 'VPN ile', go: () => this.setState({ vpn: Object.assign({}, vpn, { [id]: true }) }) };
         if (main === 'wl') note = { c: '', i: 'prohibition', t: 'Ağ yalnızca izin verilenleri geçiriyor. Atlatma burada işe yaramaz' + (hasSub ? '' : ', VPN yardımcı olur') };
-        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Adres sağlayıcıda her yöntemle kapalı. Atlatma burada işe yaramaz' + (hasSub ? '' : ', VPN yardımcı olur') };
+        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Adres internet sağlayıcısında her yöntemle kapalı. Atlatma burada işe yaramaz' + (hasSub ? '' : ', VPN yardımcı olur') };
         else if (deep) note = { c: '', i: 'timer', t: 'Hızlı arama işe yaramadı, arka planda daha derin arıyoruz. Dakikalar sürer' + (hasSub ? ', bu arada VPN kullanabilirsiniz' : '') };
-        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Sağlayıcı videoyu yavaşlatıyor. Atlatma bunu kaldırmayabilir' + (hasSub ? '' : ', VPN yardımcı olur') };
+        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'İnternet sağlayıcısı videoyu yavaşlatıyor. Atlatma bunu kaldırmayabilir' + (hasSub ? '' : ', VPN yardımcı olur') };
         else if (id === 'tg') note = { c: '', i: 'info-circle', t: 'Mistgate çalıştığı sürece çalışır' };
         else if (id === 'dc') note = { c: '', i: 'info-circle', t: 'Ses ilk aramada denetlenir: bunun için hesaba giriş gerekir' };
         else if (main === 'self') note = { c: '', i: 'info-circle', t: 'Atlatma olmadan çalışır, istemci hiçbir şeyi değiştirmez' };
@@ -113,7 +113,7 @@ class Component extends DCLogic {
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Mobil' : 'Wi‑Fi', s: mode === 're' ? 'yeni, az önce' : mobile ? 'yeni, 2 dk önce' : 'yöntem hatırlandı', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Adresi gizlemez, şifrelemez', a: 'Ayrıntılar', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube sağlayıcı tarafından yavaşlatılıyor', a: hasSub ? 'VPN ile' : 'Ayrıntılar', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube internet sağlayıcısı tarafından yavaşlatılıyor', a: hasSub ? 'VPN ile' : 'Ayrıntılar', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Şunun için yöntem aranıyor: ' + deepName + '', a: 'Ayrıntılar', go: () => this.setState({ tab: 'svc', cat: 'popular', dt: 'dc' }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};
