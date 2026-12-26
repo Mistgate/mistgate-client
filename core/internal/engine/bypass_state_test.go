@@ -228,6 +228,9 @@ func TestBuildBypassStateShortLook(t *testing.T) {
 	if p, _ := check(flow.Found{Outcome: flow.OutSelf, Strategy: 1, Short: true}, flow.Found{Outcome: flow.OutSelf, Strategy: 1}); p.Outcome != "stalls" || !run.tcpClosed(part) {
 		t.Fatalf("video = %+v after a short look, TCP closed = %v", p, run.tcpClosed(part))
 	}
+	if p, _ := check(flow.Found{Outcome: flow.OutExhausted, Short: true}, flow.Found{Outcome: flow.OutSelf, Strategy: 1}); p.Outcome != "stalls" {
+		t.Fatalf("video = %+v after a short look that nothing opened", p)
+	}
 	if p, s := check(flow.Found{Outcome: flow.OutSelf, Strategy: 1}, flow.Found{Outcome: flow.OutAddressClosed}); p.Outcome != "self" || p.Short || s.Outcome != "address_closed" || s.Short {
 		t.Fatalf("video = %+v, site = %+v after a whole look", p, s)
 	}

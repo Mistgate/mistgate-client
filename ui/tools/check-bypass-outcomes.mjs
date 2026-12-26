@@ -1,7 +1,7 @@
 // What this checks: every outcome of the bypass that docs/ipc.md names is drawn with words on the Bypass and its
-// Routes; and a service that the check found closed (or whose
-// download freezes: `stalls`) is not said to open, nor counted among those that do. The design goes by the first part of a
-// service, so that is what the check looks at: a freeze of another part is told in the row of that part only. It runs the app's own code
+// Routes; and a service that the check found closed (or whose download freezes: `stalls`) is not said to open, nor counted
+// among those that do. The design goes by the first part of a service, so a part closed further down is told in its row
+// only; a download that freezes in any part marks the whole service, in words of its own. It runs the app's own code
 // (ui/src/live-bypass.ts over the design's logic) against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
 import assert from 'node:assert/strict';
@@ -50,6 +50,10 @@ const state = (outcome) => {
     catalog: { categories: ['popular'], services: [{ id: 'wa', name: 'WhatsApp', icon: 'chat-bubble', categories: ['popular'], ways: true }] } };
 };
 const rules = { bypass: { collections: ['service:wa'], sites: ['example.com'] }, direct: { collections: [], sites: [] } };
+const WORDS = { // approved by the owner
+  ru: ['загрузка обрывается', 'открывается, но загрузка обрывается', 'Провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN'],
+  en: ['downloads freeze', 'opens, but downloads freeze', 'Your provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN'],
+};
 const part = (home) => home.svcs[0].parts[1].c; // the row of a part that is not the first
 for (const lang of ['ru', 'en']) {
   document.documentElement.lang = lang;
@@ -75,6 +79,30 @@ for (const lang of ['ru', 'en']) {
     assert.ok(h.sites[0].sub, `${of}: an empty line under the site`);
     b.services[0].parts = [{ id: 'service', outcome: 'self', at_unix }, { ...b.services[0].parts[0], id: 'other' }];
     assert.match(part(home.renderVals()), /p-bad/, `${of}: the second part of a service is not said to be closed`);
+    if (outcome !== 'stalls') continue;
+    const [mark, line, note] = WORDS[lang], capital = mark[0].toUpperCase() + mark.slice(1);
+    assert.deepEqual([s.chipT, s.sub, s.noteT, s.hasNote, h.sites[0].chipT, h.sites[0].sub], [mark, line, note, true, mark, line], `${of}: the words of the Bypass`);
+    assert.deepEqual([r.tiles[0].way, r.sites[0].way], [capital, capital], `${of}: the words of Routes`);
+    // the site of a service opens and its video freezes: the whole service is marked, its rows stay in their order
+    routes.state.dt = 'wa';
+    const both = () => { const x = home.renderVals(), y = routes.renderVals(); return { s: x.svcs[0], sumN: String(x.sumN), tile: y.tiles[0], dt: y.dt }; };
+    let x = both();
+    for (const [where, v] of [['the Bypass', x.s], ['Routes', x.dt]]) {
+      assert.deepEqual([v.chipC, v.chipT, v.hasNote, v.noteT], ['bad', mark, true, note], `${of}: a service whose second part freezes, on ${where}`);
+      assert.match(v.parts[0].c, /p-self/, `${of}: the rows of the parts have changed places on ${where}`);
+      assert.deepEqual([/p-bad/.test(v.parts[1].c), v.parts[1].o], [true, mark], `${of}: the row of the frozen part on ${where}`);
+    }
+    assert.match(x.sumN, /^0\D/, `${of}: a service whose second part freezes is counted as open`);
+    assert.equal(x.tile.way, capital, `${of}: the tile of a service whose second part freezes`);
+    // a service that is closed says so, whatever its other part does
+    b.services[0].parts[0].outcome = 'address_closed';
+    x = both();
+    for (const v of [x.s, x.dt]) assert.ok(v.chipC === 'bad' && v.chipT !== mark && v.noteT !== note, `${of}: a closed service is said to open`);
+    // while it is being checked for the first time nothing is said of the freeze yet
+    b.services[0].parts = [{ id: 'service', outcome: 'self', at_unix, checking: true }, { id: 'other', outcome: 'stalls', at_unix, checking: true }];
+    b.check = { ...b.check, running: true, first: true };
+    x = both();
+    for (const v of [x.s, x.dt]) assert.ok(v.chipT !== mark && !v.hasNote && v.parts.every((p) => p.o !== mark), `${of}: a part that is being checked is said to freeze`);
   }
 }
 console.log(`ok: ${OUTCOMES.length} outcomes`);

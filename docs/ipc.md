@@ -1035,7 +1035,7 @@ a check starts nothing and answers with the state. A request is not held to the 
   `unchecked`, `quic_off` (QUIC to the part is refused while TCP is open or unknown, so that the app falls to TCP; only a part that the set
   refuses in the country is listed) and `unsupported` (a part the service cannot act on yet). Only the first seven come
   from a check or from what the ladder learnt. `strategy` and `at_unix` are left out when they are 0, `checking` and `short` when they are `false`.
-  `short` is `true` when the last check read only the start of the page: it opens, and nothing is known of a download.
+  `short` is `true` when the last check read only the start of the page: nothing is known of a download, and `exhausted` may be a page that froze.
 - A part or a site has one answer out of two: the last check of this run, and what the memory of the ladder holds for
   the network (`1` is `self`, a larger number is `bypass` with that strategy). A check that opened a target (`self`,
   `bypass`) has written it to the memory itself, so the memory has the last word on it (a connection of the ladder made
@@ -1066,7 +1066,7 @@ a check starts nothing and answers with the state. A request is not held to the 
   sites), 4 seconds for a connection to answer and up to 18 more for its page, 90 seconds for the whole check; a target not done by then has no result, and
   those that freeze are worked on last. A page counts as open when 64 KiB of it, or all of a shorter one, has come, or when it is still coming after 12 seconds;
   6 seconds without a byte are a freeze.
-  A check reads about 2 MB in all at the most: whole pages (up to 64 KiB) until about 1.5 MB have come, and after that only their start (`short`). In a network that Windows counts
+  A check reads about 2 MB in all at the most: whole pages (up to 64 KiB) until about 1 MB has come, and after that only their start (`short`). In a network that Windows counts
   as metered it reads only the start of each page. A look at the start alone does not say `stalls`, and does not take an earlier `stalls` away. `stalls` is said only when another target or one of
   three public pages (`www.wikipedia.org`, `publicsuffix.org`, `curl.se`, asked only when something froze) brought its 64 KiB on the
   same line; without that the target has no result. The

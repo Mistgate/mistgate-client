@@ -155,8 +155,8 @@ func (r *bypassRun) record(gen uint64, found flow.Found) {
 	if r.found == nil {
 		r.found = map[flow.Target]flow.Found{}
 	}
-	// A short look sees the start of the page, which comes from a target that stalls too: it does not take that away.
-	if opened := found.Outcome == flow.OutSelf || found.Outcome == flow.OutBypass; !opened || !found.Short || r.found[found.Target].Outcome != flow.OutStalls {
+	// A short look is at the start of the page, which says nothing of a freeze: it does not take that away.
+	if !found.Short || r.found[found.Target].Outcome != flow.OutStalls {
 		r.found[found.Target] = found
 		if found.Target.Service != "" {
 			r.tcpResultLocked(found.Target, found.Outcome, r.checkStart, found.At)
