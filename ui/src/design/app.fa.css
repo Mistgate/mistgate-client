@@ -3492,7 +3492,7 @@ a.det{text-decoration:none}
 .fw-l.txt>em{padding:0 10px}
 .fw-l.txt>em b{display:none}
 .fw-l>em .gl{width:16px;height:16px;color:inherit}
-.fw-tx{height:100px;text-align:center}
+.fw-tx{box-sizing:border-box;min-height:100px;padding-bottom:28px;text-align:center}
 .fw-tx h2{margin:0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
 .fw-tx p{margin:4px auto 0;max-width:340px;font-size:14px;line-height:20px;color:var(--muted);text-wrap:balance}
 .fw-b{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
