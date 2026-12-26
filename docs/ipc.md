@@ -810,7 +810,7 @@ service asks again 30 minutes after such an answer, then after 1, 2, 4, 8 and 16
 Everything that the service or the window asks by itself keeps this wait: after a refused key, when no server answers,
 and `subs.refresh` with `auto`, which answers the stored error at once.
 `subs.refresh` without `auto` asks at once, and so does a person's connect (unless the link was refreshed, or asked by a connect, in the last 5
-minutes); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
+minutes; when Auto chooses among all the subscriptions, each dead link is asked, for 3 seconds together, shared between them); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
 blocked before its link went dead is not asked again by the service: it waits for a refresh by hand.
 No answer (`offline`, `fetch_failed`, `service_error`) neither
 begins nor ends it: the RPC error says it, and `error` stays `bad_link`. In the same way a subscription that the panel has
