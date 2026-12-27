@@ -81,15 +81,20 @@ kept.n1 = '0'; await say(A); told.length = 0; await say(B); assert.deepEqual(tol
     document.documentElement.lang = lang;
     for (const [l, it] of [[{ settings: true }, 'settings'], [{ routes: 'part' }, 'part'], [{ routes: 'all' }, 'all'], [{ subs: true }, 'subs'], [{ settings: true, routes: 'all', subs: true }, 'subs'], [{ settings: true, routes: 'all' }, 'settings']]) {
       fresh(); await start(l); assert.deepEqual(told, [words().lost[it].slice(0, 2)], `${lang}, ${JSON.stringify(l)}`);
-      await up(); await start(l); assert.deepEqual(told, [], `${lang}, ${it}: told again after a restart`);
+      await up(); assert.equal(told.length, 1, `${lang}, ${it}: told again when the service is back`); await start(l); assert.deepEqual(told, [], `${lang}, ${it}: told again after a restart`);
     }
   }
   document.documentElement.lang = 'en'; const SETTINGS = [words().lost.settings.slice(0, 2)], ROUTES = [words().lost.all.slice(0, 2)];
   fresh(); await start({}); assert.deepEqual(told, [], 'nothing is lost');
   lost = { settings: true }; const n = asked; await up(false); assert.equal(asked, n, 'asked with no service'); await up(); assert.deepEqual(told, SETTINGS, 'the service came after the window');
   lost = { settings: true, routes: 'all' }; told.length = 0; await up(); assert.deepEqual(told, ROUTES, 'another loss while the first is not seen');
+  fresh(); await start({ routes: 'part' }); lost = { routes: 'all' }; told.length = 0; await up(); assert.deepEqual(told, ROUTES, 'some rules were gone, and now all are');
+  { fresh(); const notify = T.invoke; T.invoke = async (cmd, a) => { if (cmd === 'notify') throw 'refused'; return notify(cmd, a); }; await start({ settings: true }); T.invoke = notify; await up(); assert.deepEqual(told, SETTINGS, 'Windows did not take it, and it is never told'); }
+  { fresh(); const before = T.invoke, order = []; T.invoke = async (cmd, a) => { if (cmd === 'plugin:event|listen' && a.event === 'mg://service') { await settle(); order.push('heard'); } if (cmd === 'rpc' && a.method === 'damaged.get') order.push('asked'); return before(cmd, a); };
+    await start({ settings: true }); await settle(); T.invoke = before; assert.deepEqual(told, SETTINGS); assert.equal(order[0], 'heard', 'asked before the start of the service can be heard'); }
   // on the screen Home says it; not seen there, it is told at the next start in the tray
   fresh(); await start({ settings: true }, false); assert.deepEqual(told, [], 'told over the window'); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'the window was open, and nobody saw it');
+  await start({}, false); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after a start on the screen without one');
   // over: said by the service at a start, or put away on Home. The next damage is news
   await start({}); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after a start without one');
   { const h = damage(none); h.read(); await settle(); h.say(1, none, none).hide({ detail: 1 }); await settle(); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after the message was put away'); }

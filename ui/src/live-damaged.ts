@@ -11,13 +11,14 @@ const ORDER: Kept[] = ['subs', 'settings', 'routes']; // as they are told
 
 const say = (file: Kept, d: Partial<Damage>) => words().lost[file !== 'routes' ? file : d.routes === 'part' ? 'part' : 'all'];
 
-// The notification of it (live-notify.ts): once for each loss, also over restarts, so what was told is kept here until the
-// service says that the loss is over; a later one is news again
+// The notification of it (live-notify.ts): once for each loss, also over restarts. What was told is kept here until the
+// service says that the loss is over; a later one is news again, and so is a loss that grew from a part to all
 const told = (file: Kept) => 'ntf.lost.' + file;
-function over(d: Partial<Damage>) { try { for (const file of ORDER) if (!d[file]) localStorage.removeItem(told(file)); } catch { /* lasts this start */ } }
-// Only with the window out of sight: in it Home says the same. One notification for all that is lost, with the words that Home
-// has first; Home says the rest. show: puts it on the screen
-export function tellDamage(show: (title: string, why: string) => void) {
+function forget(files: Kept[]) { try { for (const file of files) localStorage.removeItem(told(file)); } catch { /* nothing was kept */ } }
+const over = (d: Partial<Damage>) => forget(ORDER.filter((file) => !d[file]));
+// Only with the window out of sight: in it Home says the same. One notification for all that is not told yet, with the words
+// of the first of it; Home says the rest. show: puts it on the screen, and fails when Windows did not take it
+export function tellDamage(show: (title: string, why: string) => Promise<unknown>) {
   const seq = order();
   return () => {
     const newest = seq.ask();
@@ -25,11 +26,11 @@ export function tellDamage(show: (title: string, why: string) => void) {
       if (!newest()) return;
       over(d);
       if (!document.hidden) return;
-      const fresh = ORDER.filter((file) => { try { return d[file] && !localStorage.getItem(told(file)); } catch { return d[file]; } });
+      const fresh = ORDER.filter((file) => { try { return d[file] && localStorage.getItem(told(file)) !== String(d[file]); } catch { return d[file]; } });
       if (!fresh.length) return;
-      try { for (const file of fresh) localStorage.setItem(told(file), '1'); } catch { /* lasts this start */ }
+      try { for (const file of fresh) localStorage.setItem(told(file), String(d[file])); } catch { /* it may be told again */ }
       const [title, why] = say(fresh[0], d);
-      show(title, why);
+      show(title, why).catch(() => forget(fresh)); // told at the next start
     }, () => {});
   };
 }
@@ -51,7 +52,7 @@ export function damage(draw: () => void) {
     put.add(file);
     const newest = seq.ask();
     // noted: a later damage of the same file is worth telling, so the file is not held back any more
-    call('damaged.seen', { file }).then((d) => { over(d); now = newest() ? d : { ...now, [file]: undefined }; put.delete(file); draw(); }, () => {});
+    call('damaged.seen', { file }).then((d) => { forget([file]); now = newest() ? d : { ...now, [file]: undefined }; put.delete(file); draw(); }, () => {});
     draw();
   };
   return {
