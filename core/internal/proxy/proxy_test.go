@@ -548,6 +548,120 @@ func TestNewPasswordCutsConnectionsFromElsewhere(t *testing.T) {
 	}
 }
 
+// httpAsk sends a request on an open connection and returns the status; login "" sends none.
+func httpAsk(t *testing.T, c net.Conn, reader *bufio.Reader, line, login string) int {
+	t.Helper()
+	request := line + " HTTP/1.1\r\nHost: example.com\r\n"
+	if login != "" {
+		request += "Proxy-Authorization: " + login + "\r\n"
+	}
+	_, _ = c.Write([]byte(request + "\r\n"))
+	method, _, _ := strings.Cut(line, " ")
+	response, err := http.ReadResponse(reader, &http.Request{Method: method})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != 200 {
+		_, _ = io.Copy(io.Discard, response.Body)
+	}
+	return response.StatusCode
+}
+
+func TestThisMachineNeedsTheLoginWhenAsked(t *testing.T) {
+	const connect = "CONNECT example.com:443"
+	h := newHarness(t).start()
+	password := h.password()
+	socksTunnel := func(methods []byte) net.Conn {
+		t.Helper()
+		c, _, _ := socksOpen(t, h.socksAddr(), methods, User, password)
+		if rep := socksRequest(t, c, 1, "example.com", 443); rep != 0 {
+			t.Fatalf("reply %d", rep)
+		}
+		echoes(t, c, "a")
+		return c
+	}
+	httpTunnel := func(login string) net.Conn {
+		t.Helper()
+		c := tcp(t, h.httpAddr())
+		if status := httpAsk(t, c, bufio.NewReader(c), connect, login); status != 200 {
+			t.Fatalf("CONNECT = %d", status)
+		}
+		echoes(t, c, "a")
+		return c
+	}
+	without := []net.Conn{socksTunnel([]byte{0}), httpTunnel("")}
+	with := []net.Conn{socksTunnel([]byte{0, 2}), httpTunnel(basic(password))}
+	// one that has not said yet whether it has a login, and one whose last request had none
+	silent, mixed := tcp(t, h.socksAddr()), tcp(t, h.httpAddr())
+	reader := bufio.NewReader(mixed)
+	httpAsk(t, mixed, reader, "GET /", basic(password))
+	httpAsk(t, mixed, reader, "GET /", "")
+	waitClients(t, h, 6)
+
+	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
+	h.p.Reload()
+	if !h.p.State().LocalLogin {
+		t.Fatal("proxy.get does not say it")
+	}
+	for _, c := range append(without, silent, mixed) {
+		closedSoon(t, c)
+	}
+	for _, c := range with {
+		echoes(t, c, "still here")
+	}
+
+	dials := len(h.dialed())
+	if _, method, _ := socksOpen(t, h.socksAddr(), []byte{0}, "", ""); method != 0xFF {
+		t.Fatalf("SOCKS without a login: method %#x", method)
+	}
+	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{0, 2}, User, "wrong-password"); ok {
+		t.Fatal("SOCKS took a wrong password")
+	}
+	for _, line := range []string{connect, "GET http://example.com/"} {
+		for _, login := range []string{"", basic("wrong-password")} {
+			c := tcp(t, h.httpAddr())
+			if status := httpAsk(t, c, bufio.NewReader(c), line, login); status != 407 {
+				t.Fatalf("%s, login %q = %d", line, login, status)
+			}
+		}
+	}
+	if len(h.dialed()) != dials {
+		t.Fatal("a request without the login went out")
+	}
+	// a program with an old password is not locked out: the right one works at once
+	for range maxFailures {
+		socksOpen(t, h.socksAddr(), []byte{2}, User, "wrong-password")
+	}
+	socksTunnel([]byte{2})
+
+	// a new password ends what the old one had opened
+	state, err := h.p.NewPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range with {
+		closedSoon(t, c)
+	}
+	password = state.Password
+	again := httpTunnel(basic(password))
+
+	// switched off: nobody is cut, and no login is needed
+	h.setSettings(settings.Settings{Proxy: true})
+	h.p.Reload()
+	echoes(t, again, "still here")
+	socksTunnel([]byte{0})
+}
+
+// The setting is there before the first connection, not after it.
+func TestTheLoginIsNeededFromTheStart(t *testing.T) {
+	h := newHarness(t)
+	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
+	h.start()
+	if _, method, _ := socksOpen(t, h.socksAddr(), []byte{0}, "", ""); method != 0xFF {
+		t.Fatalf("method %#x", method)
+	}
+}
+
 func TestPasswordFile(t *testing.T) {
 	h := newHarness(t)
 	h.setSettings(settings.Settings{})

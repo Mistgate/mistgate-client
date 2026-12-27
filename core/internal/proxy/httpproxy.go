@@ -79,15 +79,17 @@ func (p *Proxy) newHTTPServer(ctx context.Context) (*http.Server, *http.Transpor
 	return srv, transport
 }
 
-// httpAuth lets a request through or answers it. This machine needs no login (one that is sent is checked all the
-// same); anyone else must have one, and a missing login costs nothing, a wrong one a delay and a mark against the address.
+// httpAuth lets a request through or answers it. A login that is sent is checked even when none is needed; a missing one
+// costs nothing, a wrong one a delay and a mark against the address.
 func (p *Proxy) httpAuth(w http.ResponseWriter, r *http.Request, s *session) bool {
 	header := r.Header.Get("Proxy-Authorization")
-	if header == "" && s.local {
+	s.loggedIn.Store(false) // each request of a connection has its own
+	if header == "" && !p.needsLogin(s) {
 		return true
 	}
 	if header != "" {
 		if user, password, ok := parseBasic(header); ok && p.credsOK(user, password) {
+			s.loggedIn.Store(true)
 			if !s.local {
 				p.fails.clear(s.remote)
 			}

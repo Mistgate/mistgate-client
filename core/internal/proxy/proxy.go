@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/settings"
@@ -43,6 +44,7 @@ type Config struct {
 type State struct {
 	On         bool   `json:"on"`
 	LAN        bool   `json:"lan"`
+	LocalLogin bool   `json:"local_login"` // this machine needs the login too
 	Host       string `json:"host"`
 	SocksPort  int    `json:"socks_port"`
 	HTTPPort   int    `json:"http_port"`
@@ -69,13 +71,14 @@ type Proxy struct {
 	ctl sync.Mutex // one Reload, NewPassword or Close at a time; the firewall rule is changed under it
 	mu  sync.Mutex // the state below, never held while closing or dialling
 
-	closed   bool
-	password string
-	doors    [2]door // socks, web
-	sessions map[*session]struct{}
-	perAddr  map[netip.Addr]int
-	fwKnown  bool
-	fwPorts  []int // what the firewall rule lets in
+	closed     bool
+	password   string
+	localLogin bool
+	doors      [2]door // socks, web
+	sessions   map[*session]struct{}
+	perAddr    map[netip.Addr]int
+	fwKnown    bool
+	fwPorts    []int // what the firewall rule lets in
 }
 
 const (
@@ -137,6 +140,13 @@ func (p *Proxy) Reload() {
 		return
 	}
 	configured := p.cfg.Settings()
+	p.mu.Lock()
+	asked := configured.ProxyLocalLogin && !p.localLogin
+	p.localLogin = configured.ProxyLocalLogin
+	p.mu.Unlock()
+	if asked { // what came in without the login goes
+		p.killSessions(func(s *session) bool { return !s.loggedIn.Load() })
+	}
 	if configured.Proxy && needPassword {
 		p.createPassword()
 	}
@@ -210,23 +220,24 @@ func (p *Proxy) createPassword() {
 	p.mu.Unlock()
 }
 
-// NewPassword replaces the password and drops the connections that came from elsewhere than this machine.
+// NewPassword replaces the password and drops the connections that needed the old one.
 func (p *Proxy) NewPassword() (State, error) {
 	p.ctl.Lock()
 	password, err := newPassword()
 	if err == nil {
 		err = writePassword(p.cfg.Dir, password)
 	}
+	local := false
 	if err == nil {
 		p.mu.Lock()
-		p.password = password
+		p.password, local = password, p.localLogin
 		p.mu.Unlock()
 	}
 	p.ctl.Unlock()
 	if err != nil {
 		return p.State(), errors.New("the new password could not be saved")
 	}
-	p.killSessions(func(s *session) bool { return !s.local })
+	p.killSessions(func(s *session) bool { return !s.local || local })
 	return p.State(), nil
 }
 
@@ -254,7 +265,7 @@ func (p *Proxy) State() State {
 		}
 	}
 	state := State{
-		On: configured.Proxy, LAN: configured.Proxy && configured.ProxyLAN,
+		On: configured.Proxy, LAN: configured.Proxy && configured.ProxyLAN, LocalLogin: configured.ProxyLocalLogin,
 		SocksPort: configured.ProxySocksPort, HTTPPort: configured.ProxyHTTPPort, User: User, Password: p.password,
 		SocksError: why[socks], HTTPError: why[web], Clients: len(p.sessions),
 	}
@@ -335,6 +346,13 @@ func (p *Proxy) teardown(i int) {
 	_ = r.ln.Close()
 	r.stop()
 	p.killSessions(func(s *session) bool { return s.ctx == r.ctx })
+}
+
+// needsLogin: the home network always does, this machine when the person asked for it.
+func (p *Proxy) needsLogin(s *session) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !s.local || p.localLogin
 }
 
 func (p *Proxy) killSessions(which func(*session) bool) {
@@ -425,9 +443,11 @@ type session struct {
 	remote netip.Addr
 	local  bool
 	once   sync.Once
-	mu     sync.Mutex
-	up     net.Conn
-	dead   bool
+	// Set before needsLogin is asked: a Reload that begins to need the login then finds every connection without one.
+	loggedIn atomic.Bool
+	mu       sync.Mutex
+	up       net.Conn
+	dead     bool
 }
 
 func (s *session) Close() error {

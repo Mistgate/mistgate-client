@@ -49,6 +49,8 @@ type Settings struct {
 	// The local SOCKS5/HTTP proxy through the tunnel; ProxyLAN (the home network may use it too) does nothing without Proxy.
 	Proxy    bool `json:"proxy"`
 	ProxyLAN bool `json:"proxy_lan"`
+	// Programs on this machine need the proxy's login too, as the home network always does.
+	ProxyLocalLogin bool `json:"proxy_local_login"`
 	// Where it listens; the two differ.
 	ProxySocksPort int `json:"proxy_socks_port"`
 	ProxyHTTPPort  int `json:"proxy_http_port"`
@@ -350,7 +352,7 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 			return false
 		}
 		value.RouteRegion = v
-	case "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "whitelist_auto", "auto_switch", "bypass_direct":
+	case "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "proxy_local_login", "whitelist_auto", "auto_switch", "bypass_direct":
 		var v bool
 		if !strictBool(raw, &v) {
 			return false
@@ -364,6 +366,8 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 			value.Proxy = v
 		case "proxy_lan":
 			value.ProxyLAN = v
+		case "proxy_local_login":
+			value.ProxyLocalLogin = v
 		case "whitelist_auto":
 			value.WhitelistAuto = v
 		case "bypass_direct":
@@ -425,7 +429,7 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 
 func knownKey(key string) bool {
 	switch key {
-	case "kill_switch", "lan", "protocol", "game", "route_mode", "route_region", "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "proxy_socks_port", "proxy_http_port", "whitelist_auto", "auto_switch", "on_server_down", "dns", "mtu", "last_server", "last_sub", "mode", "bypass_direct":
+	case "kill_switch", "lan", "protocol", "game", "route_mode", "route_region", "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "proxy_local_login", "proxy_socks_port", "proxy_http_port", "whitelist_auto", "auto_switch", "on_server_down", "dns", "mtu", "last_server", "last_sub", "mode", "bypass_direct":
 		return true
 	default:
 		return false

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -89,13 +90,13 @@ func TestProxyRPCShapeAndTrust(t *testing.T) {
 	var logs bytes.Buffer
 	server, call := proxyServer(t, &logs)
 	object := asObject(t, mustCall(t, call, "proxy.get"))
-	for key, want := range map[string]any{"on": false, "lan": false, "host": "192.168.1.5", "user": "mistgate", "password": "",
+	for key, want := range map[string]any{"on": false, "lan": false, "local_login": false, "host": "192.168.1.5", "user": "mistgate", "password": "",
 		"socks_error": "", "http_error": "", "clients": 0.0} {
 		if got, ok := object[key]; !ok || got != want {
 			t.Errorf("proxy.get[%q] = %v, want %v", key, got, want)
 		}
 	}
-	if object["socks_port"] == nil || object["http_port"] == nil || len(object) != 10 {
+	if object["socks_port"] == nil || object["http_port"] == nil || len(object) != 11 {
 		t.Errorf("proxy.get = %v", object)
 	}
 	for _, method := range []string{"proxy.get", "proxy.password"} {
@@ -191,6 +192,33 @@ func TestSettingsSetStartsAndStopsTheProxy(t *testing.T) {
 	}
 	if !server.Settings.Get().ProxyLAN {
 		t.Fatal("proxy_lan was not kept")
+	}
+}
+
+func TestTheLoginOfThisMachineIsNeededAtOnce(t *testing.T) {
+	var logs bytes.Buffer
+	_, call := proxyServer(t, &logs)
+	for _, params := range []string{`{"proxy":true}`, `{"proxy_local_login":true}`} {
+		if _, rpcErr := call("settings.set", params, true); rpcErr != nil {
+			t.Fatal(rpcErr)
+		}
+	}
+	object := asObject(t, mustCall(t, call, "proxy.get"))
+	if object["local_login"] != true {
+		t.Fatalf("proxy.get = %v", object)
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(object["socks_port"].(float64)))), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	answer := make([]byte, 2)
+	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, answer); err != nil || answer[1] != 0xFF {
+		t.Fatalf("answer %v, %v", answer, err)
 	}
 }
 
