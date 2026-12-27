@@ -261,13 +261,14 @@ func (f *hy2BoundFactory) New(net.Addr) (net.PacketConn, error) {
 	f.conn = conn
 	f.stop = context.AfterFunc(f.ctx, func() { _ = bound.Close() })
 	f.mu.Unlock()
-	conn = &timedConn{PacketConn: conn, factory: f}
+	timed := &timedConn{PacketConn: conn, factory: f}
+	conn = timed
 	if f.kind == "none" {
 		return conn, nil
 	}
 	var wrapped net.PacketConn
 	if f.kind == "gecko" {
-		wrapped, err = obfs.WrapPacketConnGecko(conn, obfs.GeckoOptions{Password: f.password})
+		wrapped, err = obfs.WrapPacketConnGecko(geckoSocket{timed, bound.(udpSocket)}, obfs.GeckoOptions{Password: f.password})
 	} else {
 		wrapped, err = obfs.WrapPacketConnSalamander(conn, f.password)
 	}
@@ -382,7 +383,7 @@ func attemptHy2(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort, ph
 			if rtt := factory.roundTrip(); rtt > 0 {
 				return rtt, nil
 			}
-			return time.Since(started), nil
+			return max(time.Since(started), time.Microsecond), nil // zero would mean no answer
 		}
 		if err := factory.failure(); err != nil {
 			return 0, err
