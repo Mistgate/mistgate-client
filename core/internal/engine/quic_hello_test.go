@@ -34,11 +34,16 @@ var testDCID = []byte{1, 2, 3, 4, 5, 6, 7, 8}
 
 // sealInitial is the client's side of quicKeys.open, for a packet of these frames, filled to size.
 func sealInitial(version uint32, dcid []byte, number uint32, frames []byte, size int) []byte {
-	key, iv, hp, _ := quicSecrets(version, dcid)
-	head := []byte{0xc3}
+	first := byte(0xc3)
 	if version == quicV2 {
-		head[0] = 0xd3
+		first = 0xd3
 	}
+	return sealInitialAs(first, version, dcid, number, frames, size)
+}
+
+func sealInitialAs(first byte, version uint32, dcid []byte, number uint32, frames []byte, size int) []byte {
+	key, iv, hp, _ := quicSecrets(version, dcid)
+	head := []byte{first}
 	head = binary.BigEndian.AppendUint32(head, version)
 	head = append(append(append(head, byte(len(dcid))), dcid...), 0, 0) // no source id, no token
 	frames = append(bytes.Clone(frames), make([]byte, max(4, size-len(head)-2-4-16-len(frames)))...)

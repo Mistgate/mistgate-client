@@ -17,11 +17,11 @@ import (
 const (
 	quicReadWait   = 300 * time.Millisecond
 	quicReadMax    = 8   // datagrams of a flow; a hello takes one to three
-	quicReadersMax = 128 // flows read at once; the others go without a name
+	quicReadersMax = 128 // flows that wait for the rest of a hello; the others go without a name
 
 	quicPastKeep = 10 * time.Minute // after the flow's end; servers end a silent connection much sooner
 	quicPastMax  = 1024
-	quicRefuse   = 10 * time.Second // how long a closed connection's packets are refused unread
+	quicRefuse   = time.Second // how long a closed connection's packets are refused unread, whatever they and the rules are by then
 )
 
 // quicKey is a program's socket and where it sends. The adapter's address is left out: it may change with the server.
@@ -59,6 +59,7 @@ func (m *quicMemory) get(key quicKey) (quicPast, bool) {
 	defer m.mu.Unlock()
 	entry, ok := m.past[key]
 	if !ok || !time.Now().Before(entry.until) {
+		delete(m.past, key)
 		return quicPast{}, false
 	}
 	return entry.quicPast, true
@@ -76,19 +77,17 @@ func (m *quicMemory) put(key quicKey, past quicPast, refused bool) {
 	if m.past == nil {
 		m.past = make(map[quicKey]quicEntry)
 	}
+	var oldest quicKey
+	var until time.Time
+	for k, e := range m.past {
+		if !now.Before(e.until) {
+			delete(m.past, k)
+		} else if until.IsZero() || e.until.Before(until) {
+			oldest, until = k, e.until
+		}
+	}
 	if _, ok := m.past[key]; !ok && len(m.past) >= quicPastMax {
-		var oldest quicKey
-		var until time.Time
-		for k, e := range m.past {
-			if !now.Before(e.until) {
-				delete(m.past, k)
-			} else if until.IsZero() || e.until.Before(until) {
-				oldest, until = k, e.until
-			}
-		}
-		if len(m.past) >= quicPastMax {
-			delete(m.past, oldest)
-		}
+		delete(m.past, oldest)
 	}
 	m.past[key] = entry
 }
@@ -134,11 +133,6 @@ func (b *gvisorBridge) readsQUICName(target netip.AddrPort, app appVerdict) bool
 func (b *gvisorBridge) startQUIC(local net.Conn, key quicKey) quicStart {
 	s := quicStart{key: key}
 	past, known := b.quic.get(key)
-	defer b.quicReaders.Add(-1)
-	if b.quicReaders.Add(1) > quicReadersMax {
-		s.quicPast = past
-		return s
-	}
 	s.buf = make([]byte, 65535)
 	defer func() { _ = local.SetReadDeadline(time.Time{}) }()
 	if local.SetReadDeadline(time.Now().Add(quicReadWait)) != nil {
@@ -146,6 +140,12 @@ func (b *gvisorBridge) startQUIC(local net.Conn, key quicKey) quicStart {
 	}
 	var hello *quicHello
 	for len(s.first) < quicReadMax {
+		if len(s.first) == 1 { // the first one is here already, only the others are waited for
+			defer b.quicReaders.Add(-1)
+			if b.quicReaders.Add(1) > quicReadersMax {
+				return s
+			}
+		}
 		n, err := local.Read(s.buf)
 		if err != nil {
 			return s
@@ -158,7 +158,9 @@ func (b *gvisorBridge) startQUIC(local net.Conn, key quicKey) quicStart {
 		}
 		if hello == nil {
 			switch kind {
-			case quicNot, quicLater: // a known connection may leave the fixed bit out by now (RFC 9287)
+			case quicNot:
+				return s
+			case quicLater:
 				s.quicPast = past
 				return s
 			case quicEarly:

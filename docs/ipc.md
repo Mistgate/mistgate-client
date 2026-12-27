@@ -691,7 +691,7 @@ search list over every adapter and the app waits for seconds. A name that goes d
 when the machine has no IPv6 route beside the tunnel, and a direct decision for an IPv6 address then falls to the VPN:
 the app would otherwise connect to an address the flow cannot reach, and would not fall back to IPv4.
 A TCP flow to port 80 or 443 whose sniffed name matches is closed without a dial. Block wins over `direct` and `vpn`.
-So is a QUIC flow to port 443 (below): its first packets get no answer, the later ones an ICMP unreachable. Flows that never show a name (other ports) are not blocked by name. In `all` there is no forwarder:
+So is a QUIC flow to port 443 (below): its first packets get no answer, the later ones an ICMP unreachable. For a second after that every packet of the same port to the same address is refused, whatever its connection and the rules are by then. Flows that never show a name (other ports) are not blocked by name. In `all` there is no forwarder:
 block does nothing (`block_active` is `false`).
 
 ### Rules by program
@@ -844,14 +844,16 @@ for the answer TTL clamped to 60 seconds through 1 hour, in a cache capped at 50
 not visible here, and ECH can hide the actual TLS server name.
 
 For QUIC (versions 1 and 2, UDP port 443) the forwarder reads the name in the ClientHello of the first packets when site rules are
-configured: at most 8 datagrams for up to 300 ms, in 128 flows at once; they then go on unchanged. What does not begin
+configured: at most 8 datagrams for up to 300 ms; they then go on unchanged. At most 128 flows wait for the rest of a hello at once. What does not begin
 like a QUIC connection goes on after its first datagram. Both the name read and the names learned from DNS count: in
 `selected` one of them on the list is enough for the VPN, in `smart` the direct way needs both to allow it. A program's
 rule still wins over both, except over a block. A site for the VPN is closed over IPv6 when the VPN carries none.
 The names of a connection are kept in memory for 10 minutes after its flow ends (at most 1024 connections, also when the
 VPN connects again), because a program goes on after a silence with packets that carry no name; the rules of that moment
-decide. Without a name (a connection begun before the VPN, a hello that did not come in time, ECH together with encrypted
-DNS, a program that moved the connection to another port) the flow goes by its address, in `selected` direct.
+decide. Without a name (a connection begun before the VPN, a hello that did not come in time or found 128 others waiting, ECH
+together with encrypted DNS, a program that moved the connection to another port, one that began in a version not known here)
+the flow goes by its address, in `selected` direct. The name is read once for a flow: a second connection from the same port to the same address,
+while the first goes on, takes the first one's way.
 With the bypass active, TCP ports 2053, 2083, 2087, 2096 and 8443 are also read for TLS names when a DNS name for the address is handled by the bypass, with the same 300 ms limit. Such a server-first connection waits for that limit before the server is dialed; non-TLS bytes are replayed. Site names, DNS questions, and destination addresses are never logged.
 
 `status.route` is `all`, `smart:<cc>` when a smart region list is available, `smart` when it is not, `selected`, or

@@ -57,8 +57,15 @@ func (f *firstFlight) SetWriteDeadline(time.Time) error { return nil }
 func quicFlight(t *testing.T, name string, versions ...quic.Version) [][]byte {
 	t.Helper()
 	f := &firstFlight{sent: make(chan []byte, 16), closed: make(chan struct{})}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond) // before the first repeat
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	go func() {
+		for len(f.sent) == 0 && ctx.Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(100 * time.Millisecond) // for the rest of the flight; the first repeat comes later
+		cancel()
+	}()
 	_, _ = quic.Dial(ctx, f, &net.UDPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 443}, &tls.Config{ServerName: name, NextProtos: []string{"h3"}}, &quic.Config{Versions: versions})
 	var flight [][]byte
 	for len(f.sent) > 0 {
@@ -261,6 +268,13 @@ func TestQUICGoesByTheNameInIt(t *testing.T) {
 			r.want(r.socket(), c.want, quicFlight(t, c.site)...)
 		})
 	}
+	t.Run("without the fixed bit", func(t *testing.T) {
+		hello := captureClientHello(t, "listed.example")[5:]
+		half := len(hello) / 2
+		r := newSiteRig(t, "selected", selected)
+		r.want(r.socket(), "vpn", sealInitialAs(0x83, quicV1, testDCID, 0, cryptoFrame(hello, 0, half), 1200),
+			sealInitialAs(0x83, quicV1, testDCID, 1, cryptoFrame(hello, half, len(hello)), 1200))
+	})
 	t.Run("version 2", func(t *testing.T) {
 		r := newSiteRig(t, "selected", selected)
 		r.want(r.socket(), "vpn", quicFlight(t, "listed.example", quic.Version2)...)
@@ -283,7 +297,18 @@ func TestQUICGoesOnTheSameWayAfterASilence(t *testing.T) {
 	r.silence()
 	r.b.quicReaders.Store(quicReadersMax)
 	r.want(conn, "vpn", laterPacket)
+	r.silence()
+	// a new connection, which cannot be read now, does not take the name of the last one
+	r.want(conn, "direct", quicFlight(t, "listed.example")[0])
 	r.b.quicReaders.Store(0)
+	r.silence()
+	r.want(conn, "vpn", flight...)
+	r.silence()
+	other := bytes.Clone(flight[0])
+	other[4] = 9 // a connection of a version that is not known
+	r.want(conn, "direct", other)
+	r.silence()
+	r.want(conn, "vpn", flight...)
 	r.silence()
 
 	// the VPN connects again
@@ -349,10 +374,14 @@ func TestQUICWithoutANameLosesNothing(t *testing.T) {
 			"later":                               laterPacket,
 			"noise in the form of a first packet": append([]byte{0xc0, 0, 0, 0, 1, 8}, bytes.Repeat([]byte{9}, 1300)...),
 		} {
-			r := newSiteRig(t, "selected", rules)
-			began := time.Now()
-			r.want(r.socket(), "direct", packet)
-			if took := time.Since(began); took > quicReadWait*2/3 {
+			took := time.Hour
+			for try := 0; try < 4 && took > quicReadWait*2/3; try++ { // a busy PC may be late once, a wait is there each time
+				r := newSiteRig(t, "selected", rules)
+				began := time.Now()
+				r.want(r.socket(), "direct", packet)
+				took = min(took, time.Since(began))
+			}
+			if took > quicReadWait*2/3 {
 				t.Errorf("%s: held for %s", name, took)
 			}
 		}
@@ -387,6 +416,21 @@ func TestQUICWithoutANameLosesNothing(t *testing.T) {
 	})
 }
 
+// refused sends p until the answer is a refusal.
+func (r *siteRig) refused(conn net.Conn, p []byte) {
+	r.t.Helper()
+	for deadline := time.After(5 * time.Second); ; {
+		_, _ = conn.Write(p)
+		select {
+		case <-r.tun.refused:
+			return
+		case <-deadline:
+			r.t.Fatal("no refusal")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
 func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 	for _, app := range []appVerdict{appNone, appVPN} { // a program's rule does not lift a block
 		r := newSiteRig(t, "selected", geo.Rules{VPN: sites("listed.example"), Block: sites("blocked.example")})
@@ -402,7 +446,7 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 				t.Fatal("the flow is not closed")
 			}
 		}
-		r.want(conn, "refused", flight[0]) // not read again
+		r.refused(conn, flight[0]) // not read again
 		// later: still blocked, by the id alone
 		r.b.quic.mu.Lock()
 		entry := r.b.quic.past[key]
@@ -418,6 +462,19 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 		}
 		if len(r.vpn.sent)+len(r.direct.sent) != 0 {
 			t.Fatal("a datagram to a blocked site went out")
+		}
+		if app != appNone {
+			continue
+		}
+		// the block is lifted
+		r.rules(geo.Rules{VPN: sites("listed.example")})
+		for deadline := time.After(5 * time.Second); len(r.direct.sent) == 0; time.Sleep(20 * time.Millisecond) {
+			_, _ = conn.Write(laterPacket)
+			select {
+			case <-deadline:
+				t.Fatal("the site is still blocked")
+			default:
+			}
 		}
 	}
 }
@@ -466,7 +523,15 @@ func TestQUICMemoryHasALimit(t *testing.T) {
 	entry := m.past[last]
 	entry.until = time.Now().Add(-time.Second)
 	m.past[last] = entry
-	if _, ok := m.get(last); ok {
+	if _, ok := m.get(last); ok || len(m.past) != quicPastMax-1 {
 		t.Fatal("a connection is kept for ever")
+	}
+	for k, entry := range m.past {
+		entry.until = time.Now().Add(-time.Second)
+		m.past[k] = entry
+	}
+	m.put(last, quicPast{}, false)
+	if len(m.past) != 1 {
+		t.Fatalf("%d connections are kept", len(m.past))
 	}
 }
