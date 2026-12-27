@@ -83,13 +83,11 @@ func (p *Proxy) newHTTPServer(ctx context.Context) (*http.Server, *http.Transpor
 // costs nothing, a wrong one a delay and a mark against the address.
 func (p *Proxy) httpAuth(w http.ResponseWriter, r *http.Request, s *session) bool {
 	header := r.Header.Get("Proxy-Authorization")
-	s.loggedIn.Store(false) // each request of a connection has its own
-	if header == "" && !p.needsLogin(s) {
+	if header == "" && p.withoutLogin(s) {
 		return true
 	}
 	if header != "" {
-		if user, password, ok := parseBasic(header); ok && p.credsOK(user, password) {
-			s.loggedIn.Store(true)
+		if user, password, ok := parseBasic(header); ok && p.credsOK(s, user, password) {
 			if !s.local {
 				p.fails.clear(s.remote)
 			}

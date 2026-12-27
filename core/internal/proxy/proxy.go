@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/settings"
@@ -145,7 +144,7 @@ func (p *Proxy) Reload() {
 	p.localLogin = configured.ProxyLocalLogin
 	p.mu.Unlock()
 	if asked { // what came in without the login goes
-		p.killSessions(func(s *session) bool { return !s.loggedIn.Load() })
+		p.killSessions(func(s *session) bool { return !s.loggedIn })
 	}
 	if configured.Proxy && needPassword {
 		p.createPassword()
@@ -227,17 +226,19 @@ func (p *Proxy) NewPassword() (State, error) {
 	if err == nil {
 		err = writePassword(p.cfg.Dir, password)
 	}
-	local := false
 	if err == nil {
 		p.mu.Lock()
-		p.password, local = password, p.localLogin
+		p.password = password
+		for s := range p.sessions {
+			s.loggedIn = false // it was with the old one
+		}
 		p.mu.Unlock()
 	}
 	p.ctl.Unlock()
 	if err != nil {
 		return p.State(), errors.New("the new password could not be saved")
 	}
-	p.killSessions(func(s *session) bool { return !s.local || local })
+	p.killSessions(func(s *session) bool { return (!s.local || p.localLogin) && !s.loggedIn })
 	return p.State(), nil
 }
 
@@ -348,13 +349,16 @@ func (p *Proxy) teardown(i int) {
 	p.killSessions(func(s *session) bool { return s.ctx == r.ctx })
 }
 
-// needsLogin: the home network always does, this machine when the person asked for it.
-func (p *Proxy) needsLogin(s *session) bool {
+// withoutLogin says whether a connection that sent no login may go on: from the home network never, from this machine
+// unless the person asked for the login there too.
+func (p *Proxy) withoutLogin(s *session) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return !s.local || p.localLogin
+	s.loggedIn = false // an earlier request of the connection may have had one
+	return s.local && !p.localLogin
 }
 
+// killSessions closes the connections that which picks; it is asked under p.mu.
 func (p *Proxy) killSessions(which func(*session) bool) {
 	p.mu.Lock()
 	list := make([]*session, 0, len(p.sessions))
@@ -395,17 +399,15 @@ func (p *Proxy) syncFirewall() {
 	}
 }
 
-func (p *Proxy) credsOK(user, password string) bool {
-	p.mu.Lock()
+func (p *Proxy) credsOK(s *session, user, password string) bool {
+	p.mu.Lock() // the answer and the mark are one step for a new password and for Reload
+	defer p.mu.Unlock()
 	expected := p.password
-	p.mu.Unlock()
-	if expected == "" {
-		return false
-	}
 	// both are compared, always
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(User))
 	passwordOK := subtle.ConstantTimeCompare([]byte(password), []byte(expected))
-	return userOK&passwordOK == 1
+	s.loggedIn = userOK&passwordOK == 1 && expected != ""
+	return s.loggedIn
 }
 
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
@@ -438,13 +440,12 @@ var quietLog = log.New(io.Discard, "", 0)
 // session is an accepted connection, counted and vetted. Close forgets it; kill also closes what it was relaying to.
 type session struct {
 	net.Conn
-	p      *Proxy
-	ctx    context.Context // the run's
-	remote netip.Addr
-	local  bool
-	once   sync.Once
-	// Set before needsLogin is asked: a Reload that begins to need the login then finds every connection without one.
-	loggedIn atomic.Bool
+	p        *Proxy
+	ctx      context.Context // the run's
+	remote   netip.Addr
+	local    bool
+	once     sync.Once
+	loggedIn bool // with the password of now; under Proxy.mu
 	mu       sync.Mutex
 	up       net.Conn
 	dead     bool

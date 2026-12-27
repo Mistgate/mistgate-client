@@ -301,6 +301,7 @@ for (const [lang, say] of Object.entries(SAY)) {
   assert.equal(login(await enter({ on: false, local_login: true })), null, `${lang}: the row while the proxy is off`);
   { const [get, waits] = later(), s = await enter({}, { 'proxy.get': get }); assert.equal(login(s), null, `${lang}: the row before the service has answered`); waits[0].yes({ ...service }); await settle(); go(s, 6); assert.deepEqual(login(s), OFF); }
   { const s = await enter(); service.local_login = true; await changed(); assert.deepEqual(login(s), ON, `${lang}: switched on elsewhere`); }
+  { const s = await enter(); tap(s); await settle(); service.local_login = false; await changed(); assert.deepEqual(login(s), OFF, `${lang}: switched on here, then off elsewhere`); }
   // refused: the switch goes back, no warning is left that was not there, and the next press works
   for (const [was, shown] of [[false, OFF], [true, ON]]) for (const silent of [false, true]) {
     const s = await enter({ local_login: was }); answer['settings.set'] = no; if (silent) answer['proxy.get'] = no; tap(s); assert.equal(login(s)[0], !was); await settle(); const it = `${lang}: refused, on before: ${was}, silent: ${silent}`;

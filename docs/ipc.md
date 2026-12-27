@@ -99,7 +99,7 @@ at home or on the same PC is a real case.
 | `damaged.seen` | `{"file": "settings" \| "routes" \| "subs"}` | The `damaged.get` object, after; the person has been told of that file |
 | `history.get` | none | the moves between servers of the last 7 days (see "Moves between servers") |
 | `proxy.get` | none | ProxyState (see "The local proxy"); carries the password |
-| `proxy.password` | none | ProxyState, after a new password was made and the connections from other machines were cut |
+| `proxy.password` | none | ProxyState, after a new password was made and the connections that needed the old one were cut |
 | `proxy.free_port` | `{"port": "socks"}` or `{"port": "http"}` | ProxyState, after a proxy that could not have its port was moved to a free one; see "The local proxy" |
 | `routes.get` | none | Route state, rules, and named collection status |
 | `routes.update` | none | The `routes.get` object as it is now; the downloads go on in the background and a `routes` event follows when they end |

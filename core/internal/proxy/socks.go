@@ -80,7 +80,7 @@ func (p *Proxy) socksHandshake(s *session) (host string, port uint16, ok bool) {
 		if _, err := s.Write([]byte{5, 2}); err != nil || !p.socksLogin(s) {
 			return "", 0, false
 		}
-	case slices.Contains(methods, 0) && !p.needsLogin(s):
+	case slices.Contains(methods, 0) && p.withoutLogin(s):
 		if _, err := s.Write([]byte{5, 0}); err != nil {
 			return "", 0, false
 		}
@@ -153,12 +153,11 @@ func (p *Proxy) socksLogin(s *session) bool {
 	if _, err := io.ReadFull(s, password); err != nil {
 		return false
 	}
-	if !p.credsOK(string(user), string(password)) {
+	if !p.credsOK(s, string(user), string(password)) {
 		p.authFailed(s)
 		_, _ = s.Write([]byte{1, 1})
 		return false
 	}
-	s.loggedIn.Store(true)
 	if !s.local {
 		p.fails.clear(s.remote)
 	}
