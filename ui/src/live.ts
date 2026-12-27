@@ -9,6 +9,7 @@ import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
+import { damage } from './live-damaged';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
@@ -273,6 +274,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     };
     // Esc, or a click outside it, closes the subscription switcher
     onKeyDown = (e: KeyboardEvent) => {
+      // Enter held down presses a button again and again, also the one that the focus was moved to: the next message
+      // (live-damaged.ts), or the field, which would take the link from the clipboard
+      if (e.repeat && e.key === 'Enter') { e.preventDefault(); return; }
       this.onEnter(e);
       if (e.key === 'Escape') { this.closeSubs(); if (this.adding && this.st().add === 'none') this.addMode(false); }
       // the design's hint on the search field
@@ -351,9 +355,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (e.key === 'server' && (e.newValue || 'auto') !== this.st().sel) this.setState({ sel: e.newValue || 'auto' });
     };
 
-    componentDidUpdate() {
+    // the message under the subscription's name (support's request, a damaged file) goes with the button that has the focus:
+    // the focus goes to that name. The next message keeps the buttons and the focus
+    getSnapshotBeforeUpdate() { return !!document.activeElement?.closest?.('.ak-m'); }
+    componentDidUpdate(_: unknown, __: unknown, onMsg?: boolean) {
       super.componentDidUpdate?.();
       this.paint();
+      if (onMsg && !document.querySelector('.ak-m')) document.querySelector<HTMLElement>('.subsel')?.focus();
       const field = this.offered ? document.querySelector<HTMLInputElement>('.onb-in input') : null;
       if (field) { field.value = this.pasted = this.offered; this.offered = ''; field.focus(); }
     }
@@ -444,7 +452,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.ask('status');
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = seen.route = r; this.paint(); }, () => {});
       rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
+      this.lost.read();
     }
+    lost = damage(() => { if (!this.gone) this.forceUpdate(); });
     ask(method: string, params?: object) {
       const own = method === 'connect';
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
@@ -517,6 +527,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     ended() { const u = this.sub(); return !!u && u.expire_unix > 0 && u.expire_unix < realNow(); }
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
+      this.lost.listed(list.length);
       const sub = this.sub();
       // the design's own switches: which sample plan it thinks is shown (5 none, 4 expired) and whether it has servers
       const expired = this.over = this.ended();
@@ -725,12 +736,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
       this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
-      // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
+      // under the subscription's name: what a damaged file cost, then support's request for diagnostics, until it is answered,
+      // past its time or put off
       const q = askOf(this.sub());
-      if (q && !askSeen('ask.hid', q.id)) v.ask = {
-        ...askSay(q), hide: () => { askMark('ask.hid', q.id); this.forceUpdate(); setTimeout(() => document.querySelector<HTMLElement>('.subsel')?.focus()); }, // the pressed button is gone
+      v.ask = this.lost.say(this.subsList?.length, (to) => this.context(to), () => document.querySelector<HTMLElement>('.onb-in input')?.focus());
+      if (!v.ask && q && !askSeen('ask.hid', q.id)) v.ask = {
+        ...askSay(q), hide: once(() => { askMark('ask.hid', q.id); this.forceUpdate(); }),
         // the window is on Diagnostics: it opens there at once
-        open: () => { try { sessionStorage.setItem('mg.ask', '1'); } catch { /* the same button is there */ } this.context('Diag'); },
+        open: once(() => { try { sessionStorage.setItem('mg.ask', '1'); } catch { /* the same button is there */ } this.context('Diag'); }),
       };
       PROTO.trusttunnel[0] = 'isTt' in (v.cur ?? {}) ? 'tt' : 'vless';
       const s: Status | null = this.live;

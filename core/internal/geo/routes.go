@@ -71,17 +71,20 @@ func emptyRules() Rules {
 	return Rules{Direct: emptySelection(), VPN: emptySelection(), Block: emptySelection(), Bypass: emptySelection()}
 }
 
-func (s *Store) loadRules() {
+func (s *Store) loadRules() error {
 	s.rules = emptyRules()
-	data, err := os.ReadFile(s.routesPath)
+	data, err := aside.Read(s.routesPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return
+		s.loss = aside.Note(s.routesPath, nil, "")
+		return nil
+	}
+	// A file that cannot be read may be whole: taken for damaged, it would be written over by the next change.
+	if err != nil {
+		return errors.New("cannot read route rules")
 	}
 	var rules Rules
 	var kind *json.UnmarshalTypeError // a value of another kind costs only itself: the rest has been read
-	if err == nil {
-		err = json.Unmarshal(data, &rules)
-	}
+	err = json.Unmarshal(data, &rules)
 	if err == nil || errors.As(err, &kind) {
 		lost := err != nil
 		// An entry that this version refuses costs that entry, not the whole file.
@@ -98,11 +101,34 @@ func (s *Store) loadRules() {
 			s.rules = rules
 		}
 		if !lost && err == nil {
-			return
+			s.loss = aside.Note(s.routesPath, data, "")
+			return nil
 		}
 	}
 	s.damaged = true
 	slog.Default().With("src", "geo").Warn("the route rules could not be read whole: what can be read of them is kept")
+	lost := "all"
+	for _, selection := range []Selection{s.rules.Direct, s.rules.VPN, s.rules.Block, s.rules.Bypass} {
+		if len(selection.Collections)+len(selection.Sites)+len(selection.Apps) != 0 {
+			lost = "part"
+		}
+	}
+	s.loss = aside.Note(s.routesPath, data, lost)
+	return nil
+}
+
+// Lost says what the person has not been told yet of a damaged routes.json: "all" (no rule is left), "part" or "".
+func (s *Store) Lost() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Word
+}
+
+// LossSeen notes that the person has been told. No rule changes, so Changes() is not signalled.
+func (s *Store) LossSeen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Seen()
 }
 
 // usable is what can be used of a saved list. lost is set when something is left out.
@@ -154,6 +180,9 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 		current := cloneRules(s.rules)
 		s.mu.Unlock()
 		return current, false, errors.New("cannot save route rules")
+	}
+	if s.damaged {
+		s.loss.Rewritten()
 	}
 	s.rules, s.damaged = normalized, false
 	s.releaseSites()
