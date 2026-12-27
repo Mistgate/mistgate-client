@@ -654,8 +654,8 @@ func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app ap
 		start = b.startQUIC(local, quicKey{src.Port(), target})
 		if b.closesQUIC(target, app, start.quicPast) {
 			b.quic.put(start.key, start.quicPast)
+			_ = local.Close() // before the answer: what the program sends after it opens a new flow
 			b.refuseUDP(src, target, len(start.first[len(start.first)-1]))
-			_ = local.Close()
 			return
 		}
 	}
