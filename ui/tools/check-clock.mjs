@@ -44,7 +44,7 @@ const { liveBypass } = await import('../src/live-bypass.ts');
 const { startNotify } = await import('../src/live-notify.ts');
 const { words } = await import('../src/live-i18n.ts');
 const { what } = await import('../src/what.ts');
-const { clockSet } = await import('../src/live-clock.ts');
+const { clockSet, hearClock } = await import('../src/live-clock.ts');
 
 const sec = () => Math.floor(Date.now() / 1000), H = 3600, DAY = 24 * H;
 const sub = { id: 'u1', kind: 'url', name: 'Mine', host: 'my.test', updated_unix: sec(), expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0,
@@ -186,8 +186,11 @@ for (const lang of Object.keys(SAY)) {
       const s1 = wrong('reconnecting'), x = await home(s1), it = `${lang}, ${state} ${error}, "${say.time}" ${pressed ? '' : 'not '}pressed`; if (pressed) await press(x, say.time);
       x.apply({ ...s1, step: 'resolve' }); const s2 = status(state, { error }); x.apply(s2); await settle(); const v = x.renderVals();
       const y = await make(Home, null); y.apply(s2); assert.deepEqual([did().filter((c) => c !== 'open_time_settings'), v.csT, v.pwLabel], [[], y.renderVals().csT, y.renderVals().pwLabel], `${it}: shown as any such failure`);
-      if (error === 'auth_rejected') assert.ok(v.csT, `${it}: the reason is there`); assert.equal(clockSet(s2), false, `${it}: the clock is not set`); x.componentWillUnmount(); x.count(false); y.count(false);
+      if (error === 'auth_rejected') assert.ok(v.csT, `${it}: the reason is there`); assert.equal(clockSet(s2), false, `${it}: the clock is not set`);
+      x.componentWillUnmount(); x.count(false); y.count(false);
     }
+    // pressed, then a failure of another kind: a clock that is found wrong and set later connects nobody for that press
+    { const s1 = wrong(), x = await home(s1); await press(x, say.time); x.apply(status('error', { error: 'auth_rejected' })); const s3 = wrong('error', { since_unix: sec() + 9 }); x.apply(s3); x.apply(right(s3)); await settle(); assert.deepEqual(did().slice(1), [], `${lang}: a connect for a press of before another failure`); x.componentWillUnmount(); x.count(false); }
     // the dot does not come up with the reason of before
     { const e = wrong('error', { error: 'no_server_answers' }), x = await make(Home, e); x.apply(right(e)); assert.equal(x.renderVals().rdDiag, 'hide', `${lang}: the dot at Diagnostics, the clock is set`); }
     // a sign-in goes first, also then
@@ -251,6 +254,12 @@ for (const lang of Object.keys(SAY)) {
     D.applyDiag({ state: 'done', step: 5, pct: 100, error: '', result: result(r) }); put(s); assert.ok(card().includes(want), `${lang}: "What to do", ${name}: ${card()}`); assert.equal(card().includes(plain(T.cert)), false, `${lang}: "What to do" names the certificate, ${name}`);
   }
   { const s = wrong(), h = await make(Home, s); D.applyDiag({ state: 'done', step: 5, pct: 100, error: '', result: result({ clock: 'off', clock_off_s: OFF }) }); put(s); h.apply(right(s)); put(right(s)); assert.ok(!card().includes(say3(OFF)) && !card().includes(plain(T.cert)) && card().includes(plain(T.again)), `${lang}: "What to do" after the clock was set`); }
+}
+
+// ---- the VPN came up with the clock wrong, and the service takes its word back in a second event: the clock was not set
+{
+  const s = wrong('connected', { error: '' }); for (const x of [wrong('reconnecting'), s, right(s)]) hearClock(x);
+  assert.equal(clockSet(right(s)), false, 'connected with a wrong clock');
 }
 
 // ---- what.ts: the session's word on the clock, and the clock set since

@@ -170,8 +170,12 @@ func (m *Manager) ask(state *actorState) {
 		before := portal.NetworkKey()
 		answer := loginAnswer{seq: seq, answer: diag.LoginUnknown, key: before}
 		if before != "" {
+			was := m.clockNow()
 			answer.answer, answer.off, answer.known = portal.Ask(context.Background())
 			answer.clock = m.clockNow() // the person may set the clock before the answer is taken in
+			if (answer.clock - was).Abs() > clockSetBy {
+				answer.known = false // or during the look: by which of the two it was measured is not known
+			}
 			answer.same = portal.NetworkKey() == before
 		}
 		select {
@@ -510,7 +514,10 @@ func (m *Manager) syncLogin(state *actorState) {
 	m.hub.Publish("status", state.status)
 }
 
-const clockEnough = time.Hour // as the look has it
+const (
+	clockEnough = time.Hour   // as the look has it
+	clockSetBy  = time.Minute // less than this is the clock's own drift, not a hand
+)
 
 // clockNow is the clock of the PC less the time since the system started, which a sleep moves too.
 func (m *Manager) clockNow() time.Duration {
@@ -534,10 +541,12 @@ func (m *Manager) noteClock(state *actorState) bool {
 		l.off = 0
 	}
 	if l.off != 0 {
-		if now := m.clockNow(); (now - l.clock).Abs() > time.Minute { // it was set since
-			l.off, l.clock = l.off+now-l.clock, now
+		now := m.clockNow()
+		off := l.off + now - l.clock
+		if (now - l.clock).Abs() > clockSetBy {
+			l.off, l.clock = off, now
 		}
-		if l.off.Abs() < clockEnough {
+		if off.Abs() < clockEnough {
 			l.off = 0
 		}
 	}

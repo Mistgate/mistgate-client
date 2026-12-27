@@ -19,9 +19,10 @@ export const clockSet = (s?: Status | null) => !!s && !!bad && !s.clock_off_s &&
 // every status goes through here first; the same one twice changes nothing
 export function hearClock(s: Status) {
   if (s.state !== 'connecting') off = s.clock_off_s ?? 0; // connecting, the status does not tell it
-  if (s.clock_off_s) [bad, tried] = [nameOf(s), false];
+  if (s.clock_off_s && s.state !== 'connected') [bad, tried] = [nameOf(s), false]; // coming up, the service takes it back a moment later
   else if (s.step) tried = true;
   else if (tried) bad = ''; // that attempt has failed too: its reason is of now
+  if (s.error && !s.step && !s.clock_off_s && !clockSet(s)) asked = false; // a failure of another kind came since
   if (!['error', 'reconnecting', 'connecting', 'blocked'].includes(s.state)) asked = false;
 }
 // the time as it is, in seconds: by a clock that is ahead every subscription has ended

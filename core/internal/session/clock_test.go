@@ -269,18 +269,53 @@ func TestAnotherReasonComesWithoutTheClock(t *testing.T) {
 		r.fake.SetFailStartCode(code)
 		connectTo(t, r.Manager, "p1")
 		told := 0
-		for wait := time.After(5 * time.Second); told == 0; {
+		wait := time.After(5 * time.Second)
+	listen:
+		for {
 			select {
 			case e := <-events.C:
 				if s := e.Data.(Status); s.Error == code && s.Step == "" {
 					if told++; s.ClockOff != 0 {
 						t.Errorf("%s: with the clock of before: %+v", code, s)
 					}
+					wait = time.After(100 * time.Millisecond) // is it told again?
 				}
 			case <-wait:
-				t.Fatalf("%s: not told", code)
+				break listen
 			}
 		}
 		events.Close()
+		if told != 1 {
+			t.Errorf("%s: told %d times", code, told)
+		}
+	}
+}
+
+// It was set while the look ran: the difference may be of before that or of after, so it is not taken.
+func TestTheClockIsSetWhileTheAnswerComes(t *testing.T) {
+	r := newLoginRig(t, "while", still)
+	r.set(diag.LoginDone, "cafe")
+	r.clock(3 * time.Hour)
+	ask := r.Portal.Ask
+	r.Portal.Ask = func(ctx context.Context) (diag.Login, time.Duration, bool) {
+		login, off, known := ask(ctx)
+		r.time.set(-3*time.Hour, 0)
+		return login, off, known
+	}
+	r.lose()
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return r.asked.Load() == 1 && s.Error != "" })
+	time.Sleep(50 * time.Millisecond)
+	if s, _ := r.Status(context.Background()); s.ClockOff != 0 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// An hour and 20 seconds, and 40 seconds less is under the hour.
+func TestTheClockIsSetByALittle(t *testing.T) {
+	r := wrongClock(t, "while", time.Hour+20*time.Second, still)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	r.time.set(-40*time.Second, 0)
+	if s, _ := r.Status(context.Background()); s.ClockOff != 0 {
+		t.Errorf("%+v", s)
 	}
 }
