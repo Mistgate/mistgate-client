@@ -152,8 +152,8 @@ func TestSearchPayloadWithARateLimit(t *testing.T) {
 			}
 		}
 		t.Logf("black hole %t: %d of %d found", silent, found, all)
-		if !silent && found < 90 {
-			t.Errorf("only %d of %d searches gave a size", found, all)
+		if least := map[bool]int{false: 90, true: 60}[silent]; found < least {
+			t.Errorf("black hole %t: only %d of %d searches gave a size", silent, found, all)
 		}
 	}
 }
