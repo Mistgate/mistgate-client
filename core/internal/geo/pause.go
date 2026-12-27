@@ -6,10 +6,9 @@ import (
 	"time"
 )
 
-const (
-	firstPause   = time.Minute // after a failed download, then twice as long after each one that follows
-	longestPause = time.Hour
-)
+var firstPause = time.Minute // after a failed download, then twice as long after each one that follows; a variable for the test
+
+const longestPause = time.Hour
 
 // pause is a list whose downloads fail: when the next one may be made, how long the last wait was, and the way (SetWay)
 // the request went. It is kept in memory only, by the list's id as in Store.errs. The times are monotonic: the PC's clock
@@ -18,13 +17,12 @@ type pause struct {
 	until time.Time
 	wait  time.Duration
 	way   string
-	again *time.Timer // a site list that was looked at during the wait is looked at once more when it ends
 }
 
-// attempt is what a download knew when it began.
+// attempt is what a download knew when it began: the way, and how many times the person had asked for the list.
 type attempt struct {
-	way    string
-	paused *pause
+	way   string
+	asked int
 }
 
 // Every automatic download goes through here: a list that fails is not asked for at each look, but after longer and
@@ -34,11 +32,7 @@ func (s *Store) download(id string, pull func(context.Context) bool) bool {
 	way := s.wayNow()
 	s.mu.Lock()
 	if p := s.pauses[id]; p != nil {
-		if left := p.until.Sub(s.now()); p.way == way && left > 0 {
-			// A country's list is looked at with the flows. A site list may not be looked at again for the whole session.
-			if p.again == nil && !strings.HasPrefix(id, "region:") {
-				p.again = time.AfterFunc(left+time.Second, func() { s.lookAgain(id, p) })
-			}
+		if p.way == way && s.now().Before(p.until) {
 			s.mu.Unlock()
 			return false
 		}
@@ -50,10 +44,10 @@ func (s *Store) download(id string, pull func(context.Context) bool) bool {
 	return pull(context.Background())
 }
 
+// lookAgain comes when the pause p ends; it does nothing if the list was downloaded meanwhile, or nothing names it now.
 func (s *Store) lookAgain(id string, p *pause) {
 	s.mu.Lock()
 	current := s.pauses[id] == p
-	p.again = nil
 	s.mu.Unlock()
 	if current {
 		_, _ = s.Sites(id)
@@ -82,20 +76,32 @@ func (s *Store) begin(id string) attempt {
 	way := s.wayNow() // now: it may change during the request
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return attempt{way, s.pauses[id]}
+	return attempt{way, s.asked[id]}
 }
 
 // failed makes the next wait of a list longer. s.mu is held.
 func (s *Store) failed(id string, a attempt) {
-	p := s.pauses[id]
-	if p != a.paused {
+	if s.asked[id] != a.asked {
 		return // the person's Update came meanwhile: its own result counts
 	}
 	wait := firstPause
-	if p != nil {
+	if p := s.pauses[id]; p != nil {
 		wait = min(2*p.wait, longestPause)
 	}
-	s.pauses[id] = &pause{until: s.now().Add(wait), wait: wait, way: a.way}
+	p := &pause{until: s.now().Add(wait), wait: wait, way: a.way}
+	s.pauses[id] = p
+	// A country's list is looked at with the flows. A site list may not be looked at again for the whole session.
+	if !strings.HasPrefix(id, "region:") {
+		time.AfterFunc(wait+time.Second, func() { s.lookAgain(id, p) })
+	}
+}
+
+// askedFor ends the waits of the lists the person asks for. s.mu is held.
+func (s *Store) askedFor(ids []string) {
+	for _, id := range ids {
+		s.asked[id]++
+		delete(s.pauses, id)
+	}
 }
 
 // forgetPauses drops the waits of site lists that nothing names any more. s.mu is held.

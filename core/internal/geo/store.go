@@ -172,6 +172,7 @@ type Store struct {
 	way             func() string // see SetWay; under mu
 	now             func() time.Time
 	pauses          map[string]*pause // the lists whose downloads fail, by id; under mu
+	asked           map[string]int    // how many times the person asked for a list, by id; under mu
 	dir             string
 	routesPath      string
 	damaged         bool       // routes.json is still as it was found: a copy is kept before it is written over
@@ -215,6 +216,7 @@ func Open(dataDir string, options ...Options) (*Store, error) {
 		dir:             dir,
 		now:             time.Now,
 		pauses:          make(map[string]*pause),
+		asked:           make(map[string]int),
 		client:          safe.FetchClient(0), // the requests carry their own deadlines
 		primaryURL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/%s.list",
 		fallbackURL:     "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/%s.list",

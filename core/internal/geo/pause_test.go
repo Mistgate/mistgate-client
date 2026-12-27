@@ -185,35 +185,76 @@ func TestAPanelListIsAskedForWhenTheTunnelIsUp(t *testing.T) {
 	}
 }
 
-// A look during the wait is not lost: the list is looked at once more when the wait ends.
-func TestALookDuringTheWaitIsMadeLater(t *testing.T) {
+// Nothing may look at a site list for the rest of the session: one that failed is asked for again without that.
+func TestAFailedSiteListIsAskedForAgainByItself(t *testing.T) {
+	was := firstPause
+	firstPause = 10 * time.Millisecond
 	r := newPauseRig(t, "geosite:youtube")
+	r.store.now = time.Now
+	t.Cleanup(func() { // no timer is left to read firstPause: the list is not named any more
+		r.store.mu.Lock()
+		r.store.forgetPauses(nil)
+		r.store.mu.Unlock()
+		r.idle(t)
+		firstPause = was
+	})
 	r.look(t)
-	r.move(firstPause - 10*time.Millisecond)
-	if r.look(t) || r.look(t) {
-		t.Fatal("asked during the wait")
-	}
-	r.move(time.Minute)
-	for deadline := time.Now().Add(10 * time.Second); r.asked.Load() != 2; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); r.asked.Load() < 3; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("the list was not looked at again")
+			t.Fatalf("asked %d times", r.asked.Load())
 		}
 	}
-	r.idle(t)
 }
 
-// An automatic download that was under way when the person asked does not count beside the person's own.
-func TestAnOlderFailureDoesNotLengthenTheWait(t *testing.T) {
+// An automatic download that was under way when the person asked does not count beside the person's own, however that ends.
+func TestAnOlderFailureDoesNotCountBesideTheUpdate(t *testing.T) {
+	eachList(t, func(t *testing.T, r *pauseRig) {
+		region := ""
+		if r.id == "region:ru" {
+			region = "ru"
+		} else if _, _, err := r.store.SetRules(Rules{VPN: Selection{Collections: []string{r.id}}}); err != nil {
+			t.Fatal(err)
+		}
+		r.idle(t)
+		wait := func() time.Duration {
+			r.store.mu.Lock()
+			defer r.store.mu.Unlock()
+			if p := r.store.pauses[r.id]; p != nil {
+				return p.wait
+			}
+			return 0
+		}
+		older := r.store.begin(r.id)
+		r.store.Update(context.Background(), region) // fails too
+		r.store.mu.Lock()
+		r.store.failed(r.id, older)
+		r.store.mu.Unlock()
+		if wait() != firstPause {
+			t.Fatalf("after a failed update the wait is %s, want %s", wait(), firstPause)
+		}
+		older = r.store.begin(r.id)
+		body := r.body()
+		r.answer.Store(&body)
+		r.store.Update(context.Background(), region)
+		r.store.mu.Lock()
+		r.store.failed(r.id, older)
+		r.store.mu.Unlock()
+		if wait() != 0 {
+			t.Fatalf("a fresh list has a wait of %s", wait())
+		}
+	})
+}
+
+// The person's update downloads the lists of the rules. The panel's own go on waiting, and are not forgotten.
+func TestAnUpdateLeavesThePanelsListsWaiting(t *testing.T) {
 	r := newPauseRig(t, "geosite:youtube")
-	r.look(t)
-	older := r.store.begin(r.id)
-	r.store.Update(context.Background(), "") // clears the waits
+	r.store.SetPanelSites([]string{r.id}, false)
+	r.idle(t)
+	r.store.Update(context.Background(), "")
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
-	r.store.failed(r.id, attempt{way: r.way})
-	r.store.failed(r.id, older)
-	if got := r.store.pauses[r.id].wait; got != firstPause {
-		t.Fatalf("the wait is %s, want %s", got, firstPause)
+	if r.store.pauses[r.id] == nil {
+		t.Fatal("the list will not be asked for again")
 	}
 }
 

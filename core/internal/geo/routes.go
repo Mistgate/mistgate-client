@@ -216,7 +216,7 @@ const (
 // SetPanelSites names the geosite lists the panel's DNS split points at (what the profile just started carries): they
 // are loaded from the cache and downloaded when stale, as the rules' lists are, and InPanelSite reads them. A list the
 // rules also name is shared. blockAds adds the panel's ad list, which SiteRules.Ads then carries.
-// ponytail: refreshed whenever the profile starts or a download lands, not on a timer.
+// ponytail: refreshed when the profile starts, the routes are read or a download lands, not on a timer (but for one that failed).
 func (s *Store) SetPanelSites(collections []string, blockAds bool) {
 	if s == nil {
 		return
