@@ -62,6 +62,11 @@ export async function inBrowser({ width, height }, work, before = '') {
         await new Promise((r) => setTimeout(r, 500));
       }
       for (let i = 0; await evaluate(`location.protocol !== 'http:' || performance.timeOrigin === ${old}`); i++) { assert.ok(i < 200, 'the page did not open'); await new Promise((r) => setTimeout(r, 50)); }
+      // its files may take long on a machine that has just started: the time that a check gives the screen begins when there is one
+      for (const from = Date.now(); !await evaluate(`!!document.getElementById('root')?.firstElementChild`);) {
+        assert.ok(Date.now() - from < 60_000, `${url}: nothing was drawn in 60 s`);
+        await new Promise((r) => setTimeout(r, 50));
+      }
     };
     await work({ open, evaluate, send });
     await send('Browser.close').catch(() => {});
