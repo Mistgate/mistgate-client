@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,10 +81,16 @@ func quicFlight(t *testing.T, name string, versions ...quic.Version) [][]byte {
 }
 
 // quicOut is a way out that keeps what it is given.
-type quicOut struct{ sent chan []byte }
+type quicOut struct {
+	sent chan []byte
+	fail *atomic.Bool // of the next flow
+}
 
 func (quicOut) DialTCP(context.Context, netip.AddrPort) (net.Conn, error) { return nil, net.ErrClosed }
 func (o quicOut) ListenUDP(context.Context) (packetFlow, error) {
+	if o.fail.CompareAndSwap(true, false) {
+		return nil, net.ErrClosed
+	}
 	return &quicOutFlow{o, &silentFlow{ctx: context.Background(), done: make(chan struct{})}}, nil
 }
 
@@ -126,7 +133,7 @@ func newSiteRig(t *testing.T, mode string, rules geo.Rules) *siteRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &siteRig{t: t, store: store, mode: mode, vpn: quicOut{make(chan []byte, 64)}, direct: quicOut{make(chan []byte, 64)}}
+	r := &siteRig{t: t, store: store, mode: mode, vpn: quicOut{make(chan []byte, 64), new(atomic.Bool)}, direct: quicOut{make(chan []byte, 64), new(atomic.Bool)}}
 	r.rules(rules)
 	r.connect(&quicMemory{})
 	return r
@@ -308,6 +315,8 @@ func TestQUICGoesOnTheSameWayAfterASilence(t *testing.T) {
 	other[4] = 9 // a connection of a version that is not known
 	r.want(conn, "direct", other)
 	r.silence()
+	r.want(conn, "direct", laterPacket)
+	r.silence()
 	r.want(conn, "vpn", flight...)
 	r.silence()
 
@@ -343,6 +352,35 @@ func TestQUICGoesOnTheSameWayAfterASilence(t *testing.T) {
 	r.want(conn, "direct", quicFlight(t, "listed.example")[0])
 	r.silence()
 	r.want(conn, "direct", laterPacket)
+}
+
+// The VPN is between two sessions when the connection begins.
+func TestQUICKeepsTheNameWhenTheWayFails(t *testing.T) {
+	r := newSiteRig(t, "selected", geo.Rules{VPN: sites("listed.example")})
+	r.vpn.fail.Store(true)
+	conn := r.socket()
+	for _, p := range quicFlight(t, "listed.example") {
+		portsSend(t, conn, p)
+	}
+	key := quicKey{sitePort, netip.AddrPortFrom(portsAddr, 443)}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, ok := r.b.quic.get(key); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the name is not kept")
+		}
+	}
+	for deadline := time.After(5 * time.Second); len(r.vpn.sent) == 0; time.Sleep(10 * time.Millisecond) {
+		_, _ = conn.Write(laterPacket) // the first ones may meet the flow that is closing
+		select {
+		case <-r.direct.sent:
+			t.Fatal("it went past the VPN")
+		case <-deadline:
+			t.Fatal("it went nowhere")
+		default:
+		}
+	}
 }
 
 // The names DNS gave when the connection began count for it after they have run out.

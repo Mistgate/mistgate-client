@@ -21,7 +21,9 @@ const (
 
 	quicPastKeep = 10 * time.Minute // after the flow's end; servers end a silent connection much sooner
 	quicPastMax  = 1024
-	quicRefuse   = time.Second // how long a closed connection's packets are refused unread, whatever they and the rules are by then
+	// How long a closed connection's packets are refused unread, whatever they and the rules are by then. The first repeat
+	// of a hello may come after a second (RFC 9002: three times 333 ms, the first guess at the round trip).
+	quicRefuse = 3 * time.Second
 )
 
 // quicKey is a program's socket and where it sends. The adapter's address is left out: it may change with the server.
@@ -159,6 +161,7 @@ func (b *gvisorBridge) startQUIC(local net.Conn, key quicKey) quicStart {
 		if hello == nil {
 			switch kind {
 			case quicNot:
+				b.quic.drop(key)
 				return s
 			case quicLater:
 				s.quicPast = past
@@ -177,7 +180,9 @@ func (b *gvisorBridge) startQUIC(local net.Conn, key quicKey) quicStart {
 			hello = &quicHello{keys: keys}
 			s.dcid = string(dcid)
 			name, state := hello.add(packet)
-			if state == quicBad { // once the server has answered, the packets go to an id it chose
+			// Once the server has answered, the packets go to an id it chose. No other connection can begin like this:
+			// the server cannot open such a packet either (RFC 9001, section 5.2).
+			if state == quicBad {
 				s.quicPast = past
 				return s
 			}

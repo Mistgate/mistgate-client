@@ -25,7 +25,7 @@ const (
 type quicKind uint8
 
 const (
-	quicNot     quicKind = iota // no QUIC, or a version that is not known here
+	quicNot     quicKind = iota // the start of something that cannot be read: a version that is not known here, a bad header
 	quicInitial                 // may carry the hello; dcid is set
 	quicEarly                   // 0-RTT: comes with the hello, and may overtake it
 	quicLater                   // of a connection that began earlier
@@ -36,10 +36,7 @@ const (
 func quicPacket(p []byte) (kind quicKind, version uint32, dcid []byte) {
 	// The fixed bit (0x40) is not asked for: a client that knows the server may leave it out, in its first packet too
 	// (RFC 9287). So any other datagram with a clear top bit is a quicLater, which matters only to a known connection.
-	if len(p) < 21 { // the shortest packet that can be decrypted
-		return quicNot, 0, nil
-	}
-	if p[0]&0x80 == 0 {
+	if len(p) < 21 || p[0]&0x80 == 0 { // 21: the shortest packet that can be decrypted
 		return quicLater, 0, nil
 	}
 	version = binary.BigEndian.Uint32(p[1:])

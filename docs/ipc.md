@@ -691,7 +691,7 @@ search list over every adapter and the app waits for seconds. A name that goes d
 when the machine has no IPv6 route beside the tunnel, and a direct decision for an IPv6 address then falls to the VPN:
 the app would otherwise connect to an address the flow cannot reach, and would not fall back to IPv4.
 A TCP flow to port 80 or 443 whose sniffed name matches is closed without a dial. Block wins over `direct` and `vpn`.
-So is a QUIC flow to port 443 (below): its first packets get no answer, the later ones an ICMP unreachable. For a second after that every packet of the same port to the same address is refused, whatever its connection and the rules are by then. Flows that never show a name (other ports) are not blocked by name. In `all` there is no forwarder:
+So is a QUIC flow to port 443 (below): its first packets get no answer, the later ones an ICMP unreachable. For three seconds after that every packet of the same port to the same address is refused, whatever its connection and the rules are by then. Flows that never show a name (other ports) are not blocked by name. In `all` there is no forwarder:
 block does nothing (`block_active` is `false`).
 
 ### Rules by program

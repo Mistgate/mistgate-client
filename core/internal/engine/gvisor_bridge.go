@@ -660,6 +660,9 @@ func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app ap
 	}
 	if err != nil {
 		cancel()
+		if start.name != "" {
+			b.quic.put(start.key, start.quicPast, false)
+		}
 		_ = local.Close()
 		return
 	}
