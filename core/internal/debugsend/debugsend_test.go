@@ -118,6 +118,27 @@ func TestBuildParts(t *testing.T) {
 	}
 }
 
+func TestCrashesOfTheServiceGoAsTimesOnly(t *testing.T) {
+	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
+	many := []int64{at}
+	for i := range 11 {
+		many = append(many, at-int64(i+1)*3600)
+	}
+	b, err := Build(Input{Parts: []string{"system"}, Crashes: many})
+	if err != nil || len(b.Lines) != 2 {
+		t.Fatalf("%v %v", b.Lines, err)
+	}
+	l := b.Lines[1]
+	if !strings.HasPrefix(l.Msg, "service crashes in 7 days, the last at 2027-01-02T03:04Z 2027-01-02T02:04Z") ||
+		strings.Count(l.Msg, "Z") != 10 || strings.Contains(l.Msg, removedText) || l.KV["count"] != "12" || l.Src != "system" {
+		t.Fatalf("%+v", l)
+	}
+	// not without the part it belongs to
+	if b, err = Build(Input{Parts: []string{"checks"}, Note: "x", Crashes: many}); err != nil || len(b.Lines) != 1 {
+		t.Fatalf("%v %v", b.Lines, err)
+	}
+}
+
 func TestBuildFitsTheWire(t *testing.T) {
 	now := time.Now()
 	rng := rand.New(rand.NewPCG(1, 2))

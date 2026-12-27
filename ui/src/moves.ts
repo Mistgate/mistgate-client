@@ -27,6 +27,12 @@ export function stepOf(m: Pick<Move, 'reason' | 'by' | 'auto'>, from: End, to: E
   };
 }
 
+// today (0), yesterday (1) or any other day (2), by the calendar: a day may have 23 or 25 hours
+export function dayOf(unix: number, now: number): 0 | 1 | 2 {
+  const day = (d: Date) => d.toDateString(), its = day(new Date(unix * 1000)), at = new Date(now * 1000);
+  return its === day(at) ? 0 : its === day(new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1)) ? 1 : 2;
+}
+
 // own: the service made it, so it may be folded; now: the VPN goes through this path at this moment
 export type Row = Step & { n: number; unix: number; reason: string; own: boolean; now: boolean; flag: string };
 // rows: one, or a run of moves that is folded into one line; when: '' is any other day
@@ -36,14 +42,12 @@ const GAP = 30 * 60, MANY = 3;
 
 // used: the id of the path the VPN is on, '' when it is on none
 export function daysOf(moves: Move[], end: (p: MovePath) => End, now: number, used: string): Day[] {
-  const day = (d: Date) => d.toDateString(), at = new Date(now * 1000);
-  const today = day(at), yesterday = day(new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1)); // by the calendar: a day may have 23 or 25 hours
   const days: Day[] = [];
   let last = '';
   [...moves].sort((a, b) => b.n - a.n).forEach((m, i) => {
     const to = end(m.to), row: Row = { ...stepOf(m, end(m.from), to), n: m.n, unix: m.unix, reason: m.reason, own: m.by === 'service', now: !i && !!used && m.to.id === used, flag: to.flag };
-    const its = day(new Date(m.unix * 1000));
-    if (its !== last) days.push({ unix: m.unix, when: its === today ? 'today' : its === yesterday ? 'yesterday' : '', rows: [] });
+    const its = new Date(m.unix * 1000).toDateString();
+    if (its !== last) days.push({ unix: m.unix, when: (['today', 'yesterday', ''] as const)[dayOf(m.unix, now)], rows: [] });
     last = its;
     const runs = days[days.length - 1].rows, run = runs[runs.length - 1], next = run?.[run.length - 1];
     if (next?.own && row.own && Math.abs(next.unix - row.unix) <= GAP) run.push(row); else runs.push([row]);

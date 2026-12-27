@@ -30,6 +30,7 @@ const (
 	maxValue    = 160
 	logWindow   = 24 * time.Hour
 	removedText = "[removed]"
+	crashTimes  = 10 // of the newest crashes
 )
 
 var ErrTooLarge = errors.New("bundle too large")
@@ -64,6 +65,7 @@ type Input struct {
 	OtherVPN                       diag.OtherVPN
 	Vias                           map[string]string // server (path) id -> direct, relay or warp
 	Logs                           []Entry
+	Crashes                        []int64 // when the service was started again after a crash, unix, the newest first
 }
 
 type Bundle struct {
@@ -214,6 +216,13 @@ func Build(in Input) (Bundle, error) {
 					state = "default_route"
 				}
 				add(line(now.UnixMilli(), "info", "system", "other vpn", map[string]string{"engine": strings.Join(in.OtherVPN.Adapters, ","), "state": state, "count": fmt.Sprint(len(in.OtherVPN.Adapters))}), false)
+			}
+			if len(in.Crashes) > 0 {
+				msg := "service crashes in 7 days, the last at"
+				for _, at := range in.Crashes[:min(len(in.Crashes), crashTimes)] {
+					msg += " " + time.Unix(at, 0).UTC().Format("2006-01-02T15:04Z")
+				}
+				add(line(now.UnixMilli(), "warn", "system", msg, map[string]string{"count": fmt.Sprint(len(in.Crashes))}), false)
 			}
 		case "checks":
 			// a check from days ago says nothing about now, and the panel refuses old lines

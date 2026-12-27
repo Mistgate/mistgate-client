@@ -97,6 +97,8 @@ type State struct {
 	Result *Result `json:"result"`
 	// OtherNetwork: the result was made on another network than the one the machine is on now. Told by Get only.
 	OtherNetwork bool `json:"other_network,omitempty"`
+	// Crashes of the service itself, whatever the check found; absent when there were none. Told by Get only.
+	Crashes *Crashes `json:"crashes,omitempty"`
 }
 
 type Config struct {
@@ -106,7 +108,9 @@ type Config struct {
 	// Connected names the server the VPN is connected to, as the session status does ("" when it does not know).
 	Connected func() string
 	// NetworkKey names the network the machine is on (see NetworkKey); "" when it cannot be told.
-	NetworkKey     func() string
+	NetworkKey func() string
+	// Crashes of the service in the last 7 days, nil when there were none.
+	Crashes        func() *Crashes
 	Logger         *slog.Logger
 	STUNServers    []string
 	DNSNames       []string
@@ -238,6 +242,9 @@ func (r *Runner) Get() State {
 	case state.Result != nil && network != "":
 		now := r.networkNow()
 		state.OtherNetwork = now != "" && now != network // no network at all is not another one
+	}
+	if r.config.Crashes != nil {
+		state.Crashes = r.config.Crashes()
 	}
 	return state
 }

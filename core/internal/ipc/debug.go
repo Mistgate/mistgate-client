@@ -144,6 +144,9 @@ func (s *Server) debugPreview(ctx context.Context, sub subs.Subscription, parts 
 	// them in the preview. They would go in here, and only those of this subscription (MovePath.Sub).
 
 	if s.Diag != nil {
+		if crashes := s.Diag.Get().Crashes; crashes != nil {
+			in.Crashes = crashes.Unix
+		}
 		// only this subscription's check: another one's servers are not this admin's to see
 		if r := s.Diag.Get().Result; r != nil && r.Sub == sub.ID {
 			in.Checks = r
