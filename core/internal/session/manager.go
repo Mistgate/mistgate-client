@@ -292,6 +292,7 @@ type actorState struct {
 	deadPath string
 	// shortDeath is the path whose last connection died young (see noteDeath); "" when the last one lived long or none died.
 	shortDeath string
+	trouble    netTrouble // the network's own part in it (quality.go)
 	// autoNet and autoPath: the network and path of the last success that has not had its round trip noted yet.
 	autoNet, autoPath string
 	// The watch of the connection that is up (quality.go).
@@ -1577,6 +1578,7 @@ func (m *Manager) networkChanged(state *actorState, _ string, asleep time.Durati
 		return
 	}
 	state.lastNetworkEvent = now
+	m.troubled(state, asleep)
 	resetProbeStreak(state)
 	state.probePending = false
 	if asleep >= m.longSleepThreshold {
