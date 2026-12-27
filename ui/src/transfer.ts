@@ -42,7 +42,7 @@ const collection = (x: string) => {
   try { const u = new URL(x.slice(5)); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
 };
 const program = (x: string) => x.length <= 512 && x.trim() === x && !/[\p{Cc}<>"|?*]/u.test(x) && /^[a-z]:[\\/]/i.test(x) && /[^\\/]\.exe$/i.test(x)
-  && x.slice(3).split(/[\\/]/).every((part, i, all) => part && part !== '.' && part !== '..' && !part.includes(':') && !part.endsWith(' ') && (i === all.length - 1 || !part.endsWith('.')));
+  && x.slice(3).split(/[\\/]/).every((part, i, all) => part && !part.includes(':') && !part.endsWith(' ') && (i === all.length - 1 || !part.endsWith('.')));
 const address = (x: string) => {
   if (/^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/.test(x)) return !x.startsWith('127.') && x !== '0.0.0.0';
   if (!/^[0-9a-f:.]+$/i.test(x) || !x.includes(':')) return false;

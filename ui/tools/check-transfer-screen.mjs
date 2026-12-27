@@ -35,7 +35,7 @@ const PROGRAMS = { // how many are not here, where the form of the words depends
 const fa = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
 // ---- the service and the shell, over a reload of the page too. In localStorage: the settings, the rules, what was asked for, what is refused
-const service = () => {
+const service = (settings, rules) => { // of this PC, until the first start
   if (location.protocol !== 'http:') return;
   const get = (k, no) => JSON.parse(localStorage.getItem(k) ?? 'null') ?? no, set = (k, x) => localStorage.setItem(k, JSON.stringify(x));
   const handlers = [], heard = {}, said = [];
@@ -46,7 +46,7 @@ const service = () => {
   const note = (what, x) => set('sent', [...get('sent', []), [what, x]]);
   const no = (key) => { if (get('refuse', []).includes(key)) throw { code: 'service_error' }; };
   const rpc = {
-    'settings.get': () => get('settings'), 'routes.get': () => ({ mode: 'smart', rules: get('rules') }), 'subs.list': () => ({ subs: [] }), status: () => ({ state: 'off', server: 'auto', protocol: 'auto', error: '', step: '', since_unix: 1 }),
+    'settings.get': () => get('settings', settings), 'routes.get': () => ({ mode: 'smart', rules: get('rules', rules) }), 'subs.list': () => ({ subs: [] }), status: () => ({ state: 'off', server: 'auto', protocol: 'auto', error: '', step: '', since_unix: 1 }),
     'settings.set': (p) => { for (const k of Object.keys(p)) no(k); note('settings.set', p); const now = { ...get('settings'), ...p }; set('settings', now); setTimeout(() => window.tell('mg://settings', now)); return now; },
     'routes.set': (p) => { no(p.block ? 'sites' : 'apps'); note('routes.set', p); const now = get('rules'); for (const [k, x] of Object.entries(p)) now[k] = { ...now[k], ...x }; set('rules', now); return { rules: now }; },
   };
@@ -363,5 +363,5 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   await start('en', theirs); await page(`press('load')`); await evaluate(`window.hold = 'settings.set'`); await page(`press('main')`); await sent(); await home(); await there();
   x = await page('now()'); assert.deepEqual([x.note?.t, x.note?.undo], [WORDS.en.part[0], WORDS.en.undo]);
   await quiet('the end');
-}, `(${service})(); (${tools})();`);
+}, `(${service})(${JSON.stringify(SETTINGS)}, ${JSON.stringify(RULES)}); (${tools})();`);
 console.log('moving the settings, on the screen: ok');
