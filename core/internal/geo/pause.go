@@ -53,6 +53,10 @@ func (s *Store) lookAgain(id string, p *pause) {
 		delete(s.pauses, id)
 		current = false
 	}
+	if current && s.siteRefreshing[id] { // an older download is in the way: after it
+		s.lookLater(id, p)
+		current = false
+	}
 	s.mu.Unlock()
 	if current {
 		_, _ = s.Sites(id)
@@ -87,12 +91,7 @@ func (s *Store) begin(id string) attempt {
 // failed makes the next wait of a list longer. s.mu is held.
 func (s *Store) failed(id string, a attempt) {
 	if s.asked[id] != a.asked {
-		// The person's Update came meanwhile: its own result counts. Its wait may have ended while this download stood in
-		// the way of the next one.
-		if p := s.pauses[id]; p != nil {
-			s.lookLater(id, p)
-		}
-		return
+		return // the person's Update came meanwhile: its own result counts
 	}
 	wait := s.firstPause
 	if p := s.pauses[id]; p != nil {

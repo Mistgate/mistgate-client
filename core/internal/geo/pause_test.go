@@ -276,8 +276,8 @@ func TestAnUpdateDuringTheLookAtTheWayCounts(t *testing.T) {
 	}
 }
 
-// The wait after a failed update ends while an older download is still under way, so nothing is asked then. The older one's
-// end brings the next look.
+// The wait after a failed update ends while an older download is still under way, so nothing is asked then. The look comes
+// after it.
 func TestAnOlderDownloadDoesNotEndTheLooks(t *testing.T) {
 	r := newPauseRig(t, "geosite:youtube")
 	r.store.now = time.Now
@@ -285,12 +285,15 @@ func TestAnOlderDownloadDoesNotEndTheLooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.idle(t)
-	older := r.store.begin(r.id)
 	before := r.asked.Load()
+	p := &pause{until: time.Now(), wait: firstPause}
 	r.store.mu.Lock()
-	r.store.askedFor([]string{r.id})
-	r.store.pauses[r.id] = &pause{until: time.Now(), wait: firstPause}
-	r.store.failed(r.id, older)
+	r.store.pauses[r.id] = p
+	r.store.siteRefreshing[r.id] = true
+	r.store.mu.Unlock()
+	r.store.lookAgain(r.id, p)
+	r.store.mu.Lock()
+	delete(r.store.siteRefreshing, r.id)
 	r.store.mu.Unlock()
 	for deadline := time.Now().Add(10 * time.Second); r.asked.Load() == before; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
