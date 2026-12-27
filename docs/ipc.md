@@ -261,7 +261,13 @@ is no memory.
   check that could not tell (nothing could be reached) does nothing. `auto_switch` does not stop this move.
 - Stall. Data going out (32 KiB or more in 6 seconds or longer) with none coming back is a stall. Two health probes in a row that
   fail during a stall end the connection at once instead of after the usual 20 seconds, and the path is marked as
-  failed in the memory (an ordinary death is not marked: a change of Wi-Fi is no fault of the server).
+  failed in the memory (an ordinary death is not marked: a change of Wi-Fi is no fault of the server). But two deaths in a
+  row on one path, each within 10 minutes of its connection, are marked, and put the path aside.
+- A lost network and a sleep. No stall, freeze or young death is held against the path when the network changed or the PC
+  woke up while the connection was up and less than a minute before, or, for a young death, up to 6 seconds after. What the
+  session does then is the same. At most three changes in 30 minutes count so (not among them: a sleep of 2 minutes or
+  longer, after which the session makes a new connection itself). A return from the path for allowlists (below) is marked
+  whatever the network did.
 - Degraded. The probes of the last 3 minutes are kept. When at least 9 of them are there and 30% have failed (45% for
   AmneziaWG, whose single probes fail with no loss at all), the connection is
   *degraded*; in the game mode only a loss of half of the probes of 2 minutes (at least 6) counts. A degraded connection
@@ -277,7 +283,8 @@ is no memory.
 - Probes of the other paths. Now and then, about every 30 minutes (70 to 130 percent of it, by chance; every 10 minutes
   while the connection is degraded or on the path for allowlists), Auto makes one handshake, outside the tunnel and as
   `connect` makes it, to the best few other paths and writes what it saw to the memory: an answer is a success with its
-  round trip, no answer a failure (two in a row put the path aside as above), and a path that is not tried (the one
+  round trip, no answer a failure (two in a row put the path aside as above; when no path answered, only once a health
+  probe of the connection has passed after the round, and never when the network changed during it), and a path that is not tried (the one
   whose AmneziaWG key the live tunnel uses, or another with the same key: a second handshake with a key cuts the first
   tunnel) is noted for neither. The rounds are made while the connection works: not while its own health probes are
   failing two in a row, since a path that is silent then may be a cut network. The paths are those of the subscription's

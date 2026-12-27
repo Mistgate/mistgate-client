@@ -15,7 +15,7 @@ import (
 func lossRig(t *testing.T, tune func(*managerTiming), ids ...string) (*rig, chan struct{}) {
 	t.Helper()
 	changed := make(chan struct{}, 1)
-	fake := engine.NewFake(engine.FakeConfig{StepDelay: time.Millisecond, Changed: changed})
+	fake := engine.NewFake(engine.FakeConfig{StepDelay: 20 * time.Millisecond, Changed: changed})
 	fake.SetProfiles(autoProfiles(ids...)...)
 	c, mem := newClock(), auto.Open("")
 	manager, events, store := qualityManager(t, fake, mem, c, func(timing *managerTiming) {
@@ -77,11 +77,11 @@ func TestALostNetworkIsNotThePathsFault(t *testing.T) {
 	r.blamesNobody(t)
 }
 
-// Nor is a sleep of the PC.
+// Nor is a sleep of the PC, however often: the session itself ends the connection after a long one.
 func TestASleepIsNotThePathsFault(t *testing.T) {
 	r, _ := lossRig(t, nil, "p1", "p2")
 	first := r.connect(t).ServerID
-	for range 2 {
+	for range troubleMost + 3 {
 		r.c.advance(3 * time.Minute)
 		r.manager.NetworkChanged("resume", 3*time.Minute)
 		waitForStatus(t, r.events.C, reconnecting)
@@ -105,6 +105,65 @@ func TestASleepToldAfterTheDeathIsNotThePathsFault(t *testing.T) {
 		r.told(t, "resume", 30*time.Second)
 	}
 	r.blamesNobody(t)
+}
+
+// So may one on a Wi-Fi that fades: the system says that it is gone after the connection has died.
+func TestAChangeOfTheNetworkToldAfterTheDeath(t *testing.T) {
+	for _, reason := range []string{"network", "resync"} {
+		r, _ := lossRig(t, nil, "p1", "p2")
+		first, again := r.connect(t).ServerID, ""
+		for range 2 {
+			again = r.dies(t)
+			r.told(t, reason, 0)
+			r.c.advance(2 * time.Minute)
+		}
+		if stayed := again == first; stayed != (reason == "network") { // a new subscription explains nothing
+			t.Errorf("%s: from %q to %q", reason, first, again)
+		}
+	}
+}
+
+// A death before the sleep is the path's own.
+func TestADeathBeforeASleepCounts(t *testing.T) {
+	r, _ := lossRig(t, nil, "p1", "p2")
+	first := r.connect(t).ServerID
+	r.dies(t)
+	r.c.advance(6 * time.Second) // asleep for a second, and told 5 s after the wake
+	r.told(t, "resume", time.Second)
+	r.c.advance(2 * time.Minute)
+	if again := r.dies(t); again == first {
+		t.Fatalf("it is still on %q", again)
+	}
+}
+
+// The way back from the path for allowlists goes by the marks: they are made whatever the network did.
+func TestAReturnFromTheAllowlistPathIsNotExcused(t *testing.T) {
+	r, _ := lossRig(t, nil, "p1")
+	state := &actorState{returned: true}
+	r.manager.troubled(state, "network", 0)
+	if r.manager.excused(state) {
+		t.Fatal("a return was excused")
+	}
+	if state.returned = false; !r.manager.excused(state) {
+		t.Fatal("an ordinary connection was not")
+	}
+}
+
+// A probe of the connection that was under way when the round ended says nothing of the network after it.
+func TestOnlyALaterProbeSettlesASilentRound(t *testing.T) {
+	r, _ := lossRig(t, nil, "p1", "p2")
+	state := &actorState{generation: 5, probeCancel: func() {}}
+	state.status.State = "connected"
+	r.manager.measureDone(state, measureResult{began: r.c.now(), net: "net", ids: []string{"p2"}})
+	if !state.probePending {
+		t.Fatal("no probe is to follow")
+	}
+	r.manager.noteProbe(state, probeResult{generation: 5})
+	r.blamesNobody(t)
+	r.manager.noteProbe(state, probeResult{generation: 6})
+	if r.mem.Stats("net")["p2"].Bad == 0 {
+		t.Fatal("the network is there and p2 did not answer")
+	}
 }
 
 // A path that is dead after the network has come back is found as fast as ever: the change explains one death, not the next.
@@ -131,6 +190,7 @@ func TestAnOldChangeOfTheNetworkExplainsNothing(t *testing.T) {
 		r.shakes(t)
 		r.c.advance(2 * time.Minute)
 		again = r.dies(t)
+		r.c.advance(time.Minute) // the next change is not the word of this death
 	}
 	if again == first {
 		t.Fatalf("it is still on %q", again)
@@ -173,7 +233,7 @@ func TestBackgroundProbesOfALostNetworkBlameNobody(t *testing.T) {
 	t.Run("it changed in the middle", func(t *testing.T) {
 		r, _ := lossRig(t, nil, "p1", "p2")
 		state := &actorState{}
-		r.manager.troubled(state, 0)
+		r.manager.troubled(state, "network", 0)
 		r.manager.noteRound(state, measureResult{began: r.c.now(), net: "net", ids: []string{"p2", "p3"},
 			rtts: map[string]time.Duration{"p3": time.Millisecond}}, true)
 		if stats := r.mem.Stats("net"); stats["p2"].Bad != 0 || stats["p3"].OK == 0 {

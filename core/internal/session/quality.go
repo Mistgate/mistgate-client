@@ -384,7 +384,7 @@ func (m *Manager) sampleCounters(state *actorState, now time.Time) {
 // noteProbe keeps the outcome of a probe of an Auto connection, and settles a round of background probes that nobody
 // answered: when the connection's own probe passes after it, the network is there and the silence is the paths'.
 func (m *Manager) noteProbe(state *actorState, r probeResult) {
-	if silent := state.trouble.silent; silent != nil {
+	if silent := state.trouble.silent; silent != nil && r.generation > state.trouble.asked {
 		state.trouble.silent = nil
 		if r.err == nil && silent.live == state.liveID {
 			m.noteRound(state, *silent, true)
@@ -477,9 +477,11 @@ func (m *Manager) measureDone(state *actorState, r measureResult) {
 	}
 	state.measuring = false
 	if len(r.rtts) == 0 && len(r.skipped) < len(r.ids) {
-		state.trouble.silent = &r
+		state.trouble.silent, state.trouble.asked = &r, state.generation
 		if state.probeCancel == nil {
 			m.startProbe(state)
+		} else {
+			state.probePending = true // the one under way may have been answered before the network went
 		}
 		return
 	}
@@ -544,7 +546,7 @@ func (m *Manager) noteDeath(state *actorState) {
 
 const (
 	troubleFor   = time.Minute      // a change of the network or a sleep explains what goes wrong this long after it
-	lateWake     = 10 * time.Second // the word of a wake comes this much after it, at most: the service looks every 5 s
+	lateWord     = 6 * time.Second  // the word of a wake comes 5 s after it: a death before the sleep is older than this
 	troubleEvery = 30 * time.Minute // and in this time
 	troubleMost  = 3                // so many changes explain anything: a poor path is found on a restless network too
 )
@@ -556,23 +558,32 @@ type netTrouble struct {
 	used   bool           // it has explained something, and is in spent
 	spent  []time.Time    // the changes that have explained something
 	died   time.Time      // when shortDeath was set
-	silent *measureResult // a round of background probes that nobody answered, until the connection's own probe is back
+	silent *measureResult // a round of background probes that nobody answered, until the connection's own probe is back:
+	asked  uint64         // one that began after the round, so of a later generation than this
 }
 
 // troubled is called when the network has changed or the PC has woken up (asleep is for how long it slept). A connection
-// that did not outlive a sleep may be found dead before that.
-func (m *Manager) troubled(state *actorState, asleep time.Duration) {
+// that did not outlive it may have been found dead before that. After a long sleep the session makes a new connection
+// itself, dead or not (networkChanged): that is not counted among the changes.
+func (m *Manager) troubled(state *actorState, reason string, asleep time.Duration) {
+	if reason == "resync" { // the subscription has changed, not the network
+		return
+	}
 	now := m.auto.now()
-	state.trouble.at, state.trouble.used = now, false
-	if asleep > 0 && state.shortDeath != "" && now.Sub(state.trouble.died) < lateWake && state.trouble.explains(now) {
+	state.trouble.at, state.trouble.used = now, asleep >= m.longSleepThreshold
+	if state.shortDeath != "" && now.Sub(state.trouble.died) < lateWord && state.trouble.explains(now) {
 		state.shortDeath = ""
 	}
 }
 
 // excused says whether the network, and not the path, is to blame for what has just gone wrong with the connection in use:
 // the network changed while it was up, and a short time ago. A path that stays dead is found all the same: the next
-// connection to it fails, or dies with no change of the network to explain it.
+// connection to it fails, or dies with no change of the network to explain it. A return from the path for allowlists is
+// never excused: the mark is what keeps the session from going to the same dead path again at once (returnNow).
 func (m *Manager) excused(state *actorState) bool {
+	if state.returned {
+		return false
+	}
 	now, at := m.auto.now(), state.trouble.at
 	return !at.IsZero() && !at.Before(state.liveSince) && now.Sub(at) < troubleFor && state.trouble.explains(now)
 }

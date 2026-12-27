@@ -1571,14 +1571,14 @@ func (m *Manager) startProbe(state *actorState) {
 	}()
 }
 
-func (m *Manager) networkChanged(state *actorState, _ string, asleep time.Duration, now time.Time) {
+func (m *Manager) networkChanged(state *actorState, reason string, asleep time.Duration, now time.Time) {
 	m.loginMoved(state)
 	active := state.status.State == "connected" || state.status.State == "connecting" || state.status.State == "reconnecting"
 	if !active {
 		return
 	}
 	state.lastNetworkEvent = now
-	m.troubled(state, asleep)
+	m.troubled(state, reason, asleep)
 	resetProbeStreak(state)
 	state.probePending = false
 	if asleep >= m.longSleepThreshold {
