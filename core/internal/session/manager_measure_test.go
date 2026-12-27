@@ -21,14 +21,23 @@ func TestJitter(t *testing.T) {
 func (r *rig) measured(t *testing.T, n int) {
 	t.Helper()
 	waitFor(t, "the background probes", func() bool { return len(r.fake.MeasureCalls()) >= n })
-	settle()
+	r.ticks(t)
 }
 
 // idle lets the clock run by d on a connection that has settled, so that exactly one round of probes falls due.
-func (r *rig) idle(d time.Duration) {
-	settle()
+func (r *rig) idle(t *testing.T, d time.Duration) {
+	t.Helper()
+	r.ticks(t)
 	r.c.advance(d)
+	r.ticks(t)
+}
+
+// ticks is settle on a connection that is up, however slow the PC is: the session has looked at the clock as it is now.
+func (r *rig) ticks(t *testing.T) {
+	t.Helper()
+	n := r.fake.StatsCount() + 6 // two for the reads of a new connection, two half ticks, one to find a path, one to see the quiet
 	settle()
+	waitFor(t, "the ticks of the counters", func() bool { return r.fake.StatsCount() >= n })
 }
 
 func TestBackgroundProbes(t *testing.T) {
@@ -50,7 +59,7 @@ func testMeasureHealthyLimit(t *testing.T) {
 	r := newRig(t, "S", "p1", "p2", "p3", "p4")
 	r.fake.SetMeasure(map[string]time.Duration{"p2": 40 * time.Millisecond, "p3": 50 * time.Millisecond, "p4": 60 * time.Millisecond})
 	r.connect(t)
-	r.idle(10 * time.Minute)
+	r.idle(t, 10*time.Minute)
 	if len(r.fake.MeasureCalls()) != 0 {
 		t.Fatal("probed within 21 minutes of the connection")
 	}
@@ -59,7 +68,7 @@ func testMeasureHealthyLimit(t *testing.T) {
 	if first := r.fake.MeasureCalls()[0]; !slices.Equal(first, []string{"p2", "p3"}) {
 		t.Fatalf("first round = %v, want the two best alternatives, never the path in use", first)
 	}
-	r.idle(40 * time.Minute) // the hour has not passed: two probes in it are all there are
+	r.idle(t, 40*time.Minute) // the hour has not passed: two probes in it are all there are
 	if got := len(r.fake.MeasureCalls()); got != 1 {
 		t.Fatalf("%d rounds: more than two probes in an hour", got)
 	}
@@ -75,7 +84,7 @@ func testMeasureWritesMemory(t *testing.T) {
 	r := newRig(t, "S", "p1", "p2", "p3")
 	r.fake.SetMeasure(map[string]time.Duration{"p2": 80 * time.Millisecond}, "p3") // p3 is the live AmneziaWG key's twin
 	r.connect(t)
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	r.measured(t, 1)
 	stats := r.mem.Stats("net")
 	if p2 := stats["p2"]; p2.OK == 0 || p2.RTT != 80 || p2.Streak != 0 {
@@ -87,6 +96,7 @@ func testMeasureWritesMemory(t *testing.T) {
 	r.fake.SetMeasure(map[string]time.Duration{"p3": 90 * time.Millisecond}) // p2 stops answering
 	r.c.advance(2*time.Hour + time.Minute)
 	r.measured(t, 2)
+	waitFor(t, "the round to be written", func() bool { return r.mem.Stats("net")["p2"].Bad != 0 }) // p3 is by then; p2 after a probe of the connection
 	if p2 := r.mem.Stats("net")["p2"]; p2.Bad == 0 || p2.Streak != 1 {
 		t.Fatalf("p2 did not answer: %#v", p2)
 	}
@@ -100,13 +110,13 @@ func testMeasureWhileFailing(t *testing.T) {
 	r.fake.SetMeasure(map[string]time.Duration{"p2": 40 * time.Millisecond, "p3": 50 * time.Millisecond})
 	r.connect(t)
 	waitFor(t, "a series of failed probes", func() bool { return r.fake.ProbeCount() >= 6 })
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	if got := len(r.fake.MeasureCalls()); got != 0 {
 		t.Fatalf("%d rounds while the connection's own probes fail", got)
 	}
 	r.fake.SetProbeErrs() // the line mends
 	r.fake.SetProbeErr(nil)
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	r.measured(t, 1)
 }
 
@@ -117,8 +127,8 @@ func testMeasureNotForAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForStatus(t, r.events.C, connected)
-	r.idle(40 * time.Minute)
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
+	r.idle(t, 40*time.Minute)
 	if got := len(r.fake.MeasureCalls()); got != 0 {
 		t.Fatalf("%d rounds for a named server", got)
 	}

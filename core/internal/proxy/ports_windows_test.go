@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"net"
 	"os"
@@ -14,41 +15,23 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// reservedPort is a port that Windows keeps. A CI machine is given one when it has none; a person's PC is left as it is.
+// reservedPort is a port that Windows keeps from everyone, as it does for Hyper-V and WSL, until the end of the test. One
+// reserved with netsh will not do: Windows only leaves it out when it hands ports out, and a program that names it gets it.
 func reservedPort(t *testing.T) int {
 	t.Helper()
-	find := func() int {
-		out, err := exec.Command("netsh", "interface", "ipv4", "show", "excludedportrange", "protocol=tcp").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(string(out)) {
-			if fields := strings.Fields(line); len(fields) >= 2 {
-				first, err1 := strconv.Atoi(fields[0])
-				last, err2 := strconv.Atoi(fields[1])
-				for port := max(first, 1024); err1 == nil && err2 == nil && port <= last; port++ {
-					if !taken(false, port) {
-						return port
-					}
-				}
-			}
-		}
-		return 0
+	const acquirePortReservation = windows.IOC_IN | windows.IOC_VENDOR | 100 // SIO_ACQUIRE_PORT_RESERVATION
+	s, err := windows.Socket(windows.AF_INET, windows.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	port := find()
-	if port == 0 && os.Getenv("GITHUB_ACTIONS") == "true" {
-		if out, err := exec.Command("netsh", "interface", "ipv4", "add", "excludedportrange", "protocol=tcp", "startport=23999", "numberofports=1", "store=active").CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
-		t.Cleanup(func() {
-			_ = exec.Command("netsh", "interface", "ipv4", "delete", "excludedportrange", "protocol=tcp", "startport=23999", "numberofports=1").Run()
-		})
-		port = find()
+	t.Cleanup(func() { _ = windows.Closesocket(s) }) // the reservation goes with the socket
+	in := [4]byte{2: 1}                              // INET_PORT_RANGE: any port, one of them
+	var out [16]byte                                 // INET_PORT_RESERVATION_INSTANCE, the port first, in network order
+	var n uint32
+	if err := windows.WSAIoctl(s, acquirePortReservation, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &n, nil, 0); err != nil {
+		t.Fatal(err)
 	}
-	if port == 0 {
-		t.Skip("Windows keeps no port here")
-	}
-	return port
+	return int(binary.BigEndian.Uint16(out[:]))
 }
 
 func TestAPortKeptByWindowsIsNotCalledBusy(t *testing.T) {

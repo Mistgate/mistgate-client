@@ -115,7 +115,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	}
 	direct := func(netip.Addr, string, []string) bool { return true }
 	// no tracker: it learns which names to send through the VPN, and there is none
-	if err := run.tunnel.createBridge(ctx, adapter.Device(), mtu, noTunnelOutbound{chain: chain, direct: directOutbound{}}, directOutbound{}, direct, hasSiteRules, nil, names, apps, nil); err != nil {
+	if err := run.tunnel.createBridge(ctx, adapter.Device(), mtu, noTunnelOutbound{chain: chain, direct: directOutbound{}, run: ctx}, directOutbound{}, direct, hasSiteRules, nil, names, apps, nil); err != nil {
 		chain.close()
 		if ctx.Err() != nil {
 			return Info{}, ctx.Err()
@@ -421,6 +421,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		case <-r.bypassWake:
 			if changed, known, kind := r.meetBypassNetwork(&network, mem, false); changed {
 				stop() // what it finds is of the last network
+				chain.newNetwork()
 				announceBypassNetwork(state, pub, kind, known)
 				r.bypassRegion(ctx)
 				pub.signal() // the country may have changed what the window lists

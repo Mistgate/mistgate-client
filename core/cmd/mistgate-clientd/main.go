@@ -536,6 +536,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	store.Direct = func() bool { return way() == "direct" }
 	store.Way = func() string { key, _ := diag.NetworkKey(memory.Salt()); return way() + " " + key }
+	geoStore.SetWay(store.Way)
 	// a path whose address is IPv6 is marked for the window when the device has none
 	store.IPv6 = engine.HasIPv6
 	store.Online = func() bool { _, kind := diag.NetworkKey(memory.Salt()); return kind != "" || engine.HasIPv6() }

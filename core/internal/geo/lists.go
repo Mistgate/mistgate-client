@@ -31,6 +31,11 @@ func (s *Store) Update(ctx context.Context, region string) {
 	if s == nil {
 		return
 	}
+	collections := ruleCollections(s.GetRules()) // read once: the waits end for the very lists downloaded
+	asked := slices.Clone(collections)
+	if ValidRegion(region) {
+		asked = append(asked, "region:"+region)
+	}
 	s.mu.Lock()
 	if running := s.updating; running != nil {
 		s.mu.Unlock()
@@ -42,6 +47,7 @@ func (s *Store) Update(ctx context.Context, region string) {
 	}
 	done := make(chan struct{})
 	s.updating = done
+	s.askedFor(asked) // a list that fails now waits the shortest time again
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -57,7 +63,7 @@ func (s *Store) Update(ctx context.Context, region string) {
 	if ValidRegion(region) {
 		group.Go(func() { s.pullRegion(ctx, region, true) })
 	}
-	for _, collection := range ruleCollections(s.GetRules()) {
+	for _, collection := range collections {
 		path, _, ok := siteCachePath(s.dir, collection)
 		if !ok {
 			continue

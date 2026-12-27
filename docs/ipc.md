@@ -261,7 +261,13 @@ is no memory.
   check that could not tell (nothing could be reached) does nothing. `auto_switch` does not stop this move.
 - Stall. Data going out (32 KiB or more in 6 seconds or longer) with none coming back is a stall. Two health probes in a row that
   fail during a stall end the connection at once instead of after the usual 20 seconds, and the path is marked as
-  failed in the memory (an ordinary death is not marked: a change of Wi-Fi is no fault of the server).
+  failed in the memory (an ordinary death is not marked: a change of Wi-Fi is no fault of the server). But two deaths in a
+  row on one path, each within 10 minutes of its connection, are marked, and put the path aside.
+- A lost network and a sleep. No stall, freeze or young death is held against the path when the network changed or the PC
+  woke up while the connection was up and less than a minute before, or, for the first young death, up to 6 seconds after. What the
+  session does then is the same. At most three changes in 30 minutes count so (not among them: a sleep of 2 minutes or
+  longer, after which the session makes a new connection itself). A return from the path for allowlists (below) is marked
+  whatever the network did.
 - Degraded. The probes of the last 3 minutes are kept. When at least 9 of them are there and 30% have failed (45% for
   AmneziaWG, whose single probes fail with no loss at all), the connection is
   *degraded*; in the game mode only a loss of half of the probes of 2 minutes (at least 6) counts. A degraded connection
@@ -277,7 +283,8 @@ is no memory.
 - Probes of the other paths. Now and then, about every 30 minutes (70 to 130 percent of it, by chance; every 10 minutes
   while the connection is degraded or on the path for allowlists), Auto makes one handshake, outside the tunnel and as
   `connect` makes it, to the best few other paths and writes what it saw to the memory: an answer is a success with its
-  round trip, no answer a failure (two in a row put the path aside as above), and a path that is not tried (the one
+  round trip, no answer a failure (two in a row put the path aside as above), but only once a health probe of the
+  connection has passed after the round, and never when the network changed during it, and a path that is not tried (the one
   whose AmneziaWG key the live tunnel uses, or another with the same key: a second handshake with a key cuts the first
   tunnel) is noted for neither. The rounds are made while the connection works: not while its own health probes are
   failing two in a row, since a path that is silent then may be a cut network. The paths are those of the subscription's
@@ -285,7 +292,7 @@ is no memory.
   in an hour while the connection is well; while it is degraded, and on the path for allowlists (there: the two best
   ordinary paths, set aside or not, since only a probe tells that one answers again), each at most once in 5 minutes and 6 probes in an hour. In the game mode never more than 2 in an
   hour, and in any mode never more than 48 in 24 hours (all counted since the service started, not kept in a file). The
-  log has one line for a round: `auto: probed count=...`.
+  log has `auto: probed count=...` for a round, and once more when its silent paths are marked.
 - Upgrade. A connection that is well (not degraded) moves by choice to a path that has proved much quicker, when all of
   this holds: `auto_switch` is on and the game mode is off; the connection has been on its path for 60 minutes; the line
   has been idle for 60 seconds (rx and tx together under 4 KB/s the whole time; the move is not forced by waiting);
@@ -513,7 +520,10 @@ and it does not route IPv6 directly.
 Country lists are fetched from `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/<cc>.list`,
 with `https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/<cc>.list` as the fallback. Plain cached
 files are kept at `<data directory>\geo\<cc>.list` and refreshed after 24 hours over ordinary sockets, so refreshes
-use the VPN when it is connected. A stale list remains in use if refresh fails. For `route_region: "auto"`, the
+use the VPN when it is connected. A stale list remains in use if refresh fails. A list whose download failed or was refused
+is asked for again after about a minute, then after 2, 4, 8 and so on, an hour at most. The waits begin anew when requests take
+another way (another network, the VPN up or down), and end with a good download or `routes.update`; they are kept in
+memory only. The site lists below wait the same way, and are asked for again without being used. For `route_region: "auto"`, the
 service checks one STUN answer against `ru`, `by`, `kz`, `cn`, `ir` and `tr`. The public address is used only for that
 local country lookup, then discarded; it is never stored, logged or returned.
 
@@ -797,9 +807,9 @@ empty and the profile is not AmneziaWG: a `POST` of the same message as `applica
 VPN (certificate checked against the host of the URL; the addresses are the kept `ips`, else the host if it is an IP,
 else its name is asked once of the tunnel's DNS over TCP through the VPN, and when that fails DoH stays off until the
 next start). The answer must be a 200 of that type, up to 64 KiB, within 3 s; otherwise the question goes through the
-VPN as before and DoH rests for 30 s. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
+VPN as before and DoH rests for 30 s; after silence on a connection from before the question the next one goes over a new connection. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
 name that has such a resolver. A `geosite:` list the panel names is loaded like a collection of the rules (from the
-cache, downloaded when stale) when the tunnel starts, and read from memory only: a name is matched against a list once it
+cache, downloaded when stale) when the tunnel starts and when the routes are read, and matched from memory only: a name is matched against a list once it
 has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts (a new `sync` applies to the next connect).
 
 The `bypass` selection names the sites and services that get a bypass strategy at once; it takes no programs, and
