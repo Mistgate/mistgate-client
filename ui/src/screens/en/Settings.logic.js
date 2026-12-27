@@ -136,6 +136,9 @@ class Component extends DCLogic {
     const pp = { s: pF[0], h: pF[1], ok: pOk, dis: !pOk, act: pCh ? '' : 'hide', note: pxOn && pNt.some((x, i) => x && !pEr[i]) ? '' : 'hide',
       save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]), pFail: [] }); }, undo: () => this.setState({ pVal: [] }),
       key: (e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') pp.save(); else if (e.key === 'Escape') pp.undo(); } };
+    // пароль и для программ этого ПК. pw: спрашивать ли, pwNew: включили в этом открытии раздела. Предупреждение видно до включения и сразу после него
+    const pwOn = s0.pw ?? (!!pr.pxpw && pr.pxpw !== 'off'), pwNew = s0.pwNew ?? pr.pxpw === 'new';
+    const pw = { row: true, c: pwOn ? 'on' : '', a: pwOn ? 'true' : 'false', s: pwOn ? 'Enter the name and password in every program that uses the proxy' : 'Programs on this PC now connect without a password', w: !pwOn || pwNew, wc: pwOn ? '' : 'calm', tog: () => this.setState({ pw: !pwOn, pwNew: !pwOn }) };
     const langs0 = [['en', 'English', 'English', 'ltr'], ['ru', 'Русский', 'Russian', 'ltr'], ['zh', '中文', 'Chinese', 'ltr'], ['fa', 'فارسی', 'Persian', 'rtl'], ['tr', 'Türkçe', 'Turkish', 'ltr']];
     const lg = s0.lg || 'en';
     const langOpen = s0.lo !== undefined ? s0.lo : pr.lang === 'open';
@@ -149,7 +152,7 @@ class Component extends DCLogic {
       if (n[0] === 'sub' && subBad) { b = ''; bc = 'dot ' + (sb === 'removed' ? 'bad' : 'warn'); }
       if (n[0] === 'upd' && (up === 'available' || up === 'ready')) { b = 'New'; bc = 'new'; }
       if (n[0] === 'proxy') { b = pxOn ? 'On' : ''; bc = pxOn ? 'onb' : 'hide'; }
-      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false }) };
+      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false, pwNew: false }) };
     });
     const is = {}; ['conn', 'exc', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].forEach((k) => { is[k] = k === sec; });
 
@@ -200,7 +203,7 @@ class Component extends DCLogic {
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
       pxSub: pxOn ? (pEr[0] && pEr[1] ? 'Not working · change the ports' : pxLan ? 'On · open to devices on your Wi-Fi with the password' : 'On · only apps on this PC can use it') : 'Off · nothing is listening on this PC',
       pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? 'Anyone on this Wi-Fi with the password can use your subscription' : 'Off · only this PC', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
+      lanSub: pxLan ? 'Anyone on this Wi-Fi with the password can use your subscription' : 'Off · only this PC', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
       tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Copied' : 'Copy version info', copyVer: () => this.setState({ verCopied: true })
     };

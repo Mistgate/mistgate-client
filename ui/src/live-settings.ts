@@ -17,7 +17,7 @@ import { protocolsOf } from './protocol';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
-type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; socks_error: PortError; http_error: PortError; guess?: true }; // guess: not the service's answer, what is expected of it
+type Proxy = { on: boolean; lan: boolean; local_login?: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; socks_error: PortError; http_error: PortError; guess?: true }; // local_login: an older service has none; guess: not the service's answer, what is expected of it
 type PortError = '' | 'port_busy' | 'port_reserved'; // each of the two proxies starts and fails on its own
 // the two ports in the design's order: as proxy.free_port names it, its field in proxy.get, why it does not work, its setting, its input
 const PORTS = [['socks', 'socks_port', 'socks_error', 'proxy_socks_port', 'px-s'], ['http', 'http_port', 'http_error', 'proxy_http_port', 'px-h']] as const;
@@ -216,7 +216,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const saved = PORTS.map(([, port]) => String(p[port]));
       this.setState((old: any) => ({
         px: !p.on ? 'off' : p.lan ? 'lan' : 'on', pHost: p.on && p.lan && p.host ? p.host : '127.0.0.1', pSaved: saved, pErr: PORTS.map(([, , error]) => p[error] ?? ''),
-        pVal: saved.map((port, i) => (old?.pVal?.[i] === port ? null : old?.pVal?.[i] ?? null)), ...(p.guess ? {} : { pFail: this.failed(p) }), ...more,
+        pVal: saved.map((port, i) => (old?.pVal?.[i] === port ? null : old?.pVal?.[i] ?? null)), ...(p.guess ? {} : { pFail: this.failed(p) }), ...(this.pwAsked ? {} : { pw: !!p.local_login }), ...more,
       }));
     }
     asked: (Asked | null)[] = [null, null];
@@ -237,7 +237,17 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         return '';
       });
     }
-    setProxy(patch: object) { this.changeProxy(async () => { await rpc('settings.set', patch); return rpc<Proxy>('proxy.get'); }); }
+    setProxy(patch: object, lost?: () => void) { this.changeProxy(async () => { await rpc('settings.set', patch); return rpc<Proxy>('proxy.get'); }, lost); }
+    // The password on this PC too: the switch moves at the press, so a quick second press asks for the opposite. Until the last press is
+    // answered the switch shows that press; after a refusal, what the service has.
+    pwAsked: { on: boolean } | null = null;
+    askLogin() {
+      const asked = this.pwAsked = { on: !(this.pwAsked?.on ?? this.proxy!.local_login) };
+      const over = () => { if (this.pwAsked === asked) { this.pwAsked = null; this.setState({ pw: !!this.proxy!.local_login }); } };
+      this.setState({ pw: asked.on, ...(asked.on ? { pwNew: true } : {}) });
+      this.setProxy({ proxy_local_login: asked.on }, over);
+      void this.pxTurn.then(over);
+    }
     // The switches, the ports and the password are changed one request after another: each starts from what the one before it left. A refusal changes nothing
     // on the screen: what was typed stays, and nothing says that it is saved.
     pxTurn: Promise<unknown> = Promise.resolve();
@@ -503,6 +513,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // Subscription while there is none): shown dimmed and closed, so that the design's samples are not taken for the real state.
       if (u) this.subVals(v, u);
       const p = this.proxy;
+      v.pw.row = p?.local_login !== undefined;
+      v.pw.tog = () => this.askLogin();
       if (p) {
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),

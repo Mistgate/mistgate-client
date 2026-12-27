@@ -3753,3 +3753,9 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .fy-strip>.fy-pzf{color:var(--text)}
 .fy-strip>.fy-pzf .i{color:var(--warning-text)}
 @media (prefers-reduced-motion:reduce){.pz-b.busy .gl,.pz-pop{animation:none}.pz-tk mask circle,.pz-op,.pz-face{transition:none}.pz-op:active,.pz-orb:hover .pz-face,.pz-orb:active .pz-face{transform:none}}
+/* предупреждение в строке */
+.sx-row>.tx>span.ex-wn{display:flex;align-items:center;gap:6px;margin-top:2px;color:var(--warning-text);font-weight:500}
+.sx-row>.tx>span.ex-wn.calm{color:var(--muted);font-weight:400}
+.ex-wn .gl{width:14px;height:14px;flex:none}
+/* пароль прокси на этом ПК */
+.ex-pw+.sx-row,sc-if:has(>.ex-pw)+.sx-row{box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 7%,transparent)}
