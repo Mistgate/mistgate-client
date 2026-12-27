@@ -1,0 +1,139 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/diag"
+)
+
+func (r *loginRig) clock(off time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.off = off
+}
+
+// wrongClock is a session that lost its servers on a PC whose clock is off.
+func wrongClock(t *testing.T, kill string, off time.Duration, times loginTiming) *loginRig {
+	t.Helper()
+	r := newLoginRig(t, kill, times)
+	r.set(diag.LoginDone, "cafe")
+	r.clock(off)
+	r.lose()
+	return r
+}
+
+func TestAFailureNamesTheWrongClock(t *testing.T) {
+	for _, off := range []time.Duration{3 * time.Hour, -48 * time.Hour} {
+		r := wrongClock(t, "while", off, still)
+		status := waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "reconnecting" && s.ClockOff != 0 })
+		if status.ClockOff != int64(off/time.Second) || status.Error == "" || status.Portal != nil {
+			t.Errorf("%v: %+v", off, status)
+		}
+	}
+	r := wrongClock(t, "while", 0, still)
+	waitForManagerStatus(t, r.Manager, func(Status) bool { return r.asked.Load() == 1 })
+	time.Sleep(20 * time.Millisecond)
+	if status, _ := r.Status(context.Background()); status.ClockOff != 0 {
+		t.Errorf("a right clock: %+v", status)
+	}
+}
+
+// What ends it: the VPN is up, the person disconnects, or the failure has another reason.
+func TestTheWrongClockIsNotSaidForLonger(t *testing.T) {
+	for name, act := range map[string]struct {
+		do    func(*loginRig)
+		state string
+	}{
+		"connected": {func(r *loginRig) { r.fake.SetFailing(); connectTo(r.t, r.Manager, "p2") }, "connected"},
+		"off":       {func(r *loginRig) { _, _ = r.Disconnect(context.Background()) }, "off"},
+		"offline": {func(r *loginRig) {
+			r.fake.SetFailing()
+			r.fake.SetFailStartCode("offline")
+			r.NetworkChanged("resume", time.Hour)
+		}, "reconnecting"},
+	} {
+		r := wrongClock(t, "while", 3*time.Hour, still)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+		act.do(r)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool {
+			return s.State == act.state && s.ClockOff == 0 && (name != "offline" || s.Error == "offline")
+		})
+	}
+}
+
+// It is not kept for the next failure after a connection: the look says it anew.
+func TestTheWrongClockIsForgottenOnceUp(t *testing.T) {
+	r := wrongClock(t, "while", 3*time.Hour, still)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	r.fake.SetFailing()
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.fake.SetFailing("p1", "p2")
+	r.NetworkChanged("resume", time.Hour)
+	if status := waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "reconnecting" && s.Error != "" }); status.ClockOff != 0 {
+		t.Errorf("%+v", status)
+	}
+}
+
+// Setting the clock is seen without another look; a sleep and the time that passes change nothing.
+func TestTheClockIsSet(t *testing.T) {
+	const hour = time.Hour
+	for name, test := range map[string]struct {
+		wall, boot time.Duration
+		want       time.Duration
+	}{
+		"right":            {-3 * hour, 0, 0},
+		"nearly":           {-3*hour + 20*time.Minute, 5 * time.Second, 0},
+		"past the mark":    {-5 * hour, time.Second, -2 * hour},
+		"further off":      {24 * hour, 0, 27 * hour},
+		"the PC slept":     {8 * hour, 8 * hour, 3 * hour},
+		"a tick of a sync": {2 * time.Second, 0, 3 * hour},
+	} {
+		r := wrongClock(t, "while", 3*hour, still)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff == int64(3*hour/time.Second) })
+		r.time.set(test.wall, test.boot)
+		if status, _ := r.Status(context.Background()); (time.Duration(status.ClockOff)*time.Second-test.want).Abs() > time.Minute || test.want == 0 && status.ClockOff != 0 {
+			t.Errorf("%s: %d s, want %v", name, status.ClockOff, test.want)
+		}
+		if n := r.asked.Load(); n != 1 {
+			t.Errorf("%s: looked %d times", name, n)
+		}
+	}
+}
+
+func TestTheBypassDoesNotBlameTheClock(t *testing.T) {
+	r := wrongClock(t, "off", 3*time.Hour, still)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	if _, err := r.settings.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"bypass"`)}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := r.Status(context.Background()); status.ClockOff != 0 {
+		t.Errorf("%+v", status)
+	}
+}
+
+// The attempt that a connect replaces may stand at the first step, where the new one begins: what the connect has cleared is
+// told all the same.
+func TestAConnectAtTheFirstStepIsTold(t *testing.T) {
+	r := newLoginRig(t, "while", still)
+	r.fake.slow = 2
+	defer close(r.fake.let)
+	connectTo(t, r.Manager, "p1")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "connected" })
+	r.NetworkChanged("resume", time.Hour)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "reconnecting" && s.Step == "resolve" })
+	r.Resync("same")
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.Resync == "same" })
+	events, err := r.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	connectTo(t, r.Manager, "p1")
+	if told := waitForStatus(t, events.C, func(Status) bool { return true }); told.Step != "resolve" || told.Resync != "" {
+		t.Errorf("%+v", told)
+	}
+}

@@ -12,9 +12,10 @@ import (
 // held, Windows' own look for such a page gets no answer, so the service looks itself (docs/ipc.md, "A network that asks
 // to sign in").
 type Portal struct {
-	// Ask looks beside the VPN; it may take seconds. NetworkKey names the network, "" when there is none. Both run in
+	// Ask looks beside the VPN; it may take seconds. The duration is how far the clock of the PC is ahead of the time in the
+	// answer, 0 when it is right or not known. NetworkKey names the network, "" when there is none. Both run in
 	// goroutines of their own, not in the actor.
-	Ask        func(ctx context.Context) diag.Login
+	Ask        func(ctx context.Context) (diag.Login, time.Duration)
 	NetworkKey func() string
 }
 
@@ -55,6 +56,10 @@ type login struct {
 	keyed  bool      // the key of the network is being read, to see whether it is still the same one
 	looked time.Time // the last look after a failed attempt
 	next   time.Time // no such look before this
+	// The clock of the PC is wrong by off; 0: nothing is known against it. clock is what it showed then, less the time since
+	// the system started: only setting the clock changes that.
+	off   time.Duration
+	clock time.Duration
 	// While open:
 	until          time.Time // with the monotonic clock; the wall clock is compared on its own, for a PC that slept
 	last           time.Time
@@ -69,6 +74,7 @@ type login struct {
 type loginAnswer struct {
 	seq    uint64
 	answer diag.Login
+	off    time.Duration
 	key    string // of the network it began in
 	same   bool   // that was still the network at the end
 }
@@ -140,7 +146,7 @@ func (m *Manager) lookForLogin(state *actorState, code string) {
 	}
 	if !loginCode(code) { // no network, a refused key, no subscription: that is what there is to say now
 		l.seq++ // a look still under way must not bring the card back over it
-		l.asked, l.keyed = false, false
+		l.asked, l.keyed, l.off = false, false, 0
 		m.forgetLogin(state)
 		return
 	}
@@ -162,7 +168,7 @@ func (m *Manager) ask(state *actorState) {
 		before := portal.NetworkKey()
 		answer := loginAnswer{seq: seq, answer: diag.LoginUnknown, key: before}
 		if before != "" {
-			answer.answer = portal.Ask(context.Background())
+			answer.answer, answer.off = portal.Ask(context.Background())
 			answer.same = portal.NetworkKey() == before
 		}
 		select {
@@ -255,6 +261,9 @@ func (m *Manager) loginAnswered(state *actorState, a loginAnswer) {
 	case diag.LoginDone:
 		m.forgetLogin(state)
 		l.next = time.Now().Add(m.loginTime().afterDone)
+		if l.off, l.clock = a.off, m.clockNow(); l.off != 0 {
+			slog.Info("the clock of the PC is wrong", "off_s", int64(l.off/time.Second))
+		}
 	default:
 		if l.key != a.key || l.phase == loginPassed {
 			m.forgetLogin(state)
@@ -447,7 +456,7 @@ func (m *Manager) loginSettings(state *actorState) {
 // dropLogin forgets all of it: the person has disconnected, or the VPN is up.
 func (l *login) dropLogin() {
 	l.end()
-	l.phase, l.key, l.found = "", "", 0
+	l.phase, l.key, l.found, l.off = "", "", 0, 0
 }
 
 // loginMoved: the network has changed, maybe to one that has let no look through yet.
@@ -477,6 +486,7 @@ func (m *Manager) loginHeld(state *actorState) bool {
 func (m *Manager) syncLogin(state *actorState) {
 	m.syncClosed(state)
 	l := &state.login
+	m.syncClock(state)
 	if state.status.State == "connected" && l.phase != "" {
 		l.dropLogin()
 	}
@@ -493,6 +503,38 @@ func (m *Manager) syncLogin(state *actorState) {
 	}
 	state.status.Portal = now
 	m.hub.Publish("status", state.status)
+}
+
+const clockEnough = time.Hour // as the look has it
+
+// clockNow is the clock of the PC less the time since the system started, which a sleep moves too.
+func (m *Manager) clockNow() time.Duration {
+	return time.Duration(m.pauses.now().UnixMilli())*time.Millisecond - m.pauses.boot()
+}
+
+// syncClock keeps Status.ClockOff true after every command. The window says it in place of the reason of a failure, so it
+// is there only with one.
+func (m *Manager) syncClock(state *actorState) {
+	l := &state.login
+	if l.off != 0 && state.status.State == "connected" {
+		l.off = 0
+	}
+	if l.off != 0 {
+		if now := m.clockNow(); (now - l.clock).Abs() > time.Minute { // it was set since
+			l.off, l.clock = l.off+now-l.clock, now
+		}
+		if l.off.Abs() < clockEnough {
+			l.off = 0
+		}
+	}
+	var off int64
+	if l.off != 0 && m.loginShown(state) && state.status.State != "sign_in" && m.currentSettings().Mode != "bypass" {
+		off = int64(l.off / time.Second)
+	}
+	if off != state.status.ClockOff {
+		state.status.ClockOff = off
+		m.hub.Publish("status", state.status)
+	}
 }
 
 func (m *Manager) forgetNames() {

@@ -26,7 +26,7 @@ func TestTheNetworkClosesWithTheWindowThatOpenedIt(t *testing.T) {
 	}
 	manager := session.NewManager(engine.NewFake(engine.FakeConfig{FailStartCode: "no_server_answers"}), store.Get)
 	defer manager.Close()
-	manager.Portal = &session.Portal{Ask: func(context.Context) diag.Login { return diag.LoginAsked }, NetworkKey: func() string { return "cafe" }}
+	manager.Portal = &session.Portal{Ask: func(context.Context) (diag.Login, time.Duration) { return diag.LoginAsked, 0 }, NetworkKey: func() string { return "cafe" }}
 	until := func(want string) {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {

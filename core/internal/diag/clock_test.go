@@ -90,17 +90,17 @@ func TestClockIsAskedPastTheCertificatesDates(t *testing.T) {
 	if _, err := client(&tls.Config{RootCAs: roots}, "example.com").Get(urls[0]); err == nil {
 		t.Fatal("an ordinary client took the certificate past its date")
 	}
-	off := checkClock(context.Background(), []transfer{{}}, client(clockTLS(roots), "example.com"), urls)
+	off, _ := checkClock(context.Background(), []transfer{{}}, client(clockTLS(roots), "example.com"), urls)
 	if want := int64(2 * year / time.Second); off < want-60 || off > want+60 {
 		t.Fatalf("off %d, want about %d", off, want)
 	}
 	for what, c := range map[string]*http.Client{"a stranger's chain": client(clockTLS(x509.NewCertPool()), "example.com"), "another name": client(clockTLS(roots), "example.org")} {
-		if off := checkClock(context.Background(), []transfer{{}}, c, urls); off != 0 {
-			t.Errorf("%s was believed: %d", what, off)
+		if off, known := checkClock(context.Background(), []transfer{{}}, c, urls); off != 0 || known {
+			t.Errorf("%s was believed: %d %v", what, off, known)
 		}
 	}
 	before := asked
-	if off := checkClock(context.Background(), []transfer{{Dated: true}}, client(clockTLS(roots), "example.com"), urls); off != 0 || asked != before {
+	if off, known := checkClock(context.Background(), []transfer{{Dated: true}}, client(clockTLS(roots), "example.com"), urls); off != 0 || !known || asked != before {
 		t.Fatalf("the time was known, and it was asked again: %d", off)
 	}
 }
@@ -133,17 +133,19 @@ func TestTheCheckTellsTheClock(t *testing.T) {
 	for name, c := range map[string]struct {
 		load, ask *http.Client
 		want      int64
+		said      string
 	}{
-		"the downloads tell it":      {dated(48 * time.Hour), dated(96 * time.Hour), 48 * 3600},
-		"they fail: asked once more": {fails, dated(96 * time.Hour), 96 * 3600},
-		"nobody tells it":            {fails, fails, 0},
+		"the downloads tell it":      {dated(48 * time.Hour), dated(96 * time.Hour), 48 * 3600, "off"},
+		"they fail: asked once more": {fails, dated(96 * time.Hour), 96 * 3600, "off"},
+		"nobody tells it":            {fails, fails, 0, "unknown"},
+		"it is right":                {dated(time.Minute), fails, 0, "ok"},
 	} {
 		result, beside := &Result{}, false
 		if err := NewRunner(Config{}, nil).downloads(context.Background(), result, c.load, c.ask, func() { beside = true }); err != nil || !beside {
 			t.Fatalf("%s: %v, beside %v", name, err, beside)
 		}
-		if off := result.ClockOff - c.want; off < -60 || off > 60 {
-			t.Errorf("%s: off %d, want %d", name, result.ClockOff, c.want)
+		if off := result.ClockOff - c.want; off < -60 || off > 60 || result.Clock != c.said {
+			t.Errorf("%s: %s, off %d, want %s, %d", name, result.Clock, result.ClockOff, c.said, c.want)
 		}
 	}
 }

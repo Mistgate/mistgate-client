@@ -43,9 +43,9 @@ func clockOff(answers []transfer) (seconds int64, known bool) {
 
 // checkClock takes the time from the downloads that were made anyway. When none of them told it, the clock itself may be
 // why (every certificate looks out of date), so the same hosts are asked once more by a client that does not mind that.
-func checkClock(ctx context.Context, answers []transfer, client *http.Client, urls []string) int64 {
+func checkClock(ctx context.Context, answers []transfer, client *http.Client, urls []string) (seconds int64, known bool) {
 	if off, known := clockOff(answers); known {
-		return off
+		return off, true
 	}
 	ctx, cancel := context.WithTimeout(ctx, clockLimit)
 	defer cancel()
@@ -68,8 +68,7 @@ func checkClock(ctx context.Context, answers []transfer, client *http.Client, ur
 		}()
 	}
 	wait.Wait()
-	off, _ := clockOff(again)
-	return off
+	return clockOff(again)
 }
 
 // clockClient is freezeClient, but a certificate's dates are not held against this machine's clock.

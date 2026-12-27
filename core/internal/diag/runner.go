@@ -83,6 +83,8 @@ type Result struct {
 	// ClockOff: seconds this machine's clock is ahead of the time that hosts of the internet tell (negative: behind);
 	// absent under an hour, or when no host told it.
 	ClockOff int64 `json:"clock_off_s,omitempty"`
+	// Clock: ok, off (by ClockOff) or unknown: no host told the time.
+	Clock string `json:"clock,omitempty"`
 	// Neighbours: other VPNs, DPI-bypass tools and packet-interception drivers on this machine.
 	Neighbours []Neighbour `json:"neighbours"`
 }
@@ -302,8 +304,16 @@ func (r *Runner) downloads(ctx context.Context, result *Result, load, ask *http.
 		return err
 	}
 	r.log("freeze", fmt.Sprintf("verdict=%s bytes/idle (control, targets):%s", result.Freeze.Verdict, facts))
-	result.ClockOff = checkClock(ctx, answers, ask, []string{freezeControl, freezeTargets[0].url})
-	r.log("clock", fmt.Sprintf("off_s=%d", result.ClockOff))
+	off, known := checkClock(ctx, answers, ask, []string{freezeControl, freezeTargets[0].url})
+	switch result.ClockOff = off; {
+	case off != 0:
+		result.Clock = "off"
+	case known:
+		result.Clock = "ok"
+	default:
+		result.Clock = "unknown"
+	}
+	r.log("clock", fmt.Sprintf("verdict=%s off_s=%d", result.Clock, off))
 	return nil
 }
 

@@ -1185,6 +1185,13 @@ network's own resolver, no redirect followed, 5 seconds, 1 KiB). The file as it 
 or a 200 with another text: the network wants a sign-in. Anything else says nothing. Not more often than every 30 seconds, and every
 5 minutes in a network that has let a look through; once more after a sign-in. Never while the VPN is up, in the bypass, or after `offline`.
 
+**The clock.** The same answer has the time in its header. Only the file itself counts, not a page in its place or an answer out of a cache.
+When this PC's clock is an hour or more off, the status has `clock_off_s`: the seconds it is ahead (behind: negative). Servers may refuse a connection
+because of that, and their codes (`cert_rejected` most often) do not name it, so the window says the clock in place of the reason. It is there in `reconnecting`,
+`blocked` and `error` only, and goes when the VPN is up, on `disconnect`, in the bypass and when a later attempt fails for a reason of its own (`offline`,
+`auth_rejected`). Setting the clock changes it at once, without another look: `status` tells it anew. The answer is not encrypted and may be
+forged, so it is a hint: nothing is decided by it, and the service never sets the clock.
+
 `portal` is in the status only while there is something to say:
 
 ```json
@@ -1352,7 +1359,8 @@ only runs has none. An adapter of a driver that many VPNs share (Wintun, TAP) co
 Tailscale, which lives beside another VPN. It carries no paths, process ids or command lines. It is read when the run starts.
 
 `clock_off_s` is how many seconds this machine's clock is ahead (behind: negative) of the time that the freeze test's hosts
-tell in their answers. It is absent under an hour, or when no host told it. When none of the downloads told a time (most often they all failed), two of the hosts are
+tell in their answers. It is absent under an hour, or when no host told it; `clock` tells these apart: `ok`, `off` (with the seconds)
+or `unknown`. A service before this field sends none. When none of the downloads told a time (most often they all failed), two of the hosts are
 asked once more by a client that checks the certificate's name and chain but not its dates: with a clock that is years off
 every certificate looks out of date. With this value present, `foreign` without an open host does not mean that there is no internet.
 
