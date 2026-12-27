@@ -109,3 +109,18 @@ func TestRulesThatCannotBeReadAreKeptAside(t *testing.T) {
 		}
 	}
 }
+
+// A routes.json that is there and cannot be read may be whole: the store does not open over it. No file is no damage.
+func TestRulesThatCannotBeOpenedAreNotTakenForDamaged(t *testing.T) {
+	dir := t.TempDir()
+	s, err := openRules(dir)
+	if err != nil || s.damaged {
+		t.Fatalf("no file: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "routes.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openRules(dir); err == nil {
+		t.Fatal("the store opened")
+	}
+}

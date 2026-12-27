@@ -1,4 +1,5 @@
-// Package aside keeps a file that could not be read whole, before it is written over.
+// Package aside keeps a file that could not be read whole, before it is written over, and notes what the damage cost
+// until the person knows of it.
 package aside
 
 import (
@@ -7,7 +8,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// Read is os.ReadFile that tries three times more: another program may hold the file for a moment. That there is no file
+// is said at once.
+func Read(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ {
+		time.Sleep(200 * time.Millisecond)
+		data, err = os.ReadFile(path)
+	}
+	return data, err
+}
 
 // names are the copies of one file, in the order they are taken. The first two stay as they are and only the last is
 // written over: a machine whose fault comes back at every start would otherwise lose the one copy that is worth having.
@@ -37,10 +50,18 @@ func Keep(path string) error {
 	if to == "" {
 		to = base + names[len(names)-1]
 	}
-	// under another name until it is whole: half a copy would hold the place of a good one for ever
+	if write(to, data) != nil {
+		return errors.New("cannot keep the damaged file")
+	}
+	return nil
+}
+
+// write puts data at path whole or not at all, under another name until it is on the disk: half a copy would hold the
+// place of a good one for ever.
+func write(path string, data []byte) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".aside-*.tmp")
 	if err != nil {
-		return errors.New("cannot keep the damaged file")
+		return err
 	}
 	defer os.Remove(temp.Name())
 	_, err = temp.Write(data)
@@ -50,11 +71,8 @@ func Keep(path string) error {
 	if closeErr := temp.Close(); err == nil {
 		err = closeErr
 	}
-	if err == nil {
-		err = os.Rename(temp.Name(), to)
-	}
 	if err != nil {
-		return errors.New("cannot keep the damaged file")
+		return err
 	}
-	return nil
+	return os.Rename(temp.Name(), path)
 }

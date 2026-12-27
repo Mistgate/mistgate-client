@@ -8,7 +8,8 @@ const logic = import.meta.glob('./*/*.logic.js', { import: 'default' }) as Recor
 
 // Support asks for diagnostics: the design's message (RuAskBanB) under the subscription's name on Home and above the
 // check on Diagnostics, and its window (live-ask.ts). The canvas has them on boards of their own, so they are put into the
-// screens here; the words come from the live logic, and the design's mock shows neither.
+// screens here; the words come from the live logic, and the design's mock shows neither. On Home the same message also says
+// what a damaged file cost (live-damaged.ts).
 const ASK = `<sc-if value="{{ask.on}}"><section class="ak-m {{ask.c}}" role="status"><span class="tx"><b>{{ask.title}}</b><span dir="auto">{{ask.why}}</span></span><span class="ak-r"><button class="addb" onClick="{{ask.open}}">{{ask.view}}</button><sc-if value="{{ask.hide}}"><button class="ak-n" onClick="{{ask.hide}}">{{ask.later}}</button></sc-if></span></section></sc-if>`;
 const ASK_WIN = '<sc-if value="{{askFor}}"><dc-import name="AskWin" a="{{askFor}}" close="{{askClose}}"></dc-import></sc-if>';
 // "What to do" (live-diag.ts): one reason and its button, in the place of the check's summary (the design's RuDiag, block W).

@@ -62,7 +62,7 @@ func TestAnUnknownValueLeavesTheOthers(t *testing.T) {
 		if got := s.Get(); got != want {
 			t.Errorf("%s = %s: the settings are %+v", key, bad, got)
 		}
-		if s.Damaged() {
+		if s.Lost() != "" {
 			t.Errorf("%s = %s: the file is said to be damaged", key, bad)
 		}
 		set(t, s, "game", "true")
@@ -156,7 +156,7 @@ func TestACutFileKeepsWhatIsBeforeTheCut(t *testing.T) {
 		for cut := range len(text) {
 			_, s := written(t, text[:cut])
 			got := s.Get()
-			if !s.Damaged() {
+			if s.Lost() != "all" {
 				t.Fatalf("cut at %d: not noticed", cut)
 			}
 			if want := map[bool]string{true: "always", false: "while"}[cut >= first]; got.KillSwitch != want {
@@ -184,12 +184,12 @@ func TestADamagedFileIsPutAsideBeforeItIsWrittenOver(t *testing.T) {
 		if strings.Contains(damaged, "lan") && s.Get().LAN {
 			t.Errorf("%q: what could be read is lost", damaged)
 		}
-		if opened(t, dir).Damaged() {
+		if opened(t, dir).damaged {
 			t.Errorf("%q: still damaged", damaged)
 		}
 	}
 	dir := t.TempDir()
-	if s := opened(t, dir); s.Damaged() {
+	if s := opened(t, dir); s.Lost() != "" {
 		t.Error("no file is no damage")
 	}
 }

@@ -345,6 +345,22 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings store is unavailable"}
 		}
 		return s.Settings.Get(), nil, nil
+	case "damaged.get":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		return s.damaged(), nil, nil
+	case "damaged.seen":
+		var params struct {
+			File string `json:"file"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		if rpcError := s.damagedSeen(params.File); rpcError != nil {
+			return nil, nil, rpcError
+		}
+		return s.damaged(), nil, nil
 	case "routes.get":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
