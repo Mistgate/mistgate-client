@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,7 +20,7 @@ const (
 	pmtuLost     = 4    // echoes of the smallest size lost in a row: nothing answers (any more)
 	pmtuTimeout  = time.Second
 	pmtuShortest = 500 * time.Millisecond // the least wait for an echo, see echoWait
-	pmtuBudget   = 10 * time.Second
+	pmtuBudget   = 15 * time.Second
 	ipv4Overhead = 28 // IPv4 header 20 + ICMP echo header 8
 )
 
@@ -62,7 +63,7 @@ func searchPayload(ctx context.Context, probe func(size int) (ok, tooBig bool, e
 	}
 	for tries := 0; !pass; tries++ {
 		if tries == pmtuLost {
-			return 0, errNoReply
+			return 0, cmp.Or(ctx.Err(), errNoReply)
 		}
 		var big bool
 		if pass, big, err = echo(floor); err != nil {
@@ -84,7 +85,7 @@ func searchPayload(ctx context.Context, probe func(size int) (ok, tooBig bool, e
 				return false, false, err
 			}
 		}
-		return false, false, errLineLost
+		return false, false, cmp.Or(ctx.Err(), errLineLost)
 	}
 	times, judged := 1, false // judged: the first silence that seemed to be about a size has been looked at again
 	for {

@@ -1514,16 +1514,18 @@ false` and the kill switch active the devices of the home network cannot reach t
 machine without being split, in bytes; `need` is what the tunnel to that server wants. `verdict`: `ok` (`mtu >= need`),
 `warn` (the path carries less than the tunnel needs: "connects, but sites hang"), `unknown` (`reason` says why:
 `no_server` no server answered the check, `ipv6` the server has only an IPv6 address, `no_reply` the server does not
-answer ICMP even with a small packet, `timeout` the 10 s of the step ran out, `error` also when the line went silent during the search, `unsupported` not on Windows).
-`mtu` and `need` are 0 when they are not known.
+answer ICMP even with a small packet, `timeout` the 15 s of the step ran out, `error` also when the line went silent
+during the search, `unsupported` not on Windows). `mtu` and `need` are 0 when they are not known.
 
 The probe is an ICMP echo with the Don't Fragment flag, sent through the system's ICMP interface from the address of
 the physical interface (so it measures the provider's path, not the tunnel, also while the VPN is up) to the first
-server whose path check passed. A binary search over payloads from 548 to 1472 bytes (`mtu` = payload + 28), 10 s
+server whose path check passed. A binary search over payloads from 548 to 1472 bytes (`mtu` = payload + 28), 15 s
 for the step. A router's "fragmentation needed" answer ends a size at once. After silence the smallest echo is sent: if it
 is answered, the size counts as too big (a path that drops big packets without a word), else the size is asked again. A
-limit found by silence is asked three times more before it is reported. An echo is waited for 1 s, and once one has come
-back for four round trips, at least 0.5 s. `need` is a rough constant:
+limit found by silence is asked three times more before it is reported. The first size that seems too big by silence is
+asked twice more at once; when it passes, the server answers irregularly, and every size is asked twice from then on. An
+echo is waited for 1 s, once one has come back for four round trips (0.5 to 1 s), and for 1 s again after two silences in
+a row. `need` is a rough constant:
 AmneziaWG: the profile's MTU (1280 by default) + 60; every other protocol: 1280. The step runs after the server checks
 (step 0).
 

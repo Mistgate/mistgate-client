@@ -85,7 +85,6 @@ func (p *linePath) probe(size int) (bool, bool, error) {
 		return false, false, nil
 	}
 	if size > p.limit {
-		p.wait.silent = 0
 		return false, true, nil
 	}
 	p.wait.answered(rtt)
@@ -107,11 +106,11 @@ func TestSearchPayloadOnALossyLine(t *testing.T) {
 	}{
 		{"no loss", false, 0, 50, 0, 0},
 		{"a black hole", true, 0, 50, 0, 0},
-		{"a black hole, far away", true, 0, 150, 0, 200},
+		{"a black hole, far away", true, 0, 150, 0, 0},
 		{"5% lost", false, 0.05, 50, 5, 5},
 		{"10% lost", false, 0.10, 50, 15, 10},
 		{"20% lost", false, 0.20, 50, 40, 40},
-		{"a black hole, 5% lost", true, 0.05, 50, 5, 300},
+		{"a black hole, 5% lost", true, 0.05, 50, 5, 100},
 	} {
 		random := rand.New(rand.NewPCG(1, 2))
 		low, failed := 0, 0
@@ -134,25 +133,28 @@ func TestSearchPayloadOnALossyLine(t *testing.T) {
 	}
 }
 
-// A server that answers only so many echoes a second gives the true size or none.
+// A server that answers only so many echoes a second gives the true size or none, also behind a black hole.
 func TestSearchPayloadWithARateLimit(t *testing.T) {
-	found := 0
-	for _, limit := range []int{1472, 1464, 1380, 1252} {
-		for _, rate := range []float64{1, 1.5, 2, 3, 5, 10} {
-			for _, rtt := range []time.Duration{30, 50, 100, 200} {
-				path := &linePath{limit: limit, rtt: steady(rtt * time.Millisecond), rate: rate}
-				got, err := searchPayload(context.Background(), path.probe, pmtuFloor, pmtuCeiling)
-				if err == nil && got != limit {
-					t.Errorf("limit %d, %v answers a second, round trip %v: got %d", limit, rate, rtt*time.Millisecond, got)
-				} else if err == nil {
-					found++
+	for _, silent := range []bool{false, true} {
+		found, all := 0, 0
+		for _, limit := range []int{1472, 1464, 1380, 1252} {
+			for _, rate := range []float64{1, 1.5, 2, 3, 5, 10} {
+				for _, rtt := range []time.Duration{30, 50, 100, 200} {
+					path := &linePath{limit: limit, silent: silent, rtt: steady(rtt * time.Millisecond), rate: rate}
+					got, err := searchPayload(context.Background(), path.probe, pmtuFloor, pmtuCeiling)
+					all++
+					if err == nil && got != limit {
+						t.Errorf("limit %d, black hole %t, %v answers a second, round trip %v: got %d", limit, silent, rate, rtt*time.Millisecond, got)
+					} else if err == nil {
+						found++
+					}
 				}
 			}
 		}
-	}
-	t.Logf("%d of 96 found", found)
-	if found < 75 {
-		t.Errorf("only %d of 96 searches gave a size", found)
+		t.Logf("black hole %t: %d of %d found", silent, found, all)
+		if !silent && found < 90 {
+			t.Errorf("only %d of %d searches gave a size", found, all)
+		}
 	}
 }
 
@@ -205,6 +207,21 @@ func TestSearchPayloadTriesAndCancel(t *testing.T) {
 	cancel()
 	if _, err := searchPayload(ctx, fakePath(1472, false), pmtuFloor, pmtuCeiling); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: err %v", err)
+	}
+}
+
+// The end of the time during the last echo is the end of the time, not a server that does not answer.
+func TestSearchPayloadCancelledInTheLastEcho(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	asked := 0
+	silence := func(int) (bool, bool, error) {
+		if asked++; asked == 1+pmtuLost {
+			cancel()
+		}
+		return false, false, nil
+	}
+	if _, err := searchPayload(ctx, silence, pmtuFloor, pmtuCeiling); !errors.Is(err, context.Canceled) {
+		t.Errorf("err %v", err)
 	}
 }
 
