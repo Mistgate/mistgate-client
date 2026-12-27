@@ -651,7 +651,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Subs == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "subscription store is unavailable"}
 		}
-		var result any
+		var result subs.Subscription
 		var err error
 		if request.Method == "subs.preview" {
 			result, err = s.Subs.Preview(ctx, *params.Text)
@@ -661,7 +661,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if err != nil {
 			return nil, nil, subscriptionRPCError(err)
 		}
-		return result, nil, nil
+		return result.Shown(), nil, nil
 	case "subs.refresh":
 		var params struct {
 			ID   string `json:"id"`
@@ -678,6 +678,22 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			refresh = s.Subs.RefreshInBackground
 		}
 		result, err := refresh(ctx, params.ID)
+		if err != nil {
+			return nil, nil, subscriptionRPCError(err)
+		}
+		return result.Shown(), nil, nil
+	case "subs.rename":
+		var params struct {
+			ID   string  `json:"id"`
+			Name *string `json:"name"`
+		}
+		if !decodeParams(request.Params, &params) || params.ID == "" || params.Name == nil {
+			return nil, nil, badParams()
+		}
+		if s.Subs == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "subscription store is unavailable"}
+		}
+		result, err := s.Subs.Rename(params.ID, *params.Name)
 		if err != nil {
 			return nil, nil, subscriptionRPCError(err)
 		}
