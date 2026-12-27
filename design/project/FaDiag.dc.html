@@ -143,6 +143,7 @@
               </div>
               <p class="sec-h">شبکه<span class="n {{netCls}}">{{R.netSum}}</span></p>
               <div class="dlist">
+              <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">درخواست کمک</button></sc-if></div></div></sc-if>
               <sc-for list="{{netRows}}" as="x" hint-placeholder-count="4">
                 <div class="dr {{x.oc}}">
                   <button class="dr-b" onClick="{{x.tog}}" aria-expanded="{{x.ox}}">
@@ -173,6 +174,7 @@
             </div>
           </sc-if>
           <sc-if value="{{noRes}}" hint-placeholder-val="{{false}}">
+            <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dlist"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">درخواست کمک</button></sc-if></div></div></div></sc-if>
             <div class="empty">
               <span class="e-ic"><span class="gl g-shield-search" aria-hidden="true"></span></span>
               <b>{{emT}}</b>
@@ -268,6 +270,7 @@
     <div class="dg"><span class="dl">Check</span><div class="ds"><button class="{{dv.ck_idle}}" onClick="{{dvSet.ck_idle}}">Not run</button><button class="{{dv.ck_run}}" onClick="{{dvSet.ck_run}}">Running</button><button class="{{dv.ck_issues}}" onClick="{{dvSet.ck_issues}}">Issues</button><button class="{{dv.ck_good}}" onClick="{{dvSet.ck_good}}">All good</button></div></div>
     <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button><button class="{{dv.tb_mv}}" onClick="{{dvSet.tb_mv}}">Changes</button></div></div>
     <div class="dg"><span class="dl">DNS</span><div class="ds"><button class="{{dv.dn_auto}}" onClick="{{dvSet.dn_auto}}">As is</button><button class="{{dv.dn_replaced}}" onClick="{{dvSet.dn_replaced}}">Stubs</button><button class="{{dv.dn_spoof}}" onClick="{{dvSet.dn_spoof}}">Spoofed</button><button class="{{dv.dn_both}}" onClick="{{dvSet.dn_both}}">Both</button></div></div>
+    <div class="dg"><span class="dl">Crashes</span><div class="ds"><button class="{{dv.cr_none}}" onClick="{{dvSet.cr_none}}">None</button><button class="{{dv.cr_one}}" onClick="{{dvSet.cr_one}}">One</button><button class="{{dv.cr_many}}" onClick="{{dvSet.cr_many}}">Several</button><button class="{{dv.cr_often}}" onClick="{{dvSet.cr_often}}">Often</button></div></div>
     <div class="dg"><span class="dl">VPN</span><div class="ds"><button class="{{dv.vp_on}}" onClick="{{dvSet.vp_on}}">On</button><button class="{{dv.vp_off}}" onClick="{{dvSet.vp_off}}">Off</button></div></div>
   </div>
   <div lang="en" class="dev" role="toolbar" aria-label="Report states">
@@ -277,7 +280,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log","mv"],"default":"res","section":"State"},"hist":{"editor":"enum","options":["week","load","empty","error"],"default":"week","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log","mv"],"default":"res","section":"State"},"hist":{"editor":"enum","options":["week","load","empty","error"],"default":"week","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"crash":{"editor":"enum","options":["none","one","many","often"],"default":"none","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   faDigits() {
     if (this.faMo || typeof document === 'undefined') return;
@@ -389,6 +392,10 @@ class Component extends DCLogic {
       R = Object.assign({}, R, { net: R.net.map((x, i) => i === dnsI ? row : x), netSum: key === 'good' ? (calm ? R.netSum : DX.sum1) : (calm && wasBad ? DX.sum4 : R.netSum) });
     }
     const dnsWarn = key === 'good' && dnsK !== 'auto' && dnsK !== 'ok' && !(dnsK === 'spoof' && vp !== 'off');
+    // ---- the service was started again after a crash (a sample; in the app live-diag.ts gives it). Often is not "all good" any more
+    const crK = s0.cr || this.props.crash || 'none', often = crK === 'often';
+    if (often && R.tone === 'ok') R = Object.assign({}, R, { tone: 'warn', title: "یک مورد نیاز به توجه دارد", sub: "سرویس Mistgate مرتب متوقف می‌شود" });
+    const cr = { on: crK !== 'none', t: often ? "سرویس مرتب متوقف می‌شود" : "سرویس Mistgate پس از خرابی دوباره راه‌اندازی شد", s: often ? "از صاحب VPN کمک بخواهید" : crK === 'one' ? "1 بار در 7 روز، امروز 14:20" : "3 بار در 7 روز، آخرین بار امروز 14:20", help: often, go: () => this.setState({ rep: 'open' }) };
     const DX0 = { whyOpen: false };
     const open = s0.open || (dnsK !== 'auto' && dnsK !== 'ok' && dnsI >= 0 ? { ['net' + dnsI]: true } : (key === 'issues' ? { net0: true, srv0: true } : {}));
     const acted = s0.acted || {};
@@ -426,6 +433,7 @@ class Component extends DCLogic {
     ['idle', 'run', 'issues', 'good'].forEach((v) => devOpt('ck', v, ck === v, () => { clearTimeout(this.tk); this.setState({ ck: v, step: v === 'run' ? 1 : 0, open: v === 'issues' ? { net0: true } : {} }); }));
     ['res', 'log', 'mv'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
     ['auto', 'replaced', 'spoof', 'both'].forEach((v) => devOpt('dn', v, dnsK === v || (v === 'auto' && dnsK === 'ok'), () => this.setState({ dns: v, open: null, why: false })));
+    ['none', 'one', 'many', 'often'].forEach((v) => devOpt('cr', v, crK === v, () => this.setState({ cr: v })));
     ['on', 'off'].forEach((v) => devOpt('vp', v, (vp === 'off') === (v === 'off'), () => { clearTimeout(this.vt); this.setState({ vp: v }); }));
     ['closed', 'open', 'sent', 'off', 'asked'].forEach((v) => devOpt('rp', v, rep === v, () => this.setState({ rep: v, copied: false })));
     ['mg', 'basic'].forEach((v) => devOpt('md', v, md === v, () => this.setState({ md: v, rep: 'closed' })));
@@ -445,7 +453,7 @@ class Component extends DCLogic {
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
-      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : 'okc',
+      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : cr.on ? 'hide' : 'okc', cr: cr,
       hasRes: done, noRes: !done, emBtn: 'hide',
       emT: ck === 'run' ? 'نتایج اینجا نمایش داده می‌شوند' : 'هنوز نتیجه‌ای نیست', emS: ck === 'run' ? 'ابتدا سرورها، سپس مسدودسازی، پروتکل‌های سریع، نشانی‌ها و سایت‌های خارجی' : 'بررسی را از سمت راست شروع کنید — نتیجه هر سرور و شبکه شما اینجا نمایش داده می‌شود',
       ovTxt: done ? '2 دقیقه پیش بررسی شد' : (ck === 'run' ? 'در حال بررسی…' : 'هنوز بررسی نشده'), rTitle: tab === 'log' ? 'گزارش سرویس' : 'نتایج',
