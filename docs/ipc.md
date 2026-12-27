@@ -1051,7 +1051,7 @@ A managed subscription reports its state in `error`; `subs.refresh` also returns
 
 After `device_removed` the subscription has `"removed": true` until the panel takes the device again, whatever `error` becomes
 later. The service asks nothing for such a subscription by itself, since the panel makes the device anew at any request that
-names it: only `subs.refresh` without `auto` and `subs.add` do, so a client must call them at a person's press alone, and not as
+names it: only `subs.refresh` without `auto`, `subs.add` and `subs.preview` do, so a client must call them at a person's press alone, and not as
 its window opens. A panel without the Client API takes the device by giving servers to such a press, and the mark goes. `device_exists`
 to a key that was sent before means a removed device too: the panel had taken it, and the answer or the first sync was lost.
 

@@ -131,6 +131,21 @@ func TestAStopWithoutServersIsNoChange(t *testing.T) {
 	}
 }
 
+// A subscription that has ended gives no servers and is not stopped: the session has to try again and learn it, or it would
+// not come back after the renewal.
+func TestAnEndedSubscriptionIsAChange(t *testing.T) {
+	for name, body := range map[string]string{
+		"expired":        syncDoc("expired"),
+		"the app is off": strings.Replace(syncDoc("active"), `"v":1`, `"v":1,"reason":"app_disabled"`, 1),
+	} {
+		panel, store, sub := managedStore(t)
+		panel.set(func() { panel.etag, panel.syncBody = "", body })
+		if how := store.Resync(context.Background(), sub.ID); how != "changed" || len(store.List()[0].Servers) != 0 {
+			t.Errorf("%s: %s, %+v", name, how, store.List()[0])
+		}
+	}
+}
+
 // A panel without the Client API took the device by giving servers to a person's refresh: they are kept fresh as before.
 func TestARemovedDeviceThatIsGivenServersIsKeptFresh(t *testing.T) {
 	for _, again := range []string{"refresh", "add"} {

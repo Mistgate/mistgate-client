@@ -570,8 +570,9 @@ func (s *Store) LeftAlone(id string) bool {
 func (s *Store) Resync(ctx context.Context, id string) string {
 	raws := s.pathRaws(id) // before the wait for the lock: what a person's refresh brings meanwhile is new to the session too
 	_, err := s.inBackground(ctx, id, true)
-	// a stop that keeps the plain servers brings new ones too; none at all, of a blocked or a removed device, are no paths
-	if now, ok := s.stored(id); ok && len(now.Entries) > 0 && !slices.Equal(s.pathRaws(id), raws) {
+	// A stop that keeps the plain servers brings new ones too; none at all, of a blocked or a removed device, are no paths.
+	// Without a stop they are a change: the subscription has ended, and the session has to learn that to come back later.
+	if now, ok := s.stored(id); ok && (len(now.Entries) > 0 || !now.Halt) && !slices.Equal(s.pathRaws(id), raws) {
 		return "changed"
 	} else if err != nil {
 		return "failed"
