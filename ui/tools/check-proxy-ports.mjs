@@ -1,7 +1,7 @@
 // What this checks: the two ports of the local proxy (Settings, Local proxy) in every language. The words; which numbers may
 // be saved; a port that is taken or reserved, for each of the two on its own; "Find a free one" asks for its own port only;
 // only what was changed is sent; an answer of the service does not wipe what is being typed; a refusal does not look like
-// success; the addresses, and what "Copy" takes, have the saved ports. It runs the app's own code (ui/src/live-settings.ts
+// success, and is told under its own port only while the service says that it is so; both ports that do not work are told at the top; the addresses, and what "Copy" takes, have the saved ports. It runs the app's own code (ui/src/live-settings.ts
 // over the design's logic) against a stand-in of the service. Run: node --experimental-strip-types tools/check-proxy-ports.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,15 +17,18 @@ registerHooks({
   },
 });
 const none = () => {};
-let answer = {}, calls = [], timers = [], copied = [], focused = [];
+let answer = {}, calls = [], timers = [], copied = [], focused = [], handlers = [], heard = {};
+const tell = async (event, payload) => { (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload })); await settle(); };
 const store = () => ({ getItem: () => null, setItem: none, removeItem: none });
 globalThis.document = { documentElement: { lang: 'en' }, hidden: true, activeElement: null, addEventListener: none, removeEventListener: none, querySelector: () => null, querySelectorAll: () => [], getElementById: (id) => ({ focus: () => focused.push(id) }) };
 globalThis.localStorage = store(); globalThis.sessionStorage = store();
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (t) => { copied.push(t); } } } });
-globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
-  transformCallback: () => 0,
+const onWindow = new Set();
+globalThis.window = { addEventListener: (name, f) => { onWindow.add(f); }, removeEventListener: (name, f) => { onWindow.delete(f); }, dispatchEvent: none, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
+  transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
-    if (cmd !== 'rpc') return cmd === 'plugin:event|listen' ? 0 : null;
+    if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return 0; }
+    if (cmd !== 'rpc') return null;
     calls.push([a.method, a.params]);
     if (answer[a.method] === undefined) throw { code: 'unknown_method' };
     return answer[a.method](a.params);
@@ -41,15 +44,15 @@ const { liveSettings } = await import('../src/live-settings.ts');
 
 // ---- the words: ru and en as approved, tr, zh and fa written for the owner to see. n: the port
 const SAY = {
-  ru: { labels: ['Порты', 'Порт SOCKS5', 'Порт HTTP', 'Подобрать свободный', 'Сохранить', 'Отмена', 'Поменяйте порт и в программах, которые используют прокси'], range: 'От 1024 до 65535', same: 'Порты должны быть разными',
+  ru: { both: 'Не работает · смените порты', save: 'Не удалось сохранить. Попробуйте ещё раз', find: 'Не удалось подобрать порт. Попробуйте ещё раз', labels: ['Порты', 'Порт SOCKS5', 'Порт HTTP', 'Подобрать свободный', 'Сохранить', 'Отмена', 'Поменяйте порт и в программах, которые используют прокси'], range: 'От 1024 до 65535', same: 'Порты должны быть разными',
     port_busy: ['Порт n занят другой программой', 'Не работает, порт n занят'], port_reserved: ['Порт n зарезервирован Windows', 'Не работает, порт n зарезервирован'] },
-  en: { labels: ['Ports', 'SOCKS5 port', 'HTTP port', 'Find a free one', 'Save', 'Cancel', 'Change the port in the programs that use the proxy too'], range: 'From 1024 to 65535', same: 'The ports must differ',
+  en: { both: 'Not working · change the ports', save: 'Couldn’t save. Try again', find: 'Couldn’t find a free port. Try again', labels: ['Ports', 'SOCKS5 port', 'HTTP port', 'Find a free one', 'Save', 'Cancel', 'Change the port in the programs that use the proxy too'], range: 'From 1024 to 65535', same: 'The ports must differ',
     port_busy: ['Port n is used by another program', 'Not working, port n is in use'], port_reserved: ['Port n is reserved by Windows', 'Not working, port n is reserved'] },
-  tr: { labels: ['Portlar', 'SOCKS5 portu', 'HTTP portu', 'Boş port bul', 'Kaydet', 'İptal', 'Proxy’yi kullanan programlarda da portu değiştirin'], range: '1024 ile 65535 arasında', same: 'Portlar farklı olmalı',
+  tr: { both: 'Çalışmıyor · portları değiştirin', save: 'Kaydedilemedi. Tekrar deneyin', find: 'Boş port bulunamadı. Tekrar deneyin', labels: ['Portlar', 'SOCKS5 portu', 'HTTP portu', 'Boş port bul', 'Kaydet', 'İptal', 'Proxy’yi kullanan programlarda da portu değiştirin'], range: '1024 ile 65535 arasında', same: 'Portlar farklı olmalı',
     port_busy: ['n portunu başka bir program kullanıyor', 'Çalışmıyor, n portu kullanımda'], port_reserved: ['n portu Windows tarafından ayrılmış', 'Çalışmıyor, n portu ayrılmış'] },
-  zh: { labels: ['端口', 'SOCKS5 端口', 'HTTP 端口', '查找可用端口', '保存', '取消', '请在使用代理的程序中也更改端口'], range: '1024 到 65535 之间', same: '两个端口不能相同',
+  zh: { both: '无法使用 · 请更改端口', save: '保存失败，请重试', find: '未能找到可用端口，请重试', labels: ['端口', 'SOCKS5 端口', 'HTTP 端口', '查找可用端口', '保存', '取消', '请在使用代理的程序中也更改端口'], range: '1024 到 65535 之间', same: '两个端口不能相同',
     port_busy: ['端口 n 已被其他程序占用', '无法使用，端口 n 已被占用'], port_reserved: ['端口 n 已被 Windows 保留', '无法使用，端口 n 已被保留'] },
-  fa: { labels: ['درگاه‌ها', 'درگاه SOCKS5', 'درگاه HTTP', 'یافتن درگاه آزاد', 'ذخیره', 'لغو', 'درگاه را در برنامه‌هایی که از پروکسی استفاده می‌کنند هم عوض کنید'], range: 'از 1024 تا 65535', same: 'درگاه‌ها باید متفاوت باشند',
+  fa: { both: 'کار نمی‌کند · درگاه‌ها را عوض کنید', save: 'ذخیره نشد. دوباره امتحان کنید', find: 'درگاه آزادی پیدا نشد. دوباره امتحان کنید', labels: ['درگاه‌ها', 'درگاه SOCKS5', 'درگاه HTTP', 'یافتن درگاه آزاد', 'ذخیره', 'لغو', 'درگاه را در برنامه‌هایی که از پروکسی استفاده می‌کنند هم عوض کنید'], range: 'از 1024 تا 65535', same: 'درگاه‌ها باید متفاوت باشند',
     port_busy: ['درگاه n را برنامهٔ دیگری گرفته است', 'کار نمی‌کند، درگاه n گرفته شده است'], port_reserved: ['درگاه n را Windows رزرو کرده است', 'کار نمی‌کند، درگاه n رزرو شده است'] },
 };
 
@@ -73,7 +76,7 @@ for (const [lang, say] of Object.entries(SAY)) {
   const px = (more) => ({ on: true, lan: false, host: '', socks_port: 1080, http_port: 8080, user: 'mistgate', password: 'pass-word', socks_error: '', http_error: '', clients: 0, ...more });
   let service;
   const open = async (more, answers = {}) => {
-    calls = []; timers = []; copied = []; focused = []; service = px(more);
+    calls = []; timers = []; handlers = []; heard = {}; copied = []; focused = []; service = px(more);
     answer = { status: () => ({ state: 'off', server: '' }), 'settings.get': () => ({ kill_switch: 'while' }), 'subs.list': () => ({ subs: [] }), 'proxy.get': () => ({ ...service }),
       'settings.set': (p) => { if ('proxy' in p) service.on = p.proxy; if (p.proxy_socks_port) service.socks_port = p.proxy_socks_port; if (p.proxy_http_port) service.http_port = p.proxy_http_port; return { kill_switch: 'while' }; },
       'proxy.free_port': ({ port }) => { service[port + '_port'] += 7; service[port + '_error'] = ''; return { ...service }; }, ...answers };
@@ -145,8 +148,11 @@ for (const [lang, say] of Object.entries(SAY)) {
       assert.deepEqual(x.fields[i], { value: ports[i], bad: !!e, says: e ? word(e, ports[i]) : '', find: !!e }, `${lang}: ${NAME[i]} of ${errors}`);
       assert.deepEqual(x.rows[i], { dead: !!e, text: e ? word(e, ports[i], 1) : '127.0.0.1:' + ports[i] }, `${lang}: the address of ${NAME[i]}, ${errors}`);
     });
-    assert.deepEqual([x.buttons, x.note, x.sub], [false, false, see(await open()).sub], `${lang}: ${errors}: the rest is as always`);
+    assert.deepEqual([x.buttons, x.note, x.sub], [false, false, errors[0] && errors[1] ? say.both : see(await open()).sub], `${lang}: ${errors}: the rest is as always`);
+    const lan = { lan: true, host: '10.0.0.5' }, y = see(await open({ ...lan, socks_error: errors[0], http_error: errors[1] }));
+    assert.equal(y.sub, errors[0] && errors[1] ? say.both : see(await open(lan)).sub, `${lang}: ${errors}, open to the network: the line at the top`);
   }
+  { const off = see(await open({ on: false })).sub; assert.notEqual(off, say.both); assert.equal(see(await open({ on: false, socks_error: 'port_busy', http_error: 'port_busy' })).sub, off, `${lang}: switched off, the line at the top`); }
 
   // ---- "Find a free one": its own port only; what is typed in the other field stays; pressed twice; refused
   for (const i of [0, 1]) {
@@ -163,6 +169,62 @@ for (const [lang, say] of Object.entries(SAY)) {
     const s = await open({}, { 'settings.set': () => { service.http_port = 3080; service.http_error = 'port_busy'; return {}; } }); type(s, 1, '3080'); await save(s); const x = see(s);
     assert.deepEqual([x.fields[1].says, x.fields[1].find, x.note], [word('port_busy', '3080'), true, false], `${lang}: saved a port that is taken`); }
 
+  // ---- not saved: said under the port that was changed, once the service has told that it still has the old one
+  const no = () => { throw { code: 'timeout' }; }, up = () => tell('mg://service', { up: true }), changed = () => tell('mg://settings', { kill_switch: 'while' });
+  for (const [on, typed] of [[true, ['2080', null]], [true, [null, '3080']], [true, ['2080', '3080']], [false, [null, '3080']]]) {
+    const s = await open({ on }, { 'settings.set': no }), want = typed.map((t) => (t ? say.save : say.range)), put = () => typed.forEach((t, i) => t && type(s, i, t)); put(); await save(s);
+    for (const when of ['at once', 'a moment later']) { const x = see(s); assert.deepEqual([x.fields.map((f) => [f.value, f.bad, f.says, f.find]), x.buttons, x.can, x.note], [typed.map((t, i) => [t ?? ['1080', '8080'][i], !!t, want[i], false]), true, true, false], `${lang}: ${typed} not saved, on: ${on}, ${when}`); await moment(); }
+    const [set, waits] = later(); answer['settings.set'] = set; s.renderVals().pp.save({ detail: 1 }); assert.deepEqual(says(s), [say.range, say.range], `${lang}: ${typed}: pressed again, and the words of the first time stay`); await settle();
+    await s.loadProxy(); assert.deepEqual(says(s), [say.range, say.range], `${lang}: ${typed}: said before the second answer`);
+    waits[0].no({ code: 'timeout' }); await settle(); assert.deepEqual(says(s), want, `${lang}: ${typed} not saved the second time`);
+    answer['settings.set'] = (p) => { service.socks_port = p.proxy_socks_port ?? 1080; service.http_port = p.proxy_http_port ?? 8080; return {}; }; await save(s); await moment();
+    assert.deepEqual([says(s), values(s), see(s).buttons], [['', ''], typed.map((t, i) => t ?? ['1080', '8080'][i]), false], `${lang}: ${typed} saved the third time`);
+  }
+  { // typing takes the words away, in that field only, and they do not come back
+    const s = await open({}, { 'settings.set': no }); type(s, 0, '2080'); type(s, 1, '3080'); await save(s); type(s, 0, '2081'); assert.deepEqual(says(s), [say.range, say.save], `${lang}: typed after a failure`);
+    type(s, 0, '2080'); await moment(); await changed(); assert.deepEqual([says(s), values(s)], [[say.range, say.save], ['2080', '3080']], `${lang}: the words are back under a field that was typed in`);
+    type(s, 0, '3080'); assert.equal(says(s)[1], say.same, `${lang}: the same port, over a failure`); s.renderVals().pp.undo(); await moment(); assert.deepEqual(see(s).fields.map((f) => [f.says, f.bad]), [['', false], ['', false]], `${lang}: a failure after "${say.labels[5]}"`); }
+  { // the number was changed, or the button pressed again, while the first save was on its way: its failure is not about what is there now
+    const s = await open(), [set, waits] = later(); answer['settings.set'] = set; type(s, 1, '3080'); await save(s); type(s, 1, '4080'); waits[0].no({}); await settle(); assert.deepEqual([says(s), values(s)[1]], [[say.range, say.range], '4080'], `${lang}: a failure under another number`);
+    await save(s); await save(s); waits[1].no({}); await settle(); assert.deepEqual([says(s)[1], waits.length], [say.range, 3], `${lang}: the first of two presses has failed, the second is on its way`); waits[2].no({}); await settle(); assert.equal(says(s)[1], say.save, `${lang}: both have failed`); }
+  // saved all the same, only later than we waited: each way of hearing of it takes the words away
+  for (const [how, hear] of [['the second question', moment], ['the event of the settings', changed], ['the service is back', up]]) {
+    const s = await open({}, { 'settings.set': no }); type(s, 1, '3080'); await save(s); assert.equal(says(s)[1], say.save); service.http_port = 3080; await hear();
+    assert.deepEqual([says(s), values(s), see(s).buttons, see(s).rows[1].text], [['', ''], ['1080', '3080'], false, '127.0.0.1:3080'], `${lang}: saved late, ${how}`);
+    const t = await open({ http_error: 'port_busy' }, { 'proxy.free_port': no }); await find(t, 1); assert.equal(says(t)[1], say.find); service.http_port = 8087; service.http_error = ''; await hear();
+    assert.deepEqual([says(t), values(t), see(t).fields[1].find], [['', ''], ['1080', '8087'], false], `${lang}: a free port found late, ${how}`);
+  }
+  { // an event comes with the new number, and why it does not work a moment later
+    const s = await open({}, { 'settings.set': no }); type(s, 1, '3080'); await save(s); await moment(); service.http_port = 3080; await changed(); service.http_error = 'port_busy'; await moment(); assert.equal(says(s)[1], word('port_busy', '3080'), `${lang}: saved late, and taken`); }
+  for (const saved of [false, true]) { // the service does not answer at all: nothing is claimed until it is back
+    const s = await open(); answer['settings.set'] = answer['proxy.get'] = no; type(s, 1, '3080'); await save(s); await moment();
+    assert.deepEqual([says(s), values(s)[1], see(s).buttons], [[say.range, say.range], '3080', true], `${lang}: the service is silent, and it is said that nothing was saved`);
+    if (saved) service.http_port = 3080; answer['proxy.get'] = () => ({ ...service }); await up(); assert.deepEqual([says(s), values(s)[1]], [saved ? ['', ''] : [say.range, say.save], '3080'], `${lang}: the service is back, saved: ${saved}`);
+    const t = await open({ http_error: 'port_busy' }); answer['proxy.free_port'] = answer['proxy.get'] = no; await find(t, 1); await moment(); assert.equal(says(t)[1], word('port_busy', '8080'), `${lang}: the service is silent, and it is said that no port was found`);
+    type(t, 0, '2080'); await save(t); assert.deepEqual([says(t)[1], values(t)[0]], [word('port_busy', '8080'), '2080'], `${lang}: the other port is saved, and of this one nothing is known`);
+    if (saved) service.http_port = 8087, service.http_error = ''; answer['proxy.get'] = () => ({ ...service }); await up(); assert.equal(says(t)[1], saved ? '' : say.find, `${lang}: the service is back, a free port found: ${saved}`);
+  }
+
+  // ---- no free port: said in the place of why the port does not work; the button and the reason beside the address stay
+  for (const i of [0, 1]) for (const code of ['port_busy', 'port_reserved']) for (const how of ['refused', 'none is free']) {
+    const was = ['1080', '8080'], s = await open({ [NAME[i] + '_error']: code }, { 'proxy.free_port': () => (how === 'refused' ? no() : { ...service }) }); await find(s, i);
+    for (const when of ['at once', 'a moment later']) { const x = see(s); assert.deepEqual([x.fields[i], x.fields[1 - i].says, x.rows[i], x.note, x.buttons], [{ value: was[i], bad: true, says: say.find, find: true }, '', { dead: true, text: word(code, was[i], 1) }, false, false], `${lang}: ${NAME[i]}, ${code}, ${how}, ${when}`); await moment(); }
+    const [get, waits] = later(); answer['proxy.free_port'] = get; [s.renderVals().pp.s, s.renderVals().pp.h][i].find({ detail: 1 }); assert.equal(says(s)[i], word(code, was[i]), `${lang}: pressed again, and the words of the first time stay`); await settle();
+    service[NAME[i] + '_port'] += 7; service[NAME[i] + '_error'] = ''; waits[0].yes({ ...service }); await settle(); assert.deepEqual([says(s), see(s).fields[i].find, see(s).note], [['', ''], false, true], `${lang}: a free port the second time`);
+    const t = await open({ [NAME[i] + '_error']: code }, { 'proxy.free_port': no }); await find(t, i); type(t, i, '9'); type(t, i, was[i]); await moment(); assert.equal(says(t)[i], word(code, was[i]), `${lang}: typed after no port was found`);
+    await find(t, i); service[NAME[i] + '_error'] = code === 'port_busy' ? 'port_reserved' : 'port_busy'; await t.loadProxy(); assert.equal(says(t)[i], word(service[NAME[i] + '_error'], was[i]), `${lang}: another reason by now`);
+    const u = await open({ [NAME[i] + '_error']: code }, { 'proxy.free_port': no }); await find(u, i); service[NAME[i] + '_port'] = 9090; await u.loadProxy(); assert.equal(says(u)[i], word(code, '9090'), `${lang}: moved late, to a port that is taken too`);
+  }
+  { // a press for one port leaves what is said of the other
+    const s = await open({ http_error: 'port_busy' }, { 'proxy.free_port': no, 'settings.set': no }); await find(s, 1); type(s, 0, '2080'); s.renderVals().pp.save({ detail: 1 }); assert.equal(says(s)[1], say.find, `${lang}: one port is saved, and the words of the other are gone`);
+    await settle(); assert.deepEqual(says(s), [say.save, say.find], `${lang}: each has its own words`); s.renderVals().pp.h.find({ detail: 1 }); assert.deepEqual(says(s), [say.save, word('port_busy', '8080')], `${lang}: the other way round`); await settle(); }
+
+  // ---- a switch or a new password that was refused says none of it, and what is pressed next is done
+  { const s = await open({ http_error: 'port_busy' }, { 'settings.set': no, 'proxy.password': no }), row = { querySelector: () => null }, renew = { querySelector: (q) => (q === '.g-refresh' ? {} : null) }; type(s, 0, '2080');
+    s.renderVals().pxTog(); s.renderVals().pxLanTog(); s.onPage({ target: { closest: (q) => (q === '.sx-row.ad' ? row : q === '.sx-row.ad .lsb' ? renew : null) } }); await settle();
+    for (const when of ['at once', 'a moment later']) { assert.deepEqual([calls.filter(([m]) => m === 'settings.set' || m === 'proxy.password').length, says(s), values(s)], [3, [say.range, word('port_busy', '8080')], ['2080', '8080']], `${lang}: a refused switch is told under a port, ${when}`); await moment(); }
+    await save(s); answer['settings.set'] = (p) => { if ('proxy_lan' in p) service.lan = p.proxy_lan; return {}; }; s.renderVals().pxLanTog(); await find(s, 1); assert.deepEqual([s.state.px, says(s), values(s)], ['lan', [say.save, say.range], ['2080', '8087']], `${lang}: after a failure the next ones are not done`); }
+
   // ---- an answer of the service does not touch what is being typed; an old one does not bring back the old port
   { const s = await open(); type(s, 0, '20'); type(s, 1, ''); service.http_error = 'port_busy'; await s.loadProxy(); assert.deepEqual(values(s), ['20', ''], `${lang}: an answer wiped what was typed`);
     service.http_port = 9090; service.lan = true; service.host = '10.0.0.5'; await s.loadProxy(); assert.deepEqual([values(s), see(s).rows[0].text], [['20', ''], '10.0.0.5:1080'], `${lang}: an answer wiped what was typed`); }
@@ -178,6 +240,15 @@ for (const [lang, say] of Object.entries(SAY)) {
     const s = await open({ http_error: 'port_busy' }), [get, waits] = later(), was = { ...service, http_port: 8087, http_error: '' }; answer['proxy.free_port'] = get; await find(s, 1); s.renderVals().pxTog(); await settle();
     waits[0].yes(was); await settle(); assert.deepEqual([sent().map(([method]) => method), s.state.px], [['proxy.free_port', 'settings.set'], 'off'], `${lang}: a late answer has turned the switch back`); }
 
+  { // no port was found, it is free after all, and then taken again for the same reason: that is not the old press's failure
+    const s = await open({ http_error: 'port_busy' }, { 'proxy.free_port': no }); await find(s, 1); await moment(); assert.equal(says(s)[1], say.find);
+    for (const error of ['', 'port_busy']) { service.http_error = error; await s.loadProxy(); }
+    assert.equal(says(s)[1], word('port_busy', '8080'), `${lang}: the words of an old press are back`); }
+  { // Settings is left: nothing is asked for or drawn any more, and nothing of it stays at the window
+    onWindow.clear(); const s = await open(), [get, waits] = later(); await changed(); assert.ok(onWindow.size && timers.length); answer['proxy.get'] = get; void s.loadProxy(); await settle();
+    s.componentWillUnmount(); calls = []; const was = s.state.pSaved; await moment(); waits[0].yes({ ...service, http_port: 9999 }); await settle();
+    assert.deepEqual([calls, s.state.pSaved, onWindow.size], [[], was, 0], `${lang}: Settings was left`); }
+
   // ---- the addresses are the saved ports, and "Copy" takes what the row shows
   { const s = await open({ lan: true, host: '192.168.7.7', socks_port: 2081, http_port: 3081 }); type(s, 0, '5555'); type(s, 1, '6666'); const x = see(s); assert.deepEqual(x.rows, [{ dead: false, text: '192.168.7.7:2081' }, { dead: false, text: '192.168.7.7:3081' }], `${lang}: the addresses`);
     for (const { text: shown } of x.rows) { const row = { querySelector: (q) => (q === '.mo' ? { textContent: shown } : null) }, button = { querySelector: (q) => (q === '.g-copy' ? {} : null) }; s.onPage({ target: { closest: (q) => (q === '.sx-row.ad' ? row : q === '.sx-row.ad .lsb' ? button : null) } }); }
@@ -191,4 +262,4 @@ for (const [lang, say] of Object.entries(SAY)) {
   }
 }
 globalThis.setTimeout = realTimeout;
-console.log('the ports of the local proxy: the words, the numbers, taken and reserved, what is sent, late answers, a refusal and the addresses, in', Object.keys(SAY).length, 'languages');
+console.log('the ports of the local proxy: the words, the numbers, taken and reserved, what is sent, late answers, what was not saved or not found, and the addresses, in', Object.keys(SAY).length, 'languages');

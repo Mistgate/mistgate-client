@@ -73,7 +73,7 @@ const CASES = [
   ['the service has not said what is saved', status(), HY, undefined, {}, false],
   ['a chosen server that is gone', status({ server: 'u1-tt' }), HY, 'awg', {}, false],
   ['a chosen server is gone in a session', status({ server: 'tt', server_id: 'u1-tt', protocol: 'trusttunnel' }), HY, 'awg', {}, false],
-  ['a session that ended, and a server is chosen', status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), HY, 'awg', { server: 'u1-vless' }, false],
+  ['a session that ended, and a server is chosen', status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), HY, 'awg', { server: 'u1-vless' }, 'tray'],
   ['the subscription has no servers', status(), [sub('u1', [])], 'awg', {}, false],
   ['it has the path for allowlists only', status(), plus([sub('u1', [])]), 'awg', {}, false],
   ['no subscription', status(), [], 'awg', {}, false],
@@ -179,13 +179,11 @@ for (const lang of Object.keys(WORDS)) {
   await put(status(), AWG, 'vless');
   answer = { 'settings.get': { protocol: 'awg' }, 'subs.list': { subs: HY }, status: status() };
   await tell('mg://service', { up: true }); assert.deepEqual(all(), [true, true, true], `${lang}: the service is back`);
-  // a server was chosen in the panel, which is another window: the icon hears of it
-  await put(status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), HY, 'awg'); assert.ok(tip.endsWith(title));
-  kept.server = 'u1-vless'; heard.storage.forEach((f) => f({ key: 'server', newValue: 'u1-vless' })); await settle();
-  assert.deepEqual(all(), [false, false, false], `${lang}: a server was chosen in the panel`);
-  // … and of one chosen on Home, which is its own window: no event tells that
-  delete kept.server; await put(status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), HY, 'awg'); assert.ok(tip.endsWith(title));
-  home.choose('u1-vless'); await settle(); assert.deepEqual(all(), [false, false, false], `${lang}: a server was chosen on Home`);
+  // a server is chosen on Home: its card goes. The panel and the icon keep the reason, which "no server answers" is not
+  for (const s of [status(), status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), status({ server: '', protocol: '' })]) {
+    delete kept.server; await put(s, HY, 'awg'); assert.deepEqual(all(), [true, true, true]);
+    home.choose('u1-vless'); await settle(); assert.deepEqual(all(), [false, true, true], `${lang}: a server was chosen on Home, ${s.server}`);
+  }
   // a late list of the subscriptions is of before the event, on Home, in the panel and for the icon
   for (const [before, after, want] of [[HY, AWG, false], [AWG, HY, true]]) {
     await put(status(), before, 'awg');
@@ -195,6 +193,9 @@ for (const lang of Object.keys(WORDS)) {
     assert.deepEqual(all(), [want, want, want], `${lang}: a late list of the subscriptions`);
   }
   answer = {};
+  // an answer that comes to a Home that was left chooses nothing: the tray goes by what the one open now has chosen
+  { let come; answer = { 'subs.list': () => new Promise((yes) => { come = yes; }) }; home.sync(); await settle(); home.gone = true; kept.sub = 'u2';
+    come({ subs: [...HY, sub('u2', ['awg'])] }); await settle(); assert.equal(kept.sub, 'u2', `${lang}: a Home that was left has chosen a subscription`); answer = {}; home.gone = false; }
   // Home that is left draws nothing more
   home.componentWillUnmount(); await settle(); home.drawn = 0; await tell('mg://settings', { protocol: 'mist' }); assert.equal(home.drawn, 0, `${lang}: Home was left, and it is drawn`);
   tray.componentWillUnmount(); await settle();
