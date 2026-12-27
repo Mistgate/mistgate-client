@@ -29,12 +29,12 @@ export function watchProtocol(draw: () => void) {
   return () => { draws.delete(draw); };
 }
 
-// Whether this is why the VPN did not turn on. chosen: the server chosen in the window, or "auto". The status says "auto" too
-// until a path was up; after that it names the path. Whether Auto chose it the status does not say: it is taken for Auto's
+// Whether this is why the VPN did not turn on. It is so until the next connect, whatever server is chosen meanwhile. The status
+// says "auto" until a path was up; after that it names the path. Whether Auto chose it the status does not say: it is taken for Auto's
 // when it was of the protocol saved now. So one changed during the session is not told of until the next connect.
-export function noProtocol(s: Status | null, servers: Server[], chosen: string) {
+export function noProtocol(s: Status | null, servers: Server[]) {
   if (s?.state !== 'error' || s.route === 'bypass' || s.error !== 'no_subscription' || !saved || saved === 'auto') return false;
-  if (s.server !== 'auto' && (chosen !== 'auto' || !!s.server && s.protocol !== saved)) return false;
+  if (s.server !== 'auto' && !!s.server && s.protocol !== saved) return false;
   const has = protocolsOf(servers);
   return has.size > 0 && !has.has(saved);
 }

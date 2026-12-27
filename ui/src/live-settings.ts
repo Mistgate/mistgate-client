@@ -300,20 +300,21 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       window.addEventListener('storage', this.chosen);
       void this.loadProxy();
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
-      const lists = order(), first = lists.ask(); // an answer that an event has overtaken is of before
+      const lists = order(); // an answer that an event or a later question has overtaken is of before
+      const list = () => { const newest = lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) subs(r.subs); }, () => {}); };
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
-      rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (first()) subs(r.subs); }, () => {});
+      list();
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => { this.apply(e.payload); void this.readProxy(); }));
       const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
-      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { settings(); void this.readProxy(); } }));
+      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { settings(); list(); void this.readProxy(); } }));
       settings();
       // a link from another screen may name the section it leads to
-      let sec = '', list = '';
-      try { [sec, list = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
+      let sec = '', at = '';
+      try { [sec, at = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
       this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) }, () => {
         // "conn protocol": to the list of protocols, which is below the edge of the window
-        const to = list === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
+        const to = at === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
         to?.scrollIntoView({ block: 'center' });
         to?.focus({ preventScroll: true });
       });

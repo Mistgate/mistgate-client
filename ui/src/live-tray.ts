@@ -30,7 +30,7 @@ const view = (s: Status | null) =>
 const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) || clockOff(s, mine) ? 'error' : view(s));
 const chosen = (subs: Sub[]) => subs.find((u) => u.id === pref.get('sub')) ?? subs[0] ?? null;
 // the reason, worded as on Home
-const reason = (s: Status | null, subs: Sub[], mine = false) => (noProtocol(s, chosen(subs)?.servers ?? [], pref.get('server') || 'auto') ? 'proto' : clockOff(s, mine) ? 'clock' : s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
+const reason = (s: Status | null, subs: Sub[], mine = false) => (noProtocol(s, chosen(subs)?.servers ?? []) ? 'proto' : clockOff(s, mine) ? 'clock' : s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
 const LABEL: Record<string, string> = { hysteria2: 'HY2', awg: 'AWG 3.1', vless: 'VLESS', trusttunnel: 'TT', mist: 'Mist' };
 
 function flagOf(name: string) {
@@ -91,11 +91,10 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => newest() && show(null, downOf(e))); };
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
-  // what a reason may hang on besides the status: the servers of the subscription, the protocol, and what is chosen here or in the panel
+  // what a reason may hang on besides the status: the servers of the subscription, the protocol, and which subscription is chosen
   const again = () => { if (now) show(...now); }, took = (list?: Sub[]) => { subs = list ?? []; again(); };
   const list = () => { const newest = lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) took(r.subs); }, () => {}); };
   void listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); took(e.payload.subs); });
-  window.addEventListener('storage', again);
   watchProtocol(again);
   list();
   ask();

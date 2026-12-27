@@ -170,6 +170,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   await evaluate(`window.tell('mg://subs', ${JSON.stringify({ subs: [sub('a', ['awg'])] })}); window.late.forEach((yes) => yes(${JSON.stringify({ subs: [sub('a', ['hysteria2'])] })}))`);
   await page('told()');
   assert.equal(await page("options('auto awg')"), 'auto awg', 'a late answer has put the old subscriptions back');
+  // Settings was opened while the service was away: the subscriptions are asked for once it is back
+  await start('en', null, 'a', 'auto');
+  assert.equal(await page(`options('${ALL}')`), ALL);
+  await page('told()');
+  await evaluate(`localStorage.setItem('subs', ${JSON.stringify(JSON.stringify([sub('a', ['hysteria2'])]))}); window.tell('mg://service', { up: true })`);
+  assert.equal(await page("options('auto h2')"), 'auto h2', 'the service is back, and the list is not asked for');
   // Home's card: the button leads to the list, which is below the edge of the window otherwise
   await start('en', [sub('a', ['hysteria2'])], 'a', 'awg');
   await evaluate(`localStorage.setItem('status', ${JSON.stringify(JSON.stringify({ state: 'error', error: 'no_subscription', server: 'auto', protocol: 'auto', step: '', since_unix: 1 }))})`);

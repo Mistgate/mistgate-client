@@ -457,7 +457,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.lost.read();
     }
     lists = order(); // an answer that an event or a later question has overtaken is of before
-    askSubs() { const newest = this.lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) this.applySubs(r.subs); }, () => {}); }
+    askSubs() { const newest = this.lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest() && !this.gone) this.applySubs(r.subs); /* applied, it chooses for the tray too */ }, () => {}); }
     lost = damage(() => { if (!this.gone) this.forceUpdate(); });
     ask(method: string, params?: object) {
       const own = method === 'connect';
@@ -539,7 +539,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // blocked) nothing says it is gone: the choice stays for when they are back
       const keep = sub && (sub.servers.length ? sub.servers.some((s) => s.id === this.st().sel) : sub.id === pref.get('sub'));
       const sel = keep ? this.st().sel : 'auto';
-      const other = pref.get('sub') !== (sub?.id ?? '') || pref.get('server') !== sel;
+      const other = pref.get('sub') !== (sub?.id ?? '');
       pref.set('sub', sub?.id ?? '');
       pref.set('server', sel);
       if (other) drawProtocol(); // the tray's icon goes by the choice too
@@ -573,7 +573,6 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // for it is `prof`, a protocol of its sample node)
     choose(id: string, picked = false) {
       pref.set('server', id);
-      drawProtocol();
       this.setState({ sel: id, pop: false, prof: picked ? 'h2' : 'auto' }, () => {
         if (this.live && ['connected', 'connecting', 'reconnecting', 'paused'].includes(this.live.state)) this.connect(); // a pause ends with it
       });
@@ -742,7 +741,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
       // asked at each drawing: the card goes by itself once the protocol, or the subscription, is another, and once a server is
       // chosen: its advice is about Auto. (The tray says why VPN is off, which is so until the next connect.)
-      const noProto = !real?.cs && real?.phase === 'off' && (real?.sel || 'auto') === 'auto' && noProtocol(this.live, this.sub()?.servers ?? [], 'auto');
+      const noProto = !real?.cs && real?.phase === 'off' && (real?.sel || 'auto') === 'auto' && noProtocol(this.live, this.sub()?.servers ?? []);
       // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
       this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : noProto ? { cs: 'proto' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
