@@ -56,11 +56,9 @@ export function switchLine(s: { server: string; server_id?: string; protocol: st
   const like = servers.filter((e) => e.name === x.from_server && e.protocol === x.from_protocol && e.id !== s.server_id);
   const one = new Set(like.map((e) => placesOf(servers).get(e.id)?.key)).size === 1;
   const step = stepOf({ reason: x.reason || 'other', by: 'service', auto: true }, endOf({ id: one ? like[0].id : '', name: x.from_server, protocol: x.from_protocol }, servers), to);
-  const said = whyOf(step, x.reason), why = step.about ? said : said.charAt(0).toLocaleLowerCase(w.locale) + said.slice(1), day = (unix: number) => new Date(unix * 1000).toDateString(), now = new Date();
-  const ago = day(x.unix) === now.toDateString() ? 0 : day(x.unix) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString() ? 1 : 2;
-  const when = w.mv.when[ago].replace('{t}', w.time(x.unix)).replace('{d}', w.date(x.unix).replace(/ /g, '\u00a0'));
+  const said = whyOf(step, x.reason), why = step.about ? said : said.charAt(0).toLocaleLowerCase(w.locale) + said.slice(1);
   const line = w.mv.home[step.kind === 'proto' || step.kind === 'path' ? step.kind : 'to'];
-  return { kind: step.kind, name: step.name, why: put(cap(why), step.about), text: line.replace(/\{[nwy]\}/g, (k) => ({ '{n}': step.name, '{w}': when, '{y}': put(why, step.about) })[k]!) };
+  return { kind: step.kind, name: step.name, why: put(cap(why), step.about), text: line.replace(/\{[nwy]\}/g, (k) => ({ '{n}': step.name, '{w}': w.when(x.unix), '{y}': put(why, step.about) })[k]!) };
 }
 
 // ---- the tab

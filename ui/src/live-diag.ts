@@ -34,7 +34,7 @@ type Result = {
   // measured through the tunnel, only when the VPN was up during the check
   speed?: { verdict: string; down_mbps: number; up_mbps: number; first_mbps: number; last_mbps: number; server: string };
 };
-type State = { state: 'idle' | 'running' | 'done' | 'failed'; step: number; pct: number; error: string; result: Result | null; other_network?: boolean };
+type State = { state: 'idle' | 'running' | 'done' | 'failed'; step: number; pct: number; error: string; result: Result | null; other_network?: boolean; crashes?: { unix: number[]; often?: boolean } };
 type Session = { state: string; error?: string; server: string; server_id?: string; since_unix?: number; route?: string; portal?: Portal; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean; clock_off_s?: number };
 type LogEntry = { t_unix_ms: number; level: string; src?: string; msg: string };
 // what a Mistgate panel says about diagnostics: it takes them, the person may send unasked, support asked for them
@@ -71,7 +71,7 @@ function samples(Base: typeof DCLogic) {
   look.hit = { vt: '', vi: 'warning-circle', vc: 'sand' };
   look.mute = { vt: '', vi: 'cloud-xmark', vc: 'warn' };
   look.skip = { vt: '', vi: 'clock', vc: 'neu' };
-  return { I, G, look, dns };
+  return { I, G, look, dns, once: of('good', { crash: 'one' }), often: of('good', { crash: 'often' }) };
 }
 
 const REASONS = ['no_answer', 'udp_no_answer', 'not_found']; // of a server that is silent
@@ -95,6 +95,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     raw: Session | null = null; // the status as the service gives it: the chip keeps the VPN's half only
     known = { diag: false, subs: false }; // what the service has answered since this screen was opened
     other = false; // the result is of another network: only diag.get says it
+    crashes: State['crashes']; // of the service, in 7 days: only diag.get says it too
     heard = 0;
     reading = false;
     again = false;
@@ -108,6 +109,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(
         listen<State>('mg://diag', (e) => this.applyDiag(e.payload)),
         listen('mg://status', () => this.reread()), listen('mg://settings', () => this.reread()),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.reread(true); }), // it may have crashed: its check is gone, and no event says so
         // a burst of lines draws once a frame, not once a line
         listen<LogEntry>('mg://log', (e) => {
           this.log = [...this.log.slice(-499), e.payload];
@@ -157,15 +159,15 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.raw = s; super.status(s);
     }
     look = () => { if (!document.hidden) this.reread(); };
-    // the answer is older than an event that came while it was awaited: then the event is what is true
-    reread() {
-      if (this.diag.state === 'running') return;
+    // the answer is older than an event that came while it was awaited: then the event is what is true, but for the crashes, which it does not tell
+    reread(back = false) {
+      if (this.diag.state === 'running' && !back) return;
       if (this.reading) { this.again = true; return; }
       this.reading = true;
       const heard = this.heard;
       rpc<{ mode?: string }>('settings.get').then((s) => { if (this.bypass !== (s.mode === 'bypass')) { this.bypass = !this.bypass; this.forceUpdate(); } }, () => {});
-      const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(); } };
-      rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); done(); }, done);
+      const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(true); } };
+      rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); else { this.crashes = s.crashes; this.forceUpdate(); } done(); }, done);
     }
     // Esc is the card's "Cancel" while it checks, unless a window is open over the screen
     onEsc = (e: KeyboardEvent) => {
@@ -283,7 +285,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.known.diag = true;
       let again = false;
       if (!asked) this.heard++;
-      if (asked) this.other = !!s.other_network;
+      if (asked) { this.other = !!s.other_network; this.crashes = s.crashes; }
       else if (s.state !== 'running') { this.other = false; again = true; } // the network may have changed during the check
       if (s.state === 'failed' && s.error === 'cancelled' && work.undone) s = { ...s, ...work.undone } as State; // the card's own check, cancelled: as before it
       onResult(s.result);
@@ -452,7 +454,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         ipv6: () => ['network', 'warn', T.ipv6, from && put(T.ipv6S, from), T.pick, toHome()],
         silent: () => ['cloud-xmark', 'warn', T.silent, T.silentS, T.again, act('check')],
         nothing: () => this.raw?.state === 'blocked' ? ['shield-search', 'neu', T.nothing, '', T.connect, act('connect')] : ['shield-search', 'neu', T.nothing, T.nothingS, T.routes, () => this.context('Routes')],
-        ok: () => ['check-circle', 'ok', T.ok, T.okS],
+        ok: () => (this.crashes?.often ? ['warning-circle', 'warn', S!.often.R.title, S!.often.R.sub] : ['check-circle', 'ok', T.ok, T.okS]),
         old: () => ['clock', 'neu', put(T.old, ago(r!.at_unix)), T.oldS, T.again, () => this.check()],
         '': () => ['warning-circle', 'neu', now.title, now.sub, T.again, act('check')], // only after a press that did not help
       };
@@ -479,7 +481,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     // "Also found": the first of them, on the tab with the results
     toFinding(i: number) {
       this.setState({ tab: 'res' }, () => setTimeout(() => {
-        const b = document.querySelectorAll('.dres .dlist')[1]?.querySelectorAll<HTMLElement>('.dr > .dr-b')[i];
+        const b = document.querySelectorAll('.dres .dlist')[1]?.querySelectorAll<HTMLElement>('.dr > button.dr-b')[i];
         b?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
         b?.focus({ preventScroll: true });
       }));
@@ -530,6 +532,11 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         offWarn: rep === 'open' && !!this.state?.dbgErr,
         copy: () => { void navigator.clipboard?.writeText(this.sentId).catch(() => {}); this.setState({ copied: true }); },
       });
+
+      // the service was started again after a crash: the first row of the network
+      const fell = this.crashes?.unix.length ? this.crashes : null, often = !!fell?.often;
+      v.cr = { ...(often ? S.often : S.once).cr, on: !!fell, help: often && can, go: q ? this.openAsk : v.openRep };
+      if (fell && !often) v.cr.s = words().crash.line(fell.unix.length, words().when(fell.unix[0], words().crash.today));
 
       // a check that could not start (no subscription, no network) says so where the results would be
       const fail = d.state === 'failed' && !r && !(d.error === 'offline' && this.other) ? words().diagFail[d.error] : undefined;
@@ -595,17 +602,17 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         v.netRows = net.map((x, i) => dress(x, 'net' + i));
         // the design keeps "All good" for a note
         const badNet = net.filter(isFound);
-        const worst = all.find(isFound);
+        const worst = all.find(isFound), fine = (often ? S.often : G).R; // the design's words when nothing is found
         const blocking = net.some((x) => x.v === 'blocked'); // the network's, not one server's
         const games = net.find((x) => x.term === 'NAT');
         const kind = r.network.kind === 'wifi' ? G.R.facts[0][2].split(' · ')[0] : r.network.kind === 'mobile' ? I.R.facts[0][2].split(' · ')[0] : r.network.kind === 'ethernet' ? 'Ethernet' : '—';
         const noKey = srv.length > 0 && r.servers.every((x) => x.reason === 'auth_rejected');
         const srvSum = noKey ? T.accepted.replace('{n}', nums(I.R.srvSum, 0, srv.length).match(/^\d+\D+\d+/)?.[0] ?? '0') : nums(I.R.srvSum, okSrv, srv.length);
         v.R = {
-          ...v.R, title: worst ? `${worst.name}: ${worst.alt || (look[worst.v] ?? look.ok).vt}` : G.R.title, sub: worst ? worst.meta : G.R.sub,
-          srvSum, netSum: badNet.length ? nums(I.R.netSum, badNet.length) : G.R.netSum, best: '',
+          ...v.R, title: worst ? `${worst.name}: ${worst.alt || (look[worst.v] ?? look.ok).vt}` : fine.title, sub: worst ? worst.meta : fine.sub, tone: worst ? v.R.tone : fine.tone,
+          srvSum, netSum: badNet.length ? nums(I.R.netSum, badNet.length) : fell ? '' : G.R.netSum, best: '',
         };
-        v.netCls = badNet.length ? 'warn' : 'okc';
+        v.netCls = badNet.length ? 'warn' : fell ? 'hide' : 'okc';
         v.facts = [
           { g: I.R.facts[0][0], k: I.R.facts[0][1], v: offline ? T.noNet : about.id === 'portal' ? `${kind} · ${T.waits}` : kind, c: offline || about.id === 'portal' ? 'warn' : '' },
           { g: I.R.facts[1][0], k: I.R.facts[1][1], v: srvSum, c: okSrv === srv.length ? 'ok' : okSrv ? 'warn' : 'bad' },
@@ -633,9 +640,9 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         else { v.sumCls = 'hide'; if (W.reC) v.W.ftC = 'hide'; } // no result: nothing to copy
       } else v.W = { on: false };
 
-      // the design's button only says "Copied"
+      // the design's button only says "Copied". The row about crashes goes along, unless the summary is about them already
       v.copySum = () => {
-        void navigator.clipboard?.writeText([v.R?.title, v.R?.sub, v.R?.srvSum, v.R?.netSum].filter(Boolean).join('\n')).catch(() => {});
+        void navigator.clipboard?.writeText([v.R?.title, v.R?.sub, v.R?.srvSum, v.R?.netSum, ...(v.cr.on && v.R?.sub !== S!.often.R.sub ? [v.cr.t, v.cr.s] : [])].filter(Boolean).join('\n')).catch(() => {});
         this.setState({ sumCopied: true });
       };
       return v;

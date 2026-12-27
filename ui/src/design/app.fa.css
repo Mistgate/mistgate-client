@@ -3753,3 +3753,6 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .fy-strip>.fy-pzf{color:var(--text)}
 .fy-strip>.fy-pzf .i{color:var(--warning-text)}
 @media (prefers-reduced-motion:reduce){.pz-b.busy .gl,.pz-pop{animation:none}.pz-tk mask circle,.pz-op,.pz-face{transition:none}.pz-op:active,.pz-orb:hover .pz-face,.pz-orb:active .pz-face{transform:none}}
+
+/* ---- the service was started again after a crash: a row of the results that does not open (Diagnostics) ---- */
+.dr.ex-cr .addb{height:34px;padding:0 12px;border-radius:10px;font-size:12.5px;background:color-mix(in oklab,var(--accent) 22%,transparent);color:var(--accent-text)}
