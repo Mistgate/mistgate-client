@@ -7,6 +7,32 @@ import { once, order } from './live-portal';
 
 type Damage = { settings: boolean; routes: string; subs: boolean };
 type Kept = keyof Damage;
+const ORDER: Kept[] = ['subs', 'settings', 'routes']; // as they are told
+
+const say = (file: Kept, d: Partial<Damage>) => words().lost[file !== 'routes' ? file : d.routes === 'part' ? 'part' : 'all'];
+
+// The notification of it (live-notify.ts): once for each loss, also over restarts, so what was told is kept here until the
+// service says that the loss is over; a later one is news again
+const told = (file: Kept) => 'ntf.lost.' + file;
+function over(d: Partial<Damage>) { try { for (const file of ORDER) if (!d[file]) localStorage.removeItem(told(file)); } catch { /* lasts this start */ } }
+// Only with the window out of sight: in it Home says the same. One notification for all that is lost, with the words that Home
+// has first; Home says the rest. show: puts it on the screen
+export function tellDamage(show: (title: string, why: string) => void) {
+  const seq = order();
+  return () => {
+    const newest = seq.ask();
+    invoke<Damage>('rpc', { method: 'damaged.get', params: {} }).then((d) => {
+      if (!newest()) return;
+      over(d);
+      if (!document.hidden) return;
+      const fresh = ORDER.filter((file) => { try { return d[file] && !localStorage.getItem(told(file)); } catch { return d[file]; } });
+      if (!fresh.length) return;
+      try { for (const file of fresh) localStorage.setItem(told(file), '1'); } catch { /* lasts this start */ }
+      const [title, why] = say(fresh[0], d);
+      show(title, why);
+    }, () => {});
+  };
+}
 
 // draw: something here is different. One for each Home: what the service could not note is told again on the next visit
 export function damage(draw: () => void) {
@@ -18,14 +44,14 @@ export function damage(draw: () => void) {
   const read = () => {
     const newest = seq.ask();
     came = false;
-    call('damaged.get').then((d) => { if (!newest()) return; now = d; if (d.subs && came) read(); draw(); }, () => {});
+    call('damaged.get').then((d) => { if (!newest()) return; now = d; over(d); if (d.subs && came) read(); draw(); }, () => {});
   };
   const seen = (file: Kept) => {
     if (put.has(file)) return;
     put.add(file);
     const newest = seq.ask();
     // noted: a later damage of the same file is worth telling, so the file is not held back any more
-    call('damaged.seen', { file }).then((d) => { now = newest() ? d : { ...now, [file]: undefined }; put.delete(file); draw(); }, () => {});
+    call('damaged.seen', { file }).then((d) => { over(d); now = newest() ? d : { ...now, [file]: undefined }; put.delete(file); draw(); }, () => {});
     draw();
   };
   return {
@@ -38,9 +64,9 @@ export function damage(draw: () => void) {
       if (is('subs') && subs === undefined) return; // it goes first, so nothing is said before it is known
       const file = is('subs') && !subs ? 'subs' : is('settings') ? 'settings' : is('routes') ? 'routes' : '';
       if (!file) return;
-      const w = words(), [title, why, view] = w.lost[file !== 'routes' ? file : now.routes === 'part' ? 'part' : 'all'];
+      const [title, why, view] = say(file, now);
       return {
-        on: true, c: 'lost', title, why, view, later: w.ask.later,
+        on: true, c: 'lost', title, why, view, later: words().ask.later,
         hide: once(() => seen(file)),
         // the subscriptions are not back yet: that message stays
         open: once(() => { if (file === 'subs') return field(); seen(file); open(file === 'settings' ? 'Settings' : 'Routes'); }),

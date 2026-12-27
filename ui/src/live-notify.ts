@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
+import { tellDamage } from './live-damaged';
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
 import { pauseEnded, type Pause } from './live-pause';
@@ -95,6 +96,12 @@ export function startNotify() {
   void listen<Status>('mg://status', (e) => { said.heard(); status(e.payload); });
   const said = order(), newest = said.ask();
   void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { if (!newest()) return; signIn(s); pauseFailed(s); if (s.state === 'connected') was = s; }, () => {});
+
+  // ---- a damaged file (docs/ipc.md, "Damaged files"): the service finds it at its start, before or after the window's. No
+  // switch of its own in Settings: the main one only
+  const damaged = tellDamage((title, why) => show('nt', title, why));
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) damaged(); });
+  damaged();
 
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();
