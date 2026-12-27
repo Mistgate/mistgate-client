@@ -299,13 +299,23 @@ async fn fix_service() -> &'static str {
 
 #[tauri::command]
 async fn pick_exe(app: AppHandle) -> String {
-    #[cfg(windows)]
+    file_dialog(&app, "*.exe", "")
+}
+
+/// Windows' own dialog for one file of a kind ("*.exe"); empty when it was closed. With a name it asks where to save.
+#[cfg(windows)]
+fn file_dialog(app: &AppHandle, kind: &str, save_as: &str) -> String {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
+        OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    let filter: Vec<u16> = format!("{kind}\0{kind}\0\0").encode_utf16().collect();
+    let extension: Vec<u16> = format!("{}\0", kind.trim_start_matches("*.")).encode_utf16().collect();
+    let mut file = [0u16; 1024];
+    for (to, from) in file.iter_mut().zip(save_as.encode_utf16()) {
+        *to = from;
+    }
     unsafe {
-        use windows_sys::Win32::UI::Controls::Dialogs::{
-            GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
-        };
-        let filter: Vec<u16> = "*.exe *.exe  ".encode_utf16().collect();
-        let mut file = [0u16; 1024];
         let mut dialog: OPENFILENAMEW = std::mem::zeroed();
         dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
         // owned by the main window: the dialog stays over it, and the window takes no clicks meanwhile
@@ -313,15 +323,81 @@ async fn pick_exe(app: AppHandle) -> String {
         dialog.lpstrFilter = filter.as_ptr();
         dialog.lpstrFile = file.as_mut_ptr();
         dialog.nMaxFile = file.len() as u32;
-        dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-        if GetOpenFileNameW(&mut dialog) == 0 {
+        dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+        let chosen = if save_as.is_empty() {
+            dialog.Flags |= OFN_FILEMUSTEXIST;
+            GetOpenFileNameW(&mut dialog)
+        } else {
+            dialog.Flags |= OFN_OVERWRITEPROMPT;
+            dialog.lpstrDefExt = extension.as_ptr();
+            GetSaveFileNameW(&mut dialog)
+        };
+        if chosen == 0 {
             return String::new();
         }
-        let len = file.iter().position(|&c| c == 0).unwrap_or(0);
-        String::from_utf16_lossy(&file[..len])
     }
-    #[cfg(not(windows))]
+    let len = file.iter().position(|&c| c == 0).unwrap_or(0);
+    String::from_utf16_lossy(&file[..len])
+}
+#[cfg(not(windows))]
+fn file_dialog(_: &AppHandle, _: &str, _: &str) -> String {
     String::new()
+}
+
+/// The settings for another PC, into a file that the person names: whether it was saved, or false when the dialog was closed.
+/// The page never learns the path and cannot write to one of its own choice.
+#[tauri::command]
+async fn save_settings_file(app: AppHandle, text: String) -> Result<bool, String> {
+    let path = file_dialog(&app, "*.json", "mistgate-settings.json");
+    if path.is_empty() {
+        return Ok(false);
+    }
+    write_whole(std::path::Path::new(&path), text.as_bytes()).map(|()| true).map_err(|e| e.to_string())
+}
+
+/// What the person chose, as text: nothing when the dialog was closed. An empty text for what cannot be a file of settings.
+#[tauri::command]
+async fn open_settings_file(app: AppHandle) -> Option<String> {
+    let path = file_dialog(&app, "*.json", "");
+    (!path.is_empty()).then(|| read_small(std::path::Path::new(&path), 1 << 20).unwrap_or_default())
+}
+
+/// How many of the programs are not on this PC. Only a path on a drive letter is looked at: another one could send the PC to a server.
+#[tauri::command]
+async fn missing_programs(paths: Vec<String>) -> usize {
+    paths.iter().take(400).filter(|p| on_a_drive(p) && !std::path::Path::new(p).is_file()).count()
+}
+
+fn on_a_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic())
+}
+
+/// Beside the file first and then in its place: a full disk leaves the file that was there.
+fn write_whole(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".part");
+    let part = path.with_file_name(name);
+    let done = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).and_then(|mut file| {
+        use std::io::Write;
+        let written = file.write_all(data).and_then(|()| file.sync_all());
+        drop(file);
+        let written = written.and_then(|()| std::fs::rename(&part, path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        written
+    });
+    done
+}
+
+fn read_small(path: &std::path::Path, most: u64) -> Option<String> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    std::fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut data).ok()?;
+    if data.len() as u64 > most {
+        return None;
+    }
+    String::from_utf8(data).ok()
 }
 
 #[tauri::command]
@@ -533,7 +609,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

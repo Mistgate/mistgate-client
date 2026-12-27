@@ -1,0 +1,121 @@
+// The settings as a file for another PC: what goes in, what is taken out, what changes and how it is put back. The file is
+// foreign data: it may come from anyone. Every value is checked by the service's own rules before anything is shown; one wrong
+// value and the file is no file of ours, a newer one is not read at all, and what this version does not know is left out.
+// Never in the file: subscriptions, keys, the server, the proxy with its password and ports, the home network, the starts.
+export const GROUPS = ['sites', 'apps', 'dns', 'mode', 'look'] as const;
+export type Group = (typeof GROUPS)[number];
+type Lists = { collections: string[]; sites: string[] };
+type Kill = 'off' | 'while' | 'always';
+export type Parts = {
+  sites: { direct: Lists; vpn: Lists; block: Lists };
+  apps: { direct: string[]; vpn: string[] };
+  dns: string;
+  mode: { route_mode: string; route_region: string; kill_switch: Kill };
+  look: { theme: string; lang: string };
+};
+type Selection = { collections?: string[] | null; sites?: string[] | null; apps?: string[] | null };
+type Settings = { dns?: string; route_mode: string; route_region: string; kill_switch: Kill };
+type Rules = { direct?: Selection; vpn?: Selection; block?: Selection };
+
+const VERSION = 1;
+export const MOST = 1 << 20; // the file's size in bytes; the window's shell reads no more
+const KILL: Kill[] = ['off', 'while', 'always'];
+export const LANGS = ['en', 'ru', 'tr', 'zh', 'fa'], THEMES = ['dark', 'light'];
+
+export function partsOf(s: Settings, r: Rules, look: { theme: string; lang: string }): Parts {
+  const lists = (x?: Selection): Lists => ({ collections: x?.collections ?? [], sites: x?.sites ?? [] });
+  return {
+    sites: { direct: lists(r.direct), vpn: lists(r.vpn), block: lists(r.block) },
+    apps: { direct: r.direct?.apps ?? [], vpn: r.vpn?.apps ?? [] },
+    dns: s.dns ?? 'auto',
+    mode: { route_mode: s.route_mode, route_region: s.route_region, kill_switch: s.kill_switch },
+    look: { theme: look.theme || 'dark', lang: look.lang },
+  };
+}
+export const fileOf = (parts: Parts) => JSON.stringify({ mistgate: 'settings', version: VERSION, ...parts }, null, 2) + '\n';
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const site = (x: string) => x.length <= 253 && /^(?:(?!-)[\p{L}\p{M}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}\p{M}0-9-]{1,63}(?<!-)$/u.test(x);
+const collection = (x: string) => {
+  if (/^geosite:[a-z0-9!@-]{1,48}$/.test(x)) return true;
+  if (!x.startsWith('list:') || x.length > 517 || !/^https:\/\/[^\s/]+\/\S+$/.test(x.slice(5))) return false; // as the field for a list's link
+  try { const u = new URL(x.slice(5)); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
+};
+const program = (x: string) => x.length <= 512 && x.trim() === x && !/[\p{Cc}<>"|?*]/u.test(x) && /^[a-z]:[\\/]/i.test(x) && /[^\\/]\.exe$/i.test(x)
+  && x.slice(3).split(/[\\/]/).every((part, i, all) => part && part !== '.' && part !== '..' && !part.includes(':') && !part.endsWith(' ') && (i === all.length - 1 || !part.endsWith('.')));
+const address = (x: string) => {
+  if (/^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/.test(x)) return !x.startsWith('127.') && x !== '0.0.0.0';
+  if (!/^[0-9a-f:.]+$/i.test(x) || !x.includes(':')) return false;
+  try {
+    const host = new URL(`http://[${x}]/`).hostname.slice(1, -1), v4 = /^::ffff:([0-9a-f]+):[0-9a-f]+$/.exec(host);
+    return host !== '::' && host !== '::1' && !(v4 && (parseInt(v4[1], 16) >> 8 === 127 || host === '::ffff:0:0'));
+  } catch { return false; }
+};
+const dns = (x: string) => x === 'auto' || x.split(',').length <= 2 && x.split(',').every((a) => address(a.trim()));
+
+export type Read = { is: 'bad' } | { is: 'newer' } | { is: 'ok'; parts: Partial<Parts> };
+export function read(text: string): Read {
+  const wrong = () => { throw new Error(); };
+  const all = (x: unknown, most: number, ok: (s: string) => boolean): string[] =>
+    (Array.isArray(x) && x.length <= most && x.every((s) => typeof s === 'string' && ok(s)) ? [...new Set(x as string[])] : wrong() as never);
+  const of = (x: unknown): Record<string, unknown> => (isObject(x) ? x : wrong() as never);
+  const one = <T extends string>(x: unknown, ok: (s: string) => boolean): T => (typeof x === 'string' && ok(x) ? x as T : wrong() as never);
+  const lists = (x: unknown): Lists => ({ collections: all(of(x).collections, 200, collection), sites: all(of(x).sites, 500, site) });
+  try {
+    const f = of(JSON.parse(text.replace(/^\uFEFF/, '')));
+    if (f.mistgate !== 'settings' || !Number.isInteger(f.version) || (f.version as number) < 1) return { is: 'bad' };
+    if ((f.version as number) > VERSION) return { is: 'newer' };
+    const parts: Partial<Parts> = {};
+    if ('sites' in f) { const x = of(f.sites); parts.sites = { direct: lists(x.direct), vpn: lists(x.vpn), block: lists(x.block) }; }
+    if ('apps' in f) { const x = of(f.apps); parts.apps = { direct: all(x.direct, 200, program), vpn: all(x.vpn, 200, program) }; }
+    if ('dns' in f) parts.dns = one(f.dns, dns);
+    if ('mode' in f) {
+      const x = of(f.mode);
+      parts.mode = {
+        route_mode: one(x.route_mode, (s) => ['all', 'smart', 'selected'].includes(s)), route_region: one(x.route_region, (s) => /^(auto|none|[a-z]{2})$/.test(s)),
+        kill_switch: one<Kill>(x.kill_switch, (s) => (KILL as string[]).includes(s)),
+      };
+    }
+    if ('look' in f) { const x = of(f.look); parts.look = { theme: one(x.theme, (s) => THEMES.includes(s)), lang: one(x.lang, (s) => LANGS.includes(s)) }; }
+    return Object.keys(parts).length ? { is: 'ok', parts } : { is: 'bad' };
+  } catch { return { is: 'bad' }; }
+}
+
+// the order of a list is no difference
+const plain = (x: unknown): unknown => (Array.isArray(x) ? [...x].map((s) => String(s).toLowerCase()).sort() : isObject(x) ? Object.keys(x).sort().map((k) => [k, plain(x[k])]) : x);
+const same = (a: unknown, b: unknown) => JSON.stringify([plain(a)]) === JSON.stringify([plain(b)]);
+export const changes = (now: Parts, file: Partial<Parts>): Group[] => GROUPS.filter((g) => file[g] !== undefined && !same(now[g], file[g]));
+
+// How many rules a group of the file has: they take the place of those that are here
+export const count = (file: Partial<Parts>, g: Group) => {
+  if (g === 'sites' && file.sites) return Object.values(file.sites).reduce((n, x) => n + x.collections.length + x.sites.length, 0);
+  return g === 'apps' && file.apps ? file.apps.direct.length + file.apps.vpn.length : null;
+};
+// The kill switch that would be changed, for the sheet to say it: from the one that is on to the file's
+export const killMove = (now: Parts, file: Partial<Parts>): [Kill, Kill] | null =>
+  (file.mode && file.mode.kill_switch !== now.mode.kill_switch ? [now.mode.kill_switch, file.mode.kill_switch] : null);
+
+type Call = (method: string, params: object) => Promise<unknown>;
+export type Done = { done: Group[]; failed: Group[]; ask: boolean };
+// Puts the chosen groups in place, each by itself: one that is refused stops no other. "Always" is not switched on here: ask says
+// that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back).
+export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false): Promise<Done> {
+  const out: Done = { done: [], failed: [], ask: false };
+  for (const g of GROUPS) {
+    if (!groups.includes(g) || file[g] === undefined) continue;
+    let ask = false;
+    try {
+      if (g === 'sites') await call('routes.set', file.sites!);
+      else if (g === 'apps') await call('routes.set', { direct: { apps: file.apps!.direct }, vpn: { apps: file.apps!.vpn } });
+      else if (g === 'dns') await call('settings.set', { dns: file.dns });
+      else if (g === 'mode') {
+        const { kill_switch, ...rest } = file.mode!;
+        ask = kill_switch === 'always' && now !== 'always' && !sure;
+        await call('settings.set', ask ? rest : { ...rest, kill_switch });
+      } else look(file.look!);
+      out.done.push(g);
+      out.ask ||= ask;
+    } catch { out.failed.push(g); }
+  }
+  return out;
+}
