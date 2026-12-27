@@ -797,7 +797,7 @@ empty and the profile is not AmneziaWG: a `POST` of the same message as `applica
 VPN (certificate checked against the host of the URL; the addresses are the kept `ips`, else the host if it is an IP,
 else its name is asked once of the tunnel's DNS over TCP through the VPN, and when that fails DoH stays off until the
 next start). The answer must be a 200 of that type, up to 64 KiB, within 3 s; otherwise the question goes through the
-VPN as before and DoH rests for 30 s. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
+VPN as before and DoH rests for 30 s; after silence or a broken connection the next question goes over a new one. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
 name that has such a resolver. A `geosite:` list the panel names is loaded like a collection of the rules (from the
 cache, downloaded when stale) when the tunnel starts, and read from memory only: a name is matched against a list once it
 has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts (a new `sync` applies to the next connect).

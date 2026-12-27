@@ -106,7 +106,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 		if watching {
 			b.track.Fail(geo.ViaDirect, name, now)
 		}
-		if remote, err = b.vpn.DialTCP(b.ctx, target); err != nil {
+		if remote, err = b.openVia(b.ctx, b.vpn, target); err != nil {
 			if watching && b.ctx.Err() == nil {
 				b.track.Fail(geo.ViaVPN, name, now)
 			}

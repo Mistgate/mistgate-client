@@ -231,6 +231,18 @@ func (c *dnsChain) race(ctx context.Context, query []byte, skip int) ([]byte, in
 	return best, from
 }
 
+// newNetwork makes the next question try every resolver anew.
+func (c *dnsChain) newNetwork() {
+	for _, step := range c.steps {
+		if d, ok := step.(dohStep); ok {
+			d.newNetwork()
+		}
+	}
+	c.mu.Lock()
+	c.until = time.Time{}
+	c.mu.Unlock()
+}
+
 func (c *dnsChain) close() {
 	for _, step := range c.steps {
 		if d, ok := step.(dohStep); ok {
@@ -247,11 +259,12 @@ func (d dohStep) ask(ctx context.Context, query []byte) []byte {
 	if !d.ready() {
 		return nil
 	}
+	epoch := d.epoch.Load()
 	answer := d.dohResolver.ask(ctx, query)
 	switch {
 	case answer != nil:
 		d.answered()
-	case ctx.Err() == nil:
+	case ctx.Err() == nil && d.epoch.Load() == epoch: // a failure on the last network says nothing about this one
 		d.restLonger()
 	}
 	return answer
@@ -384,6 +397,7 @@ func askUDP(ctx context.Context, server netip.AddrPort, query []byte) []byte {
 type noTunnelOutbound struct {
 	chain  *dnsChain
 	direct outbound
+	run    context.Context // the run's: a DNS connection outlives the time given for opening it; nil: the dial's own
 }
 
 func (o noTunnelOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
@@ -395,6 +409,9 @@ func (o noTunnelOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (n
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if o.run != nil {
+		ctx = o.run
 	}
 	app, ours := net.Pipe()
 	go o.serveTCP(ctx, ours)

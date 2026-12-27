@@ -1015,10 +1015,21 @@ func (b *gvisorBridge) dialTCP(ctx context.Context, target netip.AddrPort) (net.
 	return conn, err
 }
 
+// tcpDialTimeout bounds the opening of a program's connection. Windows gives up on its own after 21 seconds, while a tunnel
+// may go on for two minutes (AmneziaWG) or as long as its session lives. A connection that waits holds one of the stack's
+// 1024 places for new ones: a program that tries many dead addresses would stop everybody's.
+var tcpDialTimeout = 30 * time.Second // a variable for the test
+
+func (b *gvisorBridge) openVia(ctx context.Context, out outbound, target netip.AddrPort) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, tcpDialTimeout)
+	defer cancel()
+	return out.DialTCP(ctx, target)
+}
+
 // dialTCPName also says which route the flow was given, even when the dial fails.
 func (b *gvisorBridge) dialTCPName(ctx context.Context, target netip.AddrPort, name string, app appVerdict) (net.Conn, geo.Route, error) {
 	out, route := selectOutbound(target, name, b.rememberedNames(target, app, name), b.shouldDirect, app, b.vpn, b.direct)
-	conn, err := out.DialTCP(ctx, target)
+	conn, err := b.openVia(ctx, out, target)
 	return conn, route, err
 }
 
