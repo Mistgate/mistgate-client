@@ -99,7 +99,7 @@ func TestAttemptHy2(t *testing.T) {
 				return attemptHy2(ctx, p, netip.AddrPortFrom(netip.MustParseAddr(p.Host), port), physical)
 			}
 			start := time.Now()
-			if rtt, err := attempt(p, p.Port, 10*time.Second); err != nil || rtt <= 0 || rtt > time.Since(start) {
+			if rtt, err := attempt(p, p.Port, 10*time.Second); err != nil || rtt <= 0 || rtt > time.Since(start)+time.Millisecond {
 				t.Errorf("working server: %v, %v", rtt, err)
 			}
 			wrong := *p

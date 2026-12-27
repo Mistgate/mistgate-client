@@ -383,7 +383,7 @@ func attemptHy2(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort, ph
 			if rtt := factory.roundTrip(); rtt > 0 {
 				return rtt, nil
 			}
-			return time.Since(started), nil
+			return max(time.Since(started), time.Microsecond), nil // zero would mean no answer
 		}
 		if err := factory.failure(); err != nil {
 			return 0, err
