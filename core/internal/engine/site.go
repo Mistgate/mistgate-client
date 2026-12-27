@@ -377,7 +377,7 @@ type RouteExplanation struct{ Route, Why, DNS string }
 
 // ExplainRoute mirrors the forwarder's flow and DNS decisions. An absent address leaves the
 // address-dependent smart decision unknown; name-only rules still apply.
-func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo.Set, rules *geo.SiteRules, split []profile.DNSSplit, bypass, doh, directDNS bool) RouteExplanation {
+func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo.Set, rules *geo.SiteRules, split []profile.DNSSplit, bypass, doh, directDNS bool, own func() netip.Addr) RouteExplanation {
 	verdict := rules.ByName(mode, name)
 	out := RouteExplanation{Route: "vpn", Why: "default", DNS: "tunnel"}
 	if doh {
@@ -416,7 +416,7 @@ func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo
 	}
 	dnsRoute, _ := geo.DecideName(name, mode, regionName, rules, bypass)
 	if dnsRoute == geo.NameDirect && !(mode == "selected" && appsListed(mode, rules)) && directDNS {
-		resolver, kind := nameResolverKind(name, regionName, split, func(collection string) bool { return rules.InPanelSite(collection, name) })
+		resolver, kind := nameResolverKind(name, regionName, split, func(collection string) bool { return rules.InPanelSite(collection, name) }, own)
 		if resolver.IsValid() {
 			out.DNS = kind
 		}
@@ -431,7 +431,7 @@ func OfflineDebugRoutes(mode, region string, rules *geo.SiteRules) []DebugRoute 
 	}
 	var routes []DebugRoute
 	for _, site := range debugSites {
-		decision := ExplainRoute(netip.Addr{}, site.name, mode, region, nil, rules, nil, false, false, false)
+		decision := ExplainRoute(netip.Addr{}, site.name, mode, region, nil, rules, nil, false, false, false, nil)
 		routes = append(routes, DebugRoute{site.label, decision.Route, decision.Why, ""})
 	}
 	return routes

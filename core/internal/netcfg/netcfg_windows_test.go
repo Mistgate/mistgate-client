@@ -259,10 +259,14 @@ func TestCachedPhysicalInterfaceIndexUsesAndDropsTheCache(t *testing.T) {
 			t.Fatalf("index for %s = %d, %v; want %d", destination, got, err, want)
 		}
 	}
+	OwnDNS()
 	InvalidateRoutes()
 	routeCache.Lock()
 	dropped := routeCache.at[0].IsZero()
 	routeCache.Unlock()
+	ownDNS.Lock()
+	dropped = dropped && ownDNS.at.IsZero()
+	ownDNS.Unlock()
 	if !dropped {
 		t.Fatal("InvalidateRoutes kept the cache")
 	}
