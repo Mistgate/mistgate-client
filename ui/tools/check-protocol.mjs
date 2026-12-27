@@ -1,6 +1,6 @@
 // What this checks: Settings, Connection, the protocol list. Each choice goes to the service as the protocol it stands
 // for, and is the one on the list when the screen is opened again (in every language) and after a new start. The list offers what the
-// subscription has, and all while its servers are not known; a saved choice stays. In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-protocol.mjs
+// subscription has, and all while its servers are not known; a saved choice stays. Home's card about such a choice leads to the list. In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-protocol.mjs
 import assert from 'node:assert/strict';
 import { inBrowser } from './browser.mjs';
 
@@ -13,7 +13,7 @@ const service = () => {
   const subs = () => { const s = JSON.parse(localStorage.getItem('subs')); if (!s) throw { code: 'service_error' }; return { subs: s }; };
   window.sent = [];
   const rpc = {
-    'settings.get': kept, 'subs.list': subs, status: () => ({ state: 'off', server: 'auto' }),
+    'settings.get': kept, 'subs.list': subs, status: () => JSON.parse(localStorage.getItem('status')) ?? { state: 'off', server: 'auto' },
     'settings.set': (patch) => { window.sent.push(patch); const now = { ...kept(), ...patch }; localStorage.setItem('service', JSON.stringify(now)); return now; },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
@@ -36,6 +36,12 @@ const tools = () => {
     options: async (want) => {
       const now = () => [...(list()?.options ?? [])].filter((o) => !o.hidden).map((o) => o.value).join(' ');
       await until('the list', list); await until(want, () => now() === want).catch(() => {}); return now();
+    },
+    // the button of Home's card is pressed: whether the list is seen whole then, and has the focus
+    card: async () => {
+      (await until('the card', () => document.querySelector('.fw-b button.cta'))).click();
+      const at = (await until('the list', list)).getBoundingClientRect(), under = document.elementFromPoint(at.x + at.width / 2, at.bottom - 4);
+      return { seen: at.top >= 0 && at.bottom <= innerHeight && under === list(), focus: document.activeElement === list() };
     },
     // of the subscriptions, the answer has come and is on the screen
     told: async () => { await window.t.shown(); await new Promise((r) => setTimeout(r, 300)); },
@@ -93,6 +99,11 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       assert.equal(await page(`shown('${saved}')`), saved, `${lang}: ${name}, the saved choice`);
     }
   }
+  // Home's card: the button leads to the list, which is below the edge of the window otherwise
+  await start('en', [sub('a', ['hysteria2'])], 'a', 'awg');
+  await evaluate(`localStorage.setItem('status', ${JSON.stringify(JSON.stringify({ state: 'error', error: 'no_subscription', server: 'auto', protocol: 'auto', step: '', since_unix: 1 }))})`);
+  await open('?screen=Main&lang=en');
+  assert.deepEqual(await page('card()'), { seen: true, focus: true }, 'the button of the card does not lead to the list');
   // a choice that the subscription has no more is gone from the list once another is made
   await start('en', [sub('a', ['hysteria2'])], 'a', 'awg');
   assert.equal(await page("options('auto h2 awg')"), 'auto h2 awg');

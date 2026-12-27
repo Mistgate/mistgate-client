@@ -13,6 +13,7 @@ import { knownOpen, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 import { disconnectVPN, noteAsk } from './asks';
+import { protocolsOf } from './protocol';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
@@ -274,9 +275,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) settings(); }));
       settings();
       // a link from another screen may name the section it leads to
-      let sec = '';
-      try { sec = sessionStorage.getItem('mg.sec') ?? ''; sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
-      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) });
+      let sec = '', list = '';
+      try { [sec, list = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
+      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) }, () => {
+        // "conn protocol": to the list of protocols, which is below the edge of the window
+        const to = list === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
+        to?.scrollIntoView({ block: 'center' });
+        to?.focus({ preventScroll: true });
+      });
       // the update card follows the app's one updater
       const up = () => this.setState({ up: updates.get().up, upP: updates.get().pct });
       this.off.push(Promise.resolve(updates.on(up)));
@@ -428,7 +434,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // servers are known (not read yet, ended) all are offered but Mist: not every service has it, and only one that has
       // it returns such servers.
       const mist = this.state?.pr === 'mist', had = (this.sub() as Sub | null)?.servers ?? [];
-      const has = new Set(had.filter((p) => p.purpose !== 'whitelist').map((p) => p.protocol));
+      const has = protocolsOf(had);
       v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
       v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();

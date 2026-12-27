@@ -12,6 +12,7 @@ import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
+import { askProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
 
@@ -27,8 +28,9 @@ const view = (s: Status | null) =>
 // what the panel and the hint show: the sign-in a network asks for goes before the state (signed in, it only connects).
 // The icon stays the state's own; while the network is open that is "off"
 const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) || clockOff(s, mine) ? 'error' : view(s));
+const chosen = (subs: Sub[]) => subs.find((u) => u.id === pref.get('sub')) ?? subs[0] ?? null;
 // the reason, worded as on Home
-const reason = (s: Status | null, mine = false) => (clockOff(s, mine) ? 'clock' : s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
+const reason = (s: Status | null, subs: Sub[], mine = false) => (noProtocol(s, chosen(subs)?.servers ?? [], pref.get('server') || 'auto') ? 'proto' : clockOff(s, mine) ? 'clock' : s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
 const LABEL: Record<string, string> = { hysteria2: 'HY2', awg: 'AWG 3.1', vless: 'VLESS', trusttunnel: 'TT', mist: 'Mist' };
 
 function flagOf(name: string) {
@@ -69,15 +71,17 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
   let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
-  const said = order();
+  const said = order(), lists = order();
+  let subs: Sub[] = [], now: [Status | null, boolean] | null = null;
   const show = (s: Status | null, down = false) => {
+    now = [s, down];
     clearTimeout(night);
     if (s) hearClock(s);
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
     const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
-    const why = down ? 'svc' : portalCard(s) || reason(s), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
+    const why = down ? 'svc' : portalCard(s) || reason(s, subs), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
@@ -85,8 +89,15 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   };
   void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
   const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => newest() && show(null, downOf(e))); };
-  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else { said.heard(); show(null, true); } });
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
+  // what a reason may hang on besides the status: the servers of the subscription, the protocol, and what is chosen here or in the panel
+  const again = () => { if (now) show(...now); }, took = (list?: Sub[]) => { subs = list ?? []; again(); };
+  const list = () => { const newest = lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) took(r.subs); }, () => {}); };
+  void listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); took(e.payload.subs); });
+  window.addEventListener('storage', again);
+  watchProtocol(again);
+  list();
   ask();
 }
 
@@ -112,6 +123,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         listen<Traffic>('mg://traffic', (e) => { this.traffic = e.payload; this.paintSpeed(); }),
         listen<{ subs: Sub[] }>('mg://subs', (e) => { this.subs = e.payload.subs; this.forceUpdate(); }),
         listen<{ up: boolean }>('mg://service', () => this.sync()),
+        Promise.resolve(watchProtocol(() => this.forceUpdate())),
         listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = e.payload; this.paintRoute(); }),
       ];
       // the panel's two plain buttons have no handler in the design
@@ -150,6 +162,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const newest = this.seq.ask();
       rpc<Status>('status').then((s) => { if (newest()) this.apply(s); }, (e) => { if (newest()) this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)); });
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
+      askProtocol();
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = r; this.paintRoute(); }, () => {});
       try { this.pings = JSON.parse(pref.get('pings') || '{}'); } catch { this.pings = {}; }
       // the choice is kept beside the design's own "sel": its logic only knows its sample servers
@@ -165,7 +178,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.count(netOpen(s) || paused(s));
       this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3, ...this.pzNext(s) });
     }
-    sub() { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
+    sub() { return chosen(this.subs); }
     connect() { this.mine = true; void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => this.sync()); } // refused: show what is true
     turnOn() { this.mine = true; this.take(endPause<Status>()); }
     take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true
@@ -218,7 +231,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const real = this.state;
       let v: any;
       // before the first status the design's own default is "connected"
-      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s, this.mine), ckRun: runs, net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
+      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s, this.subs, this.mine), ckRun: runs, net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
@@ -238,7 +251,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         if (s.route === 'bypass') v.H.s = words().bypass; // no server: the mode's word
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (ended) { /* the design's line: whether the internet is open now */ } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
-      else if (state === 'error') v.H.s = reason(s, this.mine) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
+      else if (state === 'error') v.H.s = reason(s, this.subs, this.mine) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
       if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       this.pzVals(v);
       v.pz.now = once(() => this.turnOn());

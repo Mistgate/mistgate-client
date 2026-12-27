@@ -15,6 +15,7 @@ import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pa
 import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
+import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
 
@@ -307,6 +308,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = seen.route = e.payload; this.paint(); }),
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
         listen('mg://add', () => this.takeLink()),
+        Promise.resolve(watchProtocol(() => this.forceUpdate())),
         listen<{ whitelist_auto?: boolean }>('mg://settings', (e) => this.setState({ wlAuto: !!e.payload.whitelist_auto })),
       ];
       onFixStep(() => this.forceUpdate());
@@ -535,8 +537,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // blocked) nothing says it is gone: the choice stays for when they are back
       const keep = sub && (sub.servers.length ? sub.servers.some((s) => s.id === this.st().sel) : sub.id === pref.get('sub'));
       const sel = keep ? this.st().sel : 'auto';
+      const other = pref.get('sub') !== (sub?.id ?? '') || pref.get('server') !== sel;
       pref.set('sub', sub?.id ?? '');
       pref.set('server', sel);
+      if (other) drawProtocol(); // the tray's icon goes by the choice too
       this.setState({ si: !sub || this.adding ? 5 : expired ? 4 : 0, svN: sub?.servers.length ? 8 : 0, subst: 'ok', liveSub: sub?.id, sel });
       const ids = sub ? sub.id + ':' + sub.servers.map((n) => n.id).join(',') : '';
       if (sub && ids !== hostsFor) {
@@ -567,6 +571,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // for it is `prof`, a protocol of its sample node)
     choose(id: string, picked = false) {
       pref.set('server', id);
+      drawProtocol();
       this.setState({ sel: id, pop: false, prof: picked ? 'h2' : 'auto' }, () => {
         if (this.live && ['connected', 'connecting', 'reconnecting', 'paused'].includes(this.live.state)) this.connect(); // a pause ends with it
       });
@@ -733,8 +738,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
+      // asked at each drawing: the card goes by itself once the protocol, or the subscription, is another
+      const noProto = !real?.cs && real?.phase === 'off' && noProtocol(this.live, this.sub()?.servers ?? [], real?.sel || 'auto');
       // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
-      this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
+      this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : noProto ? { cs: 'proto' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       // under the subscription's name: what a damaged file cost, then support's request for diagnostics, until it is answered,
       // past its time or put off
@@ -788,6 +795,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const go: Record<string, () => void> = {
         // the card stays, and the focus on its button; the window asks again when it has the focus back
         time: once(() => { askClock(); void invoke('open_time_settings').catch(askedClock); }),
+        settings: once(() => { try { sessionStorage.setItem('mg.sec', 'conn protocol'); } catch { /* it opens on that section */ } this.context('Settings'); }),
         again, connect: again, unblock: v.csUnblock, fix, retry: fix,
         // the list lights up; for the keyboard the focus goes there too
         other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },
