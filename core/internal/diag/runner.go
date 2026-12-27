@@ -636,6 +636,15 @@ func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (t
 	return attemptProfile(ctx, p, endpoint, physical, Config{AWGTimeout: timeout})
 }
 
+// clock is time.Now, but for the tests.
+var clock = time.Now
+
+// roundTripSince is the time since started, and never zero: the clock of Windows goes in ticks, an answer can come within
+// one, and who reads a round trip of zero takes it for no answer.
+func roundTripSince(started time.Time) time.Duration {
+	return max(clock().Sub(started), time.Microsecond)
+}
+
 // Latency is the round trip to p's server, for a number on the screen. For VLESS, TrustTunnel and Mist, one TCP connect to
 // the server's port is the same circle, without a session through the server every time the number is asked for.
 func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (time.Duration, error) {
@@ -651,7 +660,7 @@ func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (tim
 	if err != nil {
 		return 0, err
 	}
-	started := time.Now()
+	started := clock()
 	network := "tcp6"
 	if endpoint.Addr().Is4() {
 		network = "tcp4"
@@ -660,7 +669,7 @@ func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (tim
 	if err != nil {
 		return 0, errNoAnswer
 	}
-	rtt := time.Since(started)
+	rtt := roundTripSince(started)
 	_ = conn.Close()
 	return rtt, nil
 }

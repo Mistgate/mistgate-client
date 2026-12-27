@@ -343,7 +343,7 @@ func attemptHy2(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort, ph
 	if p == nil || ctx.Err() != nil {
 		return 0, errNoAnswer
 	}
-	started := time.Now()
+	started := clock()
 	factory := &hy2BoundFactory{ctx: ctx, physical: physical, network: networkFor(endpoint.Addr(), "udp"), kind: p.Obfs, password: []byte(p.ObfsPassword)}
 	tlsConfig := client.TLSConfig{ServerName: p.ServerName, InsecureSkipVerify: p.Insecure}
 	if p.HasPin {
@@ -383,7 +383,7 @@ func attemptHy2(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort, ph
 			if rtt := factory.roundTrip(); rtt > 0 {
 				return rtt, nil
 			}
-			return max(time.Since(started), time.Microsecond), nil // zero would mean no answer
+			return roundTripSince(started), nil
 		}
 		if err := factory.failure(); err != nil {
 			return 0, err
@@ -410,12 +410,12 @@ func attemptVLESS(ctx context.Context, p *profile.VLESS, endpoint netip.AddrPort
 	if p == nil || ctx.Err() != nil {
 		return 0, errNoAnswer
 	}
-	started := time.Now()
+	started := clock()
 	conn, err := dialBound(ctx, networkFor(endpoint.Addr(), "tcp"), endpoint.String(), physical)
 	if err != nil {
 		return 0, errNoAnswer
 	}
-	rtt := time.Since(started)
+	rtt := roundTripSince(started)
 	_ = conn.Close()
 	iface, err := net.InterfaceByIndex(int(physical.Index))
 	if err != nil {
@@ -428,7 +428,7 @@ func attemptVLESS(ctx context.Context, p *profile.VLESS, endpoint netip.AddrPort
 	defer x.Close()
 	switch err := x.CheckAny(ctx); {
 	case err == nil:
-		return max(rtt, time.Microsecond), nil
+		return rtt, nil
 	case errors.Is(err, xray.ErrRejected):
 		return 0, errAuthRejected
 	}
@@ -439,7 +439,7 @@ func attemptTT(ctx context.Context, p *profile.TrustTunnel, endpoint netip.AddrP
 	if p == nil || !endpoint.IsValid() || ctx.Err() != nil {
 		return 0, errNoAnswer
 	}
-	started := time.Now()
+	started := clock()
 	client, err := ttclient.Dial(ctx, ttclient.Config{
 		Host: p.Host, Addresses: []string{endpoint.String()}, SNI: p.SNI, Username: p.Username, Password: p.Password,
 		HasIPv6: p.HasIPv6, Insecure: p.Insecure, PinSHA256: p.PinSHA256, HasPin: p.HasPin, Certs: p.Certs, Name: p.Name,
@@ -468,7 +468,7 @@ func attemptTT(ctx context.Context, p *profile.TrustTunnel, endpoint netip.AddrP
 			return 0, errNoAnswer
 		}
 	}
-	return max(time.Since(started), time.Microsecond), nil
+	return roundTripSince(started), nil
 }
 
 func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, physical interfaceInfo, timeout time.Duration) (time.Duration, error) {
@@ -519,7 +519,7 @@ func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, ph
 	}
 	var serverKey [32]byte
 	copy(serverKey[:], keyBytes)
-	started := time.Now()
+	started := clock()
 	if peer := awgDevice.LookupPeer(device.NoisePublicKey(serverKey)); peer != nil {
 		_ = peer.SendHandshakeInitiation(false)
 	}
@@ -529,7 +529,7 @@ func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, ph
 		}
 		return 0, errNoAnswer
 	}
-	return time.Since(started), nil
+	return roundTripSince(started), nil
 }
 
 func waitHandshake(ctx context.Context, awgDevice *device.Device, serverKey string, timeout time.Duration) error {
