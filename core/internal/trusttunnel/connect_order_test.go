@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -94,6 +95,85 @@ func TestConnectLateCheckDoesNotWaitForAHungTCP(t *testing.T) {
 	if err != nil || client.Protocol() != "h3" || took > 10*time.Second {
 		t.Fatalf("%v, %v after %v; want h3 without waiting for TCP", client, err, took)
 	}
+}
+
+// The TCP port closes after HTTP/3 was taken: the next connection is HTTP/3 again, in the same attempt, and not an error
+// for h3Retry.
+func TestConnectAgainWithoutTCP(t *testing.T) {
+	for name, c := range map[string]struct {
+		limit time.Duration // h3CheckTimeout
+		dial  func(context.Context, string, string) (net.Conn, error)
+	}{
+		"closed": {10 * time.Second, func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("refused") }},
+		"hangs": {300 * time.Millisecond, func(ctx context.Context, _, _ string) (net.Conn, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setVar(t, &h3CheckTimeout, c.limit)
+			stub := newPairStub(t, statusHandler(200), statusHandler(200))
+			config := stub.config()
+			slowTCP(&config, 400*time.Millisecond)
+			if c.limit < time.Second { // what the first turn is about has a test of its own
+				rememberH3(config.Host)
+			} else if client, err, _ := connectWithin(t, config); err != nil || client.Protocol() != "h3" {
+				t.Fatalf("the first connection: %v, %v; want h3", client, err)
+			}
+			config.DialContext = c.dial
+			for range 2 {
+				client, err, took := connectWithin(t, config)
+				if err != nil || client.Protocol() != "h3" || took > 5*time.Second {
+					t.Fatalf("%v, %v after %v; want h3", client, err, took)
+				}
+				if err := client.Check(context.Background()); err != nil {
+					t.Fatalf("the session is of no use: %v", err)
+				}
+				_ = client.Close()
+			}
+			// TCP is back, and HTTP/3 leaves the host to it
+			config = stub.config()
+			var asked atomic.Bool
+			config.ListenPacket = func(ctx context.Context, target netip.AddrPort) (net.PacketConn, error) {
+				asked.Store(true)
+				return listenUDP(ctx, target)
+			}
+			setVar(t, &h3CheckTimeout, 10*time.Second)
+			if client, err, _ := connectWithin(t, config); err != nil || client.Protocol() != "h2" || asked.Load() {
+				t.Fatalf("%v, %v, HTTP/3 dialled: %v; want h2 alone", client, err, asked.Load())
+			}
+		})
+	}
+}
+
+// A TCP that is only slow takes the host back from HTTP/3, whose _check is under way by then and would pass.
+func TestConnectAgainWithASlowTCP(t *testing.T) {
+	setVar(t, &h3CheckTimeout, 2500*time.Millisecond)
+	asked := make(chan struct{})
+	var once sync.Once
+	stub := newPairStub(t, statusHandler(200), func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(asked) })
+		select {
+		case <-time.After(1500 * time.Millisecond):
+			statusHandler(200)(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	config := stub.config()
+	rememberH3(config.Host)
+	config.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		select {
+		case <-asked:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	client, err, _ := connectWithin(t, config)
+	if err != nil || client.Protocol() != "h2" {
+		t.Fatalf("%v, %v; want h2", client, err)
+	}
+	stub.h3.ended(t)
 }
 
 type closeNoted struct {

@@ -25,7 +25,7 @@ const ttKeepaliveInterval = 45 * time.Second
 // ttH3CheckEvery is how often an HTTP/3 session is asked whether it still answers. HTTP/2 pings its connection itself;
 // QUIC ends a session only when nothing arrives, and a network that drops our packets while the server's pings still
 // come in keeps it "alive" for a minute (measured: 64 s). A check that gets no answer ends the session, so the redial
-// (HTTP/2, see Connect) starts within about 20 s. A variable for the test.
+// (HTTP/2 first, see Connect) starts within about 20 s. A variable for the test.
 var ttH3CheckEvery = ttKeepaliveInterval / 3
 
 // ttRefusalPatience is how long a tunnel that was up keeps redialing against refusals before it takes them for final.
@@ -326,7 +326,7 @@ func (o *ttOutbound) drop(primary *ttclient.Client, checkErr error) {
 	}
 }
 
-// redial goes through Connect, which keeps a host that just lost its HTTP/3 session on HTTP/2.
+// redial goes through Connect, which dials a host that just lost its HTTP/3 session over HTTP/2 first.
 func (o *ttOutbound) redial() (*ttclient.Client, error) {
 	return ttclient.Connect(o.ctx, o.config)
 }

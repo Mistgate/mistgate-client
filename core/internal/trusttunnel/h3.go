@@ -119,7 +119,7 @@ func listenUDP(_ context.Context, target netip.AddrPort) (net.PacketConn, error)
 }
 
 // h3CheckTimeout is how long HTTP/2, though it is up, waits for the _check of an HTTP/3 that was first; h3Retry is how
-// long a host that got HTTP/3 is left to HTTP/2. Variables for the test.
+// long a host that got HTTP/3 is dialled over HTTP/2 first, with HTTP/3 held back for h3CheckTimeout. Variables for the test.
 var (
 	h3CheckTimeout = 3 * time.Second
 	h3Retry        = 10 * time.Minute
@@ -161,15 +161,18 @@ type dialResult struct {
 // HTTP/3 decides no failure: a refusal or a silent server is what HTTP/2 answers. The one exception is a server with
 // which the HTTP/2 handshake fails, most often since TCP does not reach it: HTTP/3 alone can still serve it, or say that
 // it refuses the account, and its _check then has all of its own time (checkTimeout). Which of the two handshakes ended
-// first makes no difference to that. A host that got HTTP/3 within h3Retry is dialled over HTTP/2 alone, so a session
-// that was lost goes to HTTP/2 at once.
+// first makes no difference to that. With a host that got HTTP/3 within h3Retry, HTTP/3 is held back, so a session that was
+// lost goes to HTTP/2 at once; it starts only when the HTTP/2 handshake fails or is not over within h3CheckTimeout,
+// and gives way to an HTTP/2 that comes up during its _check.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	if ctx == nil {
 		return nil, ErrConfig
 	}
-	if !config.H3 || h3Recent(config.Host) {
+	if !config.H3 {
 		return connectH2(ctx, config)
 	}
+	recent, h2Failed, held := h3Recent(config.Host), make(chan struct{}), time.NewTimer(h3CheckTimeout)
+	defer held.Stop()
 	h2Ctx, h2Cancel := context.WithCancel(ctx)
 	h3Ctx, h3Cancel := context.WithCancel(ctx)
 	defer h2Cancel()
@@ -177,9 +180,19 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 	h2Result, h3Result := make(chan dialResult, 1), make(chan dialResult, 1)
 	go func() {
 		client, err := Dial(h2Ctx, config)
+		if err != nil {
+			close(h2Failed)
+		}
 		h2Result <- dialResult{client, err}
 	}()
 	go func() {
+		if recent {
+			select {
+			case <-h2Failed:
+			case <-held.C:
+			case <-h3Ctx.Done(): // dialH3 says so
+			}
+		}
 		client, err := dialH3(h3Ctx, config)
 		h3Result <- dialResult{client, err}
 	}()
@@ -209,6 +222,9 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 		patience := time.NewTimer(h3CheckTimeout)
 		defer patience.Stop()
 		var up <-chan dialResult // HTTP/2 is not looked at before HTTP/3 has had its time
+		if recent {
+			up = h2Result // it goes first, however late it comes
+		}
 		for {
 			select {
 			case <-patience.C:
@@ -220,6 +236,13 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 				}
 				return lastWord(ctx, config.Host, h3.client, <-check, h2.err)
 			case err := <-check:
+				if recent && len(h2Result) != 0 { // both at once: HTTP/2 goes first here too
+					if h2 = <-h2Result; h2.err == nil {
+						_ = h3.client.Close()
+						return checked(ctx, h2.client)
+					}
+					return lastWord(ctx, config.Host, h3.client, err, h2.err)
+				}
 				if err == nil {
 					h2Cancel()
 					discard(h2Result)
