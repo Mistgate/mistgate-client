@@ -3,7 +3,6 @@ package diag
 import (
 	"context"
 	"net"
-	"net/http"
 	"os"
 	"strconv"
 	"testing"
@@ -18,22 +17,23 @@ func TestTheRealSpeedHost(t *testing.T) {
 	gap, _ := strconv.Atoi(os.Getenv("GAP"))
 	runs, _ := strconv.Atoi(os.Getenv("RUNS"))
 	for i := range runs {
-		s := NewSpeedTest(SpeedTestConfig{}, nil)
-		ctx, cancel := context.WithCancel(context.Background())
-		run := &speedRun{ctx: ctx, cancel: cancel}
-		protocols := new(http.Protocols)
-		protocols.SetHTTP1(true)
-		transport := &http.Transport{MaxIdleConnsPerHost: 4, Protocols: protocols, DisableCompression: true, DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp4", address)
-		}}
-		m, elapsed, why := s.stage(run, &http.Client{Transport: transport}, "down", func() string { return "" })
-		halves := make([]int, len(m.buckets))
-		for i, b := range m.buckets {
-			halves[i] = b / 62500 // Mbit/s
+		done := make(chan SpeedTestState, 1)
+		s := NewSpeedTest(SpeedTestConfig{
+			Connected: func() string { return "x" }, NetworkKey: func() string { return "n" }, Session: func() string { return "s" },
+			DialVPN: func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp4", net.JoinHostPort(host, strconv.Itoa(int(port))))
+			},
+		}, func(st SpeedTestState) {
+			if st.State != "running" {
+				done <- st
+			}
+		})
+		begin := time.Now()
+		if _, err := s.Start(false); err != nil {
+			t.Fatal(err)
 		}
-		t.Logf("run %d: %v total=%dMB left=%d why=%q broke=%v cut=%v Mbit/s by halves: %v", i+1, elapsed.Round(time.Millisecond), m.total/1000000, m.left, why, m.broke, m.cut != nil, halves)
-		transport.CloseIdleConnections()
-		cancel()
+		st := <-done
+		t.Logf("run %d: %v %s %s %+v", i+1, time.Since(begin).Round(time.Millisecond), st.State, st.Error, st.Via)
 		time.Sleep(time.Duration(gap) * time.Second)
 	}
 }

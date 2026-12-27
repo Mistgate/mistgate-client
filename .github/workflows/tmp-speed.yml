@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        gap: [3, 45]
+        gap: [3, 10]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     defaults:
@@ -24,4 +24,4 @@ jobs:
       - run: go test -count=1 -v -run TestTheRealSpeedHost ./internal/diag
         env:
           GAP: ${{ matrix.gap }}
-          RUNS: 6
+          RUNS: 12
