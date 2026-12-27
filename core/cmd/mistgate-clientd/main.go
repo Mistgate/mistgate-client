@@ -584,7 +584,9 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	configured := settingsStore.Get()
 	begin, forget := whatConnectsAtStart(configured, last, store.Profiles)
+	crashes := diag.OpenCrashLog(dataDir)
 	if last.crashed {
+		crashes.Add(last.often)
 		logger.Warn("the service ended without being stopped", "often", last.often, "vpn_was_up", configured.LastUp, "now", begin)
 	}
 	if !goOnWithPause(ctx, manager, configured, last) {
@@ -593,6 +595,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	reporter := &probereport.Reporter{Subs: store, Log: logger.With("src", "report"), Memory: memory}
 	go everyHour(ctx, func() {
 		history.Moves() // drops what is older than 7 days, also when no window asks
+		crashes.Prune()
 		reportFindings(ctx, func() (session.Status, error) { return manager.Status(ctx) }, func(serverID string) string {
 			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
 		}, func() (string, string) { return diag.NetworkKey(memory.Salt()) }, func(ctx context.Context, sub, key string, mobile bool) {
@@ -608,7 +611,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return status.Server
 		}
 		return ""
-	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Logger: logger.With("src", "diag")}, func(state diag.State) {
+	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Crashes: crashes.Get, Logger: logger.With("src", "diag")}, func(state diag.State) {
 		manager.Events().Publish("diag", state)
 		if state.State == "done" { // a finished check goes to the panel when the person has the switch on
 			go reporter.Auto(context.Background(), state.Result)
