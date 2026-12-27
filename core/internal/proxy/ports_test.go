@@ -199,6 +199,48 @@ func TestTheFirewallRuleFollowsThePortsOnTheHomeNetwork(t *testing.T) {
 	}
 }
 
+// A rule that could not be set is tried again by itself, later each time, until it is right; not after Close.
+func TestTheFirewallRuleIsTriedAgain(t *testing.T) {
+	calls := func(h *harness) int { h.mu.Lock(); defer h.mu.Unlock(); return len(h.fwCalls) }
+	fails := func(h *harness, err error) { h.mu.Lock(); defer h.mu.Unlock(); h.fwErr = err }
+	h := newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	fails(h, errors.New("no"))
+	begin := time.Now()
+	h.p.Reload()
+	for deadline := begin.Add(5 * time.Second); calls(h) < 4; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d calls", calls(h))
+		}
+	}
+	if took := time.Since(begin); took < 140*time.Millisecond { // 20, 40 and 80
+		t.Errorf("three tries more in %v", took)
+	}
+	fails(h, nil)
+	n := calls(h)
+	for deadline := time.Now().Add(5 * time.Second); calls(h) == n; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not tried after that")
+		}
+	}
+	h.p.ctl.Lock()
+	wait := h.p.fwWait
+	h.p.ctl.Unlock()
+	if time.Sleep(100 * time.Millisecond); calls(h) != n+1 || wait != 0 {
+		t.Errorf("%d calls after it was right, the next failure would wait from %v", calls(h)-n-1, wait)
+	}
+
+	h = newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	fails(h, errors.New("no"))
+	h.p.Reload()
+	h.p.Close()
+	n = calls(h)
+	if time.Sleep(100 * time.Millisecond); calls(h) != n {
+		t.Error("tried after Close")
+	}
+}
+
 // Everything at once, for the race detector and for a lock that is never given back. Nothing listens in the end.
 func TestThePortsChangeFromManySidesAtOnce(t *testing.T) {
 	h, ports := newHarness(t), freePorts(t, 3)

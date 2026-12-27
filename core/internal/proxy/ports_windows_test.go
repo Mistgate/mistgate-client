@@ -129,9 +129,18 @@ func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 		out, _ := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name="+RuleName).CombinedOutput()
 		return string(out)
 	}
-	t.Cleanup(func() { _ = FirewallRule(nil) })
+	// netsh of a CI machine takes longer than the 8 s now and then: the proxy tries again, and so does this
+	set := func(ports []int) error {
+		err := FirewallRule(ports)
+		for try := 0; try < 2 && err != nil && strings.Contains(err.Error(), context.DeadlineExceeded.Error()); try++ {
+			t.Log(err)
+			err = FirewallRule(ports)
+		}
+		return err
+	}
+	t.Cleanup(func() { _ = set(nil) })
 	for _, ports := range [][]int{{23901, 23902}, {23903, 23902}, {23903}} {
-		if err := FirewallRule(ports); err != nil {
+		if err := set(ports); err != nil {
 			t.Fatal(err)
 		}
 		if !ruleKept() {
@@ -148,10 +157,10 @@ func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 			}
 		}
 	}
-	if err := FirewallRule(nil); err != nil || ruleKept() || strings.Contains(rule(), "2390") {
+	if err := set(nil); err != nil || ruleKept() || strings.Contains(rule(), "2390") {
 		t.Fatalf("%v, left:\n%s", err, rule())
 	}
-	if err := FirewallRule(nil); err != nil {
+	if err := set(nil); err != nil {
 		t.Fatalf("no rule to take away: %v", err)
 	}
 }

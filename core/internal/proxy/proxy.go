@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
@@ -65,6 +66,7 @@ type Proxy struct {
 	handshake, dialTimeout time.Duration
 	idle, halfCloseIdle    time.Duration
 	failDelay              time.Duration
+	fwAgain                time.Duration
 	fails                  failureTable
 
 	ctl sync.Mutex // one Reload, NewPassword or Close at a time; the firewall rule is changed under it
@@ -78,6 +80,9 @@ type Proxy struct {
 	perAddr    map[netip.Addr]int
 	fwKnown    bool
 	fwPorts    []int // what the firewall rule lets in
+
+	fwTimer *time.Timer   // the next try after a failure; under ctl, as fwWait
+	fwWait  time.Duration // how long until it: twice as long each time, 0 when the rule is right
 }
 
 const (
@@ -118,10 +123,10 @@ func New(cfg Config) *Proxy {
 		maxConns: 512, maxPerAddr: 64, maxPerLocal: 256,
 		handshake: 10 * time.Second, dialTimeout: 15 * time.Second,
 		idle: 5 * time.Minute, halfCloseIdle: 15 * time.Second,
-		failDelay: time.Second,
-		sessions:  make(map[*session]struct{}),
-		perAddr:   make(map[netip.Addr]int),
-		password:  readPassword(cfg.Dir),
+		failDelay: time.Second, fwAgain: time.Minute,
+		sessions: make(map[*session]struct{}),
+		perAddr:  make(map[netip.Addr]int),
+		password: readPassword(cfg.Dir),
 	}
 	p.fails.m = make(map[netip.Addr]failure)
 	return p
@@ -255,6 +260,9 @@ func (p *Proxy) Close() {
 	p.mu.Unlock()
 	p.teardown(socks)
 	p.teardown(web)
+	if p.fwTimer != nil {
+		p.fwTimer.Stop()
+	}
 	if p.cfg.Firewall != nil {
 		_ = p.cfg.Firewall(nil)
 	}
@@ -382,7 +390,8 @@ func kill(list []*session) {
 	}
 }
 
-// syncFirewall keeps the rule for the home network at the ports where the proxy listens for it, and no others.
+// syncFirewall keeps the rule for the home network at the ports where the proxy listens for it, and no others. The caller
+// holds p.ctl.
 func (p *Proxy) syncFirewall() {
 	if p.cfg.Firewall == nil {
 		return
@@ -399,12 +408,33 @@ func (p *Proxy) syncFirewall() {
 	if done {
 		return
 	}
+	if p.fwTimer != nil {
+		p.fwTimer.Stop()
+	}
 	err := p.cfg.Firewall(want)
 	p.mu.Lock()
-	p.fwKnown, p.fwPorts = err == nil, want // after a failure nobody knows what the rule says: the next Reload sets it anew
+	p.fwKnown, p.fwPorts = err == nil, want // after a failure nobody knows what the rule says: it is set anew
 	p.mu.Unlock()
-	if err != nil {
+	if err == nil {
+		p.fwWait = 0
+	} else {
+		// Windows' firewall may only have been slow. Left so until the next change of the settings, an old port stays let in, or
+		// the home network stays out although the window says that it is let in.
+		p.fwWait = min(max(2*p.fwWait, p.fwAgain), 32*p.fwAgain)
+		p.fwTimer = time.AfterFunc(p.fwWait, p.firewallAgain)
 		p.log.Warn("local proxy: the firewall rule could not be changed", "error", err)
+	}
+}
+
+func (p *Proxy) firewallAgain() {
+	defer safe.Recover("proxy")
+	p.ctl.Lock()
+	defer p.ctl.Unlock()
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if !closed {
+		p.syncFirewall()
 	}
 }
 
