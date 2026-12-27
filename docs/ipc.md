@@ -520,7 +520,10 @@ and it does not route IPv6 directly.
 Country lists are fetched from `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/<cc>.list`,
 with `https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/<cc>.list` as the fallback. Plain cached
 files are kept at `<data directory>\geo\<cc>.list` and refreshed after 24 hours over ordinary sockets, so refreshes
-use the VPN when it is connected. A stale list remains in use if refresh fails. For `route_region: "auto"`, the
+use the VPN when it is connected. A stale list remains in use if refresh fails. A list whose download failed or was refused
+is asked for again after about a minute, then after 2, 4, 8 and so on, an hour at most. The waits begin anew when requests take
+another way (another network, the VPN up or down), and end with a good download or `routes.update`; they are kept in
+memory only. The site lists below wait the same way, and are asked for again without being used. For `route_region: "auto"`, the
 service checks one STUN answer against `ru`, `by`, `kz`, `cn`, `ir` and `tr`. The public address is used only for that
 local country lookup, then discarded; it is never stored, logged or returned.
 
@@ -806,7 +809,7 @@ else its name is asked once of the tunnel's DNS over TCP through the VPN, and wh
 next start). The answer must be a 200 of that type, up to 64 KiB, within 3 s; otherwise the question goes through the
 VPN as before and DoH rests for 30 s. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
 name that has such a resolver. A `geosite:` list the panel names is loaded like a collection of the rules (from the
-cache, downloaded when stale) when the tunnel starts, and read from memory only: a name is matched against a list once it
+cache, downloaded when stale) when the tunnel starts and when the routes are read, and matched from memory only: a name is matched against a list once it
 has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts (a new `sync` applies to the next connect).
 
 The `bypass` selection names the sites and services that get a bypass strategy at once; it takes no programs, and
