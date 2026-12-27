@@ -12,18 +12,23 @@ import { fileOf, partsOf } from '../src/transfer.ts';
 const WORDS = { // the board's, and the approved ones it has none of (none, er, ask)
   en: { row: ['Move settings', 'Rules, DNS, mode and appearance. No subscriptions, keys or passwords', 'Save to file', 'Load from file', 'The file shows the sites and programs from your rules'], pick: 'What will change', g: ['Site rules', 'Program rules', 'DNS', 'Mode and kill switch', 'Appearance and language'], ks: ['Off', 'While connected', 'Always'], apply: 'Apply', cancel: 'Cancel', done: 'Done', x: 'Close',
     bad: ['This is not a Mistgate settings file', 'Choose the file you saved in Mistgate on the other computer', 'Choose another'], newer: ['The file is from a newer Mistgate version', 'Update Mistgate on this PC and load the file again', 'Update Mistgate'], same: ['Nothing to change', 'The settings in the file match the current ones'], part: ['Some settings were not applied', 'Everything else already works', 'Applied', 'Not applied'],
+    erDown: 'Could not save the file. The Mistgate service is not responding', down: 'The Mistgate service is not responding', stuck: 'Couldn’t restore the previous settings',
     ok: 'Settings loaded', undo: 'Restore previous', undone: 'Previous settings restored', two: '2 programs were not found here, their rules will work once installed', none: 'Settings were not applied', er: 'Could not save the file. Choose another folder', ask: 'If you cancel, the current mode stays. The other settings are already moved' },
   ru: { row: ['Перенос настроек', 'Правила, DNS, режим и вид. Без подписок, ключей и паролей', 'Сохранить в файл', 'Загрузить из файла', 'В файле видны сайты и программы из ваших правил'], pick: 'Что изменится', g: ['Правила сайтов', 'Правила программ', 'DNS', 'Режим и kill switch', 'Вид и язык'], ks: ['Выкл', 'Пока подключено', 'Всегда'], apply: 'Применить', cancel: 'Отмена', done: 'Готово', x: 'Закрыть',
     bad: ['Это не файл настроек Mistgate', 'Выберите файл, который сохранили в Mistgate на другом компьютере', 'Выбрать другой'], newer: ['Файл из более новой версии Mistgate', 'Обновите Mistgate на этом компьютере и загрузите файл снова', 'Обновить Mistgate'], same: ['Менять нечего', 'Настройки в файле такие же, как сейчас'], part: ['Часть настроек не применилась', 'Остальное уже работает', 'Применено', 'Не применилось'],
+    erDown: 'Не удалось сохранить файл. Служба Mistgate не отвечает', down: 'Служба Mistgate не отвечает', stuck: 'Не удалось вернуть прежние настройки',
     ok: 'Настройки загружены', undo: 'Вернуть прежние', undone: 'Прежние настройки вернулись', two: '2 программы здесь не найдены, правила для них заработают после установки', none: 'Настройки не применились', er: 'Не удалось сохранить файл. Выберите другую папку', ask: 'Если отменить, режим останется прежним. Остальные настройки уже перенесены' },
   zh: { row: ['迁移设置', '规则、DNS、模式和外观。不含订阅、密钥和密码', '保存到文件', '从文件加载', '文件中会包含您规则里的网站和程序'], pick: '将更改的内容', g: ['网站规则', '程序规则', 'DNS', '模式和 Kill Switch', '外观和语言'], ks: ['关闭', '连接期间', '始终'], apply: '应用', cancel: '取消', done: '完成', x: '关闭',
     bad: ['这不是 Mistgate 设置文件', '请选择您在另一台电脑的 Mistgate 中保存的文件', '选择其他文件'], newer: ['文件来自更新版本的 Mistgate', '请更新这台电脑上的 Mistgate，然后重新加载文件', '更新 Mistgate'], same: ['没有需要更改的内容', '文件中的设置与当前相同'], part: ['部分设置未应用', '其余设置已生效', '已应用', '未应用'],
+    erDown: '无法保存文件，Mistgate 服务没有响应', down: 'Mistgate 服务没有响应', stuck: '无法恢复之前的设置',
     ok: '设置已加载', undo: '恢复原设置', undone: '已恢复原设置', two: '此处未找到 2 个程序，安装后其规则即生效', none: '设置未应用', er: '无法保存文件，请选择其他文件夹', ask: '如果取消，将保留原模式。其他设置已转移' },
   fa: { row: ['انتقال تنظیمات', 'قاعده‌ها، DNS، حالت و ظاهر. بدون اشتراک، کلید و رمز', 'ذخیره در فایل', 'بارگذاری از فایل', 'سایت‌ها و برنامه‌های قاعده‌های شما در فایل دیده می‌شوند'], pick: 'چه چیزی تغییر می‌کند', g: ['قاعده‌های سایت', 'قاعده‌های برنامه', 'DNS', 'حالت و کلید قطع اضطراری', 'ظاهر و زبان'], ks: ['خاموش', 'هنگام اتصال', 'همیشه'], apply: 'اعمال', cancel: 'لغو', done: 'تمام', x: 'بستن',
     bad: ['این فایل تنظیمات Mistgate نیست', 'فایلی را انتخاب کنید که در Mistgate رایانه دیگر ذخیره کرده‌اید', 'انتخاب فایل دیگر'], newer: ['فایل از نسخه جدیدتر Mistgate است', '‏Mistgate را در این رایانه به‌روز کنید و فایل را دوباره بارگذاری کنید', 'به‌روزرسانی Mistgate'], same: ['چیزی برای تغییر نیست', 'تنظیمات فایل با تنظیمات فعلی یکی است'], part: ['بخشی از تنظیمات اعمال نشد', 'بقیه از همین حالا کار می‌کند', 'اعمال شد', 'اعمال نشد'],
+    erDown: 'فایل ذخیره نشد. سرویس Mistgate پاسخ نمی‌دهد', down: 'سرویس Mistgate پاسخ نمی‌دهد', stuck: 'تنظیمات قبلی بازگردانده نشد',
     ok: 'تنظیمات بارگذاری شد', undo: 'بازگرداندن قبلی', undone: 'تنظیمات قبلی برگشت', two: '2 برنامه اینجا پیدا نشد؛ قاعده‌هایشان پس از نصب کار می‌کنند', none: 'تنظیمات اعمال نشد', er: 'فایل ذخیره نشد. پوشه دیگری انتخاب کنید', ask: 'اگر لغو کنید، حالت قبلی می‌ماند. بقیه تنظیمات منتقل شده‌اند' },
   tr: { row: ['Ayarları taşıma', 'Kurallar, DNS, mod ve görünüm. Abonelik, anahtar ve parola yok', 'Dosyaya kaydet', 'Dosyadan yükle', 'Dosyada kurallarınızdaki siteler ve programlar görünür'], pick: 'Neler değişecek', g: ['Site kuralları', 'Program kuralları', 'DNS', 'Mod ve kill switch', 'Görünüm ve dil'], ks: ['Kapalı', 'Bağlıyken', 'Her zaman'], apply: 'Uygula', cancel: 'İptal', done: 'Tamam', x: 'Kapat',
     bad: ['Bu bir Mistgate ayar dosyası değil', 'Diğer bilgisayarda Mistgate’te kaydettiğiniz dosyayı seçin', 'Başka dosya seç'], newer: ['Dosya daha yeni bir Mistgate sürümünden', 'Bu bilgisayarda Mistgate’i güncelleyip dosyayı yeniden yükleyin', 'Mistgate’i güncelle'], same: ['Değişecek bir şey yok', 'Dosyadaki ayarlar şu ankiyle aynı'], part: ['Bazı ayarlar uygulanmadı', 'Diğerleri çalışıyor', 'Uygulandı', 'Uygulanmadı'],
+    erDown: 'Dosya kaydedilemedi. Mistgate hizmeti yanıt vermiyor', down: 'Mistgate hizmeti yanıt vermiyor', stuck: 'Önceki ayarlar geri yüklenemedi',
     ok: 'Ayarlar yüklendi', undo: 'Eskileri geri getir', undone: 'Eski ayarlar geri geldi', two: '2 program burada bulunamadı, kuralları kurulunca çalışır', none: 'Ayarlar uygulanmadı', er: 'Dosya kaydedilemedi. Başka bir klasör seçin', ask: 'İptal ederseniz önceki mod kalır. Diğer ayarlar taşındı' },
 };
 const LANGS = Object.keys(WORDS), ARROW = { fa: '←' };
@@ -44,11 +49,12 @@ const service = (settings, rules) => { // of this PC, until the first start
   for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => said.push(a.map((x) => x?.stack ?? (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(' '));
   addEventListener('unhandledrejection', (e) => said.push('unhandled ' + JSON.stringify(e.reason)));
   const note = (what, x) => set('sent', [...get('sent', []), [what, x]]);
-  const no = (key) => { if (get('refuse', []).includes(key)) throw { code: 'service_error' }; };
+  const no = (key) => { if (get('refuse', []).includes(key)) throw { code: get('code', 'service_error') }; };
+  const lost = (keys) => { if (get('lost', []).some((k) => keys.includes(k))) throw { code: 'timeout' }; }; // it is done, and the answer does not come
   const rpc = {
     'settings.get': () => get('settings', settings), 'routes.get': () => ({ mode: 'smart', rules: get('rules', rules) }), 'subs.list': () => ({ subs: [] }), status: () => ({ state: 'off', server: 'auto', protocol: 'auto', error: '', step: '', since_unix: 1 }),
-    'settings.set': (p) => { for (const k of Object.keys(p)) no(k); note('settings.set', p); const now = { ...get('settings'), ...p }; set('settings', now); setTimeout(() => window.tell('mg://settings', now)); return now; },
-    'routes.set': (p) => { no(p.block ? 'sites' : 'apps'); note('routes.set', p); const now = get('rules'); for (const [k, x] of Object.entries(p)) now[k] = { ...now[k], ...x }; set('rules', now); return { rules: now }; },
+    'settings.set': (p) => { for (const k of Object.keys(p)) no(k); note('settings.set', p); const now = { ...get('settings'), ...p }; set('settings', now); setTimeout(() => window.tell('mg://settings', now)); lost(Object.keys(p)); return now; },
+    'routes.set': (p) => { no(p.block ? 'sites' : 'apps'); note('routes.set', p); const now = get('rules'); for (const [k, x] of Object.entries(p)) now[k] = { ...now[k], ...x }; set('rules', now); lost([p.block ? 'sites' : 'apps']); return { rules: now }; },
   };
   const shell = {
     save_settings_file: ({ text }) => { note('save', text); if (get('refuse', []).includes('save')) throw 'disk full'; return !get('closed', false); },
@@ -127,7 +133,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   const silent = async (at) => { const said = await evaluate('(window.said ?? []).join("\\n")'); assert.ok(!said.includes('foreign') && !said.includes('unhandled'), `${at}: in the console: ${said.slice(0, 300)}`); };
   // anew: this PC's settings, the file that will be chosen (null: Windows' dialog is closed)
   const start = async (lang, file, more = {}) => {
-    const kept = { settings: { ...SETTINGS, ...more.settings }, rules: RULES, file: typeof file === 'string' || file === null ? file : fileOf(file), gone: more.gone ?? 0, refuse: more.refuse ?? [], closed: more.closed ?? false };
+    const kept = { settings: { ...SETTINGS, ...more.settings }, rules: RULES, file: typeof file === 'string' || file === null ? file : fileOf(file), gone: more.gone ?? 0, refuse: more.refuse ?? [], code: more.code ?? 'service_error', lost: more.lost ?? [], closed: more.closed ?? false };
     await silent('before the next page'); // its console goes with it
     await evaluate(`sessionStorage.clear(); localStorage.clear(); localStorage.setItem('lang', ${JSON.stringify(lang)}); for (const [k, x] of Object.entries(${JSON.stringify(kept)})) localStorage.setItem(k, JSON.stringify(x))`);
     await home(); await there();
@@ -270,13 +276,45 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   x = await page('now()'); assert.deepEqual([x.note?.undo, x.win], [WORDS.en.undo, null], 'after another screen');
   await home(); await there();
   // no answer, or a refusal: the button stays, and works by the next press
-  await put('refuse', ['dns']); x = await page(`press('undo')`); assert.deepEqual([x.note?.t, x.note?.undo], [WORDS.en.ok, WORDS.en.undo], 'it did not come back');
+  await put('refuse', ['dns']); x = await page(`press('undo')`); assert.deepEqual([x.note?.t, x.note?.undo], [WORDS.en.stuck, WORDS.en.undo], 'it did not come back'); assert.equal(x.note.part, true);
   await put('refuse', []); await page(`press('undo')`); assert.deepEqual(await changed(), [['settings.set', { dns: '1.1.1.1' }]]);
   // the next file changes nothing at all: the way back from the one before it is still there
   await start('en', { ...mine('en'), dns: '9.9.9.9' });
   await page(`press('load')`); await page(`press('main')`); await put('refuse', ['dns']); await put('file', fileOf({ ...mine('en'), dns: '8.8.8.8' })); await page(`press('load')`);
   assert.equal((await page(`press('main')`)).win.t, WORDS.en.none);
   await put('refuse', []); await page(`press('main')`); await sent(); await page(`press('undo')`); assert.deepEqual(await changed(), [['settings.set', { dns: 'auto' }]]);
+  // a second file before the first is put back: the way back is to what was before both
+  await start('en', theirs, { refuse: ['dns'] }); await page(`press('load')`); await page(`press('main')`); await page(`press('main')`);
+  await put('refuse', []); await page(`press('load')`); x = await page('now()'); assert.deepEqual(x.win.rows.map((r) => r.t), [g[2]], 'only what is left');
+  x = await page(`press('main')`); assert.equal(x.note.t, WORDS.en.ok); await changed();
+  x = await page(`press('undo')`); assert.deepEqual([await changed(), x.light, x.note.t], [[sites, apps, dns, mode].map((f) => f(mine('en'))), false, WORDS.en.undone], 'all that both have changed');
+  // a second one of which a part is refused: its window has its own groups only
+  await start('en', { ...mine('en'), sites: theirs.sites }); await page(`press('load')`); await page(`press('main')`); await put('refuse', ['dns']); await put('file', fileOf({ ...mine('en'), sites: theirs.sites, dns: '9.9.9.9', mode: theirs.mode }));
+  await page(`press('load')`); x = await page(`press('main')`); assert.deepEqual(x.win.rows.map((r) => [r.t, r.v]), [[g[2], 'Not applied'], [g[3], 'Applied']], 'of the last file');
+  // and when one group is in both
+  await start('en', { ...mine('en'), dns: '9.9.9.9' }); await page(`press('load')`); await page(`press('main')`); await put('file', fileOf({ ...mine('en'), dns: '8.8.8.8' })); await page(`press('load')`); await page(`press('main')`);
+  await changed(); await page(`press('undo')`); assert.deepEqual(await changed(), [['settings.set', { dns: 'auto' }]], 'what was before the first');
+  // done, and the answer is lost: it is put back with the others, and alone
+  await start('en', theirs, { lost: ['sites'] }); await page(`press('load')`); x = await page(`press('main')`); assert.deepEqual(x.win.rows.map((r) => r.v), ['Not applied', 'Applied', 'Applied', 'Applied', 'Applied']);
+  await put('lost', []); await changed(); await page(`press('undoPart')`); assert.deepEqual(await changed(), [sites, apps, dns, mode].map((f) => f(mine('en'))), 'the group without an answer comes back too');
+  await start('en', { ...mine('en'), sites: theirs.sites }, { lost: ['sites'] }); await page(`press('load')`); x = await page(`press('main')`); assert.deepEqual([x.win.t, x.win.p], [WORDS.en.none, WORDS.en.down]);
+  await put('lost', []); await changed(); x = await page(`press('main')`); assert.deepEqual([x.note?.t, x.note?.undo, x.note?.part], [WORDS.en.none, WORDS.en.undo, true], 'there is a way back');
+  x = await page(`press('undo')`); assert.deepEqual([await changed(), x.note.t], [[sites(mine('en'))], WORDS.en.undone]);
+  // some are back and some are not: the next press is for the latter only
+  await start('en', theirs); await page(`press('load')`); await page(`press('main')`); await put('refuse', ['dns']); x = await page(`press('undo')`); assert.deepEqual([x.note.t, x.light], [WORDS.en.stuck, false]); await changed();
+  await put('refuse', []); x = await page(`press('undo')`); assert.deepEqual([await changed(), x.note.t], [[dns(mine('en'))], WORDS.en.undone], 'only what is left to put back');
+  // the kill switch was made stronger while the sheet was open: it is said first, and done by the next press
+  await start('en', { ...mine('en'), mode: { ...theirs.mode, kill_switch: 'off' } }, { settings: { kill_switch: 'off' } }); x = await page(`press('load')`); assert.equal(x.win.rows[0].ks, undefined);
+  await put('settings', { ...SETTINGS, kill_switch: 'always' }); x = await page(`press('main')`); assert.deepEqual([x.win?.rows[0].ks, x.win?.rows[0].weak, await changed()], ['Always → Off', true, []], 'weaker by now');
+  await page(`press('main')`); assert.deepEqual(await changed(), [mode({ mode: { ...theirs.mode, kill_switch: 'off' } })]);
+  // the words of a silent service, and only of one
+  for (const [lang, w] of Object.entries(WORDS)) for (const code of ['service_down', 'timeout', 'service_error']) {
+    const quietly = code !== 'service_error';
+    await start(lang, THEIRS(lang), { refuse: ['settings.get'], code });
+    x = await page(`press('save')`); assert.equal(x.er.t, quietly ? w.erDown : w.er, `${lang}, ${code}: not saved`);
+    x = await page(`press('load')`); assert.deepEqual([x.win.t, x.win.p], [w.none, quietly ? w.down : ''], `${lang}, ${code}: not loaded`);
+    if (code === 'timeout') { await start(lang, { ...mine(lang), dns: '9.9.9.9' }); await page(`press('load')`); await page(`press('main')`); await put('refuse', ['dns']); x = await page(`press('undo')`); assert.deepEqual([x.note.t, x.note.undo, x.note.clear], [w.stuck, w.undo, true], `${lang}: not put back`); }
+  }
   // the service is gone between the sheet and the press
   await start('en', theirs); await page(`press('load')`); await put('refuse', ['settings.get']);
   x = await page(`press('main')`); assert.deepEqual([x.win.t, x.note, await changed()], [WORDS.en.none, null, []], 'it does not know what is there now: nothing is touched');

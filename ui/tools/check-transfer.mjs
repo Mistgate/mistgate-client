@@ -3,7 +3,7 @@
 // one by one, with "Always" only after a question. Run: node --experimental-strip-types tools/check-transfer.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GROUPS, LANGS, changes, count, fileOf, killMove, partsOf, put, read } from '../src/transfer.ts';
+import { GROUPS, LANGS, weaker, changes, count, fileOf, killMove, partsOf, put, read } from '../src/transfer.ts';
 
 const settings = (more = {}) => ({
   kill_switch: 'while', route_mode: 'smart', route_region: 'ru', dns: '9.9.9.9,2620:fe::fe', lan: true, protocol: 'awg', proxy: true, proxy_lan: true, proxy_socks_port: 1080,
@@ -34,9 +34,9 @@ for (const version of [0, -1, 1.5, '1', null]) assert.equal(read(edit((x) => { x
 assert.equal(read(edit((x) => { x.version = 2; x.dns = {}; })).is, 'newer', 'a newer file is not read any further');
 const WRONG = {
   dns: ['', '1.1.1', '1.1.1.256', '01.1.1.1', '127.0.0.1', '0.0.0.0', '::', '::1', '::ffff:127.0.0.1', '::ffff:0.0.0.0', 'fe80::1%5', 'dns.example', 'https://dns.example/q', '1.1.1.1,8.8.8.8,9.9.9.9', '1.1.1.1,', 'AUTO', 5, null, ['1.1.1.1']],
-  site: ['', ' a.example', 'a b.example', 'https://a.example', '-a.example', 'a-.example', 'a..example', '*.example', 'a.example/x', 'a_b.example', 'x'.repeat(64) + '.example', ('x'.repeat(60) + '.').repeat(5) + 'example', 1, null],
+  site: ['', ' a.example', 'a b.example', 'https://a.example', '-a.example', 'a-.example', 'a..example', '*.example', 'a.example/x', 'a_b.example', 'x'.repeat(64) + '.example', 'я'.repeat(63) + '.example', 'пример рф', 'а/б.example', 'при\u0001мер.рф', '-пример.рф', 'пример..рф', 'при*мер.рф', ('x'.repeat(60) + '.').repeat(5) + 'example', 1, null],
   collection: ['', 'geosite:', 'geosite:A', 'geosite:../x', 'geosite:' + 'a'.repeat(49), 'service:chat', 'list:http://a.example/x', 'list:https://a.example', 'list:https://me:pw@a.example/x', 'list:file:///c:/x', 'list:https://a.example/' + 'x'.repeat(500), 'x', {}],
-  app: ['', 'game.exe', '\\\\host\\share\\a.exe', '\\\\?\\c:\\a.exe', 'c:a.exe', 'c:\\a.bat', 'c:\\.exe', 'c:\\x\\..\\a.exe', 'c:\\x\\\\a.exe', 'c:\\x \\a.exe', 'c:\\x.\\a.exe', 'c:\\a.exe:b.exe', 'c:\\a?.exe', 'c:\\a\n.exe', ' c:\\a.exe', 'c:\\' + 'x'.repeat(520) + '.exe', 7],
+  app: ['', 'game.exe', '\\\\host\\share\\a.exe', '\\\\?\\c:\\a.exe', 'c:a.exe', 'c:\\a.bat', 'c:\\.exe', 'c:\\x\\..\\a.exe', 'c:\\x\\\\a.exe', 'c:\\x \\a.exe', 'c:\\x.\\a.exe', 'c:\\a.exe:b.exe', 'c:\\a?.exe', 'c:\\a\n.exe', ' c:\\a.exe', 'c:\\' + 'x'.repeat(520) + '.exe', 'c:\\' + 'я'.repeat(260) + '.exe', 7],
   route_mode: ['', 'bypass', null], route_region: ['', 'RU', 'rus', 1], kill_switch: ['', 'Always', true], theme: ['', 'blue', null], lang: ['', 'de', '../ru', 1],
 };
 const SET = {
@@ -44,7 +44,7 @@ const SET = {
   route_mode: (x, v) => { x.mode.route_mode = v; }, route_region: (x, v) => { x.mode.route_region = v; }, kill_switch: (x, v) => { x.mode.kill_switch = v; }, theme: (x, v) => { x.look.theme = v; }, lang: (x, v) => { x.look.lang = v; },
 };
 for (const [key, values] of Object.entries(WRONG)) for (const v of values) assert.equal(read(edit((x) => SET[key](x, v))).is, 'bad', `${key}: ${JSON.stringify(v)?.slice(0, 80)}`);
-const RIGHT = { dns: ['auto', '1.1.1.1', '1.1.1.1, 8.8.8.8', '2001:db8::1', '192.168.1.1'], site: ['localhost', 'пример.рф', 'a-b.example'], collection: ['geosite:category-bank-ru', 'geosite:geolocation-!cn'], app: ['C:/Program Files (x86)/A.B/a.EXE', 'd:\\игры\\игра.exe'], route_region: ['auto', 'none', 'ir'] };
+const RIGHT = { dns: ['auto', '1.1.1.1', '1.1.1.1, 8.8.8.8', '2001:db8::1', '192.168.1.1'], site: ['localhost', 'пример.рф', 'a-b.example', 'نامه‌ای.com', 'می‌خواهم.example', '۱۲۳.example', 'भारत१.example', 'paral·lel.cat', 'ポケット・モンスター.jp', 'קוֹל׳.example', 'i❤.ws', 'я'.repeat(50) + '.example'], collection: ['geosite:category-bank-ru', 'geosite:geolocation-!cn'], app: ['C:/Program Files (x86)/A.B/a.EXE', 'd:\\игры\\игра.exe'], route_region: ['auto', 'none', 'ir'] };
 for (const [key, values] of Object.entries(RIGHT)) for (const v of values) ok(edit((x) => SET[key](x, v)));
 for (const [most, put] of [[500, (x, n) => { x.sites.vpn.sites = Array.from({ length: n }, (_, i) => `s${i}.example`); }], [200, (x, n) => { x.sites.vpn.collections = Array.from({ length: n }, (_, i) => `geosite:s${i}`); }], [200, (x, n) => { x.apps.vpn = Array.from({ length: n }, (_, i) => `c:\\a${i}.exe`); }]]) {
   ok(edit((x) => put(x, most))); assert.equal(read(edit((x) => put(x, most + 1))).is, 'bad', `more than ${most}`);
@@ -58,13 +58,16 @@ assert.deepEqual(Object.keys(ok(edit((x) => ({ mistgate: x.mistgate, version: 1,
 const other = { ...structuredClone(now), dns: 'auto', mode: { ...now.mode, kill_switch: 'off' } };
 assert.deepEqual(changes(now, other), ['dns', 'mode']);
 assert.deepEqual(changes(now, { sites: { ...now.sites, direct: { ...now.sites.direct, sites: [...now.sites.direct.sites].reverse() } } }), [], 'the order is no difference');
+{ const link = (at) => ({ sites: { ...now.sites, vpn: { ...now.sites.vpn, collections: ['list:https://lists.example/' + at] } } }); assert.deepEqual([changes({ ...now, ...link('A') }, link('a')), changes({ ...now, ...link('A') }, link('A'))], [['sites'], []], 'two links that differ in a letter'); }
+assert.deepEqual([['always', 'while'], ['while', 'off'], ['off', 'while'], null].map(weaker), [true, true, false, false]);
 assert.deepEqual([count(now, 'sites'), count(now, 'apps'), count(now, 'dns')], [6, 1, null]);
 assert.deepEqual([killMove(now, other), killMove(now, now), killMove(now, { dns: 'auto' })], [['while', 'off'], null, null], 'a weaker kill switch is said');
 
 // ---- in place, and back
-const rig = (refuse = () => false) => { const sent = []; return { sent, call: async (method, params) => { if (refuse(method, params)) throw { code: 'service_error' }; sent.push([method, params]); }, look: (x) => sent.push(['look', x]) }; };
+const none = { lost: [], down: false }; // no answer that did not come
+const rig = (refuse = () => false, code = 'service_error') => { const sent = []; return { sent, call: async (method, params) => { if (refuse(method, params)) throw { code }; sent.push([method, params]); }, look: (x) => sent.push(['look', x]) }; };
 let r = rig();
-assert.deepEqual(await put(now, [...GROUPS], 'off', r.call, r.look), { done: [...GROUPS], failed: [], ask: false });
+assert.deepEqual(await put(now, [...GROUPS], 'off', r.call, r.look), { done: [...GROUPS], failed: [], ...none, ask: false });
 assert.deepEqual(r.sent, [
   ['routes.set', now.sites], ['routes.set', { direct: { apps: now.apps.direct }, vpn: { apps: [] } }], ['settings.set', { dns: now.dns }],
   ['settings.set', { route_mode: 'smart', route_region: 'ru', kill_switch: 'while' }], ['look', now.look]]);
@@ -78,7 +81,13 @@ r = rig(); assert.equal((await put(always, ['mode'], 'always', r.call, r.look)).
 r = rig(); assert.equal((await put(always, ['mode'], 'off', r.call, r.look, true)).ask, false);
 assert.equal(r.sent[0][1].kill_switch, 'always', 'their own earlier choice comes back without a question');
 r = rig((m, p) => 'dns' in p || m === 'routes.set' && 'block' in p);
-assert.deepEqual(await put(now, [...GROUPS], 'off', r.call, r.look), { done: ['apps', 'mode', 'look'], failed: ['sites', 'dns'], ask: false }, 'what is refused stops no other');
+assert.deepEqual(await put(now, [...GROUPS], 'off', r.call, r.look), { done: ['apps', 'mode', 'look'], failed: ['sites', 'dns'], ...none, ask: false }, 'what is refused stops no other');
 r = rig(() => true);
-assert.deepEqual(await put(always, ['sites', 'mode'], 'off', r.call, r.look), { done: [], failed: ['sites', 'mode'], ask: false }, 'no question about what was refused');
+assert.deepEqual(await put(always, ['sites', 'mode'], 'off', r.call, r.look), { done: [], failed: ['sites', 'mode'], ...none, ask: false }, 'no question about what was refused');
+for (const [code, down] of [['service_down', true], ['timeout', true], ['protocol_error', false]]) {
+  r = rig((m) => m === 'routes.set', code);
+  assert.deepEqual(await put(now, ['sites', 'dns'], 'off', r.call, r.look), { done: ['dns'], failed: ['sites'], lost: ['sites'], down, ask: false }, `${code}: it may be done all the same`);
+}
+let n = 0; r = rig((m) => m === 'routes.set'); r.call = async () => { throw { code: n++ ? 'service_error' : 'timeout' }; };
+assert.deepEqual(await put(now, ['sites', 'dns'], 'off', r.call, r.look), { done: [], failed: ['sites', 'dns'], lost: ['sites'], down: false, ask: false }, 'one was refused: the service is not silent');
 console.log('the settings file: what is in it, foreign, damaged and newer ones, what changes, in place and back passed');

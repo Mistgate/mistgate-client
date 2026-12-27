@@ -362,20 +362,34 @@ async fn open_settings_file(app: AppHandle) -> Option<String> {
     (!path.is_empty()).then(|| read_small(std::path::Path::new(&path), 1 << 20).unwrap_or_default())
 }
 
-/// How many of the programs are not on this PC. Only a path on a drive letter is looked at: another one could send the PC to a server.
+/// How many of the programs are not on this PC. Only a path on a drive of this PC is looked at: a share or a network drive would
+/// send it to a server that the file has named.
 #[tauri::command]
 async fn missing_programs(paths: Vec<String>) -> usize {
-    paths.iter().take(400).filter(|p| on_a_drive(p) && !std::path::Path::new(p).is_file()).count()
+    paths.iter().take(400).filter(|p| on_own_drive(p) && !std::path::Path::new(p).is_file()).count()
 }
 
-fn on_a_drive(path: &str) -> bool {
-    matches!(path.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic())
+fn on_own_drive(path: &str) -> bool {
+    let [letter, b':', b'\\' | b'/', ..] = path.as_bytes() else { return false };
+    letter.is_ascii_alphabetic() && !is_network_drive(*letter)
+}
+#[cfg(windows)]
+fn is_network_drive(letter: u8) -> bool {
+    const DRIVE_REMOTE: u32 = 4;
+    let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+}
+#[cfg(not(windows))]
+fn is_network_drive(_: u8) -> bool {
+    false
 }
 
-/// Beside the file first and then in its place: a full disk leaves the file that was there.
+/// Beside the file first and then in its place: a full disk leaves the file that was there. The name beside it is new each time:
+/// what a power cut has left does not stand in the way, and is not deleted, for it may be the person's.
 fn write_whole(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".part");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    name.push(format!(".{}-{now}.part", std::process::id()));
     let part = path.with_file_name(name);
     let done = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).and_then(|mut file| {
         use std::io::Write;

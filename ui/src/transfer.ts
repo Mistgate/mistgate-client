@@ -19,7 +19,7 @@ type Rules = { direct?: Selection; vpn?: Selection; block?: Selection };
 
 const VERSION = 1;
 export const MOST = 1 << 20; // the file's size in bytes; the window's shell reads no more
-const KILL: Kill[] = ['off', 'while', 'always'];
+export const KILL: Kill[] = ['off', 'while', 'always'];
 export const LANGS = ['en', 'ru', 'tr', 'zh', 'fa'], THEMES = ['dark', 'light'];
 
 export function partsOf(s: Settings, r: Rules, look: { theme: string; lang: string }): Parts {
@@ -35,13 +35,21 @@ export function partsOf(s: Settings, r: Rules, look: { theme: string; lang: stri
 export const fileOf = (parts: Parts) => JSON.stringify({ mistgate: 'settings', version: VERSION, ...parts }, null, 2) + '\n';
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-const site = (x: string) => x.length <= 253 && /^(?:(?!-)[\p{L}\p{M}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}\p{M}0-9-]{1,63}(?<!-)$/u.test(x);
+const bytes = (x: string) => new TextEncoder().encode(x).length;
+// The service gives names in their own letters, and those have more in them than letters and digits (ZWNJ in Farsi, a middle dot):
+// its IDNA has the last word, and what it refuses is said as not applied. Here: the length on the wire, and what no name has.
+const site = (x: string) => {
+  let wire = x.toLowerCase();
+  if (/[^\x00-\x7f]/.test(x)) try { wire = new URL(`https://${x}/`).hostname; } catch { /* the service will say */ }
+  return wire.length <= 253 && !/[\p{Cc}\p{Z}/:\\?#@]/u.test(x) && x.split('.').every((label) => label && !label.startsWith('-') && !label.endsWith('-'))
+    && wire.split('.').every((label) => label.length <= 63 && !/[^a-z0-9\x80-\u{10ffff}-]/u.test(label));
+};
 const collection = (x: string) => {
   if (/^geosite:[a-z0-9!@-]{1,48}$/.test(x)) return true;
-  if (!x.startsWith('list:') || x.length > 517 || !/^https:\/\/[^\s/]+\/\S+$/.test(x.slice(5))) return false; // as the field for a list's link
+  if (!x.startsWith('list:') || bytes(x) > 517 || !/^https:\/\/[^\s/]+\/\S+$/.test(x.slice(5))) return false; // as the field for a list's link
   try { const u = new URL(x.slice(5)); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
 };
-const program = (x: string) => x.length <= 512 && x.trim() === x && !/[\p{Cc}<>"|?*]/u.test(x) && /^[a-z]:[\\/]/i.test(x) && /[^\\/]\.exe$/i.test(x)
+const program = (x: string) => bytes(x) <= 512 && x.trim() === x && !/[\p{Cc}<>"|?*]/u.test(x) && /^[a-z]:[\\/]/i.test(x) && /[^\\/]\.exe$/i.test(x)
   && x.slice(3).split(/[\\/]/).every((part, i, all) => part && !part.includes(':') && !part.endsWith(' ') && (i === all.length - 1 || !part.endsWith('.')));
 const address = (x: string) => {
   if (/^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/.test(x)) return !x.startsWith('127.') && x !== '0.0.0.0';
@@ -81,8 +89,8 @@ export function read(text: string): Read {
   } catch { return { is: 'bad' }; }
 }
 
-// the order of a list is no difference
-const plain = (x: unknown): unknown => (Array.isArray(x) ? [...x].map((s) => String(s).toLowerCase()).sort() : isObject(x) ? Object.keys(x).sort().map((k) => [k, plain(x[k])]) : x);
+// the order of a list is no difference, nor is the case of a letter, but for the link of a list
+const plain = (x: unknown): unknown => (Array.isArray(x) ? [...x].map((s) => (String(s).startsWith('list:') ? s : String(s).toLowerCase())).sort() : isObject(x) ? Object.keys(x).sort().map((k) => [k, plain(x[k])]) : x);
 const same = (a: unknown, b: unknown) => JSON.stringify([plain(a)]) === JSON.stringify([plain(b)]);
 export const changes = (now: Parts, file: Partial<Parts>): Group[] => GROUPS.filter((g) => file[g] !== undefined && !same(now[g], file[g]));
 
@@ -95,12 +103,17 @@ export const count = (file: Partial<Parts>, g: Group) => {
 export const killMove = (now: Parts, file: Partial<Parts>): [Kill, Kill] | null =>
   (file.mode && file.mode.kill_switch !== now.mode.kill_switch ? [now.mode.kill_switch, file.mode.kill_switch] : null);
 
+export const weaker = (move: [Kill, Kill] | null) => !!move && KILL.indexOf(move[1]) < KILL.indexOf(move[0]);
+
 type Call = (method: string, params: object) => Promise<unknown>;
-export type Done = { done: Group[]; failed: Group[]; ask: boolean };
+// lost: those of failed whose answer did not come, or could not be read: the service may have done it all the same.
+// down: nothing failed for another reason than its silence
+export type Done = { done: Group[]; failed: Group[]; lost: Group[]; down: boolean; ask: boolean };
+export const silent = (e: any) => e?.code === 'service_down' || e?.code === 'timeout';
 // Puts the chosen groups in place, each by itself: one that is refused stops no other. "Always" is not switched on here: ask says
 // that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back).
 export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false): Promise<Done> {
-  const out: Done = { done: [], failed: [], ask: false };
+  const out: Done = { done: [], failed: [], lost: [], down: true, ask: false };
   for (const g of GROUPS) {
     if (!groups.includes(g) || file[g] === undefined) continue;
     let ask = false;
@@ -115,7 +128,12 @@ export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call
       } else look(file.look!);
       out.done.push(g);
       out.ask ||= ask;
-    } catch { out.failed.push(g); }
+    } catch (e: any) {
+      out.failed.push(g);
+      if (silent(e) || e?.code === 'protocol_error') out.lost.push(g);
+      out.down &&= silent(e);
+    }
   }
+  out.down &&= out.failed.length > 0;
   return out;
 }
