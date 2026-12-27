@@ -177,6 +177,9 @@ for (const lang of Object.keys(SAY)) {
     for (const then of ['off', 'connected']) { const s = wrong(), h = await home(s); await press(h, say.time); h.apply(status(then)); const s2 = wrong(); h.apply(s2); h.apply(right(s2)); await settle(); assert.deepEqual(did().slice(1), [], `${lang}: a connect of its own after ${then}`); h.componentWillUnmount(); h.count(false); }
     // Windows did not open its settings
     const s = wrong(), h = await home(s); answer.open_time_settings = refuse('failed'); await press(h, say.time); h.apply(right(s)); await settle(); assert.deepEqual(did().slice(1), [], `${lang}: a connect though no settings were opened`); h.componentWillUnmount(); h.count(false);
+    // Windows is slow to open them: the clock is right before it has answered, and its late answer asks for nothing more
+    { let opened; const s1 = wrong(), x = await home(s1); answer.open_time_settings = () => new Promise((yes) => { opened = yes; }); await press(x, say.time); x.apply(right(s1)); await settle(); assert.deepEqual(did().slice(1), ['connect auto'], `${lang}: no connect, the settings are slow to open`);
+      opened(); await settle(); x.apply(status('error', { error: 'tunnel_failed' })); const s2 = wrong('error', { since_unix: sec() + 9 }); x.apply(s2); calls = []; x.apply(right(s2)); await settle(); assert.deepEqual(did(), [], `${lang}: a connect of its own after the late answer`); x.componentWillUnmount(); x.count(false); }
     // the dot does not come up with the reason of before
     { const e = wrong('error', { error: 'no_server_answers' }), x = await make(Home, e); x.apply(right(e)); assert.equal(x.renderVals().rdDiag, 'hide', `${lang}: the dot at Diagnostics, the clock is set`); }
     // a sign-in goes first, also then

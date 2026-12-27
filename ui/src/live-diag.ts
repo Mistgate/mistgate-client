@@ -290,7 +290,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.diag = s;
       if (again) this.reread();
       const r = s.result;
-      const clean = !!r && this.findings(r).every((f) => f.v === 'ok');
+      const clean = !!r && !this.findings(r).some(isFound);
       this.setState({ ck: s.state === 'running' ? 'run' : r ? (clean ? 'good' : 'issues') : 'idle', step: s.step });
     }
 

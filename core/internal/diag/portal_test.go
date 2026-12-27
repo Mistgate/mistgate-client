@@ -56,7 +56,7 @@ func TestAskLogin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(test.answer)
 			defer server.Close()
-			if got, _ := askLogin(context.Background(), server.URL, (&net.Dialer{}).DialContext); got != test.want {
+			if got, _, _ := askLogin(context.Background(), server.URL, (&net.Dialer{}).DialContext); got != test.want {
 				t.Errorf("%d, want %d", got, test.want)
 			}
 		})
@@ -91,7 +91,7 @@ func TestAskLoginDoesNotWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	began := time.Now()
-	if got, _ := askLogin(ctx, server.URL, (&net.Dialer{}).DialContext); got != LoginUnknown || time.Since(began) > 3*time.Second {
+	if got, _, _ := askLogin(ctx, server.URL, (&net.Dialer{}).DialContext); got != LoginUnknown || time.Since(began) > 3*time.Second {
 		t.Errorf("silence: %d after %v", got, time.Since(began))
 	}
 }

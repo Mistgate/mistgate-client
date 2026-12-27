@@ -77,7 +77,7 @@ func (f *orderWifi) refusesNow() bool {
 
 func (w *orderWorld) portal() *Portal {
 	key := func() (k string) { w.with(func() { k = w.wifi.key }); return k }
-	return &Portal{NetworkKey: key, Ask: func(ctx context.Context) (diag.Login, time.Duration) {
+	return &Portal{NetworkKey: key, Ask: func(ctx context.Context) (diag.Login, time.Duration, bool) {
 		var page bool
 		var in string
 		w.with(func() { page, in = w.wifi.page(), w.wifi.key; w.wifi.looks++ })
@@ -85,13 +85,13 @@ func (w *orderWorld) portal() *Portal {
 		select {
 		case <-time.After(orderLook):
 		case <-w.m.done:
-			return diag.LoginUnknown, 0
+			return diag.LoginUnknown, 0, false
 		}
 		if !page {
-			return diag.LoginDone, 0
+			return diag.LoginDone, 0, false
 		}
 		w.with(func() { w.wifi.cards[orderCard{time.Now().Unix(), in}] = true })
-		return diag.LoginAsked, 0
+		return diag.LoginAsked, 0, false
 	}}
 }
 

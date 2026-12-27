@@ -19,16 +19,17 @@ func TestTheLookSaysHowWrongTheClockIs(t *testing.T) {
 		header map[string]string
 		ahead  time.Duration // of the real time, this PC's clock
 		want   time.Duration
+		known  bool
 	}{
-		"right":                {200, loginText, nil, 0, 0},
-		"under an hour":        {200, loginText, nil, 50 * time.Minute, 0},
-		"three hours ahead":    {200, loginText, nil, 3 * hour, 3 * hour},
-		"two days behind":      {200, loginText, nil, -48 * hour, -48 * hour},
-		"an answer of a cache": {200, loginText, map[string]string{"Age": "10800"}, 3 * hour, 0},
-		"no time":              {200, loginText, map[string]string{"Date": ""}, 3 * hour, 0},
-		"a login page":         {200, "<html>Welcome</html>", nil, 3 * hour, 0},
-		"a redirect":           {302, "", nil, 3 * hour, 0},
-		"trouble":              {503, loginText, nil, 3 * hour, 0},
+		"right":                {200, loginText, nil, 0, 0, true},
+		"under an hour":        {200, loginText, nil, 50 * time.Minute, 0, true},
+		"three hours ahead":    {200, loginText, nil, 3 * hour, 3 * hour, true},
+		"two days behind":      {200, loginText, nil, -48 * hour, -48 * hour, true},
+		"an answer of a cache": {200, loginText, map[string]string{"Age": "10800"}, 3 * hour, 0, false},
+		"no time":              {200, loginText, map[string]string{"Date": ""}, 3 * hour, 0, false},
+		"a login page":         {200, "<html>Welcome</html>", nil, 3 * hour, 0, false},
+		"a redirect":           {302, "", nil, 3 * hour, 0, false},
+		"trouble":              {503, loginText, nil, 3 * hour, 0, false},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Date", time.Now().Add(-test.ahead).UTC().Format(http.TimeFormat))
@@ -38,10 +39,10 @@ func TestTheLookSaysHowWrongTheClockIs(t *testing.T) {
 			w.WriteHeader(test.code)
 			_, _ = io.WriteString(w, test.body)
 		}))
-		_, off := askLogin(context.Background(), server.URL, (&net.Dialer{}).DialContext)
+		_, off, known := askLogin(context.Background(), server.URL, (&net.Dialer{}).DialContext)
 		server.Close()
-		if (off-test.want).Abs() > time.Minute || test.want == 0 && off != 0 {
-			t.Errorf("%s: %v, want %v", name, off, test.want)
+		if (off-test.want).Abs() > time.Minute || test.want == 0 && off != 0 || known != test.known {
+			t.Errorf("%s: %v %v, want %v %v", name, off, known, test.want, test.known)
 		}
 	}
 }

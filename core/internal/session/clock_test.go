@@ -172,3 +172,86 @@ func TestAConnectAtTheFirstStepIsTold(t *testing.T) {
 		t.Errorf("%+v", told)
 	}
 }
+
+// A failure of another kind hides it, and does not make the clock right: the next one is the clock's again, though no look
+// is due yet.
+func TestTheWrongClockOutlivesAnotherReason(t *testing.T) {
+	for _, code := range []string{"auth_rejected", "tunnel_failed", "no_ipv6", "offline"} {
+		r := wrongClock(t, "while", 3*time.Hour, still)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+		fails := func(code string) Status {
+			r.fake.SetFailStartCode(code)
+			connectTo(t, r.Manager, "p1")
+			return waitForManagerStatus(t, r.Manager, func(s Status) bool {
+				return s.Error == code && s.Step == "" && s.State != "connecting"
+			})
+		}
+		if s := fails(code); s.ClockOff != 0 {
+			t.Errorf("%s: the clock is blamed: %+v", code, s)
+		}
+		if s := fails("cert_rejected"); s.ClockOff != 3*3600 {
+			t.Errorf("after %s: %+v", code, s)
+		}
+		if n := r.asked.Load(); n != 1 {
+			t.Errorf("%s: looked %d times", code, n)
+		}
+	}
+}
+
+// With "always" a disconnect ends blocked, by the person's own choice.
+func TestTheWrongClockIsNotSaidOfADisconnect(t *testing.T) {
+	r := wrongClock(t, "always", 3*time.Hour, still)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	if s, err := r.Disconnect(context.Background()); err != nil || s.State != "blocked" || s.ClockOff != 0 {
+		t.Errorf("%+v, %v", s, err)
+	}
+}
+
+// Nobody asks: the event comes by itself.
+func TestAClockThatIsSetIsTold(t *testing.T) {
+	r := wrongClock(t, "while", 3*time.Hour, still)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	events, err := r.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	r.time.set(-3*time.Hour, 0)
+	select {
+	case e := <-events.C:
+		if s := e.Data.(Status); s.ClockOff != 0 {
+			t.Errorf("%+v", s)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("no event")
+	}
+}
+
+// The clock was set between the answer and the moment the session takes it in.
+func TestTheClockIsSetDuringTheLook(t *testing.T) {
+	r := newLoginRig(t, "while", still)
+	r.set(diag.LoginDone, "cafe")
+	r.clock(3 * time.Hour)
+	r.leaving = func() { r.time.set(-3*time.Hour, 0) }
+	r.lose()
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return r.asked.Load() == 1 && s.Error != "" })
+	time.Sleep(50 * time.Millisecond)
+	if s, _ := r.Status(context.Background()); s.ClockOff != 0 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// An answer without a time says nothing of the clock.
+func TestAnAnswerWithoutATimeKeepsTheFinding(t *testing.T) {
+	r := wrongClock(t, "while", 3*time.Hour, quick)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	r.mu.Lock()
+	r.off, r.untimed, r.key = 0, true, "beef"
+	r.mu.Unlock()
+	r.NetworkChanged("network", 0)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return r.asked.Load() >= 2 })
+	time.Sleep(50 * time.Millisecond)
+	if s, _ := r.Status(context.Background()); s.ClockOff != 3*3600 {
+		t.Errorf("%+v", s)
+	}
+}

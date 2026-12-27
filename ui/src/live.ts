@@ -344,7 +344,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.off.forEach((p) => void p.then((un) => un()));
     }
 
-    // back from the settings of Windows: the service tells that the clock is set only when it is asked
+    // back from the settings of Windows: the service tells by itself that the clock is set, and this asks at once
     onFocus = () => { if (this.st().cs === 'clock') this.ask('status'); };
     // the tray panel chose a server: this window is hidden, not gone, and must not put its old choice back
     onStore = (e: StorageEvent) => {
@@ -774,7 +774,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const fix = () => void fixService().then(() => { if (!this.gone) this.sync(); });
       const go: Record<string, () => void> = {
         // the card stays, and the focus on its button; the window asks again when it has the focus back
-        time: once(() => void invoke('open_time_settings').then(askClock, () => {})),
+        time: once(() => { askClock(); void invoke('open_time_settings').catch(askedClock); }),
         again, connect: again, unblock: v.csUnblock, fix, retry: fix,
         // the list lights up; for the keyboard the focus goes there too
         other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },

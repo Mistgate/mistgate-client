@@ -340,7 +340,7 @@ func (l *liveRun) signIn(srv *liveServer, login *atomic.Int64, kill string) {
 	l.begin("9a "+kill+": a sign-in page is found", "none")
 	time.Sleep(2 * time.Second)
 	// the real question gets out of the closed network: the machine of the check has the internet without a page
-	if answer, _ := diag.AskLogin(ctx); answer != diag.LoginDone {
+	if answer, _, _ := diag.AskLogin(ctx); answer != diag.LoginDone {
 		l.t.Errorf("the real look through the closed network: %d", answer)
 	}
 	l.end()
@@ -479,7 +479,7 @@ func TestLiveFirewall(t *testing.T) {
 	l.manager.SubState = func(engine.Target) SubState { return *l.sub.Load() }
 	l.network.Store("live")
 	var login atomic.Int64 // what the network says when it is asked: nothing at first
-	l.manager.Portal = &Portal{NetworkKey: func() string { return l.network.Load().(string) }, Ask: func(context.Context) (diag.Login, time.Duration) { return diag.Login(login.Load()), 0 }}
+	l.manager.Portal = &Portal{NetworkKey: func() string { return l.network.Load().(string) }, Ask: func(context.Context) (diag.Login, time.Duration, bool) { return diag.Login(login.Load()), 0, false }}
 	l.manager.loginTimes = &loginTiming{open: 8 * time.Second, tick: 500 * time.Millisecond, asleep: 5 * time.Second, again: time.Second, afterDone: time.Minute}
 	refused := func(s Status) bool { return s.State == "blocked" && s.Error == "auth_rejected" }
 	held := func(s Status) bool { return s.State == "blocked" && s.Error == "kill_switch" }

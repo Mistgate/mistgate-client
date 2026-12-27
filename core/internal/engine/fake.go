@@ -80,11 +80,11 @@ func NewFake(config FakeConfig) *Fake {
 }
 
 func (f *Fake) Start(ctx context.Context, target Target, report func(Step)) (Info, error) {
-	f.starts.Add(1)
 	f.received.Store(0)
 	f.sent.Store(0)
 	f.mu.Lock()
 	f.targets = append(f.targets, target)
+	f.starts.Add(1) // after the target: who has counted this start may read it
 	config, failStartCode := f.config, f.failStartCode
 	hasProfiles := len(f.profiles) != 0
 	f.stale = false // a new tunnel is built from the subscriptions as they are now
