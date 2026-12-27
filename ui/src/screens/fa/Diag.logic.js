@@ -172,7 +172,7 @@ class Component extends DCLogic {
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
-      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: cr.on ? 'hide' : key === 'issues' || dnsWarn ? 'warn' : 'okc', cr: cr,
+      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : cr.on ? 'hide' : 'okc', cr: cr,
       hasRes: done, noRes: !done, emBtn: 'hide',
       emT: ck === 'run' ? 'نتایج اینجا نمایش داده می‌شوند' : 'هنوز نتیجه‌ای نیست', emS: ck === 'run' ? 'ابتدا سرورها، سپس مسدودسازی، پروتکل‌های سریع، نشانی‌ها و سایت‌های خارجی' : 'بررسی را از سمت راست شروع کنید — نتیجه هر سرور و شبکه شما اینجا نمایش داده می‌شود',
       ovTxt: done ? '2 دقیقه پیش بررسی شد' : (ck === 'run' ? 'در حال بررسی…' : 'هنوز بررسی نشده'), rTitle: tab === 'log' ? 'گزارش سرویس' : 'نتایج',

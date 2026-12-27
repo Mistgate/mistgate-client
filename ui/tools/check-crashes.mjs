@@ -40,6 +40,7 @@ const emit = async (name, payload) => { for (const f of events[name] ?? []) f?.(
 
 const { liveDiag } = await import('../src/live-diag.ts');
 const { words } = await import('../src/live-i18n.ts');
+const { work } = await import('../src/live-what.ts');
 const now = Date.now() / 1000, T = (h, m = 0, d = 26) => unix(2026, 11, d, h, m), LANGS = ['en', 'ru', 'tr', 'zh', 'fa'];
 
 // ---- the service: everything is fine unless a scene says otherwise
@@ -158,8 +159,12 @@ assert.equal(words().crash.line(3, words().when(T(14, 20), words().crash.today))
     const r = await open(diag(often, more), opt), [t, s] = sum(r);
     if (typeof title === 'string') assert.equal(t, title); else assert.match(t, title);
     assert.notEqual(s, BOARD.ru[7]); assert.equal(seen(r)[0], BOARD.ru[3]);
+    if (more.nat) assert.equal(r.renderVals().netCls, 'warn', 'the number of findings goes with its row');
     const text = await copy(r); assert.equal(text[0], flat(t)); assert.deepEqual(text.slice(-2), BOARD.ru.slice(3, 5), 'the reason and the row are both copied');
     shut(r);
+  }
+  { // connected, after a server that the person had chosen did not answer: a red row, and no reason for the card
+    const r = await open(diag(often), { status: st('connected') }); work.tried = ['s2']; assert.deepEqual([r.renderVals().W.on, ...sum(r)], [true, ...BOARD.ru.slice(6), 'warn']); work.tried = []; shut(r);
   }
   // the bypass has no card, only the check's own summary: no green one over a service that keeps stopping
   let r = await open(diag(often), { status: { ...st('connected'), route: 'bypass' } }); assert.deepEqual([r.renderVals().W.on, ...sum(r)], [false, ...BOARD.ru.slice(6), 'warn']); shut(r);

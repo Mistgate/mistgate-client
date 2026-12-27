@@ -428,6 +428,10 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	thisRun, last := beginServiceRun()
 	defer thisRun.stoppedWith(ctx)()
+	crashes := diag.OpenCrashLog(dataDir)
+	if last.crashed { // at once: the next run is not told of it
+		crashes.Add(last.often)
+	}
 	geoStore, err := geo.Open(dataDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot open geo cache:", err)
@@ -584,9 +588,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	configured := settingsStore.Get()
 	begin, forget := whatConnectsAtStart(configured, last, store.Profiles)
-	crashes := diag.OpenCrashLog(dataDir)
 	if last.crashed {
-		crashes.Add(last.often)
 		logger.Warn("the service ended without being stopped", "often", last.often, "vpn_was_up", configured.LastUp, "now", begin)
 	}
 	if !goOnWithPause(ctx, manager, configured, last) {

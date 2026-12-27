@@ -1324,7 +1324,7 @@ event tells of the change: ask again while the state is on the screen.
 `crashes` is there, in the answer of `diag.get` only, when the service has been started again after a crash in the last 7 days,
 whatever the check found: `{"unix":[1800518400,1800000000],"often":true}`, the newest first, 100 at most. A service that was
 killed counts too; one that a person, an update or a shutdown stopped does not, nor does a loss of power. `often` (absent when
-false): the last one came with more than 3 in 10 minutes, less than a day ago. The times are kept in `service-crashes.json` in the
+false): less than a day ago there were more than 3 in 10 minutes. The times are kept in `service-crashes.json` in the
 data directory. With the part `system` the debug bundle says how many there were and when the last 10 were (UTC), nothing of
 `crash.log`.
 

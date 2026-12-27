@@ -453,7 +453,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         ipv6: () => ['network', 'warn', T.ipv6, from && put(T.ipv6S, from), T.pick, toHome()],
         silent: () => ['cloud-xmark', 'warn', T.silent, T.silentS, T.again, act('check')],
         nothing: () => this.raw?.state === 'blocked' ? ['shield-search', 'neu', T.nothing, '', T.connect, act('connect')] : ['shield-search', 'neu', T.nothing, T.nothingS, T.routes, () => this.context('Routes')],
-        ok: () => (this.crashes?.often ? ['warning-circle', 'warn', now.title, now.sub] : ['check-circle', 'ok', T.ok, T.okS]),
+        ok: () => (this.crashes?.often ? ['warning-circle', 'warn', S!.often.R.title, S!.often.R.sub] : ['check-circle', 'ok', T.ok, T.okS]),
         old: () => ['clock', 'neu', put(T.old, ago(r!.at_unix)), T.oldS, T.again, () => this.check()],
         '': () => ['warning-circle', 'neu', now.title, now.sub, T.again, act('check')], // only after a press that did not help
       };
@@ -611,7 +611,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           ...v.R, title: worst ? `${worst.name}: ${worst.alt || (look[worst.v] ?? look.ok).vt}` : fine.title, sub: worst ? worst.meta : fine.sub, tone: worst ? v.R.tone : fine.tone,
           srvSum, netSum: badNet.length ? nums(I.R.netSum, badNet.length) : fell ? '' : G.R.netSum, best: '',
         };
-        v.netCls = fell ? 'hide' : badNet.length ? 'warn' : 'okc';
+        v.netCls = badNet.length ? 'warn' : fell ? 'hide' : 'okc';
         v.facts = [
           { g: I.R.facts[0][0], k: I.R.facts[0][1], v: offline ? T.noNet : about.id === 'portal' ? `${kind} · ${T.waits}` : kind, c: offline || about.id === 'portal' ? 'warn' : '' },
           { g: I.R.facts[1][0], k: I.R.facts[1][1], v: srvSum, c: okSrv === srv.length ? 'ok' : okSrv ? 'warn' : 'bad' },

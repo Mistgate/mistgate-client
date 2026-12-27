@@ -32,16 +32,55 @@ func TestCrashesOfTheLastSevenDays(t *testing.T) {
 		t.Fatalf("one is 8 days old: %+v", got)
 	}
 	c.Prune()
-	if data, _ := os.ReadFile(filepath.Join(dir, crashFile)); string(data) != `{"unix":[1800518400],"often":false}` {
+	if data, _ := os.ReadFile(filepath.Join(dir, crashFile)); string(data) != `{"unix":[1800518400],"often":0}` {
 		t.Fatalf("on the disk: %s", data)
-	}
-	now = now.Add(-3 * 24 * time.Hour) // the clock was ahead when it was noted
-	if got := c.Get(); got != nil {
-		t.Fatalf("a crash in the future: %+v", got)
 	}
 }
 
-func TestOftenIsOfTheLastCrashAndOfItsDay(t *testing.T) {
+// Of a clock that was ahead: not shown, and it does not come up when its time comes.
+func TestACrashInTheFuture(t *testing.T) {
+	c, now := OpenCrashLog(t.TempDir()), time.Unix(1_800_000_000, 0)
+	c.Now = func() time.Time { return now }
+	c.Add(true)
+	now = now.Add(-3 * time.Hour)
+	if got := c.Get(); got != nil {
+		t.Fatalf("shown: %+v", got)
+	}
+	c.Add(false) // the clock may be behind now, so nothing is lost yet
+	if got := c.Get(); got == nil || got.Often {
+		t.Fatalf("this one came alone: %+v", got)
+	}
+	now = now.Add(4 * time.Hour)
+	if got := c.Get(); got == nil || !slices.Equal(got.Unix, []int64{1_800_000_000, 1_800_000_000 - 3*3600}) || !got.Often {
+		t.Fatalf("the clock was behind: %+v", got)
+	}
+	now = now.Add(-2 * time.Hour)
+	c.Prune()
+	now = now.Add(4 * time.Hour)
+	if got := c.Get(); got == nil || len(got.Unix) != 1 || got.Often {
+		t.Fatalf("it came up later: %+v", got)
+	}
+}
+
+func TestACrashThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
+	dir := t.TempDir()
+	c := OpenCrashLog(dir)
+	block := filepath.Join(dir, crashFile+".tmp")
+	if err := os.Mkdir(block, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.Add(false)
+	if OpenCrashLog(dir).Get() != nil {
+		t.Fatal("the disk takes it")
+	}
+	_ = os.Remove(block)
+	c.Prune()
+	if OpenCrashLog(dir).Get() == nil {
+		t.Fatal("lost with this run")
+	}
+}
+
+func TestOftenLastsADay(t *testing.T) {
 	c, now := OpenCrashLog(t.TempDir()), time.Unix(1_800_000_000, 0)
 	c.Now = func() time.Time { return now }
 	c.Add(true)
@@ -53,9 +92,10 @@ func TestOftenIsOfTheLastCrashAndOfItsDay(t *testing.T) {
 		t.Fatalf("a day later: %+v", got)
 	}
 	c.Add(true)
-	c.Add(false)
-	if c.Get().Often {
-		t.Fatal("the last one came alone")
+	now = now.Add(12 * time.Minute)
+	c.Add(false) // one more, alone: it still keeps stopping
+	if !c.Get().Often {
+		t.Fatal("one more crash made it well")
 	}
 }
 

@@ -1,8 +1,11 @@
 package diag
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,9 +34,10 @@ type CrashLog struct {
 	path string
 	mu   sync.Mutex
 	kept struct {
-		Unix  []int64 `json:"unix"` // the oldest first
-		Often bool    `json:"often"`
+		Unix  []int64 `json:"unix"`  // as they came
+		Often int64   `json:"often"` // the last one that was one of many in a row, 0 for none
 	}
+	unsaved bool
 }
 
 // OpenCrashLog reads the log of dir. A file that cannot be read begins a new one.
@@ -41,7 +45,7 @@ func OpenCrashLog(dir string) *CrashLog {
 	c := &CrashLog{path: filepath.Join(dir, crashFile)}
 	if data, err := os.ReadFile(c.path); err == nil && json.Unmarshal(data, &c.kept) != nil {
 		slog.Warn("the times of the service's crashes could not be read, a new list begins")
-		c.kept.Unix, c.kept.Often = nil, false
+		c.kept.Unix, c.kept.Often = nil, 0
 	}
 	return c
 }
@@ -57,16 +61,21 @@ func (c *CrashLog) now() time.Time {
 func (c *CrashLog) Add(often bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.kept.Unix, c.kept.Often = append(c.kept.Unix, c.now().Unix()), often
-	c.prune()
+	now := c.now().Unix()
+	c.kept.Unix = append(c.kept.Unix, now)
+	if often {
+		c.kept.Often = now
+	}
+	c.prune(math.MaxInt64) // the clock may be behind as the PC starts: what is later than now stays
 	c.write()
 }
 
-// Prune drops from the disk what is older than 7 days.
+// Prune drops from the disk what is older than 7 days and what a wrong clock had put into the future. It also writes what
+// could not be written before.
 func (c *CrashLog) Prune() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.prune() {
+	if c.prune(c.now().Unix()) || c.unsaved {
 		c.write()
 	}
 }
@@ -77,21 +86,25 @@ func (c *CrashLog) Get() *Crashes {
 	defer c.mu.Unlock()
 	now := c.now()
 	out := &Crashes{}
-	for _, at := range slices.Backward(c.kept.Unix) {
-		if at <= now.Unix() && now.Sub(time.Unix(at, 0)) < crashKeep { // one in the future was noted by a wrong clock
+	for _, at := range c.kept.Unix {
+		if at <= now.Unix() && now.Sub(time.Unix(at, 0)) < crashKeep {
 			out.Unix = append(out.Unix, at)
 		}
 	}
 	if len(out.Unix) == 0 {
 		return nil
 	}
-	out.Often = c.kept.Often && now.Sub(time.Unix(out.Unix[0], 0)) < oftenFor
+	slices.SortFunc(out.Unix, func(a, b int64) int { return cmp.Compare(b, a) })
+	out.Often = c.kept.Often <= now.Unix() && now.Sub(time.Unix(c.kept.Often, 0)) < oftenFor
 	return out
 }
 
-func (c *CrashLog) prune() bool {
+func (c *CrashLog) prune(latest int64) bool {
 	before, oldest := len(c.kept.Unix), c.now().Add(-crashKeep).Unix()
-	c.kept.Unix = slices.DeleteFunc(c.kept.Unix, func(at int64) bool { return at <= oldest })
+	c.kept.Unix = slices.DeleteFunc(c.kept.Unix, func(at int64) bool { return at <= oldest || at > latest })
+	if c.kept.Often > latest {
+		c.kept.Often = 0
+	}
 	c.kept.Unix = c.kept.Unix[max(0, len(c.kept.Unix)-crashMax):]
 	return len(c.kept.Unix) != before
 }
@@ -100,11 +113,18 @@ func (c *CrashLog) prune() bool {
 func (c *CrashLog) write() {
 	data, _ := json.Marshal(c.kept)
 	temp := c.path + ".tmp"
-	err := os.WriteFile(temp, data, 0o600)
-	if err == nil {
-		err = os.Rename(temp, c.path)
-	}
-	if err != nil {
+	err := func() error {
+		file, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = file.Write(data)
+		if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+			return err
+		}
+		return os.Rename(temp, c.path)
+	}()
+	if c.unsaved = err != nil; c.unsaved {
 		slog.Warn("the time of the service's crash could not be saved")
 	}
 }

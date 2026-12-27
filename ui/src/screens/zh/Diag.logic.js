@@ -144,7 +144,7 @@ class Component extends DCLogic {
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
-      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · 运营商未知' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: cr.on ? 'hide' : key === 'issues' || dnsWarn ? 'warn' : 'okc', cr: cr,
+      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · 运营商未知' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : cr.on ? 'hide' : 'okc', cr: cr,
       hasRes: done, noRes: !done, emBtn: 'hide',
       emT: ck === 'run' ? '结果将显示在这里' : '暂无结果', emS: ck === 'run' ? '先检查服务器，然后是封锁、快速协议、地址和境外网站' : '在左侧开始检查 — 每台服务器和您网络的结论将显示在这里',
       ovTxt: done ? '2 分钟前已检查' : (ck === 'run' ? '正在检查…' : '尚未检查'), rTitle: tab === 'log' ? '服务日志' : '结果',
