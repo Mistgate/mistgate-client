@@ -315,18 +315,18 @@ func TestTheEndOfARunFreesAStuckFlow(t *testing.T) {
 	}
 }
 
-// slowConn takes a second for 32 KB.
+// slowConn takes two seconds for 32 KB.
 type slowConn struct{ *net.TCPConn }
 
 func (c slowConn) Write(p []byte) (int, error) {
-	time.Sleep(time.Duration(len(p)) * time.Second / (32 << 10))
+	time.Sleep(time.Duration(len(p)) * 2 * time.Second / (32 << 10))
 	return c.TCPConn.Write(p)
 }
 
 // An answer that crawls is not silence, though one buffer of it takes longer than the quiet time.
 func TestASlowAnswerIsNotSilence(t *testing.T) {
 	old := quietAfterApp
-	quietAfterApp = 400 * time.Millisecond
+	quietAfterApp = time.Second
 	t.Cleanup(func() { quietAfterApp = old })
 	remote, site := tcpPair(t)
 	local, app := tcpPair(t)
@@ -334,7 +334,7 @@ func TestASlowAnswerIsNotSilence(t *testing.T) {
 	answer := lossStream(4, 48<<10)
 	go func() {
 		_, _ = io.ReadAll(site)
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(400 * time.Millisecond) // the bridge has taken note of the end by then, also on a slow PC
 		_, _ = site.Write(answer)
 		_ = site.Close()
 	}()
