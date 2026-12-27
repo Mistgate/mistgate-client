@@ -15,13 +15,17 @@ import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify'
 import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
 
-type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal; gone?: boolean };
+type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
-type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; socks_error: PortError; http_error: PortError };
+type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; socks_error: PortError; http_error: PortError; guess?: true }; // guess: not the service's answer, what is expected of it
 type PortError = '' | 'port_busy' | 'port_reserved'; // each of the two proxies starts and fails on its own
 // the two ports in the design's order: as proxy.free_port names it, its field in proxy.get, why it does not work, its setting, its input
 const PORTS = [['socks', 'socks_port', 'socks_error', 'proxy_socks_port', 'px-s'], ['http', 'http_port', 'http_error', 'proxy_http_port', 'px-h']] as const;
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
+
+// The last press of "Save" or "Find a free one" for a port. port: the one to save, or the one that did not work, and why.
+// lost: it was refused, or no answer came, or no port was found
+type Asked = { find: boolean; port: number; error: PortError; lost: boolean };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -199,6 +203,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     proxy: Proxy | null = null;
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
     loadProxy = () => { const mine = ++this.pxAsk; return rpc<Proxy>('proxy.get').then((p) => { if (mine === this.pxAsk) this.showProxy(p); }, () => {}); };
+    // The service may finish after its answer, and after we have stopped waiting for one: asked again a moment later
+    readProxy = () => this.loadProxy().then(() => { setTimeout(this.loadProxy, 700); });
     // into the design's own state: the saved ports. What is typed and not saved yet (pVal) stays, unless it is what is saved now
     showProxy(p: Proxy, more: object = {}) {
       this.proxy = p;
@@ -206,14 +212,32 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const saved = PORTS.map(([, port]) => String(p[port]));
       this.setState((old: any) => ({
         px: !p.on ? 'off' : p.lan ? 'lan' : 'on', pHost: p.on && p.lan && p.host ? p.host : '127.0.0.1', pSaved: saved, pErr: PORTS.map(([, , error]) => p[error] ?? ''),
-        pVal: saved.map((port, i) => (old?.pVal?.[i] === port ? null : old?.pVal?.[i] ?? null)), ...more,
+        pVal: saved.map((port, i) => (old?.pVal?.[i] === port ? null : old?.pVal?.[i] ?? null)), ...(p.guess ? {} : { pFail: this.failed(p) }), ...more,
       }));
+    }
+    asked: (Asked | null)[] = [null, null];
+    // a new press: what is said of the one before it goes at once
+    ask(i: number, asked: Asked) {
+      this.asked[i] = asked;
+      this.setState((old: any) => ({ pFail: PORTS.map((_, j) => (j === i ? '' : old?.pFail?.[j] ?? '')) }));
+      return asked;
+    }
+    // "Couldn't save", "Couldn't find a free port": said only when the service has told what it has now, and that is not what was asked for. It
+    // may do it later still: then the words go away by themselves.
+    failed(p: Proxy) {
+      return PORTS.map(([, port, error], i) => {
+        const a = this.asked[i];
+        if (!a?.lost) return '';
+        if (a.find ? p[port] === a.port && p[error] === a.error : p[port] !== a.port) return a.find ? 'find' : 'save';
+        this.asked[i] = null;
+        return '';
+      });
     }
     setProxy(patch: object) { this.changeProxy(async () => { await rpc('settings.set', patch); return rpc<Proxy>('proxy.get'); }); }
     // The switches, the ports and the password are changed one request after another: each starts from what the one before it left. A refusal changes nothing
     // on the screen: what was typed stays, and nothing says that it is saved.
     pxTurn: Promise<unknown> = Promise.resolve();
-    changeProxy(change: () => Promise<Proxy | null>) {
+    changeProxy(change: () => Promise<Proxy | null>, lost?: () => void) {
       this.pxTurn = this.pxTurn.then(async () => {
         const was = this.proxy!, p = await change();
         if (!p) return;
@@ -221,21 +245,28 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         // the other programs still have the old port: said while the proxy is on
         this.showProxy(p, { pNote: PORTS.map(([, port], i) => p.on && (p[port] !== was[port] || !!noted[i])) });
         setTimeout(this.loadProxy, 700);
-      }).catch(this.loadProxy); // it may have been done all the same, and only the answer was late
+      }).catch(() => { lost?.(); return this.readProxy(); }); // it may have been done all the same, and only the answer was late
     }
     savePorts(typed: (number | null)[]) {
+      const asked = typed.map((n, i) => n && this.ask(i, { find: false, port: n, error: '', lost: false }));
       this.changeProxy(async () => {
         const patch: Record<string, number> = {}, now: Partial<Proxy> = {};
         PORTS.forEach(([, port, error, setting], i) => { const n = typed[i]; if (n && n !== this.proxy![port]) { patch[setting] = now[port] = n; now[error] = ''; } });
         if (!Object.keys(patch).length) return null; // pressed twice
         await rpc('settings.set', patch);
-        return rpc<Proxy>('proxy.get').catch(() => ({ ...this.proxy!, ...now })); // the service has tried the new port by now
-      });
+        return rpc<Proxy>('proxy.get').catch(() => ({ ...this.proxy!, ...now, guess: true as const })); // the service has tried the new port by now
+      }, () => asked.forEach((a) => { if (a) a.lost = true; }));
     }
     // the service picks a free port for this one proxy and saves it
     freePort(i: number) {
-      const [port, , error] = PORTS[i];
-      this.changeProxy(async () => (this.proxy![error] ? rpc<Proxy>('proxy.free_port', { port }) : null)); // no error any more: pressed twice
+      const [name, port, error] = PORTS[i], asked = this.ask(i, { find: true, port: 0, error: '', lost: false }), lost = () => { asked.lost = true; };
+      this.changeProxy(async () => {
+        if (!this.proxy![error]) return null; // pressed twice
+        Object.assign(asked, { port: this.proxy![port], error: this.proxy![error] });
+        const p = await rpc<Proxy>('proxy.free_port', { port: name });
+        lost(); // when none is free the answer is what was before
+        return p;
+      }, lost);
     }
     // a button that was pressed from the keyboard goes away with its row: the keyboard's place moves to the port it was about
     toPort(e: { detail?: number } | undefined, i: number) { if (e?.detail === 0) document.getElementById(PORTS[i][4])?.focus({ preventScroll: true }); }
@@ -261,19 +292,21 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         this.forceUpdate();
       });
     };
+    chosen = () => this.forceUpdate(); // a server was chosen in the tray's panel
     mounted() {
       this.askStartup();
       window.addEventListener('focus', this.askStartup);
       document.addEventListener('visibilitychange', this.askStartup);
+      window.addEventListener('storage', this.chosen);
       void this.loadProxy();
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
       const lists = order(), first = lists.ask(); // an answer that an event has overtaken is of before
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
       rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (first()) subs(r.subs); }, () => {});
       document.addEventListener('click', this.onPage, true);
-      this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
+      this.off.push(listen<Settings>('mg://settings', (e) => { this.apply(e.payload); void this.readProxy(); }));
       const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
-      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) settings(); }));
+      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { settings(); void this.readProxy(); } }));
       settings();
       // a link from another screen may name the section it leads to
       let sec = '', list = '';
@@ -295,6 +328,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       this.left = true;
       window.removeEventListener('focus', this.askStartup);
       document.removeEventListener('visibilitychange', this.askStartup);
+      window.removeEventListener('storage', this.chosen);
       document.removeEventListener('click', this.onPage, true);
     }
     componentDidUpdate(...a: unknown[]) {
@@ -440,6 +474,10 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';
+      // The VPN is on over another protocol than the one saved. The next connect takes the saved one only when it is Auto's
+      // to choose the server, and there is one of that protocol.
+      const s = this.last, saved = PR[this.state?.pr] ?? 'auto';
+      v.prNew = s?.state === 'connected' && !!s.protocol && s.purpose !== 'whitelist' && saved !== 'auto' && saved !== s.protocol && has.has(saved) && (pref.get('server') || 'auto') === 'auto';
       // Privacy. Block reports: the person's switch for the subscription on screen, there only when its panel takes
       // them. The log is the service's.
       const u = this.sub();
@@ -470,7 +508,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         const first = Math.max(0, typed.findIndex((n) => n !== null)), { undo } = pp;
         pp.save = (e?: { detail?: number }) => { if (pp.ok) { this.toPort(e, first); this.savePorts(typed); } };
         pp.undo = (e?: { detail?: number }) => { this.toPort(e, first); undo(); };
-        fields.forEach((f, i) => { f.find = (e?: { detail?: number }) => { this.toPort(e, i); this.freePort(i); }; });
+        fields.forEach((f, i) => { const { set } = f; f.set = (e: unknown) => { this.asked[i] = null; set(e); }; f.find = (e?: { detail?: number }) => { this.toPort(e, i); this.freePort(i); }; });
       }
       const soon = new Set([...(u ? [] : [1]), ...(p ? [] : [6])]); // the design's order: conn, sub, priv, look, notif, upd, proxy, about
       v.nav = v.nav.map((n: any, i: number) => (soon.has(i) ? { ...n, c: 'soon', b: '', bc: 'hide', go: () => {} } : n));

@@ -120,21 +120,21 @@ class Component extends DCLogic {
 
     // прокси
     const pxOn = px !== 'off', pxLan = px === 'lan', pxHost = s0.pHost || (pxLan ? '192.168.1.24' : '127.0.0.1');
-    // порты, по порядку SOCKS5 и HTTP. pSaved: сохранённые, pVal: введённые и ещё не сохранённые, pErr: почему прокси не работает, pNote: чей порт сменили
-    const PW = { range: 'From 1024 to 65535', same: 'The ports must differ', busy: (n) => 'Port ' + n + ' is used by another program', res: (n) => 'Port ' + n + ' is reserved by Windows', busyA: (n) => 'Not working, port ' + n + ' is in use', resA: (n) => 'Not working, port ' + n + ' is reserved' };
-    const pk = pr.ports || 'ok', pSv = s0.pSaved || ['1080', pk === 'saved' ? '8081' : '8080'], pDr = s0.pVal || { edit: [null, '8081'], range: [null, '80'], same: [null, '1080'] }[pk] || [];
-    const pEr = s0.pErr || { busy: ['', 'port_busy'], reserved: ['', 'port_reserved'], busysocks: ['port_busy', ''], both: ['port_busy', 'port_reserved'] }[pk] || ['', ''], pNt = s0.pNote || (pk === 'saved' ? [false, true] : []);
+    // порты, по порядку SOCKS5 и HTTP. pSaved: сохранённые, pVal: введённые и ещё не сохранённые, pErr: почему прокси не работает, pNote: чей порт сменили, pFail: что не удалось, сохранить или подобрать
+    const PW = { noSave: 'Couldn’t save. Try again', noFind: 'Couldn’t find a free port. Try again', range: 'From 1024 to 65535', same: 'The ports must differ', busy: (n) => 'Port ' + n + ' is used by another program', res: (n) => 'Port ' + n + ' is reserved by Windows', busyA: (n) => 'Not working, port ' + n + ' is in use', resA: (n) => 'Not working, port ' + n + ' is reserved' };
+    const pk = pr.ports || 'ok', pSv = s0.pSaved || ['1080', pk === 'saved' ? '8081' : '8080'], pDr = s0.pVal || { edit: [null, '8081'], range: [null, '80'], same: [null, '1080'], nosave: [null, '8081'] }[pk] || [];
+    const pEr = s0.pErr || { busy: ['', 'port_busy'], nofind: ['', 'port_busy'], reserved: ['', 'port_reserved'], busysocks: ['port_busy', ''], both: ['port_busy', 'port_reserved'] }[pk] || ['', ''], pNt = s0.pNote || (pk === 'saved' ? [false, true] : []), pFl = s0.pFail || { nosave: ['', 'save'], nofind: ['', 'find'] }[pk] || ['', ''];
     const pV = pSv.map((x, i) => pDr[i] ?? x), pCh = pV.some((x, i) => x !== pSv[i]), pBad = pV.map((x) => !/^[1-9]\d{3,4}$/.test(x) || +x < 1024 || +x > 65535), pSame = !pBad[0] && pV[0] === pV[1], pOk = pCh && !pBad[0] && !pBad[1] && !pSame;
     const pLat = (x) => x.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).trim(); // персидская и арабская раскладки печатают свои цифры
     const pF = pV.map((x, i) => {
-      const same = i === 1 && pSame, er = same || x !== pSv[i] ? '' : pEr[i], bad = pBad[i] || same || er, res = pEr[i] === 'port_reserved';
-      return { v: x, c: bad ? 'bad' : '', a: bad ? 'true' : 'false', m: same ? PW.same : er ? (res ? PW.res : PW.busy)(x) : PW.range, mc: pCh || er ? '' : 'hide', fc: er ? '' : 'hide',
-        set: (e) => { const d = [pDr[0], pDr[1]], t = pLat(e.target.value); d[i] = t === pSv[i] ? null : t; this.setState({ pVal: d, pNote: [] }); },
-        find: () => { const n = pSv.slice(), r = pEr.slice(), c = pNt.slice(); n[i] = String(+n[i] + 1); r[i] = ''; c[i] = true; this.setState({ pSaved: n, pErr: r, pNote: c }); },
+      const same = i === 1 && pSame, er = same || x !== pSv[i] ? '' : pEr[i], lost = pFl[i] === (x !== pSv[i] ? 'save' : er ? 'find' : null), bad = pBad[i] || same || er || lost, res = pEr[i] === 'port_reserved';
+      return { v: x, c: bad ? 'bad' : '', a: bad ? 'true' : 'false', m: same ? PW.same : lost ? (er ? PW.noFind : PW.noSave) : er ? (res ? PW.res : PW.busy)(x) : PW.range, mc: pCh || er ? '' : 'hide', fc: er ? '' : 'hide',
+        set: (e) => { const d = [pDr[0], pDr[1]], t = pLat(e.target.value); d[i] = t === pSv[i] ? null : t; this.setState({ pVal: d, pNote: [], pFail: pFl.map((f, j) => (j === i ? '' : f)) }); },
+        find: () => { const n = pSv.slice(), r = pEr.slice(), c = pNt.slice(); n[i] = String(+n[i] + 1); r[i] = ''; c[i] = true; this.setState({ pSaved: n, pErr: r, pNote: c, pFail: [] }); },
         dead: pEr[i] ? 'px-dead' : '', addr: pEr[i] ? (res ? PW.resA : PW.busyA)(pSv[i]) : pxHost + ':' + pSv[i] };
     });
     const pp = { s: pF[0], h: pF[1], ok: pOk, dis: !pOk, act: pCh ? '' : 'hide', note: pxOn && pNt.some((x, i) => x && !pEr[i]) ? '' : 'hide',
-      save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]) }); }, undo: () => this.setState({ pVal: [] }),
+      save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]), pFail: [] }); }, undo: () => this.setState({ pVal: [] }),
       key: (e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') pp.save(); else if (e.key === 'Escape') pp.undo(); } };
     const langs0 = [['en', 'English', 'English', 'ltr'], ['ru', 'Русский', 'Russian', 'ltr'], ['zh', '中文', 'Chinese', 'ltr'], ['fa', 'فارسی', 'Persian', 'rtl'], ['tr', 'Türkçe', 'Turkish', 'ltr']];
     const lg = s0.lg || 'en';
@@ -183,7 +183,7 @@ class Component extends DCLogic {
       T: T, A: A, tg: tg, dv: dv, dvSet: dvSet,
       ks: ks, ksA: ksA, ksSet: ksSet, pr: prk, prA: prA, prSet: prSet, ch: ch, chA: chA, chSet: chSet,
       startOff: ON.start && pr.startup === 'off', openStartup: () => {}, // «Автозагрузка» самой Windows: Mistgate там отключён
-      ksNote: KSN[ksV], prNote: PRN[prV], chNote: chV === 'beta' ? 'New features about a week earlier. Rarely, something may break' : 'Tested releases. Recommended',
+      ksNote: KSN[ksV], prNote: PRN[prV], prNew: pr.proto === 'next', chNote: chV === 'beta' ? 'New features about a week earlier. Rarely, something may break' : 'Tested releases. Recommended',
       excSum: excSum, excCls: ksV === 'off' ? 'dim' : '', openExc: () => this.setState({ sec: 'exc' }), closeExc: () => this.setState({ sec: 'conn' }), excList: excList, excEmpty: excList.length ? 'hide' : '',
       S: S, B: B, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
       renaming: renaming && !basic && sb !== 'removed', renOpen: () => this.setState({ ren: true }), renClose: () => this.setState({ ren: false }),
@@ -198,7 +198,7 @@ class Component extends DCLogic {
       tst: { t: TST[npv][0], s: TST[npv][1], tone: TST[npv][2] }, npv: npv, npr: npr, nprC: nprC, ntDim: ON.nt ? '' : 'off',
       U: U,
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
-      pxSub: pxOn ? (pxLan ? 'On · open to devices on your Wi-Fi with the password' : 'On · only apps on this PC can use it') : 'Off · nothing is listening on this PC',
+      pxSub: pxOn ? (pEr[0] && pEr[1] ? 'Not working · change the ports' : pxLan ? 'On · open to devices on your Wi-Fi with the password' : 'On · only apps on this PC can use it') : 'Off · nothing is listening on this PC',
       pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? 'Anyone on this Wi-Fi with the password can use your subscription' : 'Off · only this PC', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
       tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
