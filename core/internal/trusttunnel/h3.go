@@ -161,15 +161,16 @@ type dialResult struct {
 // HTTP/3 decides no failure: a refusal or a silent server is what HTTP/2 answers. The one exception is a server with
 // which the HTTP/2 handshake fails, most often since TCP does not reach it: HTTP/3 alone can still serve it, or say that
 // it refuses the account, and its _check then has all of its own time (checkTimeout). Which of the two handshakes ended
-// first makes no difference to that. A host that got HTTP/3 within h3Retry is dialled over HTTP/2 alone, so a session
-// that was lost goes to HTTP/2 at once.
+// first makes no difference to that. With a host that got HTTP/3 within h3Retry, HTTP/3 is held back, so a session that was
+// lost goes to HTTP/2 at once; it starts only when the HTTP/2 handshake fails or is not over within h3CheckTimeout.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	if ctx == nil {
 		return nil, ErrConfig
 	}
-	if !config.H3 || h3Recent(config.Host) {
+	if !config.H3 {
 		return connectH2(ctx, config)
 	}
+	recent, h2Failed := h3Recent(config.Host), make(chan struct{})
 	h2Ctx, h2Cancel := context.WithCancel(ctx)
 	h3Ctx, h3Cancel := context.WithCancel(ctx)
 	defer h2Cancel()
@@ -177,9 +178,21 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 	h2Result, h3Result := make(chan dialResult, 1), make(chan dialResult, 1)
 	go func() {
 		client, err := Dial(h2Ctx, config)
+		if err != nil {
+			close(h2Failed)
+		}
 		h2Result <- dialResult{client, err}
 	}()
 	go func() {
+		if recent {
+			held := time.NewTimer(h3CheckTimeout)
+			defer held.Stop()
+			select {
+			case <-h2Failed:
+			case <-held.C:
+			case <-h3Ctx.Done(): // dialH3 says so
+			}
+		}
 		client, err := dialH3(h3Ctx, config)
 		h3Result <- dialResult{client, err}
 	}()
