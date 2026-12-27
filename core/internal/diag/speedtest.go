@@ -464,7 +464,7 @@ type speedMeter struct {
 	// cut and cutElapsed: what had come when a connection that was delivering dropped out first
 	cut        []int
 	cutElapsed time.Duration
-	// empty is closed when a connection finds no volume left. Nothing counts after that: the pieces still on the way come
+	// empty is closed when a connection finds no volume left. The stage ends there: the pieces still on the way come
 	// over fewer and fewer connections, and one slow end would be the last seconds of a fast line, as with a shaper.
 	empty chan struct{}
 	full  bool
@@ -497,9 +497,6 @@ func (m *speedMeter) begin(at time.Time) {
 func (m *speedMeter) add(n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.full {
-		return
-	}
 	now := time.Now()
 	if m.start.IsZero() {
 		m.start = now
@@ -608,7 +605,7 @@ running:
 			t.progress(run, name, mbps(meter.moved()-from.total, now.Sub(from.at)*t.config.warp))
 		}
 	}
-	expired, end := errors.Is(ctx.Err(), context.DeadlineExceeded), time.Now()
+	expired, end := ctx.Err() != nil, time.Now()
 	switch why = check(); {
 	case why != "":
 		return meter, 0, why
