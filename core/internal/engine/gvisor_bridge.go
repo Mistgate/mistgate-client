@@ -402,7 +402,7 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		req.Complete(false)
 		local = gonet.NewTCPConn(&queue, endpoint)
 	}
-	if !b.startForward(func() { proxyTCP(local, remote, watch) }) {
+	if !b.startForward(func() { proxyTCP(b.ctx, local, remote, watch) }) {
 		_ = local.Close()
 		_ = remote.Close()
 	}
@@ -439,7 +439,7 @@ type flowWatch struct {
 	route   geo.Route
 	name    string
 	remote  net.Conn
-	closing atomic.Bool // proxyTCP is ending the flow itself (the app went away), so a read error is not the site's
+	closing atomic.Bool // the app has ended its side, or proxyTCP ends the flow: silence or a close is not the site's failure
 	started bool
 	got     bool
 	silent  bool // the 10 s ran out and the failure is counted
@@ -466,7 +466,9 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 		var timeout net.Error
 		if !w.silent && errors.As(err, &timeout) && timeout.Timeout() {
 			w.silent = true
-			w.track.Fail(w.route, w.name, time.Now())
+			if !w.closing.Load() {
+				w.track.Fail(w.route, w.name, time.Now())
+			}
 			_ = w.remote.SetReadDeadline(time.Time{})
 			continue
 		}
@@ -478,28 +480,96 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 	}
 }
 
-func proxyTCP(local, remote net.Conn, watch *flowWatch) {
+// How long the other direction of a flow may stay quiet once one has ended; variables for the test. The second is for an
+// outbound whose connections close only both ways (Hysteria2, VLESS): its server cannot be told of the app's end and may
+// wait for more for ever, and after its own end it reads no more.
+var (
+	halfClosedQuiet = 5 * time.Minute
+	wholeCloseQuiet = 15 * time.Second
+)
+
+type halfCloser interface{ CloseWrite() error }
+
+// proxyTCP copies both ways until both have ended and closes both sides. The end of one direction is passed on as a
+// half-close and the other goes on: an app may close its side and then read the answer. The local proxy's relay
+// (internal/proxy) keeps the same rule and times.
+func proxyTCP(ctx context.Context, local, remote net.Conn, watch *flowWatch) {
 	var answers io.Reader = remote
 	if watch != nil {
 		watch.remote = remote
 		answers = watch
 	}
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(remote, local)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(local, answers)
-		done <- struct{}{}
-	}()
-	<-done
-	if watch != nil {
-		watch.closing.Store(true)
+	quiet := halfClosedQuiet
+	if _, ok := remote.(halfCloser); !ok {
+		quiet = wholeCloseQuiet
 	}
+	var moved atomic.Int64      // when bytes last went through, either way
+	ended := make(chan bool, 2) // whether the other direction may go on
+	leaving := func() {
+		if watch != nil {
+			watch.closing.Store(true)
+		}
+	}
+	go func() { ended <- pumpTCP(remote, local, &moved, leaving) }()
+	go func() { ended <- pumpTCP(local, answers, &moved, func() {}) }()
+
+	left := 1
+	if <-ended {
+		since := time.Now()
+		timer := time.NewTimer(quiet)
+		defer timer.Stop()
+	wait:
+		for {
+			select {
+			case <-ended:
+				left = 0
+				break wait
+			case <-ctx.Done(): // the bridge closes; the app's side has nothing left to read that would tell of it
+				break wait
+			case <-timer.C:
+				if last := time.Unix(0, moved.Load()); last.After(since) {
+					since = last
+				}
+				rest := quiet - time.Since(since)
+				if rest <= 0 {
+					break wait
+				}
+				timer.Reset(rest)
+			}
+		}
+	}
+	leaving()
 	_ = local.Close()
 	_ = remote.Close()
-	<-done
+	if left > 0 {
+		<-ended
+	}
+}
+
+// pumpTCP copies one direction to its end, calls atEnd and passes the end on. It says false after an error: the flow is
+// over.
+func pumpTCP(dst net.Conn, src io.Reader, moved *atomic.Int64, atEnd func()) bool {
+	_, err := io.Copy(movedWriter{dst, moved}, src)
+	atEnd() // first: a site may answer the end with its own at once
+	if err != nil {
+		return false
+	}
+	half, ok := dst.(halfCloser)
+	return !ok || half.CloseWrite() == nil
+}
+
+// movedWriter notes when bytes got through.
+type movedWriter struct {
+	io.Writer
+	moved *atomic.Int64
+}
+
+func (w movedWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if n > 0 {
+		w.moved.Store(time.Now().UnixNano())
+	}
+	return n, err
 }
 
 // forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
@@ -1059,7 +1129,11 @@ func (o countedOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (ne
 	if err != nil {
 		return nil, err
 	}
-	return countedConn{conn, o.rx, o.tx}, nil
+	counted := countedConn{conn, o.rx, o.tx}
+	if half, ok := conn.(halfCloser); ok {
+		return countedHalfConn{counted, half}, nil
+	}
+	return counted, nil
 }
 
 func (o countedOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
@@ -1087,6 +1161,12 @@ func (c countedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.rx.Add(uint64(n))
 	return n, err
+}
+
+// countedHalfConn is a countedConn of a connection that can be closed one way: proxyTCP asks which it is.
+type countedHalfConn struct {
+	countedConn
+	halfCloser
 }
 
 type countedFlow struct {
