@@ -693,6 +693,122 @@ func TestHalfClose(t *testing.T) {
 	}
 }
 
+// tunnelTo is a client's connection through the proxy to a target of its own.
+func tunnelTo(t *testing.T, h *harness, target func(*net.TCPConn)) *net.TCPConn {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		if conn, err := ln.Accept(); err == nil {
+			target(conn.(*net.TCPConn))
+		}
+	}()
+	h.start()
+	h.mu.Lock()
+	h.dialFunc = func(string, uint16) (net.Conn, error) { return net.Dial("tcp", ln.Addr().String()) }
+	h.mu.Unlock()
+	c, _, _ := socksOpen(t, h.socksAddr(), []byte{0}, "", "")
+	if socksRequest(t, c, 1, "example.com", 80) != 0 {
+		t.Fatal("no tunnel")
+	}
+	return c.(*net.TCPConn)
+}
+
+// A client that does not answer the target's end with its own keeps the tunnel for halfCloseIdle, not for idle.
+func TestTargetsEndIsNotHeld(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 100*time.Millisecond
+	c := tunnelTo(t, h, func(conn *net.TCPConn) { _ = conn.CloseWrite() })
+	defer c.Close()
+	closedSoon(t, c)
+	waitClients(t, h, 0)
+}
+
+// After the target's end the client may still send, also to a target that is slow to take it.
+func TestUploadGoesOnAfterTheTargetsEnd(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 400*time.Millisecond
+	got := make(chan int, 1)
+	c := tunnelTo(t, h, func(conn *net.TCPConn) {
+		defer conn.Close()
+		_ = conn.CloseWrite()
+		data, _ := io.ReadAll(conn)
+		got <- len(data)
+	})
+	defer c.Close()
+	closedSoon(t, c)
+	for range 12 {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = c.Write([]byte("x"))
+	}
+	_ = c.CloseWrite()
+	select {
+	case n := <-got:
+		if n != 12 {
+			t.Fatalf("the target got %d bytes of 12", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the target did not see the end")
+	}
+}
+
+// The client's end is another matter: the target may take its time to answer.
+func TestAnswerAfterTheClientsEndMayBeLate(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 100*time.Millisecond
+	c := tunnelTo(t, h, func(conn *net.TCPConn) {
+		defer conn.Close()
+		_, _ = io.ReadAll(conn)
+		time.Sleep(500 * time.Millisecond)
+		_, _ = conn.Write([]byte("late"))
+	})
+	_ = c.CloseWrite()
+	if got, err := io.ReadAll(c); err != nil || string(got) != "late" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// slowTarget has ended its side and takes the first write after a while.
+type slowTarget struct {
+	net.Conn
+	wait  time.Duration
+	taken atomic.Int64
+}
+
+func (s *slowTarget) Read([]byte) (int, error) { return 0, io.EOF }
+func (s *slowTarget) CloseWrite() error        { return nil }
+func (s *slowTarget) Close() error             { return nil }
+func (s *slowTarget) Write(b []byte) (int, error) {
+	time.Sleep(s.wait)
+	s.taken.Add(int64(len(b)))
+	return len(b), nil
+}
+
+func TestAWaitingWriteIsNotQuiet(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 200*time.Millisecond
+	client, program := net.Pipe()
+	target := &slowTarget{wait: 700 * time.Millisecond}
+	over := make(chan struct{})
+	go func() { h.p.relay(client, target); close(over) }()
+	for range 2 {
+		if _, err := program.Write([]byte("x")); err != nil {
+			t.Fatalf("the tunnel was closed during a write: %v", err)
+		}
+	}
+	select { // and quiet after it
+	case <-over:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tunnel is still open")
+	}
+	if n := target.taken.Load(); n != 2 {
+		t.Fatalf("the target took %d of 2", n)
+	}
+}
+
 func TestTargetClosingEndsTheClient(t *testing.T) {
 	h := newHarness(t).start()
 	h.mu.Lock()
