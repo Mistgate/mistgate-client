@@ -1,0 +1,26 @@
+name: tmp-speed
+on:
+  push:
+    branches: [tmp/speed-host]
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: core/go.mod
+      - run: go test -count=1 -v -run TestTheRealSpeedHost ./internal/diag
+      - shell: bash
+        run: |
+          for n in 1000000 8388608 9500000 25000000 100000000; do curl -s -o /dev/null -w "$n: %{http_code} %{size_download} bytes in %{time_total}\n" "https://speed.cloudflare.com/__down?bytes=$n"; done
