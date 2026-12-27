@@ -164,6 +164,9 @@ func TestDoHKeepsAConnectionThatWorks(t *testing.T) {
 	release := sync.OnceFunc(func() { close(hold) })
 	t.Cleanup(release) // before the server closes, which waits for its handlers
 	question := func(id uint16) []byte { return dnsQuery(t, id, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET) }
+	if rig.doh.ask(context.Background(), question(1)) == nil { // from here on the connection is a used one
+		t.Fatal("no answer")
+	}
 	client := rig.doh.client.Load()
 	ctx, cancel := context.WithCancel(context.Background())
 	gone := make(chan []byte, 1)
@@ -231,5 +234,44 @@ func TestAnAnswerOfTheLastNetworkDoesNotStick(t *testing.T) {
 		if sticks := time.Now().Before(chain.until); sticks == change {
 			t.Fatalf("the network changed: %t, the resolver sticks: %t", change, sticks)
 		}
+	}
+}
+
+// A question asked again after the network changed is sent on this one, and does not wait for the one from before.
+func TestTheSameQuestionOnANewNetworkIsSentAgain(t *testing.T) {
+	var asked atomic.Int32
+	started, hold := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+	chain := &dnsChain{sticky: 1, steps: []dnsStep{funcStep(func(query []byte) []byte {
+		if asked.Add(1) == 1 {
+			close(started)
+			<-hold
+			return nil
+		}
+		return replyFor(t, query, 1, [4]byte{93, 184, 215, 14})
+	})}}
+	query := dnsQuery(t, 1, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	first := make(chan []byte, 1)
+	go func() { first <- chain.exchange(context.Background(), query) }()
+	<-started
+	chain.newNetwork()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if chain.exchange(ctx, query) == nil {
+		t.Fatal("the question waited for the last network")
+	}
+	// the end of the old call leaves the new network's calls alone
+	key := dnsCallKey(query)
+	call := &dnsCall{done: make(chan struct{})}
+	chain.mu.Lock()
+	chain.calls = map[string]*dnsCall{key: call}
+	chain.mu.Unlock()
+	release()
+	<-first
+	chain.mu.Lock()
+	defer chain.mu.Unlock()
+	if chain.calls[key] != call {
+		t.Fatal("the old call took away the new one")
 	}
 }

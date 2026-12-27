@@ -145,7 +145,9 @@ func (c *dnsChain) exchange(ctx context.Context, query []byte) []byte {
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
-		delete(c.calls, key)
+		if c.calls[key] == call { // else the network changed, and this may be the call of the new one
+			delete(c.calls, key)
+		}
 		c.mu.Unlock()
 		close(call.done)
 	}()
@@ -246,6 +248,7 @@ func (c *dnsChain) newNetwork() {
 	c.mu.Lock()
 	c.until = time.Time{}
 	c.epoch++
+	c.calls = nil // a question asked now does not wait for one sent on the last network
 	c.mu.Unlock()
 }
 
