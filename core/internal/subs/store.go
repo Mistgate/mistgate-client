@@ -209,10 +209,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	}
 	state, data, ok, readErr := read(s.path)
 	if ok {
-		s.loss = aside.Note(s.path, nil, "")
-		if len(state.Subscriptions) != 0 {
-			s.endLoss() // the service was stopped while it added one, or the file was put back
-		}
+		s.noLoss(state)
 		s.state = state
 		s.fillVersions()
 		if spare, err := os.ReadFile(s.sparePath()); err != nil || !bytes.Equal(spare, data) {
@@ -232,7 +229,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	spare, _, ok, err := read(s.sparePath())
 	if ok {
 		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", !damaged)
-		s.loss = aside.Note(s.path, nil, "") // nothing is lost
+		s.noLoss(spare)
 		s.state = spare
 		s.fillVersions()
 		if err := s.save(s.state); err != nil {
@@ -376,6 +373,15 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 		s.endLoss()
 	}
 	return added, err
+}
+
+// noLoss: the store opened with its list. A word of an earlier loss stays only while the list is still empty: the service may
+// have been stopped while it added a subscription, or the file was put back.
+func (s *Store) noLoss(state diskState) {
+	s.loss = aside.Note(s.path, nil, "")
+	if len(state.Subscriptions) != 0 {
+		s.endLoss()
+	}
 }
 
 // endLoss: the person has a list again, and what was lost is no news any more. Told later, over a list that the person has

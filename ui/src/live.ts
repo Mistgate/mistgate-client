@@ -274,8 +274,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     };
     // Esc, or a click outside it, closes the subscription switcher
     onKeyDown = (e: KeyboardEvent) => {
-      // one message comes after another under the same button: a key held down would answer them all unread
-      if (e.repeat && (e.target as Element | null)?.closest?.('.ak-m')) { e.preventDefault(); return; }
+      // Enter held down presses a button again and again, also the one that the focus was moved to: the next message
+      // (live-damaged.ts), or the field, which would take the link from the clipboard
+      if (e.repeat && e.key === 'Enter') { e.preventDefault(); return; }
       this.onEnter(e);
       if (e.key === 'Escape') { this.closeSubs(); if (this.adding && this.st().add === 'none') this.addMode(false); }
       // the design's hint on the search field

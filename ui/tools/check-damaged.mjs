@@ -141,9 +141,10 @@ for (const lang of Object.keys(SAY)) {
     const [getCall, waits] = later(), h = await home(getCall, []); events['mg://subs'].forEach((f) => f({ payload: { subs: [sub] } })); waits[0].yes(lost({ subs: true })); await settle(); assert.equal(waits.length, 2, `${lang}: an answer of before the subscription is believed`);
     waits[1].yes(lost()); await settle(); events['mg://subs'].forEach((f) => f({ payload: { subs: [] } })); await settle(); assert.deepEqual([title(h), waits.length], ['', 2], `${lang}: a subscription that the person removed is called lost`);
     const [again, more] = later(), g = await home(again, [sub]); for (let i = 0; i < 3; i++) { more[i]?.yes(lost({ subs: true })); await settle(); } assert.equal(more.length, 2, `${lang}: it asks without end`); assert.equal(title(g), ''); }
-  { // a key held down on a button of the message does not answer the next one too
-    const h = await home(every, []), key = (repeat, on) => { let stopped = 0; h.onKeyDown({ key: 'Enter', repeat, target: { closest: (q) => (on && q === '.ak-m' ? {} : null) }, preventDefault: () => { stopped++; } }); return stopped; };
-    assert.deepEqual([key(true, true), key(false, true), key(true, false)], [1, 0, 0], `${lang}: a key held down`); }
+  { // Enter held down on a button does not press what the focus was moved to: the next message, or the field, which takes the clipboard's link
+    const h = await home(every, []); let field = 0; h.onEnter = () => { field++; };
+    const key = (name, repeat) => { let stopped = 0; h.onKeyDown({ key: name, repeat, target: { closest: () => null }, preventDefault: () => { stopped++; } }); return [stopped, field]; };
+    assert.deepEqual([key('Enter', true), key('Enter', false), key('Tab', true)], [[1, 0], [0, 1], [0, 2]], `${lang}: a key held down`); }
 
   // ---- an old service, no service, one that starts again
   for (const code of ['unknown_method', 'service_down']) { const h = await home(refuse(code), [asking]); assert.equal(title(h), say.ask, `${lang}: ${code}`); assert.equal(title(await home(refuse(code), [])), '', `${lang}: ${code}, an empty list`); }

@@ -888,7 +888,7 @@ spare anew; only when the first file is damaged or lost before that does the old
 When the first is missing or damaged, the
 spare takes its place: the subscriptions, the installation's number and the device keys stay, so a panel does not count the PC
 as one more device. A damaged file is kept as `subscriptions.bad` (the spare as `subscriptions-spare.bad`), and the store
-starts empty only when both are missing or damaged; `damaged.get` then says so (see "Damaged files"). A file that is there
+starts empty only when both are missing or damaged; `damaged.get` then says so, unless there was neither, as at the first start (see "Damaged files"). A file that is there
 and cannot be read is not written over: the service does not start. On macOS both files are sealed with one key, so the spare does not help when the key is lost. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
 no secrets. URL fetches send `User-Agent: mihomo/1.19.33 Mistgate/0.0.1 (Windows)` with `x-hwid` and `x-device-os` so
 panels that recognize Mihomo return their full client profile. A URL body may be the usual plain or base64 link list,

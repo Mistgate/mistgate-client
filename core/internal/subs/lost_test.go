@@ -146,12 +146,17 @@ func TestAListWithASubscriptionHasLostNothing(t *testing.T) {
 	if err := os.RemoveAll(mark); err != nil {
 		t.Fatal(err)
 	}
-	put(t, dir, "subscriptions.lost", left)
-	if got := spareStore(t, dir).Lost(); got != "" {
-		t.Errorf("at the next start: %q", got)
-	}
-	if _, err := os.Stat(mark); err == nil {
-		t.Error("the mark stayed")
+	for _, damaged := range []bool{false, true} { // the second time the spare has the list
+		put(t, dir, "subscriptions.lost", left)
+		if damaged {
+			put(t, dir, fileName, nil)
+		}
+		if got := spareStore(t, dir).Lost(); got != "" {
+			t.Errorf("at the next start, damaged %t: %q", damaged, got)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Errorf("damaged %t: the mark stayed", damaged)
+		}
 	}
 }
 
