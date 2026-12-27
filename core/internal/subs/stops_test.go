@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,12 +166,20 @@ func TestNoRequestOfTheServiceEnrolsARemovedDevice(t *testing.T) {
 // The older build kept no mark, and wrote these after a person's refresh of a removed device.
 func TestARemovedDeviceOfAnOlderBuild(t *testing.T) {
 	for _, was := range []struct {
-		code string
-		halt bool
-	}{{"device_removed", true}, {"bad_link", true}, {"unsupported_format", false}, {"no_servers", false}} {
+		code  string
+		halt  bool
+		retry bool // it had a time to ask again
+	}{
+		{"device_removed", true, false}, {"bad_link", true, false}, {"unsupported_format", false, false}, {"no_servers", false, false},
+		{"user_inactive", true, true}, {"app_disabled", true, true}, {"device_blocked", true, true}, {"device_blocked", true, false},
+		{"device_limit", true, false}, {"fetch_failed", false, false},
+	} {
 		panel, store, id, now := removedStore(t)
 		s := &store.state.Subscriptions[0]
 		s.Removed, s.Error, s.Halt = false, was.code, was.halt
+		if was.retry {
+			s.RetryUnix = now.Add(time.Hour).Unix()
+		}
 		store.state.Marks = false
 		if err := store.save(store.state); err != nil {
 			t.Fatal(err)
@@ -256,7 +265,7 @@ func TestTheInterruptedBackgroundLeavesARemovedDevice(t *testing.T) {
 
 // The homes that the older build had stopped for good: the owner renewed the subscription, and they come back by themselves.
 func TestAStopOfAnOlderBuildComesBack(t *testing.T) {
-	for _, code := range []string{"bad_link", "user_inactive", "app_disabled", "client_api_off"} {
+	for _, code := range []string{"bad_link", "user_inactive", "app_disabled", "client_api_off", "refused"} {
 		panel, store, _, now := refusedStore(t, "user_inactive")
 		s := &store.state.Subscriptions[0]
 		s.Error, s.RetryUnix, store.state.Marks = code, 0, false
@@ -295,6 +304,51 @@ func TestADeviceRemovedBeforeItsFirstSync(t *testing.T) {
 	}
 	if _, n, _ := panel.counts(); n != enrols {
 		t.Errorf("enrolled %d times by itself", n-enrols)
+	}
+}
+
+// A subscription that still has servers was not removed: the older build's file changes nothing in it, but for such a stop.
+func TestAnOlderFileMarksNoOtherSubscription(t *testing.T) {
+	for _, code := range []string{"", "bad_link", "fetch_failed", "no_servers", "device_limit", "device_exists", "device_blocked"} {
+		panel, store, _, _ := plainStore(t)
+		s := &store.state.Subscriptions[0]
+		s.Error, s.Halt, store.state.Marks = code, strings.HasPrefix(code, "device_"), false
+		if err := store.save(store.state); err != nil {
+			t.Fatal(err)
+		}
+		store = openTestStore(t, store.dir, panel.server)
+		if sub := store.state.Subscriptions[0]; sub.Removed || sub.RetryUnix != 0 || !store.state.Marks {
+			t.Errorf("%q: %+v", code, sub)
+		}
+	}
+	panel, store, _ := managedStore(t) // a managed one may have none: it is not active, or this build can read none of them
+	store.state.Subscriptions[0].Servers, store.state.Subscriptions[0].Entries, store.state.Marks = nil, nil, false
+	if err := store.save(store.state); err != nil {
+		t.Fatal(err)
+	}
+	if store = openTestStore(t, store.dir, panel.server); store.List()[0].Removed {
+		t.Error("a managed subscription without servers is taken for a removed device")
+	}
+}
+
+// What the older build could not have written without a removal: neither a new link nor a refresh saves an empty list.
+func TestNoLinkIsKeptWithoutServers(t *testing.T) {
+	for _, plain := range []string{"", "<html></html>", "ss://x@y:1#a"} {
+		for _, sync := range []int{0, 502} { // the panel took the device, and its first sync had no answer
+			panel := newPanel(t, sync != 0)
+			panel.set(func() { panel.plain, panel.syncStatus, panel.errBody = plain, sync, "<html>" })
+			store := panel.openStore(t)
+			if _, err := store.Add(context.Background(), panel.link("tok")); err == nil || len(store.List()) != 0 {
+				t.Errorf("%q, sync %d: a new link: %v, %+v", plain, sync, err, store.List())
+			}
+			panel, store, id, _ := plainStore(t)
+			panel.set(func() {
+				panel.plain, panel.discover, panel.syncStatus, panel.errBody = plain, sync != 0, sync, "<html>"
+			})
+			if _, _ = store.Refresh(context.Background(), id); len(store.List()[0].Servers) != 1 {
+				t.Errorf("%q, sync %d: a refresh took the servers away: %+v", plain, sync, store.List()[0])
+			}
+		}
 	}
 }
 

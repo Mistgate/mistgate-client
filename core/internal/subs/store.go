@@ -1547,18 +1547,19 @@ func publicCopy(sub Subscription) Subscription {
 }
 
 // markRemoved finds the removed devices in a file of a build that kept no mark. A person's refresh had put another error in
-// the place of device_removed, but only that code leaves a link without a key, servers and a time to ask again. With servers
-// it is a stop that a dead link had robbed of its time, or one of v0.1.8 and before, which wrote none: it is asked about at
-// once, and once a day from then on.
+// the place of device_removed, but only that answer takes the servers of a link without a key away. An unblocked device had
+// it too: such a home, still refused, needs one press; the other mistake would enrol a device that the owner removed.
+// A stop with servers and no time to ask again was robbed of it by a dead link, or is of v0.1.8 and before, which wrote none,
+// at times under the error of a placeholder: it is asked about at once, and once a day from then on.
 func (state *diskState) markRemoved() {
 	for i := range state.Subscriptions {
 		sub := &state.Subscriptions[i]
-		if state.Marks || sub.Kind != "url" || sub.Key != "" || sub.RetryUnix != 0 || sub.Error == "device_blocked" {
+		if state.Marks || sub.Kind != "url" || sub.Key != "" {
 			continue
 		}
 		if len(sub.Servers) == 0 {
 			sub.Removed = true
-		} else if sub.Halt && (sub.Error == "bad_link" || retryCodes[sub.Error]) {
+		} else if sub.Halt && sub.RetryUnix == 0 && !slices.Contains([]string{"device_limit", "device_exists", "device_blocked"}, sub.Error) {
 			sub.RetryUnix = 1
 		}
 	}
