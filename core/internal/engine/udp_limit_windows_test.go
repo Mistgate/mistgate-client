@@ -67,7 +67,9 @@ func (r *limitRig) open(from, to uint16) bool {
 	return false
 }
 
-func (r *limitRig) refusals() uint64 { return r.bridge.stack.Stats().ICMP.V4.PacketsSent.DstUnreachable.Value() }
+func (r *limitRig) refusals() uint64 {
+	return r.bridge.stack.Stats().ICMP.V4.PacketsSent.DstUnreachable.Value()
+}
 
 func (r *limitRig) flow(from uint16) *udpFlow {
 	r.bridge.mu.Lock()
@@ -175,6 +177,31 @@ func TestAClockSetBackDoesNotCloseTheDoor(t *testing.T) {
 	}
 }
 
+// The packets go on while the flows are looked at: one that came a moment after the look began is not a clock set back.
+func TestAPacketDuringTheLookKeepsItsFlow(t *testing.T) {
+	r := newLimitRig(t, silentOutbound{})
+	r.fill()
+	r.silentFor(5002, -time.Second)
+	if r.open(5004, 4000) || r.flow(5002) == nil {
+		t.Fatal("a flow in use was closed")
+	}
+}
+
+// A flow has one place, also at the moment it is opened.
+func TestAUDPFlowIsCountedOnce(t *testing.T) {
+	r := newLimitRig(t, silentOutbound{})
+	app, local := net.Pipe()
+	defer app.Close()
+	r.bridge.openUDP(local, false)
+	ctx, cancel := context.WithCancel(r.bridge.ctx)
+	r.bridge.serveUDP(local, &silentFlow{ctx: ctx, done: make(chan struct{})}, netip.MustParseAddrPort("203.0.113.7:4000"), ctx, cancel)
+	r.bridge.mu.Lock()
+	defer r.bridge.mu.Unlock()
+	if got := len(r.bridge.openingUDP) + len(r.bridge.flows); got != 1 {
+		t.Fatalf("one flow has %d places", got)
+	}
+}
+
 // A flow whose outbound is still being opened has its place already: a dead server must not let them pile up.
 func TestUDPFlowsBeingOpenedCount(t *testing.T) {
 	vpn := &hangingOutbound{release: make(chan struct{})}
@@ -195,7 +222,7 @@ func TestUDPFlowsBeingOpenedCount(t *testing.T) {
 	release()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) { // they could not be opened: the places are free
 		r.bridge.mu.Lock()
-		opening := r.bridge.openingUDP[false]
+		opening := len(r.bridge.openingUDP)
 		r.bridge.mu.Unlock()
 		if opening == 0 {
 			return

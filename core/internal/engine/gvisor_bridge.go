@@ -77,8 +77,8 @@ type gvisorBridge struct {
 	mu     sync.Mutex
 	closed bool
 	flows  map[*udpFlow]struct{}
-	// openingUDP: flows let in and not in flows yet, by whether they are DNS (see admitUDP)
-	openingUDP  map[bool]int
+	// openingUDP: flows let in and not in flows yet, and whether each is DNS (see admitUDP)
+	openingUDP  map[net.Conn]bool
 	udpFullTold time.Time // when the log was last told that a limit is reached
 	wg          sync.WaitGroup
 }
@@ -140,11 +140,11 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 		ctx:          ctx,
 		cancel:       cancel,
 		flows:        make(map[*udpFlow]struct{}),
-		openingUDP:   make(map[bool]int),
+		openingUDP:   make(map[net.Conn]bool),
 	}
 	tcpForwarder := tcp.NewForwarder(st, 0, 1024, bridge.forwardTCP)
 	udpForwarder := udp.NewForwarder(st, func(req *udp.ForwarderRequest) bool {
-		// every UDP flow is ours but QUIC the bypass refuses: an unhandled one gets an ICMP unreachable
+		// every UDP flow is ours but those forwardUDP refuses: an unhandled one gets an ICMP unreachable
 		return bridge.forwardUDP(req)
 	})
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
@@ -535,18 +535,18 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
-		b.udpOpened(dns)
 		return true
 	}
 	local := gonet.NewUDPConn(&queue, endpoint)
+	b.openUDP(local, dns)
 	if !b.startForward(func() {
-		defer b.udpOpened(dns)
+		defer b.openedUDP(local)
 		if !ready {
 			app = b.appResolve(true, src)
 		}
 		b.runUDP(local, target, app)
 	}) {
-		b.udpOpened(dns)
+		b.openedUDP(local)
 		_ = local.Close()
 	}
 	return true
@@ -588,6 +588,7 @@ func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.
 		flow.close()
 		return
 	}
+	delete(b.openingUDP, local) // under one lock: never counted twice
 	b.flows[flow] = struct{}{}
 	b.mu.Unlock()
 	if !b.startForward(func() {
