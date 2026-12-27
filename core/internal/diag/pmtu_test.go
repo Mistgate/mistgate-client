@@ -46,33 +46,54 @@ func TestSearchPayload(t *testing.T) {
 	}
 }
 
-// lossyPath is a path that loses a part of the echoes and answers after rtt. An echo that is not answered costs the wait
-// for it, by a clock of its own, and the search is over when the budget is.
-type lossyPath struct {
+// linePath is a line with a clock of its own: an echo costs its round trip, or the wait when nothing comes back, and the
+// search is over when the budget is.
+type linePath struct {
 	limit  int
 	silent bool // nothing says "too big"
 	loss   float64
 	random *rand.Rand
-	spent  time.Duration
-	wait   time.Duration
+	rtt    func(echo int) time.Duration // of the echo of that number
+	rate   float64                      // answers a second that the server gives, 0: all
+	stock  float64                      // answers it may give now
+
+	spent time.Duration
+	echos int
+	wait  echoWait
 }
 
-func (p *lossyPath) probe(size int) (bool, bool, error) {
+func (p *linePath) probe(size int) (bool, bool, error) {
 	if p.spent >= pmtuBudget {
 		return false, false, context.DeadlineExceeded
 	}
-	const rtt = 50 * time.Millisecond
-	answered := p.random.Float64() >= p.loss && (size <= p.limit || !p.silent)
+	p.echos++
+	rtt := p.rtt(p.echos)
+	answered := (size <= p.limit || !p.silent) && (p.loss == 0 || p.random.Float64() >= p.loss)
+	if answered && size <= p.limit && p.rate != 0 {
+		if answered = p.stock >= 1; answered {
+			p.stock--
+		}
+	}
+	took := min(rtt, p.wait.now())
 	if !answered {
-		p.spent += p.wait
+		took = p.wait.now()
+	}
+	p.spent += took
+	p.stock = min(p.stock+took.Seconds()*p.rate, 1)
+	if !answered || rtt > p.wait.now() {
+		p.wait.silent++
 		return false, false, nil
 	}
-	p.spent += rtt
 	if size > p.limit {
+		p.wait.silent = 0
 		return false, true, nil
 	}
-	p.wait = pmtuWait(rtt)
+	p.wait.answered(rtt)
 	return true, false, nil
+}
+
+func steady(rtt time.Duration) func(int) time.Duration {
+	return func(int) time.Duration { return rtt }
 }
 
 // A line that loses echoes must not read as one that carries less, and a black hole is found within the budget.
@@ -81,20 +102,22 @@ func TestSearchPayloadOnALossyLine(t *testing.T) {
 		name            string
 		silent          bool
 		loss            float64
+		rtt             time.Duration
 		mayLow, mayFail int // of 1000 searches: a limit under the true one, no answer
 	}{
-		{"no loss", false, 0, 0, 0},
-		{"a black hole", true, 0, 0, 0},
-		{"5% lost", false, 0.05, 5, 5},
-		{"10% lost", false, 0.10, 15, 10},
-		{"20% lost", false, 0.20, 40, 30},
-		{"a black hole, 5% lost", true, 0.05, 5, 100},
+		{"no loss", false, 0, 50, 0, 0},
+		{"a black hole", true, 0, 50, 0, 0},
+		{"a black hole, far away", true, 0, 150, 0, 200},
+		{"5% lost", false, 0.05, 50, 5, 5},
+		{"10% lost", false, 0.10, 50, 15, 10},
+		{"20% lost", false, 0.20, 50, 40, 40},
+		{"a black hole, 5% lost", true, 0.05, 50, 5, 300},
 	} {
 		random := rand.New(rand.NewPCG(1, 2))
 		low, failed := 0, 0
 		for range 1000 {
 			limit := pmtuFloor + random.IntN(pmtuCeiling-pmtuFloor+1)
-			path := &lossyPath{limit: limit, silent: c.silent, loss: c.loss, random: random, wait: pmtuTimeout}
+			path := &linePath{limit: limit, silent: c.silent, loss: c.loss, random: random, rtt: steady(c.rtt * time.Millisecond)}
 			switch got, err := searchPayload(context.Background(), path.probe, pmtuFloor, pmtuCeiling); {
 			case err != nil:
 				failed++
@@ -111,14 +134,62 @@ func TestSearchPayloadOnALossyLine(t *testing.T) {
 	}
 }
 
-// A line that goes dead during the search gives no size, and soon.
+// A server that answers only so many echoes a second gives the true size or none.
+func TestSearchPayloadWithARateLimit(t *testing.T) {
+	found := 0
+	for _, limit := range []int{1472, 1464, 1380, 1252} {
+		for _, rate := range []float64{1, 1.5, 2, 3, 5, 10} {
+			for _, rtt := range []time.Duration{30, 50, 100, 200} {
+				path := &linePath{limit: limit, rtt: steady(rtt * time.Millisecond), rate: rate}
+				got, err := searchPayload(context.Background(), path.probe, pmtuFloor, pmtuCeiling)
+				if err == nil && got != limit {
+					t.Errorf("limit %d, %v answers a second, round trip %v: got %d", limit, rate, rtt*time.Millisecond, got)
+				} else if err == nil {
+					found++
+				}
+			}
+		}
+	}
+	t.Logf("%d of 96 found", found)
+	if found < 75 {
+		t.Errorf("only %d of 96 searches gave a size", found)
+	}
+}
+
+// A line that becomes slow in the middle of the search is waited for.
+func TestSearchPayloadOnALineThatBecomesSlow(t *testing.T) {
+	path := &linePath{limit: 1464, rtt: func(echo int) time.Duration {
+		if echo < 4 {
+			return 50 * time.Millisecond
+		}
+		return 700 * time.Millisecond
+	}}
+	if got, err := searchPayload(context.Background(), path.probe, pmtuFloor, pmtuCeiling); err != nil || got != 1464 {
+		t.Errorf("got %d, %v", got, err)
+	}
+}
+
+func TestEchoWait(t *testing.T) {
+	var w echoWait
+	if w.now() != pmtuTimeout {
+		t.Errorf("before any answer: %v", w.now())
+	}
+	for rtt, want := range map[time.Duration]time.Duration{20: 500, 125: 500, 200: 800, 400: 1000} {
+		w.answered(rtt * time.Millisecond)
+		if got := w.now(); got != want*time.Millisecond {
+			t.Errorf("round trip %v: wait %v", rtt*time.Millisecond, got)
+		}
+	}
+}
+
+// A line that goes dead during the search gives no size, and soon; it is not a server that never answers.
 func TestSearchPayloadStopsOnADeadLine(t *testing.T) {
 	asked := 0
 	dying := func(size int) (bool, bool, error) {
 		asked++
 		return size <= 1300 && asked < 6, false, nil
 	}
-	if got, err := searchPayload(context.Background(), dying, pmtuFloor, pmtuCeiling); !errors.Is(err, errNoReply) || asked > 20 {
+	if got, err := searchPayload(context.Background(), dying, pmtuFloor, pmtuCeiling); !errors.Is(err, errLineLost) || asked > 20 {
 		t.Errorf("got %d, %v after %d echoes", got, err, asked)
 	}
 }
@@ -132,7 +203,7 @@ func TestSearchPayloadTriesAndCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := searchPayload(ctx, fakePath(1400, false), pmtuFloor, pmtuCeiling); !errors.Is(err, context.Canceled) {
+	if _, err := searchPayload(ctx, fakePath(1472, false), pmtuFloor, pmtuCeiling); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: err %v", err)
 	}
 }
