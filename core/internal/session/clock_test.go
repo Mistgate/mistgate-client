@@ -255,3 +255,32 @@ func TestAnAnswerWithoutATimeKeepsTheFinding(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// The window takes a failure told again without the clock for a clock that was set, so another reason never comes with the
+// clock of before, and is told once.
+func TestAnotherReasonComesWithoutTheClock(t *testing.T) {
+	for _, code := range []string{"auth_rejected", "no_subscription"} {
+		r := wrongClock(t, "while", 3*time.Hour, still)
+		waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+		events, err := r.Events().Subscribe([]string{"status"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.fake.SetFailStartCode(code)
+		connectTo(t, r.Manager, "p1")
+		told := 0
+		for wait := time.After(5 * time.Second); told == 0; {
+			select {
+			case e := <-events.C:
+				if s := e.Data.(Status); s.Error == code && s.Step == "" {
+					if told++; s.ClockOff != 0 {
+						t.Errorf("%s: with the clock of before: %+v", code, s)
+					}
+				}
+			case <-wait:
+				t.Fatalf("%s: not told", code)
+			}
+		}
+		events.Close()
+	}
+}

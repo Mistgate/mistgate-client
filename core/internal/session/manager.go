@@ -986,6 +986,7 @@ func (m *Manager) run() {
 						}
 					}
 					m.notePause(&state)
+					m.noteClock(&state)
 					m.hub.Publish("status", state.status)
 					m.lookForLogin(&state, code)
 					m.missedChange(&state)

@@ -517,10 +517,18 @@ func (m *Manager) clockNow() time.Duration {
 	return time.Duration(m.pauses.now().UnixMilli())*time.Millisecond - m.pauses.boot()
 }
 
-// syncClock keeps Status.ClockOff true after every command. The window says it in place of the reason of a failure, so it
+// syncClock keeps Status.ClockOff true after every command.
+func (m *Manager) syncClock(state *actorState) {
+	if m.noteClock(state) {
+		m.hub.Publish("status", state.status)
+	}
+}
+
+// noteClock sets it and says whether it is another one now. A failure has it noted before it is told: the same failure told
+// once more without the clock is the sign that the clock was set. The window says it in place of the reason of a failure, so it
 // is there only with one that a wrong clock can bring; it is remembered through the others. The loop turns at least with every
 // report of the traffic, so a clock that is set is seen in a second.
-func (m *Manager) syncClock(state *actorState) {
+func (m *Manager) noteClock(state *actorState) bool {
 	l := &state.login
 	if l.off != 0 && state.status.State == "connected" {
 		l.off = 0
@@ -537,10 +545,9 @@ func (m *Manager) syncClock(state *actorState) {
 	if l.off != 0 && m.loginShown(state) && state.status.State != "sign_in" && (state.status.Error == "" || loginCode(state.status.Error)) && m.currentSettings().Mode != "bypass" {
 		off = int64(l.off / time.Second)
 	}
-	if off != state.status.ClockOff {
-		state.status.ClockOff = off
-		m.hub.Publish("status", state.status)
-	}
+	changed := off != state.status.ClockOff
+	state.status.ClockOff = off
+	return changed
 }
 
 func (m *Manager) forgetNames() {

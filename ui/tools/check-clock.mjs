@@ -44,6 +44,7 @@ const { liveBypass } = await import('../src/live-bypass.ts');
 const { startNotify } = await import('../src/live-notify.ts');
 const { words } = await import('../src/live-i18n.ts');
 const { what } = await import('../src/what.ts');
+const { clockSet } = await import('../src/live-clock.ts');
 
 const sec = () => Math.floor(Date.now() / 1000), H = 3600, DAY = 24 * H;
 const sub = { id: 'u1', kind: 'url', name: 'Mine', host: 'my.test', updated_unix: sec(), expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0,
@@ -180,6 +181,13 @@ for (const lang of Object.keys(SAY)) {
     // Windows is slow to open them: the clock is right before it has answered, and its late answer asks for nothing more
     { let opened; const s1 = wrong(), x = await home(s1); answer.open_time_settings = () => new Promise((yes) => { opened = yes; }); await press(x, say.time); x.apply(right(s1)); await settle(); assert.deepEqual(did().slice(1), ['connect auto'], `${lang}: no connect, the settings are slow to open`);
       opened(); await settle(); x.apply(status('error', { error: 'tunnel_failed' })); const s2 = wrong('error', { since_unix: sec() + 9 }); x.apply(s2); calls = []; x.apply(right(s2)); await settle(); assert.deepEqual(did(), [], `${lang}: a connect of its own after the late answer`); x.componentWillUnmount(); x.count(false); }
+    // the next attempt failed for a reason of its own, and the clock is as wrong as it was: the reason is shown, and nobody is connected
+    for (const state of ['error', 'reconnecting', 'blocked']) for (const error of ['auth_rejected', 'no_subscription']) for (const pressed of [true, false]) {
+      const s1 = wrong('reconnecting'), x = await home(s1), it = `${lang}, ${state} ${error}, "${say.time}" ${pressed ? '' : 'not '}pressed`; if (pressed) await press(x, say.time);
+      x.apply({ ...s1, step: 'resolve' }); const s2 = status(state, { error }); x.apply(s2); await settle(); const v = x.renderVals();
+      const y = await make(Home, null); y.apply(s2); assert.deepEqual([did().filter((c) => c !== 'open_time_settings'), v.csT, v.pwLabel], [[], y.renderVals().csT, y.renderVals().pwLabel], `${it}: shown as any such failure`);
+      if (error === 'auth_rejected') assert.ok(v.csT, `${it}: the reason is there`); assert.equal(clockSet(s2), false, `${it}: the clock is not set`); x.componentWillUnmount(); x.count(false); y.count(false);
+    }
     // the dot does not come up with the reason of before
     { const e = wrong('error', { error: 'no_server_answers' }), x = await make(Home, e); x.apply(right(e)); assert.equal(x.renderVals().rdDiag, 'hide', `${lang}: the dot at Diagnostics, the clock is set`); }
     // a sign-in goes first, also then
