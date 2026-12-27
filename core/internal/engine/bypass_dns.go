@@ -65,6 +65,7 @@ type dnsChain struct {
 	mu     sync.Mutex
 	first  int
 	until  time.Time
+	epoch  int                 // the network, for newNetwork
 	calls  map[string]*dnsCall // the questions in flight, by dnsCallKey
 }
 
@@ -144,7 +145,9 @@ func (c *dnsChain) exchange(ctx context.Context, query []byte) []byte {
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
-		delete(c.calls, key)
+		if c.calls[key] == call { // else the network changed, and this may be the call of the new one
+			delete(c.calls, key)
+		}
 		c.mu.Unlock()
 		close(call.done)
 	}()
@@ -156,10 +159,13 @@ func (c *dnsChain) exchange(ctx context.Context, query []byte) []byte {
 // once (a network that cuts DoH by address must not cost each question every DoH wait before TCP), then the rest in
 // order.
 func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
-	if c.slots != nil {
+	c.mu.Lock()
+	slots := c.slots
+	c.mu.Unlock()
+	if slots != nil {
 		select {
-		case c.slots <- struct{}{}:
-			defer func() { <-c.slots }()
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
 		default:
 			return nil
 		}
@@ -169,6 +175,7 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 	if time.Now().Before(c.until) {
 		first = c.first
 	}
+	epoch := c.epoch
 	c.mu.Unlock()
 	var best []byte
 	grade := dnsNone
@@ -180,11 +187,11 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 		return g == dnsGood
 	}
 	if first >= 0 && keep(c.steps[first].ask(ctx, query)) {
-		c.stick(first)
+		c.stick(first, epoch)
 		return best
 	}
 	if answer, step := c.race(ctx, query, first); keep(answer) {
-		c.stick(step)
+		c.stick(step, epoch)
 		return best
 	}
 	for step := c.sticky; step < len(c.steps) && ctx.Err() == nil; step++ {
@@ -195,10 +202,13 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 	return best
 }
 
-func (c *dnsChain) stick(step int) {
+// stick keeps the step that answered a question asked in epoch; on another network it says nothing.
+func (c *dnsChain) stick(step, epoch int) {
 	c.mu.Lock()
-	c.first, c.until = step, time.Now().Add(dnsChainStick)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	if c.epoch == epoch {
+		c.first, c.until = step, time.Now().Add(dnsChainStick)
+	}
 }
 
 // race asks the sticky steps but skip at once: the first good answer and its step, else the best after all of them.
@@ -231,6 +241,23 @@ func (c *dnsChain) race(ctx context.Context, query []byte, skip int) ([]byte, in
 	return best, from
 }
 
+// newNetwork makes the next question try every resolver anew.
+func (c *dnsChain) newNetwork() {
+	for _, step := range c.steps {
+		if d, ok := step.(dohStep); ok {
+			d.newNetwork()
+		}
+	}
+	c.mu.Lock()
+	c.until = time.Time{}
+	c.epoch++
+	c.calls = nil       // a question asked now does not wait for one sent on the last network
+	if c.slots != nil { // nor for its place: they pile up while a network is gone, and each ends within its own wait
+		c.slots = make(chan struct{}, cap(c.slots))
+	}
+	c.mu.Unlock()
+}
+
 func (c *dnsChain) close() {
 	for _, step := range c.steps {
 		if d, ok := step.(dohStep); ok {
@@ -247,12 +274,10 @@ func (d dohStep) ask(ctx context.Context, query []byte) []byte {
 	if !d.ready() {
 		return nil
 	}
+	epoch := d.epoch.Load()
 	answer := d.dohResolver.ask(ctx, query)
-	switch {
-	case answer != nil:
-		d.answered()
-	case ctx.Err() == nil:
-		d.restLonger()
+	if answer != nil || ctx.Err() == nil {
+		d.result(epoch, answer != nil)
 	}
 	return answer
 }
@@ -384,6 +409,7 @@ func askUDP(ctx context.Context, server netip.AddrPort, query []byte) []byte {
 type noTunnelOutbound struct {
 	chain  *dnsChain
 	direct outbound
+	run    context.Context // the run's: a DNS connection outlives the time given for opening it; nil: the dial's own
 }
 
 func (o noTunnelOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
@@ -395,6 +421,9 @@ func (o noTunnelOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (n
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if o.run != nil {
+		ctx = o.run
 	}
 	app, ours := net.Pipe()
 	go o.serveTCP(ctx, ours)

@@ -4,6 +4,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -44,6 +45,7 @@ var (
 type gvisorBridge struct {
 	tun          tun.Device
 	vpn          outbound
+	dialLimit    time.Duration // a test's; 0: tcpDialTimeout
 	vpnRx        atomic.Uint64 // bytes that arrived from the VPN side: the link guard's sign of a live server
 	vpnTx        atomic.Uint64 // bytes that went out to it: with vpnRx, the sign of a stall
 	direct       outbound
@@ -1119,10 +1121,21 @@ func (b *gvisorBridge) dialTCP(ctx context.Context, target netip.AddrPort) (net.
 	return conn, err
 }
 
+// tcpDialTimeout bounds the opening of a program's connection. Windows gives up on its own after 21 seconds, while a tunnel
+// may go on for two minutes (AmneziaWG) or as long as its session lives. Where no name is read, a connection that waits
+// holds one of the stack's 1024 places for new ones: a program that tries many dead addresses would stop everybody's.
+const tcpDialTimeout = 30 * time.Second
+
+func (b *gvisorBridge) openVia(ctx context.Context, out outbound, target netip.AddrPort) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(b.dialLimit, tcpDialTimeout))
+	defer cancel()
+	return out.DialTCP(ctx, target)
+}
+
 // dialTCPName also says which route the flow was given, even when the dial fails.
 func (b *gvisorBridge) dialTCPName(ctx context.Context, target netip.AddrPort, name string, app appVerdict) (net.Conn, geo.Route, error) {
 	out, route := selectOutbound(target, name, b.rememberedNames(target, app, name), b.shouldDirect, app, b.vpn, b.direct)
-	conn, err := out.DialTCP(ctx, target)
+	conn, err := b.openVia(ctx, out, target)
 	return conn, route, err
 }
 

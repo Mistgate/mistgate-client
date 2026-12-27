@@ -80,7 +80,7 @@ func newDoHRig(t *testing.T, handler func(w http.ResponseWriter, query []byte)) 
 	rig.doh = newDoH(context.Background(), "https://example.com:"+parsed.Port()+"/dns-query", []netip.Addr{netip.MustParseAddr("198.51.100.9")}, rig.out, netip.MustParseAddr("192.0.2.53"))
 	pool := x509.NewCertPool()
 	pool.AddCert(rig.server.Certificate())
-	rig.doh.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: pool}
+	rig.doh.client.Load().Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: pool}
 	t.Cleanup(func() {
 		rig.doh.close()
 		rig.server.Close()
