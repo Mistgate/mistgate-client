@@ -95,6 +95,8 @@ at home or on the same PC is a real case.
 | `servers.hosts` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | `{"hosts": {"<server id>": {"host": "<name or address>", "ips": ["<address>", ...]}}}`; `ips` are the addresses the name has now (empty for an address or a name that did not resolve in 2 s). For the hint on a server row; never logged |
 | `settings.get` | — | Settings |
 | `settings.set` | the settings keys to change | Settings |
+| `damaged.get` | none | `{"settings": bool, "routes": "all" \| "part" \| "", "subs": bool}`: the damaged files the person has not been told of (see "Damaged files") |
+| `damaged.seen` | `{"file": "settings" \| "routes" \| "subs"}` | The `damaged.get` object, after; the person has been told of that file |
 | `history.get` | none | the moves between servers of the last 7 days (see "Moves between servers") |
 | `proxy.get` | none | ProxyState (see "The local proxy"); carries the password |
 | `proxy.password` | none | ProxyState, after a new password was made and the connections from other machines were cut |
@@ -424,7 +426,19 @@ until that setting is changed; an unknown `kill_switch` counts as `while` (on ma
 are kept (`kill_switch` is written first), and before it is written over the file is copied to `settings.bad`, if
 that can be written; `routes.json` and the subscriptions have such copies too (`routes.bad`, `subscriptions.bad`). A later
 damage takes `.bad2` and `.bad3`, and only the last of the three is written over. When the
-subscriptions cannot be copied, the service does not start rather than write over them. With an unknown `mode` the service does not bring back at its start what was up,
+subscriptions cannot be copied, the service does not start rather than write over them.
+
+**Damaged files.** The service also tells the window what a damaged file cost, once. `damaged.get` has `settings`
+`true` for a settings file that could not be read whole; `routes` is `all` when no rule of a damaged `routes.json` is
+left and `part` when some are; `subs` is `true` when the subscriptions were started empty (not when the spare took their
+place). The note is kept beside the file (`settings.lost`, `routes.lost`, `subscriptions.lost`: a word and the sha256 of
+the damaged content), so it outlives a restart and the service writing the file anew. `damaged.seen` ends it: it changes
+no file of settings, rules or subscriptions, and the same damaged content is not told of again. After the file has been
+read whole, a later damage is told of. A successful `subs.add` ends the note of the subscriptions by itself. A note that
+cannot be read counts as `all`; one that cannot be written does not stop the service, which then tells it until it
+restarts; `damaged.seen` answers `service_error` when it cannot write. There is no event.
+
+With an unknown `mode` the service does not bring back at its start what was up,
 unless `restore` or `autoconnect` is on: these connect the VPN.
 `kill_switch` is `off`, `while`, or `always` (default `while`); `lan` allows private and link-local addresses through
 the kill switch (default `true`); `protocol` is `auto`, `hysteria2`, `awg`, `vless`, `trusttunnel` or `mist` (default `auto`); `game` prefers AWG
@@ -695,7 +709,8 @@ in a dot). It is stored in lower case with backslashes, without duplicates, sort
 paths, `\\?\` paths and relative paths are refused with `bad_params`, and so is a non-empty `rules.block.apps`.
 A `routes.json` from an older version without `apps` loads with empty lists. An entry of `routes.json` that this version
 cannot use is left out, the others stay; a file that is not JSON gives no rules. Either way it is copied to `routes.bad`
-before it is written over. A section that this version does not know is not kept.
+before it is written over, and `damaged.get` tells of it. A section that this version does not know is not kept. A file
+that is there and cannot be read is not written over: the service does not start.
 
 A program's rule is stronger than the rules for sites and addresses in its own direction, and nothing else. These
 stay as they are: `rules.block` (a flow to port 80 or 443 of a listed program is still read for its name and closed when
@@ -873,8 +888,8 @@ spare anew; only when the first file is damaged or lost before that does the old
 When the first is missing or damaged, the
 spare takes its place: the subscriptions, the installation's number and the device keys stay, so a panel does not count the PC
 as one more device. A damaged file is kept as `subscriptions.bad` (the spare as `subscriptions-spare.bad`), and the store
-starts empty only when both are missing or damaged. A file that is there and cannot be read is not written over: the service
-does not start. On macOS both files are sealed with one key, so the spare does not help when the key is lost. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
+starts empty only when both are missing or damaged; `damaged.get` then says so (see "Damaged files"). A file that is there
+and cannot be read is not written over: the service does not start. On macOS both files are sealed with one key, so the spare does not help when the key is lost. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
 no secrets. URL fetches send `User-Agent: mihomo/1.19.33 Mistgate/0.0.1 (Windows)` with `x-hwid` and `x-device-os` so
 panels that recognize Mihomo return their full client profile. A URL body may be the usual plain or base64 link list,
 or a Mihomo YAML profile with a top-level `proxies` list. Only `proxies` is used; groups, rules and DNS are ignored
