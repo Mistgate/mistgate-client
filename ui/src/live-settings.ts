@@ -202,7 +202,11 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
-    loadProxy = () => { const mine = ++this.pxAsk; return rpc<Proxy>('proxy.get').then((p) => { if (mine === this.pxAsk) this.showProxy(p); }, () => {}); };
+    loadProxy = async () => {
+      if (this.left) return; // a moment later another screen may be open
+      const mine = ++this.pxAsk;
+      await rpc<Proxy>('proxy.get').then((p) => { if (mine === this.pxAsk && !this.left) this.showProxy(p); }, () => {});
+    };
     // The service may finish after its answer, and after we have stopped waiting for one: asked again a moment later
     readProxy = () => this.loadProxy().then(() => { setTimeout(this.loadProxy, 700); });
     // into the design's own state: the saved ports. What is typed and not saved yet (pVal) stays, unless it is what is saved now

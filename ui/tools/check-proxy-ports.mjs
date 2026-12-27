@@ -23,7 +23,8 @@ const store = () => ({ getItem: () => null, setItem: none, removeItem: none });
 globalThis.document = { documentElement: { lang: 'en' }, hidden: true, activeElement: null, addEventListener: none, removeEventListener: none, querySelector: () => null, querySelectorAll: () => [], getElementById: (id) => ({ focus: () => focused.push(id) }) };
 globalThis.localStorage = store(); globalThis.sessionStorage = store();
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (t) => { copied.push(t); } } } });
-globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
+const onWindow = new Set();
+globalThis.window = { addEventListener: (name, f) => { onWindow.add(f); }, removeEventListener: (name, f) => { onWindow.delete(f); }, dispatchEvent: none, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
   transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
     if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return 0; }
@@ -238,6 +239,15 @@ for (const [lang, say] of Object.entries(SAY)) {
   { // the answer about a free port is late, and the switch is turned off meanwhile: off is the last word
     const s = await open({ http_error: 'port_busy' }), [get, waits] = later(), was = { ...service, http_port: 8087, http_error: '' }; answer['proxy.free_port'] = get; await find(s, 1); s.renderVals().pxTog(); await settle();
     waits[0].yes(was); await settle(); assert.deepEqual([sent().map(([method]) => method), s.state.px], [['proxy.free_port', 'settings.set'], 'off'], `${lang}: a late answer has turned the switch back`); }
+
+  { // no port was found, it is free after all, and then taken again for the same reason: that is not the old press's failure
+    const s = await open({ http_error: 'port_busy' }, { 'proxy.free_port': no }); await find(s, 1); await moment(); assert.equal(says(s)[1], say.find);
+    for (const error of ['', 'port_busy']) { service.http_error = error; await s.loadProxy(); }
+    assert.equal(says(s)[1], word('port_busy', '8080'), `${lang}: the words of an old press are back`); }
+  { // Settings is left: nothing is asked for or drawn any more, and nothing of it stays at the window
+    onWindow.clear(); const s = await open(), [get, waits] = later(); await changed(); assert.ok(onWindow.size && timers.length); answer['proxy.get'] = get; void s.loadProxy(); await settle();
+    s.componentWillUnmount(); calls = []; const was = s.state.pSaved; await moment(); waits[0].yes({ ...service, http_port: 9999 }); await settle();
+    assert.deepEqual([calls, s.state.pSaved, onWindow.size], [[], was, 0], `${lang}: Settings was left`); }
 
   // ---- the addresses are the saved ports, and "Copy" takes what the row shows
   { const s = await open({ lan: true, host: '192.168.7.7', socks_port: 2081, http_port: 3081 }); type(s, 0, '5555'); type(s, 1, '6666'); const x = see(s); assert.deepEqual(x.rows, [{ dead: false, text: '192.168.7.7:2081' }, { dead: false, text: '192.168.7.7:3081' }], `${lang}: the addresses`);
