@@ -315,7 +315,7 @@ func uninstall() error {
 		err = proxy.FirewallRule(context.Background(), nil)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "the firewall rule "+proxy.RuleName+" could not be removed:", err)
+		fmt.Fprintln(os.Stderr, "the firewall rule "+proxy.RuleName+" may still be there:", err)
 	}
 	return nil
 }

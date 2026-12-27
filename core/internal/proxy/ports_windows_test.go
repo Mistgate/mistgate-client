@@ -123,7 +123,7 @@ func TestARuleThatDoesNotGoIsAnError(t *testing.T) {
 
 // A netsh that was killed says that the time was up, and the rule counts as not set, whatever Windows shows now.
 func TestANetshThatIsCutShort(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
 	if err := runNetsh(ctx, "advfirewall show allprofiles"); !errors.Is(err, context.DeadlineExceeded) { // it only reads
 		t.Errorf("%v", err)

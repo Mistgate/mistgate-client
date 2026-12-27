@@ -234,16 +234,16 @@ func TestTheFirewallRuleIsTriedAgain(t *testing.T) {
 	}
 
 	h = newHarness(t)
-	h.p.fwAgain = 20 * time.Millisecond
+	h.p.fwAgain = time.Hour
 	fails(h, errors.New("no"))
 	h.p.Reload()
 	h.p.Reload()
-	h.p.ctl.Lock()
-	wait = h.p.fwWait
-	h.p.ctl.Unlock()
+	wait = h.p.fwWait        // the timer is far
 	if wait != h.p.fwAgain { // each change of the settings would make the tries rarer
 		t.Errorf("%v until the next try after two changes of the settings", wait)
 	}
+	h.p.fwAgain = 20 * time.Millisecond
+	h.p.Reload()
 	h.p.Close()
 	n = calls(h)
 	if time.Sleep(100 * time.Millisecond); calls(h) != n {
@@ -286,6 +286,39 @@ func TestATryOfTheFirewallRuleGivesWay(t *testing.T) {
 		default:
 			t.Errorf("%s waited for the try to end by itself", name)
 		}
+	}
+}
+
+// One that comes for ctl just before the try begins, and gets it later, does not wait either; the next try is no later for it.
+func TestATryOfTheFirewallRuleSeesWhoIsWaiting(t *testing.T) {
+	h := newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	ended := make(chan bool, 9)
+	h.fwErr = errors.New("no")
+	h.p.Reload()
+	h.p.ctl.Lock()
+	h.p.mu.Lock()
+	h.p.waiting++ // as lock has it between the two mutexes
+	h.p.mu.Unlock()
+	h.mu.Lock()
+	h.fwStuck = func(ctx context.Context) error {
+		select {
+		case ended <- ctx.Err() != nil:
+		default:
+		}
+		return errors.New("no")
+	}
+	h.mu.Unlock()
+	h.p.ctl.Unlock()
+	for range 3 {
+		if gaveWay := <-ended; !gaveWay {
+			t.Fatal("the try goes on")
+		}
+	}
+	h.p.ctl.Lock()
+	defer h.p.ctl.Unlock()
+	if h.p.fwWait != h.p.fwAgain {
+		t.Errorf("%v until the next try, want %v", h.p.fwWait, h.p.fwAgain)
 	}
 }
 

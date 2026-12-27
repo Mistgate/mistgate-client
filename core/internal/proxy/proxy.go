@@ -82,6 +82,7 @@ type Proxy struct {
 	fwPorts    []int // what the firewall rule lets in
 
 	fwStop  context.CancelFunc // ends a try that the timer began; under mu
+	waiting int                // how many are at ctl for the person or the stop; under mu
 	fwTimer *time.Timer        // the next try after a failure; under ctl, as fwWait
 	fwWait  time.Duration      // how long until it: twice as long each time, 0 when the rule is right
 }
@@ -183,11 +184,15 @@ func (p *Proxy) Reload() {
 // the window, which waits 10 s for its answer, or the stop of the service.
 func (p *Proxy) lock() {
 	p.mu.Lock()
+	p.waiting++
 	if p.fwStop != nil {
 		p.fwStop()
 	}
 	p.mu.Unlock()
 	p.ctl.Lock()
+	p.mu.Lock()
+	p.waiting--
+	p.mu.Unlock()
 }
 
 // FreePort finds a port that the door could have now, for one that did not get its own: that same one if it is free by
@@ -433,6 +438,9 @@ func (p *Proxy) syncFirewall(ctx context.Context) {
 	} else {
 		// Windows' firewall may only have been slow. Left so until the next change of the settings, an old port stays let in, or
 		// the home network stays out although the window says that it is let in.
+		if ctx.Err() != nil { // it gave way, which says nothing of the firewall
+			p.fwWait = 0
+		}
 		p.fwWait = min(max(2*p.fwWait, p.fwAgain), 32*p.fwAgain)
 		p.fwTimer = time.AfterFunc(p.fwWait, p.firewallAgain)
 		p.log.Warn("local proxy: the firewall rule could not be changed", "error", err)
@@ -444,12 +452,15 @@ func (p *Proxy) firewallAgain() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	p.mu.Lock()
-	p.fwStop = cancel // before ctl: whoever comes for it from now on ends this try
+	p.fwStop = cancel // whoever comes for ctl from now on ends this try
 	p.mu.Unlock()
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
 	p.mu.Lock()
 	closed := p.closed
+	if p.waiting != 0 { // came for ctl before this try could be ended, and was slower
+		cancel()
+	}
 	p.mu.Unlock()
 	if !closed {
 		p.syncFirewall(ctx)
