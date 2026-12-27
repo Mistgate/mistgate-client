@@ -36,6 +36,7 @@ type harness struct {
 	dials    []string
 	fwCalls  [][]int
 	fwErr    error
+	fwStuck  func(context.Context) error
 	dialFunc func(host string, port uint16) (net.Conn, error)
 }
 
@@ -54,11 +55,15 @@ func newHarness(t *testing.T) *harness {
 			return fn(host, port)
 		},
 		Host: func() string { return "192.168.1.5" },
-		Firewall: func(ports []int) error {
+		Firewall: func(ctx context.Context, ports []int) error {
 			h.mu.Lock()
-			defer h.mu.Unlock()
 			h.fwCalls = append(h.fwCalls, ports)
-			return h.fwErr
+			err, stuck := h.fwErr, h.fwStuck
+			h.mu.Unlock()
+			if stuck != nil {
+				return stuck(ctx)
+			}
+			return err
 		},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

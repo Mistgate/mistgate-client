@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -120,6 +121,19 @@ func TestARuleThatDoesNotGoIsAnError(t *testing.T) {
 	}
 }
 
+// A netsh that was killed says that the time was up, and the rule counts as not set, whatever Windows shows now.
+func TestANetshThatIsCutShort(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := runNetsh(ctx, "advfirewall show allprofiles"); !errors.Is(err, context.DeadlineExceeded) { // it only reads
+		t.Errorf("%v", err)
+	}
+	<-ctx.Done()
+	if setRule(ctx, runNetsh, func() bool { return false }, "x.exe", nil) == nil {
+		t.Error("the rule counts as gone")
+	}
+}
+
 // The rule as Windows has it. It changes the firewall, so only a CI machine runs it.
 func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
@@ -131,10 +145,10 @@ func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 	}
 	// netsh of a CI machine takes longer than the 8 s now and then: the proxy tries again, and so does this
 	set := func(ports []int) error {
-		err := FirewallRule(ports)
-		for try := 0; try < 2 && err != nil && strings.Contains(err.Error(), context.DeadlineExceeded.Error()); try++ {
+		err := FirewallRule(context.Background(), ports)
+		for try := 0; try < 2 && errors.Is(err, context.DeadlineExceeded); try++ {
 			t.Log(err)
-			err = FirewallRule(ports)
+			err = FirewallRule(context.Background(), ports)
 		}
 		return err
 	}

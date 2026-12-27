@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"net"
 	"slices"
@@ -216,8 +217,10 @@ func TestTheFirewallRuleIsTriedAgain(t *testing.T) {
 	if took := time.Since(begin); took < 140*time.Millisecond { // 20, 40 and 80
 		t.Errorf("three tries more in %v", took)
 	}
-	fails(h, nil)
-	n := calls(h)
+	h.mu.Lock()
+	h.fwErr = nil
+	n := len(h.fwCalls)
+	h.mu.Unlock()
 	for deadline := time.Now().Add(5 * time.Second); calls(h) == n; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("not tried after that")
@@ -234,10 +237,80 @@ func TestTheFirewallRuleIsTriedAgain(t *testing.T) {
 	h.p.fwAgain = 20 * time.Millisecond
 	fails(h, errors.New("no"))
 	h.p.Reload()
+	h.p.Reload()
+	h.p.ctl.Lock()
+	wait = h.p.fwWait
+	h.p.ctl.Unlock()
+	if wait != h.p.fwAgain { // each change of the settings would make the tries rarer
+		t.Errorf("%v until the next try after two changes of the settings", wait)
+	}
 	h.p.Close()
 	n = calls(h)
 	if time.Sleep(100 * time.Millisecond); calls(h) != n {
 		t.Error("tried after Close")
+	}
+}
+
+// A try of the timer that hangs gives way to the person and to the stop of the service.
+func TestATryOfTheFirewallRuleGivesWay(t *testing.T) {
+	for name, do := range map[string]func(*Proxy){
+		"Reload": (*Proxy).Reload, "Close": (*Proxy).Close,
+		"NewPassword": func(p *Proxy) { _, _ = p.NewPassword() }, "FreePort": func(p *Proxy) { p.FreePort("socks") },
+	} {
+		h := newHarness(t)
+		h.p.fwAgain = time.Millisecond
+		h.fwErr = errors.New("no")
+		h.p.Reload()
+		began, gone := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		h.mu.Lock()
+		h.fwStuck = func(ctx context.Context) error {
+			hangs := false
+			once.Do(func() { hangs = true })
+			if !hangs {
+				return nil
+			}
+			close(began)
+			select {
+			case <-ctx.Done():
+				close(gone)
+			case <-time.After(5 * time.Second):
+			}
+			return errors.New("no")
+		}
+		h.mu.Unlock()
+		<-began
+		do(h.p)
+		select {
+		case <-gone:
+		default:
+			t.Errorf("%s waited for the try to end by itself", name)
+		}
+	}
+}
+
+// A try that has begun and waits for its turn while the service stops does not put the rule back.
+func TestATryOfTheFirewallRuleAfterCloseDoesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	h.fwErr = errors.New("no")
+	h.p.Reload()
+	h.p.ctl.Lock() // as Close has it
+	for began := false; !began; time.Sleep(time.Millisecond) {
+		h.p.mu.Lock()
+		began = h.p.fwStop != nil
+		h.p.closed = began
+		h.p.mu.Unlock()
+	}
+	h.mu.Lock()
+	n := len(h.fwCalls)
+	h.mu.Unlock()
+	h.p.ctl.Unlock()
+	time.Sleep(50 * time.Millisecond)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.fwCalls) != n {
+		t.Error("the rule was set after the stop")
 	}
 }
 
