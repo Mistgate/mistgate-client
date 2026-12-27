@@ -146,6 +146,36 @@ func TestConnectAgainWithoutTCP(t *testing.T) {
 	}
 }
 
+// A TCP that is only slow takes the host back from HTTP/3, whose _check is under way by then and would pass.
+func TestConnectAgainWithASlowTCP(t *testing.T) {
+	setVar(t, &h3CheckTimeout, 2500*time.Millisecond)
+	asked := make(chan struct{})
+	var once sync.Once
+	stub := newPairStub(t, statusHandler(200), func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(asked) })
+		select {
+		case <-time.After(1500 * time.Millisecond):
+			statusHandler(200)(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	config := stub.config()
+	rememberH3(config.Host)
+	config.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		select {
+		case <-asked:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	client, err, _ := connectWithin(t, config)
+	if err != nil || client.Protocol() != "h2" {
+		t.Fatalf("%v, %v; want h2", client, err)
+	}
+	stub.h3.ended(t)
+}
+
 type closeNoted struct {
 	net.Conn
 	once   sync.Once
