@@ -33,10 +33,11 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// How long a UDP flow may stay silent. Windows sends every DNS question from a port of its own, so those flows are many
-// and one question each: they go sooner.
+// How long a UDP flow may stay silent: two minutes, the least RFC 4787 (REQ-5) allows, since a program may count on it and
+// send its keepalives no more often. The server at the other end has a time of its own. Windows sends every DNS question
+// from a port of its own, so those flows are many and one question each: they go sooner.
 var (
-	hy2UDPIdleTimeout = 60 * time.Second // variables for the test
+	udpIdleTimeout    = 2 * time.Minute // variables for the test
 	dnsUDPIdleTimeout = 10 * time.Second
 )
 
@@ -76,7 +77,10 @@ type gvisorBridge struct {
 	mu     sync.Mutex
 	closed bool
 	flows  map[*udpFlow]struct{}
-	wg     sync.WaitGroup
+	// openingUDP: flows let in and not in flows yet, by whether they are DNS (see admitUDP)
+	openingUDP  map[bool]int
+	udpFullTold time.Time // when the log was last told that a limit is reached
+	wg          sync.WaitGroup
 }
 
 func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, dnsTarget), apps *appRouter, doh dnsAsker) (*gvisorBridge, error) {
@@ -136,6 +140,7 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 		ctx:          ctx,
 		cancel:       cancel,
 		flows:        make(map[*udpFlow]struct{}),
+		openingUDP:   make(map[bool]int),
 	}
 	tcpForwarder := tcp.NewForwarder(st, 0, 1024, bridge.forwardTCP)
 	udpForwarder := udp.NewForwarder(st, func(req *udp.ForwarderRequest) bool {
@@ -502,7 +507,8 @@ func proxyTCP(local, remote net.Conn, watch *flowWatch) {
 	<-done
 }
 
-// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
+// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away, IPv6
+// with no way out, a flow over the limit).
 func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	id := req.ID()
 	address, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
@@ -522,18 +528,25 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	if b.udpDeadEnd6(target, app, ready) {
 		return false
 	}
+	dns := target.Port() == 53
+	if !b.admitUDP(dns) {
+		return false
+	}
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
+		b.udpOpened(dns)
 		return true
 	}
 	local := gonet.NewUDPConn(&queue, endpoint)
 	if !b.startForward(func() {
+		defer b.udpOpened(dns)
 		if !ready {
 			app = b.appResolve(true, src)
 		}
 		b.runUDP(local, target, app)
 	}) {
+		b.udpOpened(dns)
 		_ = local.Close()
 	}
 	return true
@@ -900,7 +913,7 @@ func (f *udpFlow) run() {
 	}()
 
 	// One timer, moved to what is left of the idle time each time it fires: a flow that is silent wakes no one twice.
-	idleTimeout := hy2UDPIdleTimeout
+	idleTimeout := udpIdleTimeout
 	if f.target.Port() == 53 {
 		idleTimeout = dnsUDPIdleTimeout
 	}
