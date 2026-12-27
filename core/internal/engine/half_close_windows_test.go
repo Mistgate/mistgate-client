@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,16 +141,16 @@ func TestAServerThatHasClosedItsSideStillReads(t *testing.T) {
 // A flow whose one side has ended lives while bytes still go through and ends once it is quiet: soon when the outbound
 // closes only both ways, after minutes otherwise.
 func TestAHalfClosedFlowEndsWhenItIsQuiet(t *testing.T) {
-	half, both := halfClosedQuiet, wholeCloseQuiet
-	t.Cleanup(func() { halfClosedQuiet, wholeCloseQuiet = half, both })
+	half, both := quietAfterApp, quietAfterEnd
+	t.Cleanup(func() { quietAfterApp, quietAfterEnd = half, both })
 	for name, whole := range map[string]bool{"one way": false, "the outbound closes only both ways": true} {
 		t.Run(name, func(t *testing.T) {
 			const quiet = 600 * time.Millisecond
-			halfClosedQuiet, wholeCloseQuiet = quiet, time.Hour
+			quietAfterApp, quietAfterEnd = quiet, time.Hour
 			if whole {
-				halfClosedQuiet, wholeCloseQuiet = time.Hour, quiet
+				quietAfterApp, quietAfterEnd = time.Hour, quiet
 			}
-			gone := make(chan error, 1)
+			start := time.Now()
 			_, app := halfRig(t, whole, func(conn *net.TCPConn) {
 				for range 10 {
 					_, _ = conn.Write([]byte("."))
@@ -159,18 +160,15 @@ func TestAHalfClosedFlowEndsWhenItIsQuiet(t *testing.T) {
 				for {
 					_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 					if _, err := conn.Write(nil); err != nil {
-						gone <- err
 						return
 					}
 					if _, err := conn.Read(make([]byte, 1)); err != nil && (whole || err != io.EOF) {
-						gone <- err
 						return
 					}
 					time.Sleep(20 * time.Millisecond)
 				}
 			})
 			_ = app.CloseWrite()
-			start := time.Now()
 			got, err := io.ReadAll(app)
 			if err != nil || len(got) != 10 {
 				t.Fatalf("%d of 10 bytes, %v", len(got), err)
@@ -251,23 +249,76 @@ func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 	return a.(*net.TCPConn), b.(*net.TCPConn)
 }
 
-// An app that keeps its connection after the server has closed does not hold a stream of an outbound that closes only
-// both ways: the server counts those.
+// An app that keeps its connection after the server has closed does not hold a stream of the tunnel, which has few.
 func TestAnAppThatDoesNotCloseHoldsNoStream(t *testing.T) {
-	old := wholeCloseQuiet
-	wholeCloseQuiet = 300 * time.Millisecond
-	t.Cleanup(func() { wholeCloseQuiet = old })
-	gone := make(chan error, 1)
-	_, app := halfRig(t, true, func(conn *net.TCPConn) {
-		_ = conn.CloseWrite()
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		_, err := conn.Read(make([]byte, 1))
-		gone <- err
-	})
-	if _, err := io.ReadAll(app); err != nil {
-		t.Fatal(err)
+	old := quietAfterEnd
+	quietAfterEnd = 300 * time.Millisecond
+	t.Cleanup(func() { quietAfterEnd = old })
+	for name, whole := range map[string]bool{"one way": false, "the outbound closes only both ways": true} {
+		t.Run(name, func(t *testing.T) {
+			gone := make(chan error, 1)
+			_, app := halfRig(t, whole, func(conn *net.TCPConn) {
+				_ = conn.CloseWrite()
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				_, err := conn.Read(make([]byte, 1))
+				gone <- err
+			})
+			if _, err := io.ReadAll(app); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-gone; err != io.EOF {
+				t.Fatalf("the connection to the server stays: %v", err)
+			}
+		})
 	}
-	if err := <-gone; err != io.EOF {
-		t.Fatalf("the connection to the server stays: %v", err)
+}
+
+// refusingConn is a connection whose half-close fails, with the answer already there.
+type refusingConn struct{ net.Conn }
+
+func (refusingConn) CloseWrite() error { return net.ErrClosed }
+
+// A half-close that fails does not cost the app the answer.
+func TestAFailedHalfCloseKeepsTheAnswer(t *testing.T) {
+	remote, site := tcpPair(t)
+	local, app := tcpPair(t)
+	go proxyTCP(context.Background(), local, refusingConn{remote}, nil)
+	_ = app.CloseWrite()
+	time.Sleep(50 * time.Millisecond)
+	_, _ = site.Write([]byte("answer"))
+	_ = site.Close()
+	if got, err := io.ReadAll(app); err != nil || string(got) != "answer" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}
+
+// stuckConn is an outbound's connection whose server is gone: a read and a write wait until it is closed.
+type stuckConn struct {
+	net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *stuckConn) wait() (int, error)        { <-c.closed; return 0, net.ErrClosed }
+func (c *stuckConn) Read([]byte) (int, error)  { return c.wait() }
+func (c *stuckConn) Write([]byte) (int, error) { return c.wait() }
+func (c *stuckConn) Close() error              { c.once.Do(func() { close(c.closed) }); return nil }
+
+// The end of a run frees a flow with both directions stuck in the outbound: the app's side cannot tell it of the end.
+func TestTheEndOfARunFreesAStuckFlow(t *testing.T) {
+	local, app := tcpPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		proxyTCP(ctx, local, &stuckConn{closed: make(chan struct{})}, nil)
+		close(done)
+	}()
+	_, _ = app.Write([]byte("x"))
+	time.Sleep(50 * time.Millisecond) // it is in the write now
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the flow stays")
 	}
 }
