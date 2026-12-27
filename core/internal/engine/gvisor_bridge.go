@@ -517,6 +517,7 @@ func proxyTCP(ctx context.Context, local, remote net.Conn, watch *flowWatch) {
 		case quiet = <-ended:
 			running--
 			if quiet > 0 && running > 0 {
+				moved.watched.Store(true)
 				limit = time.After(quiet)
 				continue
 			}
@@ -554,8 +555,9 @@ func pumpTCP(dst net.Conn, src io.Reader, moved *movement, told time.Duration, a
 
 // movement is when bytes last went through a flow, either way, by the clock that nobody sets.
 type movement struct {
-	start time.Time
-	last  atomic.Int64
+	start   time.Time
+	last    atomic.Int64
+	watched atomic.Bool // one direction has ended: the quiet time counts
 }
 
 func (m *movement) note()              { m.last.Store(int64(time.Since(m.start))) }
@@ -566,12 +568,22 @@ type movedWriter struct {
 	moved *movement
 }
 
-func (w movedWriter) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	if n > 0 {
-		w.moved.note()
+// Write goes in small parts once the quiet time counts: on a very slow line one whole buffer may take longer than that.
+func (w movedWriter) Write(p []byte) (done int, err error) {
+	for {
+		part := p[done:]
+		if w.moved.watched.Load() {
+			part = part[:min(len(part), 2<<10)]
+		}
+		n, err := w.Writer.Write(part)
+		done += n
+		if n > 0 {
+			w.moved.note()
+		}
+		if err != nil || n < len(part) || done == len(p) {
+			return done, err
+		}
 	}
-	return n, err
 }
 
 // forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
