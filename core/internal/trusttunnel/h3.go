@@ -236,6 +236,13 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 				}
 				return lastWord(ctx, config.Host, h3.client, <-check, h2.err)
 			case err := <-check:
+				if recent && len(h2Result) != 0 { // both at once: HTTP/2 goes first here too
+					if h2 = <-h2Result; h2.err == nil {
+						_ = h3.client.Close()
+						return checked(ctx, h2.client)
+					}
+					return lastWord(ctx, config.Host, h3.client, err, h2.err)
+				}
 				if err == nil {
 					h2Cancel()
 					discard(h2Result)
