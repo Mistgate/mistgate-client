@@ -279,6 +279,9 @@ class Component extends DCLogic {
     // пауза кончилась, а VPN ещё нет: об этом строка карточки. Не там, где причина в самой сети (offline, вход): «без VPN» спорило бы с ней
     const pzEnd = this.pause().line;
     CSX.pz = ["‏VPN در حالت مکث است", '', '']; CSX.rec[1] = pzEnd;
+    // the clock of this PC is wrong (ck: ahead or behind, by how much): said in place of the reason the attempt gave
+    const ck = Object.assign({ ahead: false, t: '3\u00a0ساعت' }, this.st().ck);
+    CSX.clock = [ck.ahead ? "به نظر می‌رسد ساعت رایانه جلو است" : "به نظر می‌رسد ساعت رایانه عقب است", "اختلاف {t} است. ممکن است VPN به همین دلیل وصل نشود".replace('{t}', ck.t), 'warn'];
     const csSt = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn.replace(/^pz.+/, 'pz') : '');
     // без подписки её экран главнее карточек входа: под карточкой остаётся прежнее состояние (st.under), с ним и «Снять блокировку».
     // Открытая сеть важнее: отсчёт и «Закрыть сейчас» видны всегда. Форма подписки остаётся: эти минуты для неё могут быть единственными, отсчёт над ней в шапке
@@ -286,7 +289,7 @@ class Component extends DCLogic {
     // открыта и без входа, хотя kill switch должен её держать: полоска над любым состоянием, само состояние прежнее
     const strip = this.st().strip || this.props.net, stuck = (strip === 'stuck' || strip === 'maybe') && csSt.indexOf('svc') !== 0;
     const csRaw = stg && csSt.indexOf('cp') === 0 ? this.st().under || '' : csSt, cs = stg ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0, isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp && !stg;
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0 || (cs === 'clock' && phase !== 'ing'), isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp && !stg;
     // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
@@ -294,8 +297,9 @@ class Component extends DCLogic {
     const ACT = { check: ['بررسی شبکه'], help: ['کمک از صاحب VPN'], again: ['تلاش دوباره', again], connect: ['اتصال VPN', again], unblock: ['رفع مسدودی اینترنت', open], fix: ['رفع مشکل', fix], retry: ['دوباره امتحان کنید', fix], ask: ['در پنجره ویندوز تأیید کنید', () => {}], get: ['دانلود Mistgate'],
       other: ['انتخاب سرور دیگر', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
       refresh: [this.st().ref ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی اشتراک', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
+      time: ['تنظیم زمان', () => {}],
       signin: ['باز کردن صفحهٔ ورود', net], more: ['۵ دقیقهٔ دیگر باز شود', net], skip: ['الان نه', open], done: ['وارد شدم', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], on: ["اکنون روشن شود", again], keep: ["روشن نشود", open], shut: ['اکنون بسته شود', () => this.setState({ cs: 'cpd' })] };
-    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'],
+    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'], clock: ['time', 'again'],
       kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
       cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more', 'skip'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'], pz: this.pause().D.always ? ['on'] : ['on', 'keep'] }[cs] || [];
     const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
@@ -306,7 +310,7 @@ class Component extends DCLogic {
     const M = (pc, l1, sv, l2, web, x) => Object.assign({ pc: pc, l1: l1, sv: sv, l2: l2, web: web }, x);
     const MAP = { error: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: 'همه سرورها' }), rfsame: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: 'همه سرورها' }), wlerr: M('ok', 'cut', 'dim', 'dim', 'dim'),
       key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: 'نشانی؟' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
-      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }),
+      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }), clock: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'clock' }),
       ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
       svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
       cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {}, pz: {} }[cs], pzNote = !!pzEnd && cs !== 'offline' && !isSvcX && cs.indexOf('cp') !== 0;

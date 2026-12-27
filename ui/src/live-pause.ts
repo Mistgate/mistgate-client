@@ -3,11 +3,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { noteAsk } from './asks';
+import { clockSet } from './live-clock';
 import { once, order } from './live-portal';
 import { downOf } from './why';
 
 export type Pause = { state: string; until_unix: number; open: boolean; failed?: boolean };
-type Status = { state: string; error?: string; route?: string; pause?: Pause };
+type Status = { state: string; error?: string; route?: string; pause?: Pause; clock_off_s?: number };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 const TERMS = ['15m', '1h', 'tomorrow'];
@@ -56,6 +57,7 @@ export const toMidnight = () => Math.min(60_000, new Date().setHours(24, 0, 0, 5
 let last = { until: 0, error: '' };
 export function pauseError(s: Status): string | null {
   if (s.pause!.until_unix !== last.until) last = { until: s.pause!.until_unix, error: '' };
+  if (s.error !== 'offline' && (s.clock_off_s || clockSet(s))) { last.error = ''; return null; } // the clock's doing, whatever the code says
   if (s.error) last.error = s.error;
   return s.error || (last.error === 'offline' ? null : last.error || null);
 }

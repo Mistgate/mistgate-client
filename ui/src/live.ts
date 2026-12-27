@@ -8,6 +8,7 @@ import type { DCLogic } from './dc';
 import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
+import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
@@ -22,6 +23,7 @@ type Status = { state: string; step: string; since_unix: number; server: string;
   renewed_unix?: number; // the VPN came back by itself: the subscription was renewed
   portal?: Portal; // the network asks to sign in on its page
   pause?: Pause; // a pause, and after it until the VPN is up
+  clock_off_s?: number; // this PC's clock against the real time, from an hour on; ahead: above zero
   perhaps_closed?: boolean; // the network is not known to be open, though it could not be closed
   switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The path Auto left on its own in this session, and why (the service's code)
@@ -61,9 +63,9 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
 // The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
-// failure that Home sends to "Check network" with (no internet, no subscription, a refused key, a sign-in are not that).
-export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; portal?: Portal } | null) =>
-  askOf(u) || (s?.state === 'error' && !portalCard(s) && !['offline', 'no_subscription'].includes(s.error ?? '') && ['error', 'addr', 'nodata'].includes(whyOf(s.error))) ? '' : 'hide';
+// failure that Home sends to "Check network" with (no internet, no subscription, a refused key, a sign-in, a wrong clock are not that).
+export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; since_unix?: number; portal?: Portal; clock_off_s?: number } | null) =>
+  askOf(u) || (s?.state === 'error' && !portalCard(s) && !clockOff(s) && !clockSet(s) && !['offline', 'no_subscription'].includes(s.error ?? '') && ['error', 'addr', 'nodata'].includes(whyOf(s.error))) ? '' : 'hide';
 // the message about it (its markup is in screens/index.ts): support's own words when there are some
 export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
 
@@ -314,6 +316,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('input', this.onSearch, true);
       document.addEventListener('click', this.onClickAway);
       document.addEventListener('click', this.onTg);
+      window.addEventListener('focus', this.onFocus);
       window.addEventListener('storage', this.onStore);
       // the choice made before the window went to another screen, or was closed
       this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => { this.recall(); this.sync(); });
@@ -336,10 +339,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.removeEventListener('input', this.onSearch, true);
       document.removeEventListener('click', this.onClickAway);
       document.removeEventListener('click', this.onTg);
+      window.removeEventListener('focus', this.onFocus);
       window.removeEventListener('storage', this.onStore);
       this.off.forEach((p) => void p.then((un) => un()));
     }
 
+    // back from the settings of Windows: the service tells that the clock is set only when it is asked
+    onFocus = () => { if (this.st().cs === 'clock') this.ask('status'); };
     // the tray panel chose a server: this window is hidden, not gone, and must not put its old choice back
     onStore = (e: StorageEvent) => {
       if (e.key === 'server' && (e.newValue || 'auto') !== this.st().sel) this.setState({ sel: e.newValue || 'auto' });
@@ -444,8 +450,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
     take(answer: Promise<Status>, look = true, own = false) {
-      const newest = this.seq.ask();
-      answer.then((s) => { serviceUp(); if (own) this.mine = true; if (newest()) this.apply(s); else if (own && this.live) this.apply(this.live); }, (err) => {
+      const newest = this.seq.ask(), was = this.live;
+      // an event has overtaken the answer: what it said is drawn again, now as of our own connect
+      answer.then((s) => { serviceUp(); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
         if (downOf(err)) { if (newest()) this.setState({ cs: 'svc', wave: false }); }
         else if (look) this.ask('status'); // a refused call sends no event: show what is true
@@ -453,10 +460,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     mine = false; // the person's own connect runs: it is shown, though the network asks to sign in all the same
     count = ticker(() => this.setState({ cpLeft: secondsLeft(this.live) }));
-    apply(s: Status) {
+    apply(s: Status, own = false) {
       // the bypass has its own screens: here the VPN is off, and its errors are not this card's
       if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false, other_vpn: undefined };
       this.seq.heard();
+      hearClock(s);
       const was = this.live?.state;
       this.live = seen.status = s;
       if (s.state !== 'connected') this.traffic = null;
@@ -479,12 +487,22 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       else if (s.state === 'error' && s.error === 'no_subscription') next.phase = 'off';
       else if (s.state === 'error') Object.assign(next, { phase: 'off', cs: s.error === 'offline' ? 'offline' : this.failed(s) });
       else next.phase = 'off';
-      if (!s.step) this.mine = false; // no attempt runs
+      if (!s.step && !(s.state === 'reconnecting' && (own || !s.error))) this.mine = false; // no attempt runs. The answer to our connect, and an event with no failure yet, come before the first step
       const card = portalCard(s, this.mine);
       if (card) Object.assign(next, { cs: card, under: next.cs, phase: card === 'cpc' ? 'ing' : 'off', cpLeft: secondsLeft(s) });
+      const off = clockOff(s, this.mine), set = !card && s.state === 'error' && clockSet(s);
+      // the phase is what the big button does: it stops a session that goes on by itself
+      if (off) Object.assign(next, { cs: 'clock', ck: { ahead: off > 0, t: words().long(Math.abs(off)) }, phase: s.state === 'error' || pauseLost(s) && s.pause!.open ? 'off' : 'ing' });
+      else if (set) Object.assign(next, { cs: '', phase: 'off' }); // that failure was the clock's, and nothing else is known
+      if (!off) this.ckLeft();
       this.count((netOpen(s) || paused(s)) && !this.gone);
       this.setState(next);
+      if (this.subsList && this.ended() !== this.over) this.applySubs(this.subsList); // the clock's error is known now, or is no more
+      if (set && !this.gone && !this.blk && askedClock()) this.retry();
     }
+    // the clock's card goes with the button that has the focus: the focus goes to the power button
+    // of the state that comes (.fw-pw is the card's own, and is still there for a moment). Another card keeps the buttons and the focus
+    ckLeft() { if (this.st().cs === 'clock' && document.activeElement?.closest?.('.fw-b')) this.pzFocus('.pw'); }
 
     // How a session that ended in an error is shown. "New settings: connecting again" is said while that one new
     // attempt runs (connecting); here it has ended too.
@@ -495,11 +513,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const list = this.subsList ?? [];
       return list.find((u) => u.id === this.st().liveSub) ?? list[0] ?? null;
     }
+    over = false; // as the list was applied last
+    ended() { const u = this.sub(); return !!u && u.expire_unix > 0 && u.expire_unix < realNow(); }
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
       const sub = this.sub();
       // the design's own switches: which sample plan it thinks is shown (5 none, 4 expired) and whether it has servers
-      const expired = !!sub && sub.expire_unix > 0 && sub.expire_unix * 1000 < Date.now();
+      const expired = this.over = this.ended();
       // the server chosen, or Auto when the list has it no more. While the same subscription has no servers (ended,
       // blocked) nothing says it is gone: the choice stays for when they are back
       const keep = sub && (sub.servers.length ? sub.servers.some((s) => s.id === this.st().sel) : sub.id === pref.get('sub'));
@@ -682,6 +702,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // off, failed, held closed after a retry that cannot succeed, or a sign-in is wanted: the button connects; otherwise it stops
       const idle = !this.live || pauseLost(this.live) && !!this.live.pause!.open && !['offline', 'rec'].includes(this.cs) || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
       if (!idle) return this.ask('disconnect');
+      this.retry();
+    }
+    retry() {
+      this.ckLeft();
       this.setState({ phase: 'ing', cs: '', cstep: 0, wave: false }); // the button answers at once; the service confirms
       this.connect();
     }
@@ -745,10 +769,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     // The card of a failure is the design's; its buttons act on the service, and its path names the server that failed.
     failVals(v: any) {
-      const again = () => this.toggle(), show = v.csB.go, asked = this.sub()?.id;
+      const again = () => (this.cs === 'clock' ? this.retry() : this.toggle()), show = v.csB.go, asked = this.sub()?.id;
       // whatever Windows said, the service may answer by now
       const fix = () => void fixService().then(() => { if (!this.gone) this.sync(); });
       const go: Record<string, () => void> = {
+        // the card stays, and the focus on its button; the window asks again when it has the focus back
+        time: once(() => void invoke('open_time_settings').then(askClock, () => {})),
         again, connect: again, unblock: v.csUnblock, fix, retry: fix,
         // the list lights up; for the keyboard the focus goes there too
         other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },
@@ -790,7 +816,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         sub: sample ? String(v.wl.sub).replace(' · ' + sample, ' · ' + wlName(c)) : v.wl.sub,
         pick: () => { if (!wlSel) go(c.id); },
         // the service says when the ordinary servers have failed for a reason of the network
-        hint: !this.st().wlHintOff && (!!this.live?.whitelist_hint || trying),
+        hint: !this.st().wlHintOff && (!!this.live?.whitelist_hint && !clockOff(this.live) && !clockSet(this.live) || trying), // with a wrong clock that is not why
         autoT: () => void rpc<{ whitelist_auto?: boolean }>('settings.set', { whitelist_auto: !this.st().wlAuto }).then((r) => this.setState({ wlAuto: !!r.whitelist_auto }), () => {}),
         // a failed session is not running: choosing alone would not connect
         tryGo: () => { if (trying) return; pref.set('wl', c.id); pref.set('server', c.id); this.setState({ sel: c.id, pop: false, wlTry: true, phase: 'ing', cs: '', cstep: 0, wave: false }, () => this.connect()); },
@@ -823,7 +849,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const list = this.subsList ?? []; // none yet: the form for a link that came before the service answered
       const sub = this.sub();
       const sel: string = this.st().sel || 'auto';
-      const now = Date.now() / 1000;
+      const now = realNow();
 
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);

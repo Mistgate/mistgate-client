@@ -12,6 +12,7 @@ import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
+import { clockSet } from './live-clock';
 import { ask as askLater, cancel as cancelWork, drop, hear, onResult, start as startWork, work, type Job } from './live-what';
 import { isCause, subCause, what, type Card } from './what';
 import './what.css';
@@ -29,11 +30,12 @@ type Result = {
   freeze?: { verdict: string; targets: { name: string; bytes: number; verdict: string }[] };
   neighbours?: { kind: string; name: string; up?: boolean }[];
   clock_off_s?: number; // this PC's clock against the real time, from an hour on; ahead: above zero
+  clock?: string; // ok, off, unknown; a service from before it says nothing
   // measured through the tunnel, only when the VPN was up during the check
   speed?: { verdict: string; down_mbps: number; up_mbps: number; first_mbps: number; last_mbps: number; server: string };
 };
 type State = { state: 'idle' | 'running' | 'done' | 'failed'; step: number; pct: number; error: string; result: Result | null; other_network?: boolean };
-type Session = { state: string; error?: string; server: string; server_id?: string; since_unix?: number; route?: string; portal?: Portal; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean };
+type Session = { state: string; error?: string; server: string; server_id?: string; since_unix?: number; route?: string; portal?: Portal; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean; clock_off_s?: number };
 type LogEntry = { t_unix_ms: number; level: string; src?: string; msg: string };
 // what a Mistgate panel says about diagnostics: it takes them, the person may send unasked, support asked for them
 type DSub = ReportSub & { host: string; kind: string; error: string; servers: Server[]; debug?: { intake: boolean; unasked?: boolean; request?: Ask } };
@@ -337,6 +339,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       // the design draws eleven hops: a longer path keeps its last cells for the end
       const cells = (bad: number) => Array.from({ length: 11 }, (_, i) => ({ n: String(i + 1), c: bad && i + 1 === Math.min(bad, 11) ? 'bad' : bad && i + 1 > Math.min(bad, 11) ? 'off' : 'ok' }));
       if (r.clock_off_s) row(I.netRows[3], { is: 'clock', name: w.wd.pc, v: 'hit', alt: (r.clock_off_s < 0 ? w.wd.pcBehind : w.wd.pcAhead).replace('{t}', w.long(Math.abs(r.clock_off_s))), meta: '', lines: [], g: 'clock', tone: 'sand' });
+      else if (r.clock === 'ok' || r.clock === 'unknown') row(I.netRows[3], { is: 'clock', name: w.wd.pc, v: r.clock === 'ok' ? 'ok' : 'skip', alt: r.clock === 'ok' ? w.wd.pcOk : w.wd.fail, meta: '', lines: [], g: 'clock', tone: 'sand' });
       if (r.route?.verdict === 'ok') row(G.netRows[0], { is: 'route', lines: [nums(G.netRows[0].lines[0], r.route.total)], hops: cells(0) });
       else if (r.route?.verdict === 'blocked') row(I.netRows[0], { alt: nums(I.netRows[0].alt, r.route.hop), meta: firstSentence(I.netRows[0].meta), lines: [nums(I.netRows[0].lines[0], r.route.hop, r.route.total), I.netRows[0].lines[1]], hops: cells(r.route.hop) });
       if (r.udp.verdict === 'ok') row(G.netRows[1], { is: 'fast', lines: [] });
@@ -391,7 +394,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     card(clean: boolean): Card {
       const cu = this.cur() ?? null, nodes = nodesOf(cu?.servers ?? []);
       return what(this.raw, cu as any, { ...this.diag, other_network: this.other }, Date.now() / 1000, {
-        server: pref.get('server') || 'auto', portal: portalCard(this.raw), clean, tried: work.tried, failed: work.failed, gone: work.gone, bypass: this.bypass,
+        server: pref.get('server') || 'auto', portal: portalCard(this.raw), clean, tried: work.tried, failed: work.failed, gone: work.gone, clockSet: clockSet(this.raw), bypass: this.bypass,
         others: this.subs.filter((u) => u.id !== cu?.id).flatMap((u) => u.servers.map((x) => x.id)),
         node: (id) => nodes.find((n) => n.entries.some((e) => e.s.id === id))?.key ?? id,
       });
@@ -422,7 +425,10 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const later = (how: Job['how']) => () => askLater({ how, from: card.id, card, at: r?.at_unix ?? 0 });
       const page = () => void rpc<{ url: string }>('subs.link', { id: cu?.id }).then((x) => invoke('open_url', { url: x.url })).then(later('sub'), () => {});
       const signIn = () => {
-        if (['cpa', 'cpd'].includes(portalCard(this.raw))) void openNet<Session>().then((s) => { this.status(s); later('check')(); }, () => rpc<Session>('status').then((s) => this.status(s), () => {}));
+        if (['cpa', 'cpd'].includes(portalCard(this.raw))) {
+          const newest = this.seq.ask();
+          void openNet<Session>().then((s) => { if (newest()) this.status(s); later('check')(); }, () => { const last = this.seq.ask(); void rpc<Session>('status').then((s) => { if (last()) this.status(s); }, () => {}); });
+        }
         else { openPage(); later('check')(); }
       };
       const toHome = (key = '') => () => { if (key) try { sessionStorage.setItem(key, '1'); } catch { /* Home opens as it is */ } this.context('Main'); };

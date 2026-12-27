@@ -43,7 +43,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['Checking the subscription', 'Trying Hysteria2 to %s'.replace('%s', node[1]), 'UDP is blocked — trying VLESS · TCP', 'Starting the tunnel'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: 'No server answers', key: 'The server didn’t accept the key', addr: 'Server address not found', nodata: 'Nothing opens through VPN', start: 'VPN didn’t start on this PC', cert: 'Couldn’t verify the server', ipv6: 'This server needs IPv6', kskey: 'Internet is blocked: the server didn’t accept the key', offline: 'No internet', svc: 'Service isn’t responding' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: 'No server answers', key: 'The server didn’t accept the key', addr: 'Server address not found', nodata: 'Nothing opens through VPN', start: 'VPN didn’t start on this PC', cert: 'Couldn’t verify the server', ipv6: 'This server needs IPv6', clock: 'Check your PC’s clock', kskey: 'Internet is blocked: the server didn’t accept the key', offline: 'No internet', svc: 'Service isn’t responding' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Connected', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Connected', menuS: nodeT + ' · 0:42', menuAct: 'Disconnect', tip: 'Mistgate · Connected to %s'.replace('%s', node[1]), orb: 'Disconnect' },
       off: { k: 'Not connected', t: 'VPN is off', tC: '', s: 'Press the button to connect', menuT: 'VPN is off', menuS: 'Last server: ' + node[1], menuAct: 'Connect', tip: 'Mistgate · VPN is off', orb: 'Connect' },
@@ -68,6 +68,8 @@ class Component extends DCLogic {
       Object.assign(HX.ing, { k: "The pause ended", s: pzN, menuS: pzN }); HX.ks.k = "The pause ended";
       Object.assign(HX.error, { k: "The pause ended", t: "VPN didn’t connect", s: pzN, menuT: "The pause ended, VPN didn’t connect", menuS: pzN, tip: "Mistgate · The pause ended, VPN didn’t connect" });
     }
+    // a wrong clock is said after a pause too; ckRun: the service still tries by itself, so the button stops it
+    if (why === 'clock') Object.assign(HX.error, { t: WHY.clock, menuT: WHY.clock, tip: 'Mistgate · ' + WHY.clock }, s0.ckRun ? { menuAct: HX.ing.menuAct, orb: HX.ing.orb } : {});
     if (pzBz) Object.assign(HX.on, { t: "Pausing…", tC: '', menuT: "Pausing…", tip: "Mistgate · Pausing…" });
     const pzSet = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.tk); this.tk = setTimeout(() => this.setState({ ts: 'pz', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
     const pz = { open: pzUi === 'open', ask: pzUi === 'ask', sheet: pzUi === 'open' || pzUi === 'ask', card: pzUi !== 'open' && pzUi !== 'ask', shC: pzUi === 'ask' ? 'q' : '', bC: state === 'on' && D.can && !pzBz ? '' : 'hide', q: "Until %s this PC will be online without VPN. Then Mistgate blocks the internet again and connects. “Block internet without VPN” stays on “Always”".replace('%s', U(D.terms[t])),

@@ -43,7 +43,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['Проверяем подписку', 'Пробуем Hysteria2: %s'.replace('%s', node[1]), 'UDP блокируют — пробуем VLESS · TCP', 'Запускаем туннель'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: 'Ни один сервер не отвечает', key: 'Сервер не принял ключ', addr: 'Не нашли адрес сервера', nodata: 'Через VPN ничего не открывается', start: 'VPN не запустился на этом компьютере', cert: 'Не удалось проверить сервер', ipv6: 'Этому серверу нужен IPv6', kskey: 'Интернет закрыт: сервер не принял ключ', offline: 'Нет интернета', svc: 'Служба не отвечает' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: 'Ни один сервер не отвечает', key: 'Сервер не принял ключ', addr: 'Не нашли адрес сервера', nodata: 'Через VPN ничего не открывается', start: 'VPN не запустился на этом компьютере', cert: 'Не удалось проверить сервер', ipv6: 'Этому серверу нужен IPv6', clock: 'Проверьте часы компьютера', kskey: 'Интернет закрыт: сервер не принял ключ', offline: 'Нет интернета', svc: 'Служба не отвечает' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Подключено', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Подключено', menuS: nodeT + ' · 0:42', menuAct: 'Отключить', tip: 'Mistgate · Подключено: %s'.replace('%s', node[1]), orb: 'Отключить' },
       off: { k: 'Не подключено', t: 'VPN выключен', tC: '', s: 'Нажмите кнопку, чтобы подключиться', menuT: 'VPN выключен', menuS: 'Последний сервер: ' + node[1], menuAct: 'Подключить', tip: 'Mistgate · VPN выключен', orb: 'Подключить' },
@@ -68,6 +68,8 @@ class Component extends DCLogic {
       Object.assign(HX.ing, { k: "Пауза закончилась", s: pzN, menuS: pzN }); HX.ks.k = "Пауза закончилась";
       Object.assign(HX.error, { k: "Пауза закончилась", t: "VPN не подключился", s: pzN, menuT: "Пауза закончилась, VPN не подключился", menuS: pzN, tip: "Mistgate · Пауза закончилась, VPN не подключился" });
     }
+    // a wrong clock is said after a pause too; ckRun: the service still tries by itself, so the button stops it
+    if (why === 'clock') Object.assign(HX.error, { t: WHY.clock, menuT: WHY.clock, tip: 'Mistgate · ' + WHY.clock }, s0.ckRun ? { menuAct: HX.ing.menuAct, orb: HX.ing.orb } : {});
     if (pzBz) Object.assign(HX.on, { t: "Ставим на паузу…", tC: '', menuT: "Ставим на паузу…", tip: "Mistgate · Ставим на паузу…" });
     const pzSet = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.tk); this.tk = setTimeout(() => this.setState({ ts: 'pz', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
     const pz = { open: pzUi === 'open', ask: pzUi === 'ask', sheet: pzUi === 'open' || pzUi === 'ask', card: pzUi !== 'open' && pzUi !== 'ask', shC: pzUi === 'ask' ? 'q' : '', bC: state === 'on' && D.can && !pzBz ? '' : 'hide', q: "До %s интернет на этом компьютере пойдёт без VPN. Потом Mistgate снова закроет его и подключится. Настройка «Блокировать интернет без VPN» останется «Всегда»".replace('%s', U(D.terms[t])),

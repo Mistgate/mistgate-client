@@ -41,7 +41,7 @@ const said = order();
 const loadAll = () => {
   void loadBypass();
   const newest = said.ask();
-  rpc<Status>('status').then((s) => { if (newest()) { S.st = s; S.down = false; bump(); } }, lost);
+  rpc<Status>('status').then((s) => { if (newest()) { S.st = s; S.down = false; bump(); } }, (e) => { if (newest()) lost(e); });
   rpc<{ mode?: string }>('settings.get').then((s) => { S.mode = s.mode ?? ''; bump(); }, lost);
   rpc<Routes>('routes.get').then(putRoutes, lost);
   rpc<{ subs: unknown[] }>('subs.list').then((r) => { S.subs = r.subs.length; bump(); }, lost);

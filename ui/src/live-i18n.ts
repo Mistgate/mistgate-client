@@ -81,7 +81,7 @@ type Words = {
     | 'offline' | 'offlineS' | 'again' | 'behind' | 'ahead' | 'clockS' | 'time' | 'other' | 'otherAny' | 'otherS' | 'key' | 'keyS' | 'refresh' | 'server' | 'serverS' | 'to'
     | 'start' | 'startS' | 'retry' | 'noflow' | 'noflowS' | 'cert' | 'certS' | 'ipv6' | 'ipv6S' | 'pick' | 'silent' | 'silentS' | 'tip' | 'nothing' | 'nothingS' | 'routes' | 'ok' | 'okS' | 'old' | 'oldS'
     | 'checking' | 'cancel' | 'helped' | 'helpedS' | 'subOk' | 'done' | 'also' | 'no' | 'nomore' | 'renewed' | 'renewedB' | 'signed' | 'fixed' | 'check' | 'fail'
-    | 'more' | 'recheck' | 'notRun' | 'noNet' | 'cant' | 'cantS' | 'waits' | 'accepted' | 'pc' | 'pcBehind' | 'pcAhead' | 'badCert' | 'badCertS' | 'needV6' | 'refused' | 'refusedS' | 'silentOne' | 'silentOneS', string>
+    | 'more' | 'recheck' | 'notRun' | 'noNet' | 'cant' | 'cantS' | 'waits' | 'accepted' | 'pc' | 'pcOk' | 'pcBehind' | 'pcAhead' | 'badCert' | 'badCertS' | 'needV6' | 'refused' | 'refusedS' | 'silentOne' | 'silentOneS', string>
     & { rows: Record<'portal' | 'ks' | 'offline', [name: string, verdict: string, meta: string]> };
 };
 
@@ -145,7 +145,7 @@ const WORDS: Record<string, Words> = {
       old: 'Checked {t}', oldS: 'Check again', checking: 'Checking whether it helped…', cancel: 'Cancel', helped: 'That helped', helpedS: '{n} answers, VPN is on', subOk: 'The subscription is active again', done: 'Done',
       also: 'That didn’t help: {n} doesn’t answer either', no: 'That didn’t help', nomore: 'That didn’t help. No other cause in sight', renewed: 'Renewed? Let’s check the subscription', renewedB: 'Check subscription',
       signed: 'Signed in? Let’s check the network', fixed: 'Fixed the time? Let’s check the connection', check: 'Check', fail: 'Couldn’t check', more: 'Also found: {n}', recheck: 'Check the network again', notRun: 'Not checked',
-      noNet: 'No connection', cant: 'Can’t check', cantS: 'The servers don’t answer', waits: 'waiting for sign-in', accepted: '{n} accepted', pc: 'PC clock', pcBehind: '{t} behind', pcAhead: '{t} ahead', badCert: 'Didn’t match',
+      noNet: 'No connection', cant: 'Can’t check', cantS: 'The servers don’t answer', waits: 'waiting for sign-in', accepted: '{n} accepted', pc: 'PC clock', pcOk: 'Correct', pcBehind: '{t} behind', pcAhead: '{t} ahead', badCert: 'Didn’t match',
       badCertS: 'Answers, but its certificate didn’t match', needV6: 'Needs IPv6, and this network has none',
       refused: 'Refused', refusedS: 'Answers, but doesn’t accept the connection', silentOne: 'No answer', silentOneS: 'No way to it got an answer', rows: { portal: ['Network sign-in', 'Waiting', 'Without a sign-in this network gives no internet'], ks: ['Protection', 'Internet is blocked', '“Block internet without VPN”: “Always”'], offline: ['Internet', 'None', 'No address answers'] },
     },
@@ -205,7 +205,7 @@ const WORDS: Record<string, Words> = {
       old: 'Проверка сделана {t}', oldS: 'Проверьте ещё раз', checking: 'Проверяем, помогло ли…', cancel: 'Отменить', helped: 'Помогло', helpedS: '{n} отвечает, VPN подключён', subOk: 'Подписка снова действует', done: 'Готово',
       also: 'Не помогло: {n} тоже не отвечает', no: 'Не помогло', nomore: 'Не помогло. Другой причины не видно', renewed: 'Продлили? Проверим подписку', renewedB: 'Проверить подписку', signed: 'Вошли? Проверим сеть',
       fixed: 'Исправили время? Проверим подключение', check: 'Проверить', fail: 'Не удалось проверить', more: 'Ещё нашли: {n}', recheck: 'Проверить сеть ещё раз', notRun: 'Не проверяли', noNet: 'Нет подключения', cant: 'Не проверить',
-      cantS: 'Серверы не отвечают', waits: 'ждёт входа', accepted: '{n} приняли', pc: 'Часы компьютера', pcBehind: 'Отстают на {t}', pcAhead: 'Спешат на {t}', badCert: 'Не подошёл', badCertS: 'Отвечает, но сертификат не подошёл',
+      cantS: 'Серверы не отвечают', waits: 'ждёт входа', accepted: '{n} приняли', pc: 'Часы компьютера', pcOk: 'Идут верно', pcBehind: 'Отстают на {t}', pcAhead: 'Спешат на {t}', badCert: 'Не подошёл', badCertS: 'Отвечает, но сертификат не подошёл',
       needV6: 'Нужен IPv6, а в этой сети его нет',
       refused: 'Отказал', refusedS: 'Отвечает, но не принимает подключение', silentOne: 'Не отвечает', silentOneS: 'Ни один путь не получил ответа', rows: { portal: ['Вход в сеть', 'Ждёт входа', 'Без входа эта сеть не пускает в интернет'], ks: ['Защита', 'Интернет закрыт', '«Блокировать интернет без VPN»: «Всегда»'], offline: ['Интернет', 'Нет', 'Не отвечает ни один адрес'] },
     },
@@ -266,7 +266,7 @@ const WORDS: Record<string, Words> = {
       helpedS: '{n} yanıt veriyor, VPN bağlı', subOk: 'Abonelik yeniden geçerli', done: 'Bitti', also: 'İşe yaramadı: {n} de yanıt vermiyor', no: 'İşe yaramadı', nomore: 'İşe yaramadı. Başka bir neden görünmüyor',
       renewed: 'Uzattınız mı? Aboneliği denetleyelim', renewedB: 'Aboneliği denetle', signed: 'Oturum açtınız mı? Ağı denetleyelim', fixed: 'Saati düzelttiniz mi? Bağlantıyı denetleyelim', check: 'Denetle', fail: 'Denetlenemedi',
       more: 'Ayrıca bulundu: {n}', recheck: 'Ağı yeniden denetle', notRun: 'Denetlenmedi', noNet: 'Bağlantı yok', cant: 'Denetlenemiyor', cantS: 'Sunucular yanıt vermiyor', waits: 'oturum bekliyor', accepted: '{n} kabul etti',
-      pc: 'Bilgisayarın saati', pcBehind: '{t} geri', pcAhead: '{t} ileri', badCert: 'Uymadı', badCertS: 'Yanıt veriyor ama sertifikası uymadı', needV6: 'IPv6 gerekiyor, bu ağda yok',
+      pc: 'Bilgisayarın saati', pcOk: 'Doğru', pcBehind: '{t} geri', pcAhead: '{t} ileri', badCert: 'Uymadı', badCertS: 'Yanıt veriyor ama sertifikası uymadı', needV6: 'IPv6 gerekiyor, bu ağda yok',
       refused: 'Reddetti', refusedS: 'Yanıt veriyor ama bağlantıyı kabul etmiyor', silentOne: 'Yanıt yok', silentOneS: 'Hiçbir yoldan yanıt gelmedi', rows: { portal: ['Ağda oturum', 'Bekleniyor', 'Oturum açılmadan bu ağ internet vermez'], ks: ['Koruma', 'İnternet kapalı', '“VPN yokken interneti engelle”: “Her zaman”'], offline: ['İnternet', 'Yok', 'Hiçbir adres yanıt vermiyor'] },
     },
   },
@@ -318,7 +318,7 @@ const WORDS: Record<string, Words> = {
       pick: '选择其他服务器', silent: '没有服务器响应', silentS: '互联网正常，但服务器没有回应。可能是此网络不放行，也可能是服务器本身没有运行。从这里无法区分', tip: '用手机共享网络，然后再次检查。如果在那里可以使用，问题就在原来的网络', nothing: '检查没有发现问题', nothingS: '服务器有响应，网络也放行。如果只有某个网站打不开，请在“路由”中查看它', routes: '打开“路由”',
       ok: '一切正常', okS: '服务器有响应，网络也放行', old: '检查于{t}完成', oldS: '请再次检查', checking: '正在检查是否有效…', cancel: '取消', helped: '有效', helpedS: '{n} 有响应，VPN 已连接', subOk: '订阅已恢复有效', done: '完成', also: '没有用：{n} 也没有响应', no: '没有用', nomore: '没有用。看不到其他原因',
       renewed: '续期了吗？来检查订阅', renewedB: '检查订阅', signed: '登录了吗？来检查网络', fixed: '时间改好了吗？来检查连接', check: '检查', fail: '无法检查', more: '还发现：{n}', recheck: '再次检查网络', notRun: '未检查', noNet: '无连接', cant: '无法检查', cantS: '服务器没有响应', waits: '等待登录',
-      accepted: '{n} 已接受', pc: '电脑时钟', pcBehind: '慢了{t}', pcAhead: '快了{t}', badCert: '不匹配', badCertS: '有响应，但证书不匹配', needV6: '需要 IPv6，而此网络没有',
+      accepted: '{n} 已接受', pc: '电脑时钟', pcOk: '准确', pcBehind: '慢了{t}', pcAhead: '快了{t}', badCert: '不匹配', badCertS: '有响应，但证书不匹配', needV6: '需要 IPv6，而此网络没有',
       refused: '已拒绝', refusedS: '有响应，但不接受连接', silentOne: '无响应', silentOneS: '所有线路都没有得到响应', rows: { portal: ['网络登录', '等待登录', '不登录，此网络就不提供互联网'], ks: ['保护', '互联网已关闭', '“无 VPN 时阻断网络”：“始终”'], offline: ['互联网', '无', '没有任何地址响应'] },
     },
   },
@@ -377,7 +377,7 @@ const WORDS: Record<string, Words> = {
       old: 'بررسی {t} انجام شد', oldS: 'دوباره بررسی کنید', checking: 'در حال بررسی اینکه کمک کرد یا نه…', cancel: 'لغو', helped: 'کمک کرد', helpedS: '{n} پاسخ می‌دهد، VPN وصل است', subOk: 'اشتراک دوباره فعال است', done: 'تمام',
       also: 'کمک نکرد: {n} هم پاسخ نمی‌دهد', no: 'کمک نکرد', nomore: 'کمک نکرد. دلیل دیگری دیده نمی‌شود', renewed: 'تمدید کردید؟ اشتراک را بررسی کنیم', renewedB: 'بررسی اشتراک', signed: 'وارد شدید؟ شبکه را بررسی کنیم',
       fixed: 'زمان را درست کردید؟ اتصال را بررسی کنیم', check: 'بررسی', fail: 'بررسی نشد', more: 'موارد دیگر: {n}', recheck: 'بررسی دوبارهٔ شبکه', notRun: 'بررسی نشده', noNet: 'اتصال ندارد', cant: 'قابل بررسی نیست',
-      cantS: 'سرورها پاسخ نمی‌دهند', waits: 'در انتظار ورود', accepted: '{n} پذیرفتند', pc: 'ساعت رایانه', pcBehind: '{t} عقب است', pcAhead: '{t} جلو است', badCert: 'مطابقت نداشت', badCertS: 'پاسخ می‌دهد، اما گواهی آن مطابقت نداشت',
+      cantS: 'سرورها پاسخ نمی‌دهند', waits: 'در انتظار ورود', accepted: '{n} پذیرفتند', pc: 'ساعت رایانه', pcOk: 'درست است', pcBehind: '{t} عقب است', pcAhead: '{t} جلو است', badCert: 'مطابقت نداشت', badCertS: 'پاسخ می‌دهد، اما گواهی آن مطابقت نداشت',
       needV6: 'به IPv6 نیاز دارد، ولی این شبکه آن را ندارد',
       refused: 'نپذیرفت', refusedS: 'پاسخ می‌دهد، اما اتصال را نمی‌پذیرد', silentOne: 'بدون پاسخ', silentOneS: 'از هیچ راهی پاسخی نیامد', rows: { portal: ['ورود به شبکه', 'در انتظار ورود', 'این شبکه بدون ورود اینترنت نمی‌دهد'], ks: ['محافظت', 'اینترنت بسته است', '«قطع اینترنت بدون VPN»: «همیشه»'], offline: ['اینترنت', 'ندارد', 'هیچ نشانی‌ای پاسخ نمی‌دهد'] },
     },

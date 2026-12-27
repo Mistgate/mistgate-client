@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import GLYPHS from './design/tray-icons.json';
+import { clockOff, clockSet, hearClock } from './live-clock';
 import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
@@ -14,7 +15,7 @@ import { connectVPN, pref } from './live-settings';
 import { unblock } from './unblock';
 import { downOf, holdOf, whyOf } from './why';
 
-type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal; pause?: Pause };
+type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal; pause?: Pause; clock_off_s?: number };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
 type Sub = { id: string; name: string; servers: Server[] };
 
@@ -22,12 +23,12 @@ const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { metho
 // the service's state as the design names it
 const view = (s: Status | null) =>
   !s ? 'off' : s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing'
-    : s.state === 'blocked' ? 'ks' : s.state === 'error' ? 'error' : paused(s) ? 'pz' : 'off';
+    : s.state === 'blocked' ? 'ks' : s.state === 'error' ? (clockSet(s) ? 'off' : 'error') : paused(s) ? 'pz' : 'off';
 // what the panel and the hint show: the sign-in a network asks for goes before the state (signed in, it only connects).
 // The icon stays the state's own; while the network is open that is "off"
-const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) ? 'error' : view(s));
+const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) || clockOff(s, mine) ? 'error' : view(s));
 // the reason, worded as on Home
-const reason = (s: Status | null) => (s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
+const reason = (s: Status | null, mine = false) => (clockOff(s, mine) ? 'clock' : s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
 const LABEL: Record<string, string> = { hysteria2: 'HY2', awg: 'AWG 3.1', vless: 'VLESS', trusttunnel: 'TT', mist: 'Mist' };
 
 function flagOf(name: string) {
@@ -71,8 +72,9 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   const said = order();
   const show = (s: Status | null, down = false) => {
     clearTimeout(night);
+    if (s) hearClock(s);
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
-    const state = pauseLost(s) ? 'error' : view(s), pz = pauseOf(s);
+    const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
     const why = down ? 'svc' : portalCard(s) || reason(s), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
@@ -139,7 +141,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const t = e.target as Element;
       if (t.closest('.fy-f button')) this.open();
       else if (t.closest('.fy-ib')) void invoke('show_main', { screen: 'Settings' });
-      else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && (this.live?.state === 'error' || pauseLost(this.live)) && !portalCard(this.live, this.mine)) void invoke('show_main', { screen: 'Diag' });
+      else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && (this.live?.state === 'error' || pauseLost(this.live) || clockOff(this.live, this.mine)) && !portalCard(this.live, this.mine)) void invoke('show_main', { screen: 'Diag' });
     };
     // as it was left; without the service on Home, whatever screen it was left on
     open() { void invoke('show_main', this.down ? { screen: 'Main' } : {}); }
@@ -155,10 +157,11 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     };
     apply(s: Status, down = false) {
       this.seq.heard();
+      hearClock(s);
       this.live = s;
       this.down = down;
       if (s.state !== 'connected') this.traffic = null;
-      if (!s.step) this.mine = false;
+      if (!s.step && !(s.state === 'reconnecting' && !s.error)) this.mine = false; // as on Home
       this.count(netOpen(s) || paused(s));
       this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3, ...this.pzNext(s) });
     }
@@ -204,6 +207,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const s = this.live, card = portalCard(s, this.mine);
       const state = face(s, this.mine);
+      const runs = !!clockOff(s, this.mine) && s!.state === 'reconnecting' && !pauseLost(s); // the button stops it, as without the clock's words
       const sub = this.sub();
       const servers = sub?.servers ?? [];
       // the channel for allowlists: the design words its row and the strip when shown its own switches (as on Home)
@@ -214,7 +218,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const real = this.state;
       let v: any;
       // before the first status the design's own default is "connected"
-      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s), net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
+      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s, this.mine), ckRun: runs, net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
@@ -234,11 +238,11 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
         if (s.route === 'bypass') v.H.s = words().bypass; // no server: the mode's word
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (ended) { /* the design's line: whether the internet is open now */ } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
-      else if (state === 'error') v.H.s = reason(s) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
+      else if (state === 'error') v.H.s = reason(s, this.mine) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
       if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       this.pzVals(v);
       v.pz.now = once(() => this.turnOn());
-      v.toggle = once(() => (this.down ? this.open() : state === 'pz' ? this.turnOn() : state === 'on' || state === 'ing' ? void disconnectVPN().catch(() => {}) : this.connect()));
+      v.toggle = once(() => (this.down ? this.open() : state === 'pz' ? this.turnOn() : state === 'on' || state === 'ing' || runs ? void disconnectVPN().catch(() => {}) : this.connect()));
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
       const then = (answer: Promise<Status>) => this.take(answer);
       v.cpOpen = once(() => (card === 'cpe' ? openPage() : then(openNet())));

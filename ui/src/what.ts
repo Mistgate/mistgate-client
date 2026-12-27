@@ -2,7 +2,7 @@
 // network check (docs/ipc.md). Pure: no window, no service. live-diag.ts words the card and live-what.ts does its button.
 export type Cause = 'expired' | 'traffic' | 'removed' | 'portal' | 'ks' | 'offline' | 'clock' | 'other' | 'key' | 'server' | 'start' | 'noflow' | 'cert' | 'ipv6'
   | 'silent' | 'nothing' | 'ok' | 'old' | '';
-export type Status = { state: string; error?: string; server?: string; since_unix?: number; route?: string; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean; portal?: { found_unix: number } };
+export type Status = { state: string; error?: string; server?: string; since_unix?: number; route?: string; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean; clock_off_s?: number; portal?: { found_unix: number } };
 export type Sub = { id: string; error: string; notice?: string; expire_unix: number; used_bytes: number; total_bytes: number; servers: { id: string; purpose?: string }[] };
 export type Result = {
   at_unix: number; sub: string; servers: { id: string; verdict: string; reason: string; rtt_ms: number }[]; foreign: { total: number; open: number };
@@ -19,6 +19,7 @@ export type Prefs = {
   failed?: number; // when the session's error came, seen by the window: the status keeps the time the attempt began
   bypass?: boolean; // the service is set to the bypass: its errors are not the VPN's
   others?: string[]; // the servers of the other subscriptions
+  clockSet?: boolean; // the session failed with a wrong clock, the clock is right now, and nobody has tried since
   gone?: boolean; // the check before this one saw a wrong clock or another VPN, and this one does not
 };
 // old: the result is of another day, network or subscription. answers: the chosen server does (any, with Auto), by a check
@@ -45,7 +46,7 @@ export function subCause(sub: Sub, now: number): 'expired' | 'traffic' | 'remove
 export function what(status: Status | null, sub: Sub | null, diag: Diag, now: number, prefs: Prefs): Card {
   const r = diag.result;
   const old = !!r && (now - r.at_unix > DAY || r.at_unix - now > 300 || // the clock was put back since
-     !!diag.other_network || !!sub && !!r.sub && r.sub !== sub.id);
+     !!diag.other_network || !!prefs.clockSet && !!r.clock_off_s || !!sub && !!r.sub && r.sub !== sub.id);
   const fresh = r && !old ? r : null;
   const bypass = !!prefs.bypass || status?.route === 'bypass';
   const st = !status || status.gone || bypass ? 'off' : status.state;
@@ -59,8 +60,12 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
     Math.max(began, prefs.failed ?? 0) >= fresh.at_unix;
   const bad = ['error', 'blocked', 'reconnecting'].includes(st);
   let error = bad ? status!.error ?? '' : '';
+  if (prefs.clockSet && error !== 'offline') error = '';
   if (OF_SERVER.includes(error) && (elsewhere || !newer && !LAST[error])) error = '';
   if (prefs.gone && !newer && ['tunnel_failed', 'cert_rejected', 'verify_failed'].includes(error)) error = ''; // what may have caused it is gone, and nobody has tried since
+
+  // the session's word is of now, the check's of when it was made
+  const said = status?.clock_off_s ?? 0, off = said || (fresh?.clock_off_s ?? 0);
 
   // the check's servers; the channel for allowlists is neither switched to nor counted on, but it does answer
   const channel = new Set(servers.filter((x) => x.purpose === 'whitelist').map((x) => x.id));
@@ -80,12 +85,12 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   const card = (id: Cause, more?: Partial<Card>): Card => ({ id, old, answers, ...more });
   const noNet = diag.state === 'failed' && diag.error === 'offline' && !diag.other_network; // it is over once there is a network
   // something answered besides the servers and the foreign sites: there is internet
-  const online = !!fresh && (fresh.foreign.open > 0 || !!fresh.clock_off_s || all.some((x) => x.verdict === 'ok' || x.reason === REJECTED) || !['', 'unknown'].includes(fresh.freeze?.verdict ?? '') || ['ok', 'blocked'].includes(fresh.route?.verdict ?? '') || ['open', 'limited'].includes(fresh.nat?.verdict ?? ''));
+  const online = !!fresh && (fresh.foreign.open > 0 || !!off || all.some((x) => x.verdict === 'ok' || x.reason === REJECTED) || !['', 'unknown'].includes(fresh.freeze?.verdict ?? '') || ['ok', 'blocked'].includes(fresh.route?.verdict ?? '') || ['open', 'limited'].includes(fresh.nat?.verdict ?? ''));
   const notRun = diag.state === 'failed' && ['offline', 'no_subscription'].includes(diag.error) && (diag.error !== 'offline' || noNet) && !!sub;
   if (!r && !notRun) return card(''); // not checked yet: the screen offers the check
   if (bypass) return card(''); // the screen as it was: a button here would turn the bypass into VPN
-  const real = now - (fresh?.clock_off_s ?? 0), why = sub ? subCause(sub, real) : ''; // by a clock that is ahead every subscription has ended
-  const trouble = st !== 'connected' && (bad && !(st === 'error' && elsewhere) || !!why || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
+  const real = now - off, why = sub ? subCause(sub, real) : ''; // by a clock that is ahead every subscription has ended
+  const trouble = st !== 'connected' && (!!said || bad && !(st === 'error' && elsewhere) || !!why || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
   if (!trouble) return card(old ? 'old' : fresh && prefs.clean && !status?.gone ? 'ok' : '');
 
   // known without the check: an old one does not take these away
@@ -94,7 +99,7 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   if (st === 'blocked' && error === 'kill_switch' && !status!.cannot_close && !status!.perhaps_closed) return card('ks');
   // with a wrong clock no certificate looks valid: the time came from the internet, so there is internet
   if (error === 'offline' || noNet || noneOk && fresh!.foreign.total > 0 && !online) return card('offline');
-  if (fresh?.clock_off_s) return card('clock', { off: fresh.clock_off_s });
+  if (off) return card('clock', { off });
   const vpn = fresh?.neighbours?.find((x) => x.up);
   if (vpn) return card('other', { name: DRIVERS.includes(vpn.name.toLowerCase()) ? '' : vpn.name });
   if (error === REJECTED || noKey) return card('key');
