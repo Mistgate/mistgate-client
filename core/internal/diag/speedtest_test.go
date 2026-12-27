@@ -263,7 +263,7 @@ func TestSpeedTestThrottled(t *testing.T) {
 	host := newSpeedHost(t)
 	host.down = slowFrom(150 * time.Millisecond)
 	r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) {
-		c.downTime, c.warp, c.downChunk = 600*time.Millisecond, 10, 64<<20
+		c.downTime, c.warp, c.downChunk = 600*time.Millisecond, 10, 40<<20
 	})
 	state := r.run(t, false)
 	if state.Via == nil || state.Via.Verdict != "throttled" || state.Via.LastMbps >= 0.4*state.Via.FirstMbps {
@@ -705,8 +705,9 @@ func TestSpeedTestLimits(t *testing.T) {
 	if state.State != "done" || state.Via == nil || time.Since(start) > 1500*time.Millisecond {
 		t.Fatalf("a run that the volume ends: %+v after %v", state, time.Since(start))
 	}
-	if downBytes.Load() != 1_000_000 || host.asked.Load() != 1_000_000 || upBytes.Load() != 600_000 || host.sent.Load() != 600_000 {
-		t.Errorf("down %d asked %d, up %d sent %d; want 1000000 and 600000", downBytes.Load(), host.asked.Load(), upBytes.Load(), host.sent.Load())
+	// the end of the volume ends the stage, so its last pieces may not be asked for or sent
+	if asked, sent := host.asked.Load(), host.sent.Load(); asked > 1_000_000 || asked < 300_000 || downBytes.Load() > 1_000_000 || sent > 600_000 || sent < 256<<10 || upBytes.Load() > 600_000 {
+		t.Errorf("down %d asked %d, up %d sent %d; want at most 1000000 and 600000", downBytes.Load(), host.asked.Load(), upBytes.Load(), host.sent.Load())
 	}
 	// what was asked counts, whether it came or not
 	host.asked.Store(0)
@@ -718,8 +719,32 @@ func TestSpeedTestLimits(t *testing.T) {
 		}
 		_, _ = w.Write(make([]byte, n))
 	}
-	if state := r.run(t, false); state.State != "done" || host.asked.Load() != 1_000_000 {
+	if state := r.run(t, false); state.State != "done" || host.asked.Load() > 1_000_000 {
 		t.Errorf("with a refusal: %s, %d asked", state.State, host.asked.Load())
+	}
+}
+
+// On a fast line the volume is used up early, and one slow end of the last pieces must not be told as a speed that fell.
+func TestSpeedTestSlowEndOfTheVolume(t *testing.T) {
+	host := newSpeedHost(t)
+	host.down = func(w http.ResponseWriter, r *http.Request, n int) {
+		if host.downs.Load() == 38 {
+			trickle(w, r, n, 1<<10, 10*time.Millisecond) // a second for this piece
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+		_, _ = w.Write(make([]byte, n))
+	}
+	r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) {
+		c.downTime, c.warp, c.downChunk, c.downLimit = 2*time.Second, 10, 100_000, 4_000_000
+	})
+	start := time.Now()
+	state := r.run(t, false)
+	if via := state.Via; via == nil || via.Verdict != "ok" || via.DownMbps < 0.5*via.FirstMbps || via.LastMbps < 0.5*via.FirstMbps {
+		t.Errorf("state %+v, via %+v", state, via)
+	}
+	if took := time.Since(start); took > 900*time.Millisecond {
+		t.Errorf("%v: it waits for the slow end", took)
 	}
 }
 
