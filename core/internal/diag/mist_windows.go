@@ -28,7 +28,7 @@ func attemptMist(ctx context.Context, p *profile.Mist, endpoint netip.AddrPort, 
 		},
 	}
 	defer tr.CloseIdleConnections()
-	started := time.Now()
+	started := clock()
 	stream, err := pipe.Dial(ctx, &http.Client{Transport: tr}, p.Paths[0].URL, p.Credential)
 	if err != nil {
 		var cert *tls.CertificateVerificationError
@@ -42,5 +42,5 @@ func attemptMist(ctx context.Context, p *profile.Mist, endpoint netip.AddrPort, 
 		}
 	}
 	defer stream.Close()
-	return max(time.Since(started), time.Microsecond), nil
+	return RoundTripSince(started), nil
 }
