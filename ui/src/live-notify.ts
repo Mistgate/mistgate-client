@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
+import { tellDamage } from './live-damaged';
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
 import { pauseEnded, type Pause } from './live-pause';
@@ -27,9 +28,8 @@ const set = (key: string, value: string) => { try { localStorage.setItem(key, va
 export const notifyOn = (key: NotifyKey) => get(key) !== '0';
 export const setNotify = (key: NotifyKey, on: boolean) => set(key, on ? '1' : '0');
 
-function show(key: NotifyKey, title: string, body: string) {
-  if (notifyOn('nt') && notifyOn(key)) void invoke('notify', { title, body }).catch(() => {});
-}
+const put = async (key: NotifyKey, title: string, body: string) => { if (notifyOn('nt') && notifyOn(key)) await invoke('notify', { title, body }); };
+const show = (key: NotifyKey, title: string, body: string) => void put(key, title, body).catch(() => {});
 
 // The network asks to sign in: once for each finding, and only when the window is not on the screen (Home says it there).
 // A press opens the window and nothing else. No switch of its own in Settings: the main one only.
@@ -95,6 +95,12 @@ export function startNotify() {
   void listen<Status>('mg://status', (e) => { said.heard(); status(e.payload); });
   const said = order(), newest = said.ask();
   void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { if (!newest()) return; signIn(s); pauseFailed(s); if (s.state === 'connected') was = s; }, () => {});
+
+  // ---- a damaged file (docs/ipc.md, "Damaged files"): the service finds it at its start, before or after the window's. No
+  // switch of its own in Settings: the main one only
+  const damaged = tellDamage((title, why) => put('nt', title, why));
+  // asked once the service's start can be heard: a start in between would be missed
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) damaged(); }).then(damaged, damaged);
 
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();

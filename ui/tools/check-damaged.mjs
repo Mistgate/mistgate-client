@@ -180,7 +180,7 @@ for (const lang of Object.keys(SAY)) {
   // ---- the card on the left is as it was, and both are there: the clock, the pause, the sign-in, the failure, the VPN on
   for (const [it, s] of Object.entries({ clock: status('error', { error: 'cert_rejected', clock_off_s: -10800 }), pause: status('paused', { pause: { state: 'on', until_unix: sec() + 900, open: true } }),
     'sign-in': status('reconnecting', { portal: { state: 'found', held: true, found_unix: 5 } }), 'network open': status('reconnecting', { portal: { state: 'open', held: true, found_unix: 5, until_unix: sec() + 900 } }), failure: status('error', { error: 'tunnel_failed' }), on: status('connected') })) {
-    const left = async (damaged) => { const h = await home(damaged, [sub], { status: s }), v = h.renderVals(); h.count(false); return [title(h), text(seen(MAIN, v), v).replace(/\d+:\d\d/g, 'T'), v.csCls, v.pwLabel, v.rdDiag, v.nb?.c]; };
+    const left = async (damaged) => { const h = await home(damaged, [sub], { status: s }), v = h.renderVals(); h.count(false); return [title(h), text(seen(MAIN, v), v).replace(/\d+(:\d\d)+/g, 'T'), v.csCls, v.pwLabel, v.rdDiag, v.nb?.c]; };
     const [no, ...was] = await left(refuse('unknown_method')), [yes, ...now] = await left(lost({ settings: true })); assert.deepEqual([no, yes], ['', say.settings[0]], `${lang}: beside the ${it}`); assert.deepEqual(now, was, `${lang}: the ${it} is not as it was`);
   }
   open.componentWillUnmount(); open.count(false); open = undefined;
