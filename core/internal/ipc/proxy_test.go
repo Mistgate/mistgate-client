@@ -241,3 +241,52 @@ func TestFreePortChangesOnlyTheProxyThatAsked(t *testing.T) {
 		t.Errorf("an untrusted caller: %v", rpcErr)
 	}
 }
+
+// Another program may take the port that was found before the proxy listens on it: then the search goes on, but not for ever.
+func TestFreePortGoesOnWhenTheFoundOneIsTaken(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		taken int // so many found ports are taken before the proxy gets there
+		err   string
+	}{{"once", 1, ""}, {"as often as it is tried", freePortTries, "port_busy"}} {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			server, call := proxyServer(t, &logs)
+			first := server.Settings.Get().ProxyHTTPPort
+			seen := []int{first}
+			take := func(port int) {
+				ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+				if err != nil {
+					return // a real other program was faster
+				}
+				t.Cleanup(func() { _ = ln.Close() })
+			}
+			take(first)
+			// the proxy asks for its settings after the new port is saved and before it listens there
+			server.Proxy = proxy.New(proxy.Config{Dir: t.TempDir(), Settings: func() settings.Settings {
+				now := server.Settings.Get()
+				if port := now.ProxyHTTPPort; port != seen[len(seen)-1] {
+					if seen = append(seen, port); len(seen) <= c.taken+1 {
+						take(port)
+					}
+				}
+				return now
+			}})
+			t.Cleanup(server.Proxy.Close)
+			if _, rpcErr := call("settings.set", `{"proxy":true}`, true); rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			answer, rpcErr := call("proxy.free_port", `{"port":"http"}`, true)
+			if rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			object := asObject(t, answer)
+			if object["http_error"] != c.err || object["http_port"] != float64(server.Settings.Get().ProxyHTTPPort) {
+				t.Errorf("after the ports %v: %v, %v", seen, object["http_port"], object["http_error"])
+			}
+			if len(seen) <= c.taken || len(seen) > freePortTries+1 {
+				t.Errorf("ports tried: %v", seen)
+			}
+		})
+	}
+}

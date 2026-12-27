@@ -1473,7 +1473,9 @@ keeps the port for itself (`netsh interface ipv4 show excludedportrange protocol
 fails alone: the other one works on and keeps its connections. One that failed is tried again when a setting
 changes and at the service's start. A program that listens on every address has the port too, though Windows would let the service listen
 on `127.0.0.1` beside it. `proxy.free_port {"port": "socks"}` (or `"http"`) moves a proxy that failed to the next port up
-that is free (its own, if that is free by now), saves that port alone in the settings and answers with the same object; one that works stays where it is.
+that is free (its own, if that is free by now), saves that port alone in the settings and answers with the same object;
+one that works stays where it is. If another program takes the port before the proxy listens on it, the search goes on
+from there, five ports in all; after that the answer has the error of the last one.
 `clients` is the number of open connections. `proxy.password` makes a
 new 16-character password (no `0`, `O`, `1`, `l`, `I`) and closes every connection that did not come from this machine.
 
