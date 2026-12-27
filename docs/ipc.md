@@ -433,8 +433,8 @@ subscriptions cannot be copied, the service does not start rather than write ove
 left and `part` when some are; `subs` is `true` when the subscriptions were started empty (not when the spare took their
 place). The note is kept beside the file (`settings.lost`, `routes.lost`, `subscriptions.lost`: a word and the sha256 of
 the damaged content), so it outlives a restart and the service writing the file anew. `damaged.seen` ends it: it changes
-no file of settings, rules or subscriptions, and the same damaged content is not told of again. After the file has been
-read whole, a later damage is told of. A successful `subs.add` ends the note of the subscriptions by itself. A note that
+no file of settings, rules or subscriptions, and a file that is still as it was is not told of again. Once it has been
+written over, a later damage is told of. A successful `subs.add` ends the note of the subscriptions by itself. A note that
 cannot be read counts as `all`; one that cannot be written does not stop the service, which then tells it until it
 restarts; `damaged.seen` answers `service_error` when it cannot write. There is no event.
 

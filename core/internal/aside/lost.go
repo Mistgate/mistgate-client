@@ -22,14 +22,15 @@ const (
 // Loss is what a store has to tell the person of its damaged file.
 type Loss struct {
 	Word string // "all" or "part"; "": nothing to tell
-	mark string // the path of the mark
+	path string // of the file
+	mark string // and of its mark
 	sum  string // of the damaged content
 }
 
 // Note is called by a store as it opens. lost says what the damage of data took, "all" or "part"; it is "" for a file
 // that is whole or not there.
 func Note(path string, data []byte, lost string) Loss {
-	l := Loss{mark: strings.TrimSuffix(path, filepath.Ext(path)) + ".lost"}
+	l := Loss{path: path, mark: strings.TrimSuffix(path, filepath.Ext(path)) + ".lost"}
 	word, sum := readMark(l.mark)
 	if lost == "" {
 		if word != markSeen {
@@ -39,7 +40,7 @@ func Note(path string, data []byte, lost string) Loss {
 		}
 		return l
 	}
-	l.sum = fmt.Sprintf("%x", sha256.Sum256(data))
+	l.sum = fingerprint(data)
 	if word == markSeen && sum == l.sum {
 		return l
 	}
@@ -53,17 +54,33 @@ func Note(path string, data []byte, lost string) Loss {
 	return l
 }
 
-// Seen notes that the person knows. The fingerprint stays: a file that is still as it was is not told of again.
+// Seen notes that the person knows. The fingerprint stays while the file is as it was, so that it is not told of again.
+// Over a file that was written since, it would only hide the next damage of the same look: an empty file, or zeros.
 func (l *Loss) Seen() error {
 	if l.Word == "" {
 		return nil
 	}
-	if err := l.write(markSeen); err != nil {
+	var err error
+	if data, readErr := Read(l.path); readErr == nil && fingerprint(data) == l.sum {
+		err = l.write(markSeen)
+	} else if err = os.Remove(l.mark); errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
 		return errors.New("cannot note that the loss was seen")
 	}
 	l.Word = ""
 	return nil
 }
+
+// Rewritten is called once the damaged file has been written over: what the person has seen is of the file before.
+func (l *Loss) Rewritten() {
+	if l.Word == "" {
+		_ = os.Remove(l.mark) // the next start tries again
+	}
+}
+
+func fingerprint(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
 func (l *Loss) write(word string) error {
 	return write(l.mark, []byte(word+" "+l.sum+"\n"))

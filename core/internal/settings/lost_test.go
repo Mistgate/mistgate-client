@@ -54,6 +54,14 @@ func TestADamagedFileIsToldOfOnce(t *testing.T) {
 		if got := opened(t, dir).Lost(); got != "" {
 			t.Fatalf("%q: the file that was seen is told again: %q", bad, got)
 		}
+		// written over in the same run, and damaged again before any start saw it whole
+		set(t, s, "game", "true")
+		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := opened(t, dir).Lost(); got != "all" {
+			t.Fatalf("%q: the third damage is not told", bad)
+		}
 	}
 }
 

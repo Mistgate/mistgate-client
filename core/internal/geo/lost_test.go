@@ -72,4 +72,13 @@ func TestADamagedRoutesFileIsToldOfOnce(t *testing.T) {
 		t.Fatalf("seen changed the file: %q, %v", got, err)
 	}
 	reopen("")
+
+	// written over in the same run, and damaged again before any start saw it whole
+	if _, _, err := s.SetRules(emptyRules()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reopen("part")
 }

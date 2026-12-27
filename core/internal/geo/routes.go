@@ -181,6 +181,9 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 		s.mu.Unlock()
 		return current, false, errors.New("cannot save route rules")
 	}
+	if s.damaged {
+		s.loss.Rewritten()
+	}
 	s.rules, s.damaged = normalized, false
 	s.releaseSites()
 	s.mu.Unlock()

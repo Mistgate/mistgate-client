@@ -255,6 +255,9 @@ func (s *Store) set(patch map[string]json.RawMessage) (Settings, error) {
 	if err := save(s.path, data); err != nil {
 		return s.value, err
 	}
+	if s.damaged {
+		s.loss.Rewritten()
+	}
 	s.value, s.kept, s.damaged = value, kept, false
 	select {
 	case s.changes <- struct{}{}:

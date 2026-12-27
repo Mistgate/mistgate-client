@@ -29,6 +29,9 @@ func TestALossIsToldUntilItIsSeen(t *testing.T) {
 	if _, err := os.Stat(mark); !os.IsNotExist(err) {
 		t.Fatalf("the mark stayed: %v", err)
 	}
+	if err := os.WriteFile(path, bad, 0600); err != nil {
+		t.Fatal(err)
+	}
 	l = note("the same damage again", bad, "part", "part")
 	if err := l.Seen(); err != nil {
 		t.Fatal(err)
@@ -80,22 +83,67 @@ func TestAMarkThatMakesNoSenseIsAll(t *testing.T) {
 
 // The word lives in memory then, with the fingerprint of the damaged file.
 func TestAMarkThatCannotBeWritten(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "not there yet")
-	path := filepath.Join(dir, "x.json")
-	l := Note(path, []byte("bad"), "part")
-	if l.Word != "part" {
+	path := filepath.Join(t.TempDir(), "x.json")
+	mark := filepath.Join(filepath.Dir(path), "x.lost")
+	if err := os.WriteFile(path, []byte("bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(mark, "in the way"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	l := Note(path, []byte("bad"), "all")
+	if l.Word != "all" {
 		t.Fatalf("%q", l.Word)
 	}
-	if err := l.Seen(); err == nil || l.Word != "part" {
-		t.Fatalf("seen without a disk: %q, %v", l.Word, err)
+	if err := l.Seen(); err == nil || l.Word != "all" {
+		t.Fatalf("seen without a mark: %q, %v", l.Word, err)
 	}
-	if err := os.Mkdir(dir, 0700); err != nil {
+	if err := os.RemoveAll(mark); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Seen(); err != nil {
 		t.Fatal(err)
 	}
-	if got := Note(path, []byte("bad"), "part").Word; got != "" {
+	if got := Note(path, []byte("bad"), "all").Word; got != "" {
 		t.Errorf("the file that was seen: %q", got)
+	}
+}
+
+// The same damage twice with a good file in between, and no start that saw it: it is told of both times.
+func TestTheSameDamageAfterAGoodFileIsToldOfAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.json")
+	put := func(text string) {
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, order := range map[string]func(*Loss){
+		"seen, then written": func(l *Loss) { _ = l.Seen(); put("{}"); l.Rewritten() },
+		"written, then seen": func(l *Loss) { put("{}"); l.Rewritten(); _ = l.Seen() },
+	} {
+		put("")
+		loss := Note(path, nil, "all")
+		if loss.Word != "all" {
+			t.Fatalf("%s: %q", name, loss.Word)
+		}
+		order(&loss)
+		put("")
+		if again := Note(path, nil, "all"); again.Word != "all" {
+			t.Errorf("%s: the next damage is not told of", name)
+		} else if err := again.Seen(); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(path)
+		Note(path, nil, "")
+	}
+}
+
+// Written over before it was told: it is still to be told.
+func TestAFileWrittenOverDoesNotEndTheWord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.json")
+	loss := Note(path, []byte("{"), "all")
+	loss.Rewritten()
+	if again := Note(path, nil, ""); again.Word != "all" {
+		t.Errorf("%q", again.Word)
 	}
 }
