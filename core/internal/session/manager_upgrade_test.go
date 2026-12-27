@@ -36,7 +36,7 @@ func quickPath(t *testing.T, tune func(*managerTiming)) *rig {
 // confirmed runs the two rounds of probes that a healthy connection needs to confirm a path: 2 hours apart.
 func (r *rig) confirmed(t *testing.T) {
 	t.Helper()
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	r.measured(t, 1)
 	r.stays(t, "after the first round", 1)
 	r.c.advance(2*time.Hour + 5*time.Minute)
@@ -87,7 +87,7 @@ func testUpgradeNotIdle(t *testing.T) {
 	r := quickPath(t, nil)
 	r.connect(t)
 	r.fake.SetTraffic(100<<10, 0) // 12.5 KB/s: busy for an upgrade (4 KB/s), though quiet enough for a move off a poor path
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(2*time.Hour + 5*time.Minute)
 	r.measured(t, 2)
@@ -97,7 +97,7 @@ func testUpgradeNotIdle(t *testing.T) {
 	r.c.advance(59 * time.Second)
 	settle()
 	r.stays(t, "59 s of quiet", 1)
-	r.c.advance(2 * time.Second)
+	r.quietUntil(t, 2)
 	r.upgraded(t, "p2")
 }
 
@@ -162,7 +162,7 @@ func whitelisted(t *testing.T, tune func(*rig)) *rig {
 // answeredTwice runs two rounds of probes, 14 minutes apart: each of the two best ordinary paths has answered twice.
 func (r *rig) answeredTwice(t *testing.T) {
 	t.Helper()
-	r.idle(14 * time.Minute)
+	r.idle(t, 14*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(14 * time.Minute)
 	r.measured(t, 2)
@@ -191,7 +191,7 @@ func testReturnMoves(t *testing.T) {
 	r.c.advance(4 * time.Second) // the speed was under 64 KB/s for 4 s: not yet
 	settle()
 	r.stays(t, "4 quiet seconds", base)
-	r.c.advance(2 * time.Second)
+	r.quietUntil(t, base+1)
 	back := waitForStatus(t, r.events.C, connected)
 	if back.ServerID != "p1" || !back.Auto || back.Reason != "upgrade" || back.Purpose != "" || back.WhitelistByRule {
 		t.Fatalf("status = %#v, want p1 by Auto, upgrade, no mark of the path for allowlists", back)
@@ -208,7 +208,7 @@ func testReturnMoves(t *testing.T) {
 func testReturnIgnoresAutoSwitch(t *testing.T) {
 	r := whitelisted(t, func(r *rig) { r.setting(t, "auto_switch", "false") })
 	r.answeredTwice(t)
-	r.c.advance(6 * time.Second)
+	r.quietUntil(t, r.fake.StartCount()+1)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {
 		t.Fatalf("status = %#v, want p1 by upgrade: the path for allowlists is not a place to stay on", back)
 	}
@@ -218,7 +218,7 @@ func testReturnFails(t *testing.T) {
 	r := whitelisted(t, nil)
 	r.answeredTwice(t)
 	r.fake.SetFailing("p1") // the path answers the probes, but a connection to it does not come up
-	r.c.advance(6 * time.Second)
+	r.quietUntil(t, r.fake.StartCount()+1)
 	back := waitForStatus(t, r.events.C, connected)
 	if back.ServerID != "wl" || !back.WhitelistByRule || back.Purpose != profile.PurposeWhitelist || back.Auto {
 		t.Fatalf("status = %#v, want the path for allowlists again, by the rule", back)
@@ -241,7 +241,7 @@ func testReturnFreezes(t *testing.T) {
 	r := whitelisted(t, nil)
 	r.answeredTwice(t)
 	r.fake.SetProof("p1", "freeze")
-	r.c.advance(6 * time.Second)
+	r.quietUntil(t, r.fake.StartCount()+1)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {
 		t.Fatalf("status = %#v, want the return to p1", back)
 	}
@@ -257,7 +257,7 @@ func testReturnFreezes(t *testing.T) {
 func testReturnNeedsTwo(t *testing.T) {
 	r := whitelisted(t, nil)
 	base := r.fake.StartCount()
-	r.idle(14 * time.Minute)
+	r.idle(t, 14*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(6 * time.Second)
 	settle()
@@ -269,7 +269,7 @@ func testReturnNeedsTwo(t *testing.T) {
 	r.c.advance(50 * time.Second)
 	settle()
 	r.stays(t, "a busy line for 50 s", base)
-	r.c.advance(11 * time.Second)
+	r.quietUntil(t, base+1)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {
 		t.Fatalf("status = %#v, want p1 by upgrade after the limit of the wait", back)
 	}
