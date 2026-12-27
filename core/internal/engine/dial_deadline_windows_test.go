@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,11 +24,12 @@ type silentTCP struct {
 	failingOutbound
 	live   netip.AddrPort
 	dialed chan struct{}
+	once   sync.Once
 }
 
 func (o *silentTCP) DialTCP(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
 	if target == o.live {
-		close(o.dialed)
+		o.once.Do(func() { close(o.dialed) }) // the first packet is repeated
 		return nil, net.ErrClosed
 	}
 	<-ctx.Done()

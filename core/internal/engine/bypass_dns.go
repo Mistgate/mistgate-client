@@ -65,6 +65,7 @@ type dnsChain struct {
 	mu     sync.Mutex
 	first  int
 	until  time.Time
+	epoch  int                 // the network, for newNetwork
 	calls  map[string]*dnsCall // the questions in flight, by dnsCallKey
 }
 
@@ -169,6 +170,7 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 	if time.Now().Before(c.until) {
 		first = c.first
 	}
+	epoch := c.epoch
 	c.mu.Unlock()
 	var best []byte
 	grade := dnsNone
@@ -180,11 +182,11 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 		return g == dnsGood
 	}
 	if first >= 0 && keep(c.steps[first].ask(ctx, query)) {
-		c.stick(first)
+		c.stick(first, epoch)
 		return best
 	}
 	if answer, step := c.race(ctx, query, first); keep(answer) {
-		c.stick(step)
+		c.stick(step, epoch)
 		return best
 	}
 	for step := c.sticky; step < len(c.steps) && ctx.Err() == nil; step++ {
@@ -195,10 +197,13 @@ func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
 	return best
 }
 
-func (c *dnsChain) stick(step int) {
+// stick keeps the step that answered a question asked in epoch; on another network it says nothing.
+func (c *dnsChain) stick(step, epoch int) {
 	c.mu.Lock()
-	c.first, c.until = step, time.Now().Add(dnsChainStick)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	if c.epoch == epoch {
+		c.first, c.until = step, time.Now().Add(dnsChainStick)
+	}
 }
 
 // race asks the sticky steps but skip at once: the first good answer and its step, else the best after all of them.
@@ -240,6 +245,7 @@ func (c *dnsChain) newNetwork() {
 	}
 	c.mu.Lock()
 	c.until = time.Time{}
+	c.epoch++
 	c.mu.Unlock()
 }
 
@@ -261,11 +267,8 @@ func (d dohStep) ask(ctx context.Context, query []byte) []byte {
 	}
 	epoch := d.epoch.Load()
 	answer := d.dohResolver.ask(ctx, query)
-	switch {
-	case answer != nil:
-		d.answered()
-	case ctx.Err() == nil && d.epoch.Load() == epoch: // a failure on the last network says nothing about this one
-		d.restLonger()
+	if answer != nil || ctx.Err() == nil {
+		d.result(epoch, answer != nil)
 	}
 	return answer
 }

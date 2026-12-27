@@ -26,8 +26,6 @@ type fadingRelay struct {
 	listener net.Listener
 	server   string
 	epoch    atomic.Int32
-	made     atomic.Int32
-	wg       sync.WaitGroup
 }
 
 func newFadingRelay(t *testing.T, server string) *fadingRelay {
@@ -48,7 +46,6 @@ func newFadingRelay(t *testing.T, server string) *fadingRelay {
 				_ = client.Close()
 				continue
 			}
-			r.made.Add(1)
 			epoch := r.epoch.Load()
 			carry := func(to, from net.Conn) {
 				buf := make([]byte, 16<<10)
@@ -76,7 +73,7 @@ func (r *fadingRelay) fade() { r.epoch.Add(1) }
 
 func TestDoHLeavesADeadConnection(t *testing.T) {
 	wait := dohWait
-	dohWait = 500 * time.Millisecond
+	dohWait = time.Second
 	defer func() { dohWait = wait }()
 	for _, h2 := range []bool{true, false} {
 		name := map[bool]string{true: "HTTP/2", false: "HTTP/1.1"}[h2]
@@ -120,6 +117,35 @@ func TestDoHLeavesADeadConnection(t *testing.T) {
 				t.Fatalf("%d questions in a row were sent into the dead connection", failed)
 			}
 		})
+	}
+}
+
+// slowOutbound opens a connection in longer than a question waits.
+type slowOutbound struct{ *serverOutbound }
+
+func (o slowOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
+	select {
+	case <-time.After(dohWait * 5 / 4):
+		return o.serverOutbound.DialTCP(ctx, target)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// On a slow path the first question gives up before the connection is open. The connection opens all the same, and the
+// next question has its answer.
+func TestDoHWorksOnASlowPath(t *testing.T) {
+	wait := dohWait
+	dohWait = time.Second
+	defer func() { dohWait = wait }()
+	rig := newDoHRig(t, answerWith(t))
+	rig.doh.client.Load().Transport.(*http.Transport).DialContext = rig.doh.dial(slowOutbound{rig.out})
+	query := dnsQuery(t, 1, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
+	if rig.doh.ask(context.Background(), query) != nil {
+		t.Fatal("an answer before the connection could open")
+	}
+	if rig.doh.ask(context.Background(), query) == nil {
+		t.Fatal("the opening of the connection was given up with the question")
 	}
 }
 
@@ -167,7 +193,7 @@ func TestANewNetworkStartsTheChainAnew(t *testing.T) {
 	d.restLonger()
 	old := d.client.Load()
 	chain := &dnsChain{steps: []dnsStep{dohStep{d}}, sticky: 1}
-	chain.stick(0)
+	chain.stick(0, 0)
 	chain.newNetwork()
 	if !d.ready() || d.misses.Load() != 0 || d.client.Load() == old || time.Now().Before(chain.until) {
 		t.Fatal("the last network's failures or connections go on")
@@ -180,5 +206,30 @@ func TestANewNetworkStartsTheChainAnew(t *testing.T) {
 	d.url = "https://198.51.100.9/"
 	if (dohStep{d}).ask(context.Background(), dnsQuery(t, 1, "a.example", dnsmessage.TypeA, dnsmessage.ClassINET)) != nil || !d.ready() {
 		t.Fatal("a failure of the last network rests the resolver on this one")
+	}
+}
+
+// funcStep is a step of the chain that is a function.
+type funcStep func([]byte) []byte
+
+func (f funcStep) ask(_ context.Context, query []byte) []byte { return f(query) }
+
+// An answer that was on its way when the network changed does not choose the resolver for this one.
+func TestAnAnswerOfTheLastNetworkDoesNotStick(t *testing.T) {
+	var chain *dnsChain
+	change := true
+	chain = &dnsChain{sticky: 1, steps: []dnsStep{funcStep(func(query []byte) []byte {
+		if change {
+			chain.newNetwork()
+		}
+		return replyFor(t, query, 1, [4]byte{93, 184, 215, 14})
+	})}}
+	for _, change = range []bool{true, false} {
+		if chain.exchange(context.Background(), dnsQuery(t, 1, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)) == nil {
+			t.Fatal("no answer")
+		}
+		if sticks := time.Now().Before(chain.until); sticks == change {
+			t.Fatalf("the network changed: %t, the resolver sticks: %t", change, sticks)
+		}
 	}
 }

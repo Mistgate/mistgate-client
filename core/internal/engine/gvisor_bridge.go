@@ -1016,8 +1016,8 @@ func (b *gvisorBridge) dialTCP(ctx context.Context, target netip.AddrPort) (net.
 }
 
 // tcpDialTimeout bounds the opening of a program's connection. Windows gives up on its own after 21 seconds, while a tunnel
-// may go on for two minutes (AmneziaWG) or as long as its session lives. A connection that waits holds one of the stack's
-// 1024 places for new ones: a program that tries many dead addresses would stop everybody's.
+// may go on for two minutes (AmneziaWG) or as long as its session lives. Where no name is read, a connection that waits
+// holds one of the stack's 1024 places for new ones: a program that tries many dead addresses would stop everybody's.
 var tcpDialTimeout = 30 * time.Second // a variable for the test
 
 func (b *gvisorBridge) openVia(ctx context.Context, out outbound, target netip.AddrPort) (net.Conn, error) {

@@ -10,9 +10,11 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -34,7 +36,8 @@ type dohResolver struct {
 	url    string
 	port   uint16
 	client atomic.Pointer[http.Client]  // replaced when it may hold a dead connection: see leave
-	epoch  atomic.Int32                 // the network the resolver is on, for newNetwork
+	epoch  atomic.Int32                 // the network the resolver is on; it changes under mu
+	mu     sync.Mutex                   // so that what a question says does not mix with newNetwork
 	addrs  atomic.Pointer[[]netip.Addr] // nil until known; without it no question is sent
 	down   atomic.Int64                 // unix nanoseconds until which it rests
 	misses atomic.Int32                 // failures in a row, for restLonger
@@ -139,21 +142,41 @@ func (d *dohResolver) restLonger() {
 func (d *dohResolver) answered() { d.misses.Store(0) }
 
 // leave stops using a client whose connection may be dead. HTTP/2 keeps a silent connection and sends the next questions
-// into it, for minutes. The questions still in flight on the old client end by themselves, and its connections after them.
-func (d *dohResolver) leave(old *http.Client) {
+// into it, for minutes. The questions still in flight on the old client end by themselves, and its connections after them
+// (within a minute, as idle ones). False: another question has left it already.
+func (d *dohResolver) leave(old *http.Client) bool {
 	fresh := *old
 	fresh.Transport = old.Transport.(*http.Transport).Clone()
-	if d.client.CompareAndSwap(old, &fresh) { // the questions that fail together leave it once
-		old.CloseIdleConnections()
+	if !d.client.CompareAndSwap(old, &fresh) {
+		return false
 	}
+	old.CloseIdleConnections()
+	return true
 }
 
-// newNetwork: the connections and the failures were the last network's.
+// newNetwork: the connections and the failures were the last network's. The client goes first: a question that sees the
+// new epoch has the new client.
 func (d *dohResolver) newNetwork() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for !d.leave(d.client.Load()) {
+	}
 	d.epoch.Add(1)
-	d.leave(d.client.Load())
 	d.answered()
 	d.down.Store(0)
+}
+
+// result takes what a question asked in epoch says about the resolver; on another network it says nothing.
+func (d *dohResolver) result(epoch int32, answered bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case d.epoch.Load() != epoch:
+	case answered:
+		d.answered()
+	default:
+		d.restLonger()
+	}
 }
 
 // ask sends a DNS message and returns the answer, or nil: nothing in the failure is kept (the error of the client names
@@ -162,12 +185,16 @@ func (d *dohResolver) ask(asker context.Context, query []byte) []byte {
 	ctx, cancel := context.WithTimeout(asker, dohWait)
 	defer cancel()
 	client := d.client.Load()
+	var reused atomic.Bool
 	broken := func() {
-		if asker.Err() == nil { // else the asker went away: it says nothing about the connection
+		// Only a connection from before the question may have died. One still being opened is left to open: on a slow path
+		// that takes longer than a question waits, and the next one finds it ready. And an asker that went away says nothing.
+		if reused.Load() && asker.Err() == nil {
 			d.leave(client)
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(query))
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused.Store(info.Reused) }}
+	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, d.url, bytes.NewReader(query))
 	if err != nil {
 		return nil
 	}
