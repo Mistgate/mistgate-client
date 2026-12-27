@@ -41,6 +41,7 @@ export type Server = { id: string; name: string; protocol: string; node?: string
 export type Sub = {
   id: string; kind: 'url' | 'links' | 'awg'; managed?: boolean; name: string; host: string; updated_unix: number; expire_unix: number;
   used_bytes: number; total_bytes: number; error: string; notice?: string; unsupported: number; servers: Server[];
+  removed?: boolean; // the owner removed this device: only a person's press asks the panel for it again
   unsupported_kinds?: Record<string, number>; // what the servers that were not read are, by kind
   // a Mistgate panel only: MTProto proxies as links Telegram opens, and this person's devices
   telegram?: { node?: string; country?: string; city?: string; via?: string; via_country?: string; ipv6?: boolean; link: string }[];

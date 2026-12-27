@@ -88,7 +88,7 @@ export function startShell() {
       const u = subs.find((x) => x.id === pref.get('sub')) ?? subs[0];
       if (s.state === 'sign_in') return; // the network is open for its page: nothing goes out beside the VPN on its own
       // this device's own trouble with the panel: a refresh by hand
-      if (!u || u.kind !== 'url' || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
+      if (!u || u.kind !== 'url' || u.removed || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
       const ended = (s.route === 'bypass' || ['off', 'error', 'blocked', 'paused'].includes(s.state)) // the bypass is no VPN
         && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
       if (!ended && (!u.managed || since < 10 * 60_000)) return;

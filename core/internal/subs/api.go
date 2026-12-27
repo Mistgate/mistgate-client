@@ -88,6 +88,8 @@ type apiState struct {
 
 	// With Halt: the one automatic attempt that is still made, after a refusal the owner can undo (retryCodes).
 	RetryUnix int64 `json:"retry_unix,omitempty"`
+	// In memory only, on its way from manage: the panel took this device, and the first sync brought no servers yet.
+	taken bool
 	// Without a key: how many times in a row the link was dead, each asked after the wait of the one before (until NextUnix).
 	Dead int `json:"dead,omitempty"`
 	// The panel's plain resolvers: the tunnel's DNS, and per region the ones its own people use. Not secret.
@@ -563,6 +565,7 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 	managed.Key, managed.Base, managed.Managed = key, base, true
 	if managed, err = s.syncNow(ctx, managed); err != nil {
 		plain.Error = errorCode(err)
+		plain.taken = plain.Error != "device_removed"
 		return plain
 	}
 	return managed
@@ -600,6 +603,7 @@ func applyDeviceCode(st *storedSubscription, code string) {
 	}
 	switch code {
 	case "device_removed":
+		st.Removed = true
 		st.Mirrors = nil
 		st.Key, st.Base, st.ETag, st.Managed, st.Notice = "", "", "", false, ""
 		st.Servers, st.Entries, st.Unsupported, st.UnsupportedKinds, st.Telegram = []Server{}, nil, 0, nil, nil
@@ -636,7 +640,7 @@ func (s *Store) afterBlock(ctx context.Context, blocked, next storedSubscription
 		case joinErr == nil:
 			return joined, nil
 		case noRetryCodes[code]: // refused anew; without a key the next request is by the link
-			next.Error, next.RetryUnix = code, joined.RetryUnix
+			next.Error, next.RetryUnix, next.Removed = code, joined.RetryUnix, false
 			return next, joinErr
 		default: // the link is no good any more: for a person
 			return next, err
@@ -671,6 +675,13 @@ func (s *Store) dropPending(link string) {
 // unanswered says whether a code means that the panel has said nothing of the subscription.
 func unanswered(code string) bool {
 	return code == "fetch_failed" || code == "server_error" || code == "offline" || code == "service_error"
+}
+
+func (sub *storedSubscription) removed() bool { return sub.Removed || sub.Error == "device_removed" } // the latter alone: of an older build
+
+// keepRemoved carries the mark over to what a person's request made of the subscription, unless the panel took the device.
+func (sub *storedSubscription) keepRemoved(was storedSubscription) {
+	sub.Removed = sub.Key == "" && !sub.taken && (sub.Removed || was.removed() || sub.Error == "device_removed")
 }
 
 // askedInEarnest says whether a request that got no answer counts as the one that was due: not the short one of a connect,

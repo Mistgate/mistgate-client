@@ -1,0 +1,372 @@
+package subs
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"testing"
+	"time"
+)
+
+// refusedStore has a subscription whose device the panel would not enrol, and a clock.
+func refusedStore(t *testing.T, code string) (*fakePanel, *Store, string, *time.Time) {
+	t.Helper()
+	panel := newPanel(t, true)
+	store := panel.openStore(t)
+	now := time.Now()
+	store.SetClock(func() time.Time { return now })
+	panel.set(func() { panel.enrolCode = code })
+	sub, err := store.Add(context.Background(), panel.link("tok"))
+	if err != nil || sub.Error != code {
+		t.Fatalf("%+v, %v", sub, err)
+	}
+	return panel, store, sub.ID, &now
+}
+
+// removedStore has a subscription whose device the owner has removed, as the service found by itself.
+func removedStore(t *testing.T) (*fakePanel, *Store, string, *time.Time) {
+	t.Helper()
+	panel, store, sub := managedStore(t)
+	now := time.Now()
+	store.SetClock(func() time.Time { return now })
+	panel.set(func() { panel.keyCodes = map[string]string{keyOf(store): "device_removed"} })
+	if _, err := store.RefreshInBackground(context.Background(), sub.ID); errorCode(err) != "device_removed" || !store.List()[0].Removed {
+		t.Fatalf("%v, %+v", err, store.List()[0])
+	}
+	return panel, store, sub.ID, &now
+}
+
+// allOfTheServices is every request that no person makes by hand.
+func allOfTheServices(store *Store, id string) {
+	_, _ = store.RefreshInBackground(context.Background(), id)
+	_ = store.RefreshQuietly(context.Background(), id)
+	store.Resync(context.Background(), id)
+	store.RefreshBeforeConnect(context.Background(), id)
+}
+
+// A stop that the owner can lift is asked about once a day, also after the link was dead for a moment: else the home would
+// stay without a VPN after the subscription is renewed.
+func TestAStopSurvivesADeadLink(t *testing.T) {
+	for code := range retryCodes {
+		t.Run(code, func(t *testing.T) {
+			panel, store, id, now := refusedStore(t, code)
+			panel.plainAnswers(404)
+			if n := ticks(panel, store, now, 25*time.Hour); n != 1 || store.List()[0].Error != "bad_link" {
+				t.Fatalf("%d requests, %+v", n, store.List()[0])
+			}
+			before := panel.asked()
+			for range 5 { // a session that keeps falling asks no more often, and does not put off the one that is due
+				allOfTheServices(store, id)
+			}
+			if n := panel.asked() - before; n != 0 {
+				t.Errorf("%d requests for a session", n)
+			}
+			if !store.LeftAlone(id) {
+				t.Error("the session is not told that the link is left alone")
+			}
+			_, _ = store.Refresh(context.Background(), id) // a press is answered, and changes no wait
+			if n := ticks(panel, store, now, 72*time.Hour); n != 3 {
+				t.Errorf("%d requests in three days", n)
+			}
+			panel.set(func() { panel.plainOut, panel.enrolCode = 0, "" })
+			ticks(panel, store, now, 25*time.Hour)
+			if sub := store.List()[0]; sub.Error != "" || !sub.Managed {
+				t.Errorf("the owner lifted the stop, and a day later: %+v", sub)
+			}
+		})
+	}
+}
+
+// The others wait for a person, dead link or not.
+func TestAStopForAPersonStaysOne(t *testing.T) {
+	for _, code := range []string{"device_limit", "device_exists"} {
+		panel, store, id, now := refusedStore(t, code)
+		panel.plainAnswers(404)
+		_, _ = store.Refresh(context.Background(), id)
+		before := panel.asked()
+		for range 144 {
+			asks(store, now, 1.0/6)
+			allOfTheServices(store, id)
+		}
+		if n := panel.asked() - before; n != 0 || !store.LeftAlone(id) {
+			t.Errorf("%s: %d requests a day", code, n)
+		}
+	}
+}
+
+// The day of a stop is a day, whatever interval the profile had asked for, and whatever the clock said at the refusal.
+func TestAStopIsAskedAboutInADay(t *testing.T) {
+	panel, store, _, now := refusedStore(t, "user_inactive")
+	store.state.Subscriptions[0].IntervalHours = 24 * 30
+	if n := ticks(panel, store, now, 73*time.Hour); n != 3 {
+		t.Errorf("%d requests in three days with a long interval", n)
+	}
+	was := *now
+	*now = now.Add(300 * day) // a clock that was wrong
+	panel.plainAnswers(404)
+	ticks(panel, store, now, 25*time.Hour)
+	*now = was
+	panel.set(func() { panel.plainOut, panel.enrolCode = 0, "" })
+	if ticks(panel, store, now, 25*time.Hour); !store.List()[0].Managed {
+		t.Errorf("after the clock was put right: %+v", store.List()[0])
+	}
+}
+
+// The panel took the device after a person's refresh, and its first sync had no answer: the service finishes that, with
+// the same key, or the home would wait for a second press.
+func TestAnAcceptedDeviceIsFinishedByTheService(t *testing.T) {
+	for _, plain := range []string{"hy2://auth@plain.example:443#Plain", ""} {
+		panel, store, id, now := removedStore(t)
+		panel.set(func() { panel.syncStatus, panel.errBody, panel.plain = 502, "<html>", plain })
+		_, _ = store.Refresh(context.Background(), id)
+		if sub := store.List()[0]; sub.Error != "server_error" || sub.Removed {
+			t.Errorf("%q: %+v", plain, sub)
+		}
+		panel.set(func() { panel.syncStatus = 0 })
+		ticks(panel, store, now, 25*time.Hour)
+		if sub := store.List()[0]; !sub.Managed || sub.Error != "" {
+			t.Errorf("%q, a day later: %+v", plain, sub)
+		}
+		panel.mu.Lock()
+		if keys := panel.enrolKeys; keys[len(keys)-1] != keys[1] {
+			t.Error("another key: a second device")
+		}
+		panel.mu.Unlock()
+	}
+}
+
+// Each of the service's requests alone: one that went first would stop the others.
+func TestNoRequestOfTheServiceEnrolsARemovedDevice(t *testing.T) {
+	ctx := context.Background()
+	for name, ask := range map[string]func(store *Store, id string){
+		"timer":   func(store *Store, id string) { _, _ = store.RefreshInBackground(ctx, id) },
+		"quiet":   func(store *Store, id string) { _ = store.RefreshQuietly(ctx, id) },
+		"session": func(store *Store, id string) { store.Resync(ctx, id) },
+		"connect": func(store *Store, id string) { store.RefreshBeforeConnect(ctx, id) },
+	} {
+		for _, code := range []string{"", "device_blocked"} { // what a person's refresh got; at a connect a block is asked about
+			panel, store, id, now := removedStore(t)
+			panel.set(func() { panel.discover, panel.enrolCode = code != "", code })
+			if sub, err := store.Refresh(ctx, id); err != nil || sub.Error != code || !sub.Removed {
+				t.Fatalf("%+v, %v", sub, err)
+			}
+			panel.set(func() { panel.discover, panel.enrolCode = true, "" })
+			_, enrols, plains := panel.counts()
+			*now = now.Add(30 * time.Hour)
+			ask(store, id)
+			_, n, asked := panel.counts()
+			if n != enrols || asked != plains || !store.LeftAlone(id) { // the panel makes a device at a plain request too
+				t.Errorf("%s after %q: %d enrolments, %d requests, %+v", name, code, n-enrols, asked-plains, store.List()[0])
+			}
+		}
+	}
+}
+
+// The older build kept no mark, and wrote these after a person's refresh of a removed device.
+func TestARemovedDeviceOfAnOlderBuild(t *testing.T) {
+	for _, was := range []struct {
+		code string
+		halt bool
+	}{{"device_removed", true}, {"bad_link", true}, {"unsupported_format", false}, {"no_servers", false}} {
+		panel, store, id, now := removedStore(t)
+		s := &store.state.Subscriptions[0]
+		s.Removed, s.Error, s.Halt = false, was.code, was.halt
+		store.state.Marks = false
+		if err := store.save(store.state); err != nil {
+			t.Fatal(err)
+		}
+		_, enrols, _ := panel.counts()
+		store = openTestStore(t, store.dir, panel.server)
+		store.SetClock(func() time.Time { return *now })
+		panel.store = store
+		for range 3 {
+			asks(store, now, 13)
+			allOfTheServices(store, id)
+		}
+		if _, n, _ := panel.counts(); n != enrols {
+			t.Errorf("%s: enrolled by itself", was.code)
+		}
+		if sub, err := store.Refresh(context.Background(), id); err != nil || !sub.Managed || sub.Removed {
+			t.Errorf("%s: a person's refresh: %+v, %v", was.code, sub, err)
+		}
+	}
+}
+
+// The spare copy of the older build's file takes the place of a damaged one: its removed devices are marked as well.
+func TestARemovedDeviceInTheSpareOfAnOlderBuild(t *testing.T) {
+	panel, store, id, now := removedStore(t)
+	s := &store.state.Subscriptions[0]
+	s.Removed, s.Error, s.Halt, store.state.Marks = false, "bad_link", true, false
+	if err := store.save(store.state); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.path, []byte("zeros after a power cut"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, enrols, plains := panel.counts()
+	store = openTestStore(t, store.dir, panel.server)
+	store.SetClock(func() time.Time { return *now })
+	panel.store = store
+	if list := store.List(); len(list) != 1 || !list[0].Removed {
+		t.Fatalf("%+v", list)
+	}
+	allOfTheServices(store, id)
+	if _, n, asked := panel.counts(); n != enrols || asked != plains {
+		t.Errorf("%d enrolments, %d requests by itself", n-enrols, asked-plains)
+	}
+}
+
+// A person's refresh stops the one in the background and learns that the device is removed and the link dead: the
+// background, which goes on after it, does not ask.
+func TestTheInterruptedBackgroundLeavesARemovedDevice(t *testing.T) {
+	panel, store, id, _ := removedStore(t)
+	key := "old"
+	s := &store.state.Subscriptions[0]
+	s.Removed, s.Error, s.Halt, s.Key, s.Base = false, "", false, key, panel.server.URL
+	entered, first := make(chan struct{}), true
+	inner := panel.server.Config.Handler
+	panel.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if first {
+			first = false
+			close(entered)
+			<-r.Context().Done()
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	done := make(chan error, 1)
+	go func() { _, err := store.RefreshInBackground(context.Background(), id); done <- err }()
+	<-entered
+	if err := store.personLock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	s = &store.state.Subscriptions[0]
+	s.Removed, s.Error, s.Halt, s.Key, s.Base = true, "", false, "", "" // no error to tell it by
+	store.mu.Unlock()
+	_, enrols, plains := panel.counts()
+	store.opMu.Unlock()
+	if err := <-done; errorCode(err) != "device_removed" {
+		t.Errorf("the background: %v", err)
+	}
+	if _, n, asked := panel.counts(); n != enrols || asked != plains {
+		t.Errorf("%d enrolments, %d requests by itself", n-enrols, asked-plains)
+	}
+}
+
+// The homes that the older build had stopped for good: the owner renewed the subscription, and they come back by themselves.
+func TestAStopOfAnOlderBuildComesBack(t *testing.T) {
+	for _, code := range []string{"bad_link", "user_inactive", "app_disabled", "client_api_off"} {
+		panel, store, _, now := refusedStore(t, "user_inactive")
+		s := &store.state.Subscriptions[0]
+		s.Error, s.RetryUnix, store.state.Marks = code, 0, false
+		if err := store.save(store.state); err != nil {
+			t.Fatal(err)
+		}
+		store = openTestStore(t, store.dir, panel.server)
+		store.SetClock(func() time.Time { return *now })
+		panel.store = store
+		panel.plainAnswers(404)
+		if n := ticks(panel, store, now, 23*time.Hour); n != 1 {
+			t.Errorf("%s: %d requests in the first day", code, n)
+		}
+		panel.set(func() { panel.plainOut, panel.enrolCode = 0, "" })
+		if ticks(panel, store, now, 3*time.Hour); !store.List()[0].Managed {
+			t.Errorf("%s: %+v", code, store.List()[0])
+		}
+	}
+}
+
+// The panel took the device, and the owner removed it again before the first sync: its key is no good any more, and
+// another one is for a person.
+func TestADeviceRemovedBeforeItsFirstSync(t *testing.T) {
+	panel, store, id, now := removedStore(t)
+	panel.set(func() { panel.syncStatus, panel.errBody = 502, "<html>" })
+	_, _ = store.Refresh(context.Background(), id)
+	panel.set(func() { panel.syncStatus, panel.enrolCode = 0, "device_exists" })
+	if ticks(panel, store, now, 25*time.Hour); store.List()[0].Error != "device_exists" {
+		t.Fatalf("%+v", store.List()[0])
+	}
+	panel.set(func() { panel.enrolCode = "" })
+	_, enrols, _ := panel.counts()
+	for range 3 {
+		asks(store, now, 13)
+		allOfTheServices(store, id)
+	}
+	if _, n, _ := panel.counts(); n != enrols {
+		t.Errorf("enrolled %d times by itself", n-enrols)
+	}
+}
+
+// Only a file of the older build is read that way: the same look now is of a device that the panel has taken.
+func TestAnAcceptedDeviceSurvivesARestart(t *testing.T) {
+	panel, store, id, now := removedStore(t)
+	panel.set(func() { panel.syncStatus, panel.errBody, panel.plain = 502, "<html>", "" })
+	_, _ = store.Refresh(context.Background(), id)
+	store = openTestStore(t, store.dir, panel.server)
+	store.SetClock(func() time.Time { return *now })
+	panel.store = store
+	panel.set(func() { panel.syncStatus = 0 })
+	if ticks(panel, store, now, 25*time.Hour); !store.List()[0].Managed {
+		t.Errorf("%+v", store.List()[0])
+	}
+}
+
+// A device that the owner removed is enrolled again by a person's refresh and by nothing else, whatever the link or the
+// panel said to a refresh in between, and after a restart as well.
+func TestARemovedDeviceIsEnrolledByAPersonOnly(t *testing.T) {
+	answers := map[string]func(panel *fakePanel){
+		"nothing":        nil,
+		"a dead link":    func(panel *fakePanel) { panel.plainOut = 404 },
+		"no answer":      func(panel *fakePanel) { panel.plainOut = 502 },
+		"a page":         func(panel *fakePanel) { panel.discover, panel.plain = false, "<html></html>" },
+		"JSON":           func(panel *fakePanel) { panel.discover, panel.plain = false, "{}" },
+		"no Client API":  func(panel *fakePanel) { panel.discover = false },
+		"no enrolment":   func(panel *fakePanel) { panel.enrolFail = 9 },
+		"over the limit": func(panel *fakePanel) { panel.enrolCode = "device_limit" },
+		"switched off":   func(panel *fakePanel) { panel.enrolCode = "user_inactive" },
+		"blocked":        func(panel *fakePanel) { panel.enrolCode = "device_blocked" },
+		"removed again":  func(panel *fakePanel) { panel.enrolCode, panel.plain = "device_removed", "<html></html>" },
+	}
+	for name, between := range answers {
+		for _, again := range []string{"refresh", "add"} {
+			t.Run(name+"/"+again, func(t *testing.T) {
+				panel, store, id, now := removedStore(t)
+				plain := panel.plain
+				if between != nil {
+					panel.set(func() { between(panel) })
+					for range 2 {
+						if again == "add" { // the same link
+							_, _ = store.Add(context.Background(), panel.link("tok"))
+						} else {
+							_, _ = store.Refresh(context.Background(), id)
+						}
+					}
+					panel.set(func() {
+						panel.discover, panel.plain, panel.plainOut, panel.enrolFail, panel.enrolCode = true, plain, 0, 0, ""
+					})
+				}
+				_, enrols, _ := panel.counts()
+				for range 2 {
+					for range 10 {
+						asks(store, now, 13)
+						allOfTheServices(store, id)
+					}
+					store = openTestStore(t, store.dir, panel.server) // a restart
+					store.SetClock(func() time.Time { return *now })
+					panel.store = store
+				}
+				if _, n, _ := panel.counts(); n != enrols || keyOf(store) != "" {
+					t.Fatalf("the service enrolled the device %d times by itself: %+v", n-enrols, store.List()[0])
+				}
+				got, err := store.Refresh(context.Background(), id)
+				if err != nil || !got.Managed || got.Error != "" {
+					t.Fatalf("a person's refresh: %+v, %v", got, err)
+				}
+				if !asks(store, now, 30) || store.List()[0].Error != "" {
+					t.Errorf("it is not kept fresh after that: %+v", store.List()[0])
+				}
+			})
+		}
+	}
+}

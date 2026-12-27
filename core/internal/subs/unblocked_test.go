@@ -413,17 +413,27 @@ func TestABlockedDeviceWithoutAKeyWhoseLinkIsDead(t *testing.T) {
 	if asks(store, now, 30); store.List()[0].Error != "bad_link" {
 		t.Errorf("%+v", store.List()[0])
 	}
-	if asks(store, now, 0.2) || asks(store, now, 30) {
-		t.Error("a dead link is asked again and again")
+	if asks(store, now, 0.2) || asks(store, now, 23) || !asks(store, now, 2) {
+		t.Error("a dead link is not asked once a day")
 	}
 	id := store.List()[0].ID
-	for _, answer := range []int{404, 502, 404} { // a person, then the window, ask in vain: the service still does not
+	for _, answer := range []int{404, 502, 404} { // a person, then the window, ask in vain: the service still waits
 		panel.set(func() { panel.plainOut = answer })
 		_, _ = store.Refresh(context.Background(), id)
 		_, _ = store.RefreshInBackground(context.Background(), id)
-		if asks(store, now, 0.2) || asks(store, now, 30) || store.List()[0].Error != "bad_link" {
-			t.Errorf("after a refresh by hand answered with %d a dead link is asked again and again: %+v", answer, store.List()[0])
+		_ = store.RefreshQuietly(context.Background(), id)
+		if asks(store, now, 0.2) || asks(store, now, 22) || !asks(store, now, 3) || store.List()[0].Error != "bad_link" {
+			t.Errorf("after a refresh by hand answered with %d a dead link is not asked once a day: %+v", answer, store.List()[0])
 		}
+	}
+	n := 0
+	for range 144 { // a day of the service's looks
+		if asks(store, now, 1.0/6) {
+			n++
+		}
+	}
+	if n > 1 {
+		t.Errorf("a dead link is asked %d times in a day", n)
 	}
 	panel.set(func() { panel.plainOut = 0 }) // the link works again: a refresh by hand brings the servers
 	if sub, err := store.Refresh(context.Background(), store.List()[0].ID); err != nil || sub.Error != "" {
