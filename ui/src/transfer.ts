@@ -111,12 +111,13 @@ type Call = (method: string, params: object) => Promise<unknown>;
 export type Done = { done: Group[]; failed: Group[]; lost: Group[]; down: boolean; ask: boolean };
 export const silent = (e: any) => e?.code === 'service_down' || e?.code === 'timeout';
 // Puts the chosen groups in place, each by itself: one that is refused stops no other. "Always" is not switched on here: ask says
-// that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back).
-export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false): Promise<Done> {
+// that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back). start: before a group is sent.
+export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false, start: (g: Group) => void = () => {}): Promise<Done> {
   const out: Done = { done: [], failed: [], lost: [], down: true, ask: false };
   for (const g of GROUPS) {
     if (!groups.includes(g) || file[g] === undefined) continue;
     let ask = false;
+    start(g);
     try {
       if (g === 'sites') await call('routes.set', file.sites!);
       else if (g === 'apps') await call('routes.set', { direct: { apps: file.apps!.direct }, vpn: { apps: file.apps!.vpn } });

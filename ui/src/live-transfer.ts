@@ -149,8 +149,9 @@ export function withTransfer(Base: any): any {
           going = false;
           return draw();
         }
-        keep({ ...NOTHING, was: { ...only(now, groups), ...before.was }, groups: GROUPS.filter((g) => groups.includes(g) || before.groups.includes(g)), out: 'going' });
-        out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; });
+        keep({ ...NOTHING, was: before.was, groups: before.groups, out: 'going' });
+        // each is kept as it is about to be sent: when the page goes away in the middle, those that were not are the person's
+        out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, false, (g) => keep({ was: { ...only(now, [g]), ...kept.was }, groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) }));
       } catch (e) { out.down = silent(e); /* the settings could not be read: nothing was changed */ }
       going = false;
       this.mvWin = '';
@@ -168,7 +169,7 @@ export function withTransfer(Base: any): any {
       const { failed } = await put(kept.was, kept.groups, 'always', rpc, (x) => { look = x; }, true);
       going = false;
       // the button stays for those that are not back yet: the others may be changed by the person since
-      if (failed.length) keep({ was: only(kept.was, failed), groups: failed, out: 'stuck', tell: '', ask: kept.ask && failed.includes('mode') });
+      if (failed.length) keep({ was: only(kept.was, failed), groups: failed, out: 'stuck', tell: '', ask: false });
       else {
         const here = document.activeElement?.closest('.ex-ok');
         keep({ ...NOTHING, out: 'back' });

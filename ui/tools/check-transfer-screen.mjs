@@ -91,6 +91,8 @@ const tools = () => {
     section: async (i) => { $$('.sx-ni')[i].click(); await rest(); },
     press: async (name) => { press(await until(name, () => $(BUTTONS[name]))); await rest(); return window.t.now(); },
     twice: async (name) => { const b = await until(name, () => $(BUTTONS[name])); press(b); b.click(); await rest(); return window.t.now(); },
+    // a real double click: its second half says that it is one
+    double: async (name) => { const b = await until(name, () => $(BUTTONS[name])); press(b); await rest(); (b.isConnected ? b : $(BUTTONS[name]))?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })); await rest(); return window.t.now(); },
     flip: async (i) => { press($$('.sheet .sw')[i]); await rest(); return window.t.now(); },
     key: async (key) => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); await rest(); return window.t.now(); },
     answer: async () => { window.hold = ''; for (let i = 0; i < 8; i++) { window.late.splice(0).forEach((f) => f()); await rest(); } return window.t.now(); },
@@ -305,8 +307,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   await put('refuse', []); x = await page(`press('undo')`); assert.deepEqual([await changed(), x.note.t], [[dns(mine('en'))], WORDS.en.undone], 'only what is left to put back');
   // the kill switch was made stronger while the sheet was open: it is said first, and done by the next press
   await start('en', { ...mine('en'), mode: { ...theirs.mode, kill_switch: 'off' } }, { settings: { kill_switch: 'off' } }); x = await page(`press('load')`); assert.equal(x.win.rows[0].ks, undefined);
-  await put('settings', { ...SETTINGS, kill_switch: 'always' }); x = await page(`press('main')`); assert.deepEqual([x.win?.rows[0].ks, x.win?.rows[0].weak, await changed()], ['Always → Off', true, []], 'weaker by now');
+  await put('settings', { ...SETTINGS, kill_switch: 'always' }); x = await page(`double('main')`); assert.deepEqual([x.win?.rows[0].ks, x.win?.rows[0].weak, await changed()], ['Always → Off', true, []], 'weaker by now');
   await page(`press('main')`); assert.deepEqual(await changed(), [mode({ mode: { ...theirs.mode, kill_switch: 'off' } })]);
+  // a second file without an answer after a first that is in place: the line of the first stays
+  await start('en', { ...mine('en'), dns: '9.9.9.9' }); await page(`press('load')`); await page(`press('main')`); await put('lost', ['sites']); await put('file', fileOf({ ...mine('en'), dns: '9.9.9.9', sites: theirs.sites }));
+  await page(`press('load')`); await page(`press('main')`); x = await page(`press('main')`); assert.equal(x.note.t, WORDS.en.ok); await put('lost', []); await changed(); await page(`press('undo')`); assert.deepEqual(await changed(), [sites, dns].map((f) => f(mine('en'))));
+  // "Always" waits behind the window about a part, and the way back is pressed there, in vain: it is not asked about any more
+  await start('en', THEIRS('en', { mode: { ...theirs.mode, kill_switch: 'always' } }), { settings: { kill_switch: 'while' }, refuse: ['dns'] }); await page(`press('load')`); await page(`press('main')`); await put('refuse', ['route_mode']);
+  x = await page(`press('undoPart')`); assert.deepEqual([x.win, x.note.t], [null, WORDS.en.stuck], 'no question after the way back');
   // the words of a silent service, and only of one
   for (const [lang, w] of Object.entries(WORDS)) for (const code of ['service_down', 'timeout', 'service_error']) {
     const quietly = code !== 'service_error';
@@ -400,6 +408,11 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   // the page went away in the middle: the way back is there
   await start('en', theirs); await page(`press('load')`); await evaluate(`window.hold = 'settings.set'`); await page(`press('main')`); await sent(); await home(); await there();
   x = await page('now()'); assert.deepEqual([x.note?.t, x.note?.undo], [WORDS.en.part[0], WORDS.en.undo]);
+  await page(`press('undo')`); assert.deepEqual(await changed(), [sites, apps, dns].map((f) => f(mine('en'))), 'the mode was not sent: it is the person’s');
+  // the same with a second file: the way back from the first is there too, and before anything was sent there is nothing to say
+  await start('en', { ...mine('en'), sites: theirs.sites }); await page(`press('load')`); await page(`press('main')`); await put('file', fileOf({ ...theirs, sites: theirs.sites })); await page(`press('load')`); await evaluate(`window.hold = 'routes.set'`); await page(`press('main')`); await home(); await there();
+  await changed(); await page(`press('undo')`); assert.deepEqual(await changed(), [sites, apps].map((f) => f(mine('en'))), 'the first file and what the second has begun');
+  await start('en', theirs); await page(`press('load')`); await evaluate(`window.hold = 'settings.get'`); await page(`press('main')`); await home(); await there(); assert.equal((await page('now()')).note, null, 'nothing was begun');
   await quiet('the end');
 }, `(${service})(${JSON.stringify(SETTINGS)}, ${JSON.stringify(RULES)}); (${tools})();`);
 console.log('moving the settings, on the screen: ok');
