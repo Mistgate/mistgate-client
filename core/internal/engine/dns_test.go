@@ -186,28 +186,31 @@ func TestRegionResolver(t *testing.T) {
 		{Geo: []string{"tr"}, Servers: nil},
 		{Geo: []string{"cn", "ir"}, Servers: []netip.Addr{netip.MustParseAddr("9.9.9.9"), netip.MustParseAddr("9.9.9.10")}},
 	}
+	router := netip.MustParseAddr("192.168.1.1")
 	tests := []struct {
 		region string
 		split  []profile.DNSSplit
+		own    netip.Addr
 		want   string // empty: none
 	}{
-		{"ru", nil, "77.88.8.8:53"},
-		{"by", nil, "77.88.8.8:53"},
-		{"cn", nil, "223.5.5.5:53"},
-		{"ir", nil, ""},
-		{"tr", nil, ""},
-		{"kz", nil, ""},
-		{"", nil, ""},
-		{"ru", panel, "77.88.8.8:53"},
-		{"cn", panel, "9.9.9.9:53"}, // the panel's entry wins over the table
-		{"ir", panel, "9.9.9.9:53"}, // and gives a region the table has nobody for
-		{"tr", panel, ""},           // an entry with no resolver gives nothing
-		{"", panel, ""},
+		{"ru", nil, router, "192.168.1.1:53"},
+		{"by", nil, router, "192.168.1.1:53"},
+		{"cn", nil, router, "192.168.1.1:53"},
+		{"ru", nil, netip.Addr{}, ""}, // the network has none that can be asked
+		{"ir", nil, router, ""},
+		{"tr", nil, router, ""},
+		{"kz", nil, router, ""},
+		{"", nil, router, ""},
+		{"ru", panel, router, "192.168.1.1:53"},
+		{"cn", panel, router, "9.9.9.9:53"}, // the panel's entry wins over the network's own
+		{"ir", panel, router, "9.9.9.9:53"}, // and gives a region that asks nobody
+		{"tr", panel, router, ""},           // an entry with no resolver gives nothing
+		{"", panel, router, ""},
 	}
 	for _, test := range tests {
-		got := regionResolver(test.region, test.split)
-		if test.want == "" && got.IsValid() || test.want != "" && got != netip.MustParseAddrPort(test.want) {
-			t.Errorf("regionResolver(%q) = %v; want %q", test.region, got, test.want)
+		got := nameResolver("any.example", test.region, test.split, func(string) bool { return false }, func() netip.Addr { return test.own })
+		if test.want == "" && got.IsValid() || test.want != "" && got.AddrPort != netip.MustParseAddrPort(test.want) || got.own != (test.want == "192.168.1.1:53") {
+			t.Errorf("nameResolver(%q, own %v) = %v; want %q", test.region, test.own, got, test.want)
 		}
 	}
 }
@@ -234,14 +237,14 @@ func TestNameResolver(t *testing.T) {
 		{"tube.example", "", "9.9.9.1:53"}, // in a list; the first rule that has it wins
 		{"daily.example", "", "9.9.9.2:53"},
 		{"other.example", "", ""},
-		{"other.example", "cn", "9.9.9.3:53"},   // the region is the fallback
-		{"other.example", "ru", "77.88.8.8:53"}, // and so is the table
-		{"first.example", "cn", "9.9.9.1:53"},   // a name rule beats the region
+		{"other.example", "cn", "9.9.9.3:53"},     // the region is the fallback
+		{"other.example", "ru", "192.168.1.1:53"}, // and so is the network
+		{"first.example", "cn", "9.9.9.1:53"},     // a name rule beats the region
 	}
 	for _, test := range tests {
 		inList := func(collection string) bool { return slices.Contains(lists[collection], test.name) }
-		got := nameResolver(test.name, test.region, split, inList)
-		if test.want == "" && got.IsValid() || test.want != "" && got != netip.MustParseAddrPort(test.want) {
+		got := nameResolver(test.name, test.region, split, inList, func() netip.Addr { return netip.MustParseAddr("192.168.1.1") })
+		if test.want == "" && got.IsValid() || test.want != "" && got.AddrPort != netip.MustParseAddrPort(test.want) || got.own != (test.want == "192.168.1.1:53") {
 			t.Errorf("nameResolver(%q, %q) = %v; want %q", test.name, test.region, got, test.want)
 		}
 	}

@@ -94,33 +94,24 @@ func blockedAnswer(msg []byte, end int) []byte {
 	return append(answer, make([]byte, size)...)
 }
 
-// regionResolver is where a question of the region goes directly: the panel's split entry for the region, else the
-// table. The zero value says there is none, and the question goes through the VPN. ponytail: the first resolver only;
-// when it is down the question falls back to the VPN, and a second one would save that detour.
-func regionResolver(region string, split []profile.DNSSplit) netip.AddrPort {
-	if region == "" {
-		return netip.AddrPort{}
-	}
-	for _, entry := range split {
-		if len(entry.Servers) != 0 && slices.Contains(entry.Geo, region) {
-			return netip.AddrPortFrom(entry.Servers[0], 53)
-		}
-	}
-	if table := geo.RegionResolvers(region); len(table) != 0 {
-		return netip.AddrPortFrom(table[0], 53)
-	}
-	return netip.AddrPort{}
-}
-
 // nameResolver is where a direct question about a name goes: the first panel rule that names it (a suffix it ends in,
-// or a list that has it: inList says so for a "geosite:<name>" id), else the region's resolver. The zero value says there
-// is none, and the question goes through the VPN. The panel does not say whether a name goes direct, only where.
-func nameResolver(name, region string, split []profile.DNSSplit, inList func(collection string) bool) netip.AddrPort {
-	address, _ := nameResolverKind(name, region, split, inList)
-	return address
+// or a list that has it: inList says so for a "geosite:<name>" id), else the panel's resolver for the region, else own, the
+// resolver of the person's network, in the regions that ask it. The zero value says there is none, and the question goes
+// through the VPN. The panel does not say whether a name goes direct, only where. ponytail: the first resolver only; when
+// it is down the question falls back to the VPN, and a second one would save that detour.
+func nameResolver(name, region string, split []profile.DNSSplit, inList func(collection string) bool, own func() netip.Addr) dnsTarget {
+	address, kind := nameResolverKind(name, region, split, inList, own)
+	return dnsTarget{address, kind == "region" && address.IsValid()}
 }
 
-func nameResolverKind(name, region string, split []profile.DNSSplit, inList func(collection string) bool) (netip.AddrPort, string) {
+// dnsTarget is where a direct question goes. own: to the resolver of the person's network, for want of one the panel has set;
+// not told by the address, which may be the same.
+type dnsTarget struct {
+	netip.AddrPort
+	own bool
+}
+
+func nameResolverKind(name, region string, split []profile.DNSSplit, inList func(collection string) bool, own func() netip.Addr) (netip.AddrPort, string) {
 	for _, entry := range split {
 		if len(entry.Servers) == 0 {
 			continue
@@ -143,7 +134,10 @@ func nameResolverKind(name, region string, split []profile.DNSSplit, inList func
 			}
 		}
 	}
-	return regionResolver(region, nil), "region"
+	if geo.AsksOwnDNS(region) {
+		return netip.AddrPortFrom(own(), 53), "region" // not valid when there is none
+	}
+	return netip.AddrPort{}, "region"
 }
 
 // panelSites are the geosite lists a split names, for the geo store to load.
