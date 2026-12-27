@@ -118,8 +118,8 @@ func listenUDP(_ context.Context, target netip.AddrPort) (net.PacketConn, error)
 	return net.ListenUDP(network, nil)
 }
 
-// h3CheckTimeout is how long HTTP/2, though it is up, waits for the _check of an HTTP/3 that was first; h3Retry is how long a host that
-// got HTTP/3 is left to HTTP/2. Variables for the test.
+// h3CheckTimeout is how long HTTP/2, though it is up, waits for the _check of an HTTP/3 that was first; h3Retry is how
+// long a host that got HTTP/3 is left to HTTP/2. Variables for the test.
 var (
 	h3CheckTimeout = 3 * time.Second
 	h3Retry        = 10 * time.Minute
@@ -158,10 +158,11 @@ type dialResult struct {
 // HTTP/2 is not authorised until then, so the loser is closed unused and takes none of the account's connections. Where
 // UDP is cut nothing waits for it; where it works the connection is about one round trip quicker.
 //
-// HTTP/3 decides no failure: a refusal or a silent server is what HTTP/2 answers. The one exception is a server that
-// HTTP/2 does not reach at all: HTTP/3 alone can still serve it, or say that it refuses the account, and its _check then
-// has all of its own time (checkTimeout). Which of the two handshakes ended first makes no difference to that. A host
-// that got HTTP/3 within h3Retry is dialled over HTTP/2 alone, so a session that was lost goes to HTTP/2 at once.
+// HTTP/3 decides no failure: a refusal or a silent server is what HTTP/2 answers. The one exception is a server with
+// which the HTTP/2 handshake fails, most often since TCP does not reach it: HTTP/3 alone can still serve it, or say that
+// it refuses the account, and its _check then has all of its own time (checkTimeout). Which of the two handshakes ended
+// first makes no difference to that. A host that got HTTP/3 within h3Retry is dialled over HTTP/2 alone, so a session
+// that was lost goes to HTTP/2 at once.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	if ctx == nil {
 		return nil, ErrConfig
@@ -195,7 +196,7 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 		if h3.err != nil {
 			return nil, h2.err
 		}
-		return lastWord(config.Host, h3.client, h3.client.Check(ctx), h2.err)
+		return lastWord(ctx, config.Host, h3.client, h3.client.Check(ctx), h2.err)
 	case h3 := <-h3Result:
 		if h3.err != nil {
 			if h2 = <-h2Result; h2.err != nil {
@@ -217,7 +218,7 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 					_ = h3.client.Close() // ends its _check too
 					return checked(ctx, h2.client)
 				}
-				return lastWord(config.Host, h3.client, <-check, h2.err)
+				return lastWord(ctx, config.Host, h3.client, <-check, h2.err)
 			case err := <-check:
 				if err == nil {
 					h2Cancel()
@@ -229,14 +230,15 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 				if h2 = <-h2Result; h2.err == nil {
 					return checked(ctx, h2.client)
 				}
-				return lastWord(config.Host, h3.client, err, h2.err)
+				return lastWord(ctx, config.Host, h3.client, err, h2.err)
 			}
 		}
 	}
 }
 
-// lastWord is the outcome where HTTP/2 does not reach the server (h2Err) and HTTP/3 does: checkErr is what its _check said.
-func lastWord(host string, client *Client, checkErr, h2Err error) (*Client, error) {
+// lastWord is the outcome where the HTTP/2 handshake failed (h2Err) and that of HTTP/3 did not: checkErr is what its _check
+// said.
+func lastWord(ctx context.Context, host string, client *Client, checkErr, h2Err error) (*Client, error) {
 	if checkErr == nil {
 		rememberH3(host)
 		return client, nil
@@ -244,6 +246,9 @@ func lastWord(host string, client *Client, checkErr, h2Err error) (*Client, erro
 	_ = client.Close()
 	if IsRefusal(checkErr) {
 		return nil, checkErr
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	return nil, h2Err
 }

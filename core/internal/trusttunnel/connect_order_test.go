@@ -90,7 +90,7 @@ func TestConnectLateCheckDoesNotWaitForAHungTCP(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	client, err, took := connectWithin(t, config) // which gives it 20 s
+	client, err, took := connectWithin(t, config) // which gives it 20 s and closes the client
 	if err != nil || client.Protocol() != "h3" || took > 10*time.Second {
 		t.Fatalf("%v, %v after %v; want h3 without waiting for TCP", client, err, took)
 	}
@@ -113,7 +113,13 @@ func TestConnectHTTP2WaitsForTheCheckAndIsClosed(t *testing.T) {
 	asked, dialed := make(chan struct{}), make(chan *closeNoted, 1)
 	stub := newPairStub(t, statusHandler(200), func(w http.ResponseWriter, r *http.Request) {
 		close(asked)
-		time.Sleep(500 * time.Millisecond) // time for HTTP/2 to come up
+		select {
+		case conn := <-dialed:
+			dialed <- conn
+			time.Sleep(300 * time.Millisecond) // time for its TLS handshake; cut short, it must be closed all the same
+		case <-r.Context().Done():
+			return
+		}
 		statusHandler(200)(w, r)
 	})
 	config := stub.config()
@@ -135,5 +141,48 @@ func TestConnectHTTP2WaitsForTheCheckAndIsClosed(t *testing.T) {
 	case <-(<-dialed).closed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the HTTP/2 connection was left open")
+	}
+}
+
+// The caller's end is told as such in both orders, and leaves nothing open.
+func TestConnectEndsWithItsCaller(t *testing.T) {
+	setVar(t, &h3CheckTimeout, 50*time.Millisecond)
+	for _, order := range []string{"TCP first", "QUIC first", "TCP hangs"} {
+		t.Run(order, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			failed := make(chan struct{})
+			stub := newPairStub(t, nil, func(w http.ResponseWriter, r *http.Request) { // answers nothing
+				if order == "QUIC first" {
+					close(failed)
+				}
+				time.AfterFunc(200*time.Millisecond, cancel) // past h3CheckTimeout
+				<-r.Context().Done()
+			})
+			config := stub.config()
+			config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+				switch order {
+				case "TCP first":
+					close(failed)
+				case "QUIC first":
+					<-failed
+				default:
+					<-ctx.Done()
+				}
+				return nil, errors.New("refused")
+			}
+			config.ListenPacket = func(ctx context.Context, target netip.AddrPort) (net.PacketConn, error) {
+				if order == "TCP first" {
+					<-failed
+				}
+				return listenUDP(ctx, target)
+			}
+			start := time.Now()
+			client, err := Connect(ctx, config)
+			if client != nil || !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second {
+				t.Fatalf("%v, %v after %v; want the caller's end", client, err, time.Since(start))
+			}
+			stub.h3.ended(t)
+		})
 	}
 }
