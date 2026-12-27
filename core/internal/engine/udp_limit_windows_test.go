@@ -197,7 +197,7 @@ func TestAUDPFlowIsCountedOnce(t *testing.T) {
 	defer app.Close()
 	r.bridge.openUDP(local, false)
 	ctx, cancel := context.WithCancel(r.bridge.ctx)
-	r.bridge.serveUDP(local, &silentFlow{ctx: ctx, done: make(chan struct{})}, netip.MustParseAddrPort("203.0.113.7:4000"), ctx, cancel)
+	r.bridge.serveUDP(local, &silentFlow{ctx: ctx, done: make(chan struct{})}, netip.MustParseAddrPort("203.0.113.7:4000"), ctx, cancel, quicStart{})
 	r.bridge.mu.Lock()
 	defer r.bridge.mu.Unlock()
 	if got := len(r.bridge.openingUDP) + len(r.bridge.flows); got != 1 {
