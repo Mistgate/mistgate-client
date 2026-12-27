@@ -52,6 +52,7 @@ type BypassFuncs struct {
 type Server struct {
 	Manager      *session.Manager
 	Diag         *diag.Runner
+	Speed        *diag.SpeedTest // speed.*
 	Subs         *subs.Store
 	Settings     *settings.Store
 	Geo          *geo.Store
@@ -600,6 +601,32 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return s.Diag.Cancel(), nil, nil
 		}
 		return s.Diag.Get(), nil, nil
+	case "speed.run":
+		var params struct {
+			Direct bool `json:"direct"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		if s.Speed == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the speed test is unavailable"}
+		}
+		state, err := s.Speed.Start(params.Direct)
+		if err != nil {
+			return nil, nil, &RPCError{Code: "no_vpn_result", Message: "measure through the VPN first"}
+		}
+		return state, nil, nil
+	case "speed.get", "speed.cancel":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		if s.Speed == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the speed test is unavailable"}
+		}
+		if request.Method == "speed.cancel" {
+			return s.Speed.Cancel(), nil, nil
+		}
+		return s.Speed.Get(), nil, nil
 	case "log.get":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
@@ -1070,18 +1097,21 @@ func (c *clientConn) closeLocked() {
 	})
 }
 
-func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
+func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, speed *diag.SpeedTest, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if logger == nil {
 		logger = slog.Default()
 	}
-	server := &Server{Manager: manager, Diag: diagnostics, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
+	server := &Server{Manager: manager, Diag: diagnostics, Speed: speed, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
 	if store != nil {
 		server.Report = &probereport.Reporter{Subs: store, Log: logger.With("src", "report")}
 	}
 	if diagnostics != nil {
 		defer diagnostics.Cancel()
+	}
+	if speed != nil {
+		defer speed.Cancel()
 	}
 	if store != nil {
 		go func() {

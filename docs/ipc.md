@@ -84,7 +84,7 @@ at home or on the same PC is a real case.
 | `pause.end` | — | Status; connects now, does nothing without a pause (see "Pause") |
 | `portal.open` | — | Status; `no_portal` when no sign-in page was found or the network is not held (see "A network that asks to sign in") |
 | `portal.close` | `signed_in` (bool, `false` when left out) | Status |
-| `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass"]}` | `{}`; the events then arrive on this connection |
+| `subscribe` | `{"events": ["status", "traffic", "log", "subs", "settings", "diag", "routes", "bypass", "speed"]}` | `{}`; the events then arrive on this connection |
 | `subs.list` | — | `{"subs": [Subscription…]}` |
 | `subs.preview` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription, not saved (`id` is empty) |
 | `subs.add` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription |
@@ -114,6 +114,9 @@ at home or on the same PC is a real case.
 | `diag.run` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | Diagnostic State |
 | `diag.get` | none | Diagnostic State |
 | `diag.cancel` | none | Diagnostic State |
+| `speed.run` | `{"direct": false}` (`direct` optional) | Speed State (see "Speed"), or the error `no_vpn_result` |
+| `speed.get` | none | Speed State |
+| `speed.cancel` | none | Speed State |
 | `log.get` | none | `{"entries": [LogEntry...]}`; at most the latest 500 entries |
 | `log.clear` | none | `{}`; the log ring is emptied |
 | `debug.preview` | `{"sub": "<subscription id>", "parts": ["system", "checks", "log"], "note": "…", "request": "dbr_…"}` (`note`, `request` optional) | `{"id": "<snapshot id>", "count": N, "bytes": N, "lines": [{"ts": 0, "lvl": "info", "src": "…", "msg": "…", "kv": {…}}]}`, see "Debug logs" |
@@ -1069,7 +1072,8 @@ is repeated with the same device key at the next refresh. Adding a link of the s
 `link_changed` moves that subscription to the new link (one subscription, not two). Adding a link that is already
 managed refreshes it. `unreachable` in the contract is `offline`, `fetch_failed` or `server_error` here.
 
-The `diag` event sends the full Diagnostic State after each state or progress change. Log events include `src` in the
+The `diag` event sends the full Diagnostic State after each state or progress change. The `speed` event sends the full
+Speed State after each change and about every 500 ms while a measurement runs. Log events include `src` in the
 same shape returned by `log.get`. `log.get` returns `{"entries": [...]}` with entries shaped as
 `{"t_unix_ms": 0, "level": "info", "msg": "...", "src": "ipc"}`.
 The log ring is in memory only and holds at most 500 entries. `src` is `ipc`, `session`, `engine`, `diag`, or `subs`.
@@ -1436,6 +1440,65 @@ Diagnostic results and logs contain verdicts, counters, and timings only. They d
 keys, subscription links, profile configs, or the machine's public address; the STUN address is discarded after its
 mapped port is read. The freeze test counts bytes only; the speed test measures through the tunnel only; no check here measures Wi-Fi quality. The neighbour list holds
 product names only.
+
+## Speed
+
+"Measure the speed": how fast the connection is, on a number that moves while it is measured. It is separate from the
+`speed` of the network check, which stays as it is. A measurement starts on `speed.run` only, never by itself.
+`speed.run` while one is running returns the current state. `speed.cancel` stops it at once: every connection is closed
+and no new one is made.
+
+The State shape is:
+
+```json
+{"state":"done","error":"","direct":false,"stage":"","now_mbps":0,
+ "via":{"verdict":"ok","down_mbps":312.4,"up_mbps":41.8,"first_mbps":305.0,"last_mbps":318.2,"server":"server name"},
+ "direct_result":null,"limit_mb":260}
+```
+
+`state` is `idle`, `running`, `done`, or `failed`. While running, `stage` is `down` or `up` and `now_mbps` is the mean of
+the last second (with `up`, of what the host confirmed in it); otherwise `stage` is empty and `now_mbps` is 0. `direct`
+says which of the two the run is, or the last one was. `limit_mb` is the most one measurement may take of the person's
+traffic, for the window to say before it starts.
+
+A failed state has `error`:
+
+- `cancelled`;
+- `no_answer`: the test host did not answer, refused (429, 403 and any other answer that is not 2xx), sent less than
+  64 KiB, confirmed no upload, or every connection broke off;
+- `vpn_down`: the VPN was not up at the start, or in the middle it went away, reconnected or moved to another server, or
+  the network changed (a session that only bypasses has no tunnel, so it counts as down);
+- `blocked`: with `direct`, the protection has the internet closed or will not let anything go beside the VPN: the kill
+  switch `always`, the status `blocked`, `perhaps_closed`, or a connect or reconnect with the kill switch not `off`;
+- `offline`: with `direct`, there is no physical network, or it changed in the middle.
+
+A run that was cancelled or broken gives no number: only `error`.
+
+`via` is the last finished measurement through the VPN, `direct_result` the last one beside it (no `server`), `null`
+while there is none. `speed.run {"direct": true}` is for comparing, so it needs a `via` that this answer would give;
+otherwise it is the error `no_vpn_result`. A finished measurement through the VPN clears `direct_result`; a failed or
+cancelled run leaves both as they were. Results of another server or network are not given: while the connected server
+(as `server` names it) or the network is not the one `via` was made with, both are `null`, also when the VPN is off.
+They come back with that server and network. No event tells of such a change: ask again while the state is on the screen.
+The results are kept in memory only.
+
+`verdict` is `ok` or `throttled`, by the rules of the network check's `speed` (at least 4 s were measured, `first_mbps` is
+2 or more and `last_mbps` fell below 0.4 times it). A connection that the host refuses or that breaks off is not used
+again. When the speed fell with a connection gone, only the time when all of them ran is judged and told, so that the
+host's refusals are not shown as a shaper. `down_mbps` is the average without the first 500 ms (all of it, when the run
+took under a second), `up_mbps` counts what the host has confirmed, up to the last confirmation. All numbers are rounded
+to one decimal.
+
+The host is `speed.cloudflare.com` (`/__down`, `/__up`), over HTTPS with HTTP/1.1, four connections side by side that
+are kept and used again. The download takes 8 s and 200 MB at most, the upload 4 s and 60 MB, in pieces of 8 MiB and
+256 KiB; the volume is reserved before it is asked for, so it is never exceeded. The other three upload connections
+start when the first piece is answered for, so that a slow line still confirms something.
+
+Without `direct` every connection is made through the tunnel (the engine's way out for the local proxy), whatever the
+route rules say, and the host's name is resolved on the tunnel's side; there is no other way when that one fails. With
+`direct` every connection is made on the physical interface, and the name is asked of that adapter's DNS servers; the
+kill switch is looked at again before each connection. No filter or setting is changed. The log holds the verdict, the
+numbers and the error code, no addresses and no names.
 
 ## Running it by hand
 

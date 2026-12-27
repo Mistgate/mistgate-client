@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"hash/crc32"
@@ -619,13 +620,43 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			go reporter.Auto(context.Background(), state.Result)
 		}
 	})
+	// "Measure the speed": only on speed.run, never by itself
+	speed := diag.NewSpeedTest(diag.SpeedTestConfig{
+		DialVPN: func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+			conn, err := dialVPN(ctx, host, port)
+			if errors.Is(err, engine.ErrNoTunnel) {
+				err = diag.ErrSpeedNoTunnel
+			}
+			return conn, err
+		},
+		Connected: func() string {
+			status, err := manager.Status(ctx)
+			if err != nil || status.State != "connected" || status.Route == "bypass" { // a bypass session has no tunnel
+				return ""
+			}
+			return status.Server
+		},
+		Session: func() string {
+			status, err := manager.Status(ctx)
+			if err != nil {
+				return ""
+			}
+			return status.ServerID + " " + strconv.FormatInt(status.SinceUnix, 10)
+		},
+		NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key },
+		Blocked: func() bool {
+			status, err := manager.Status(ctx)
+			return err != nil || status.InternetClosed(settingsStore.Get().KillSwitchNow())
+		},
+		Logger: logger.With("src", "diag"),
+	}, func(state diag.SpeedTestState) { manager.Events().Publish("speed", state) })
 	localProxy := proxy.New(proxy.Config{
 		Dir: dataDir, Settings: settingsStore.Get, Dial: dialVPN, Host: homeAddr,
 		Firewall: proxy.FirewallRule, Logger: logger.With("src", "proxy"),
 	})
 	defer localProxy.Close()
 	localProxy.Reload()
-	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, logs, geoStore, routes, check, apps, ping, localProxy, callerAccess, bypass); err != nil {
+	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, speed, logs, geoStore, routes, check, apps, ping, localProxy, callerAccess, bypass); err != nil {
 		logger.With("src", "ipc").Error("service stopped", "error", err)
 		return err
 	}
