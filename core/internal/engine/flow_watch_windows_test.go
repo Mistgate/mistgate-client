@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"net"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ func watchedFlow(t *testing.T, tr *geo.Tracker) (*flowWatch, net.Conn) {
 	t.Helper()
 	remote, site := net.Pipe()
 	t.Cleanup(func() { _ = remote.Close(); _ = site.Close() })
-	return &flowWatch{track: tr, route: geo.ViaVPN, name: "www.example.com", remote: remote}, site
+	return &flowWatch{ctx: context.Background(), track: tr, route: geo.ViaVPN, name: "www.example.com", remote: remote}, site
 }
 
 // failedOnVPN is how many failures example.com has through the VPN, once there are enough to be offered (3).
@@ -55,6 +56,17 @@ func TestFlowWatchCountsClosesAndSilenceNotAnswersOrOurOwnClose(t *testing.T) {
 	_, _ = w.Read(buf)
 	if got := failedOnVPN(store); got != 0 {
 		t.Fatalf("our own close counted: %d", got)
+	}
+
+	// the path is being closed: its connection may end before the flow is told, and that is not the site's doing either
+	w, site = watchedFlow(t, tr)
+	ended, end := context.WithCancel(context.Background())
+	w.ctx = ended
+	end()
+	_ = site.Close()
+	_, _ = w.Read(buf)
+	if got := failedOnVPN(store); got != 0 {
+		t.Fatalf("the end of the path counted: %d", got)
 	}
 
 	// silence is the third failure, counted once while the flow stays open; the late answer clears them all

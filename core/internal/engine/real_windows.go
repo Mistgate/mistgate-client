@@ -1972,16 +1972,17 @@ func (t *realTunnel) Close() {
 	bridge, awg, hclient, adapter, vless, tt, dnst := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst
 	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst = nil, nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
+	if hclient != nil {
+		// Beside, not in line: while the client reconnects it holds its lock through the whole handshake, and a
+		// disconnect must not wait seconds for a server that is not answering. Before the bridge: with the queue of
+		// datagrams full a UDP flow's send waits for the end of the connection, and the bridge waits for its flows.
+		go func() { _ = hclient.Close() }()
+	}
 	if bridge != nil {
 		bridge.Close()
 	}
 	if awg != nil {
 		awg.Close()
-	}
-	if hclient != nil {
-		// Beside, not in line: while the client reconnects it holds its lock through the whole handshake, and a
-		// disconnect must not wait seconds for a server that is not answering.
-		go func() { _ = hclient.Close() }()
 	}
 	if vless != nil {
 		_ = vless.Close()
