@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"strconv"
 	"strings"
@@ -18,14 +19,20 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
+// freePort is a port nobody has. Not one from the system (":0"): those come one after another, and a test in another
+// process would get this one next, or have the one above it. And from below them: Windows' own services listen on every
+// address there, which does not stop a listener on the loopback, and the proxy says that the port is taken.
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := 10000 + rand.IntN(22000)
+		if ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+			_ = ln.Close()
+			return port
+		}
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
 
 func proxyServer(t *testing.T, logs *bytes.Buffer) (*Server, func(method, params string, trusted bool) (any, *RPCError)) {
@@ -239,5 +246,57 @@ func TestFreePortChangesOnlyTheProxyThatAsked(t *testing.T) {
 	}
 	if _, rpcErr := call("proxy.free_port", `{"port":"http"}`, false); rpcErr == nil || rpcErr.Code != "not_trusted" {
 		t.Errorf("an untrusted caller: %v", rpcErr)
+	}
+}
+
+// Another program may take the port that was found before the proxy listens on it: then the search goes on, but not for ever.
+func TestFreePortGoesOnWhenTheFoundOneIsTaken(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		taken int // so many found ports are taken before the proxy gets there
+		err   string
+	}{{"once", 1, ""}, {"as often as it is tried", freePortTries, "port_busy"}} {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			server, call := proxyServer(t, &logs)
+			first := server.Settings.Get().ProxyHTTPPort
+			seen := []int{first}
+			take := func(port int) {
+				// Windows gives ports out one after another: a test beside this one may have it for a moment
+				for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+					if ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+						t.Cleanup(func() { _ = ln.Close() })
+						return
+					}
+				}
+				t.Errorf("port %d stays taken", port)
+			}
+			take(first)
+			// the proxy asks for its settings after the new port is saved and before it listens there
+			server.Proxy = proxy.New(proxy.Config{Dir: t.TempDir(), Settings: func() settings.Settings {
+				now := server.Settings.Get()
+				if port := now.ProxyHTTPPort; port != seen[len(seen)-1] {
+					if seen = append(seen, port); len(seen) <= c.taken+1 {
+						take(port)
+					}
+				}
+				return now
+			}})
+			t.Cleanup(server.Proxy.Close)
+			if _, rpcErr := call("settings.set", `{"proxy":true}`, true); rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			answer, rpcErr := call("proxy.free_port", `{"port":"http"}`, true)
+			if rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+			object := asObject(t, answer)
+			if object["http_error"] != c.err || object["http_port"] != float64(server.Settings.Get().ProxyHTTPPort) {
+				t.Errorf("after the ports %v: %v, %v", seen, object["http_port"], object["http_error"])
+			}
+			if len(seen) <= c.taken || len(seen) > freePortTries+1 {
+				t.Errorf("ports tried: %v", seen)
+			}
+		})
 	}
 }
