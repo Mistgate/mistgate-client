@@ -153,6 +153,17 @@ func (r *pauseRig) pause(length string) Status {
 	return status
 }
 
+// starts waits for that many starts of the engine in all. The end of a pause goes to the disk first, and a busy one may
+// take its time: only a start that never comes is a failure here.
+func (r *pauseRig) starts(want uint64) {
+	r.t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); r.fake.StartCount() < want; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("engine starts = %d; want at least %d", r.fake.StartCount(), want)
+		}
+	}
+}
+
 // awake lets time pass as the session sees it, look by look.
 func (r *pauseRig) awake(d time.Duration) {
 	r.t.Helper()
@@ -267,7 +278,7 @@ func TestPauseEndsAndTheServerDoesNotAnswer(t *testing.T) {
 				r.time.pass(15 * time.Minute)
 				end := r.time.at.Unix()
 				r.wake()
-				waitForStarts(t, r.fake.Fake, 4)
+				r.starts(4)
 				status := r.until("retry", func(s Status) bool { return s.State == "reconnecting" && s.Error == failure })
 				if status.Pause == nil || *status.Pause != (PauseStatus{State: "ended", UntilUnix: end, Open: open}) || r.fake.isClosed() == open {
 					t.Fatalf("%+v, pause %+v, closed %v", status, status.Pause, r.fake.isClosed())
@@ -716,7 +727,7 @@ func TestPauseEndsAndGoesRound(t *testing.T) {
 func TestPauseEndsAndKeepsToTheServer(t *testing.T) {
 	fail := func(r *pauseRig) { r.fake.SetFailing("p1") }
 	r := afterPause(t, nil, fail) // the defaults
-	waitForStarts(t, r.fake.Fake, 12)
+	r.starts(12)
 	for _, server := range r.attempts(1) {
 		if server != "p1" {
 			t.Fatalf("went to %s", server)
@@ -729,7 +740,7 @@ func TestPauseEndsAndKeepsToTheServer(t *testing.T) {
 		r.fake.SetProfiles(whitelistProfiles()...)
 		r.fake.SetFailStartCode("offline")
 	})
-	waitForStarts(t, r.fake.Fake, 20)
+	r.starts(20)
 	if s := r.until("status", func(Status) bool { return true }); s.Server != "p1" || s.WhitelistByRule {
 		t.Fatalf("%+v", s)
 	}
@@ -745,7 +756,7 @@ func TestPauseEndsAndKeepsToTheServer(t *testing.T) {
 	if _, err := r.manager.ConnectAtStart(context.Background(), engine.Target{Server: "p1", Protocol: "auto", Sub: "sub"}); err != nil {
 		t.Fatal(err)
 	}
-	waitForStarts(t, r.fake.Fake, 12)
+	r.starts(12)
 	for _, server := range r.attempts(0) {
 		if server != "p1" {
 			t.Fatalf("a first connect went to %s", server)
@@ -1075,7 +1086,7 @@ func TestPauseStopsAnAttempt(t *testing.T) {
 	r.connected("p1")
 	r.fake.SetFailing("p1", "p2")
 	r.wake()
-	waitForStarts(t, r.fake.Fake, 3)
+	r.starts(3)
 	r.pause("15m")
 	time.Sleep(20 * time.Millisecond)
 	starts := r.fake.StartCount()
