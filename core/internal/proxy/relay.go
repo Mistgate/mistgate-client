@@ -28,6 +28,7 @@ type touchWriter struct {
 }
 
 func (w touchWriter) Write(b []byte) (int, error) {
+	w.moved.touch() // its p.idle begins here, however long the tunnel was quiet
 	w.moved.writing.Add(1)
 	defer w.moved.writing.Add(-1)
 	n, err := w.Conn.Write(b)

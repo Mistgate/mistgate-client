@@ -1498,7 +1498,8 @@ a second; five wrong logins in a minute from one address close its connections w
 the minute. The password is kept in `<data directory>\proxy.json` (`{"password": "..."}`), next to the settings and in
 the directory that only SYSTEM and administrators may open; it is not in `settings.json`. At most 512 connections in all,
 64 from one address (256 from this machine), 10 s for the handshake, 15 s to reach the target, and a tunnel with no
-data in either direction for 5 minutes is closed; once the target has ended its side, for 15 seconds.
+data in either direction for 5 minutes is closed; for 15 seconds, once the target has ended its side, or once the client has and
+the path closes only both ways (Hysteria2, VLESS). Data that waits for a slow reader is not silence for up to 5 minutes.
 
 Where the traffic goes. Only through the tunnel that is up: with no VPN (not connected, still connecting, held) a
 request is refused (SOCKS5 reply `0x03`, HTTP `503`), and nothing is ever sent directly. A connection ends with its

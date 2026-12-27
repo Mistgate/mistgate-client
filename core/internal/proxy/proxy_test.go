@@ -727,10 +727,10 @@ func TestTargetsEndIsNotHeld(t *testing.T) {
 	waitClients(t, h, 0)
 }
 
-// After the target's end the client may still send, also to a target that is slow to take it.
+// After the target's end the client may still send, for longer than the limit.
 func TestUploadGoesOnAfterTheTargetsEnd(t *testing.T) {
 	h := newHarness(t)
-	h.p.idle, h.p.halfCloseIdle = time.Hour, 400*time.Millisecond
+	h.p.idle, h.p.halfCloseIdle = time.Hour, time.Second
 	got := make(chan int, 1)
 	c := tunnelTo(t, h, func(conn *net.TCPConn) {
 		defer conn.Close()
@@ -741,8 +741,10 @@ func TestUploadGoesOnAfterTheTargetsEnd(t *testing.T) {
 	defer c.Close()
 	closedSoon(t, c)
 	for range 12 {
-		time.Sleep(100 * time.Millisecond)
-		_, _ = c.Write([]byte("x"))
+		time.Sleep(125 * time.Millisecond)
+		if _, err := c.Write([]byte("x")); err != nil {
+			t.Fatalf("the tunnel was closed during an upload: %v", err)
+		}
 	}
 	_ = c.CloseWrite()
 	select {
@@ -789,9 +791,9 @@ func (s *slowTarget) Write(b []byte) (int, error) {
 
 func TestAWaitingWriteIsNotQuiet(t *testing.T) {
 	h := newHarness(t)
-	h.p.idle, h.p.halfCloseIdle = time.Hour, 200*time.Millisecond
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 600*time.Millisecond
 	client, program := net.Pipe()
-	target := &slowTarget{wait: 700 * time.Millisecond}
+	target := &slowTarget{wait: 1300 * time.Millisecond}
 	over := make(chan struct{})
 	go func() { h.p.relay(client, target); close(over) }()
 	for range 2 {
@@ -806,6 +808,33 @@ func TestAWaitingWriteIsNotQuiet(t *testing.T) {
 	}
 	if n := target.taken.Load(); n != 2 {
 		t.Fatalf("the target took %d of 2", n)
+	}
+}
+
+// A write has all of idle for itself, though it begins after a long silence.
+func TestALateWriteHasItsOwnTime(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = 1600*time.Millisecond, 1600*time.Millisecond
+	client, program := net.Pipe()
+	target := &slowTarget{wait: 1100 * time.Millisecond}
+	over := make(chan struct{})
+	go func() { h.p.relay(client, target); close(over) }()
+	time.Sleep(time.Second)
+	for range 2 {
+		if _, err := program.Write([]byte("x")); err != nil {
+			t.Fatalf("the tunnel was closed during a write: %v", err)
+		}
+	}
+	_ = program.Close()
+	<-over
+}
+
+// The silence after a long write is counted from its end.
+func TestALongWriteEndsNow(t *testing.T) {
+	moved := &movement{start: time.Now()}
+	_, _ = touchWriter{Conn: &slowTarget{wait: 500 * time.Millisecond}, moved: moved}.Write([]byte("x"))
+	if quiet := moved.quiet(); quiet >= 500*time.Millisecond {
+		t.Fatalf("quiet for %v right after a write", quiet)
 	}
 }
 
