@@ -269,9 +269,9 @@ func idleFlow(t *testing.T, target netip.AddrPort) (net.Conn, *scriptFlow, <-cha
 
 // A silent flow ends after its idle time, a DNS one sooner; a packet postpones the end by a whole idle time.
 func TestUDPFlowEndsWhenIdle(t *testing.T) {
-	oldFlow, oldDNS := hy2UDPIdleTimeout, dnsUDPIdleTimeout
-	hy2UDPIdleTimeout, dnsUDPIdleTimeout = 600*time.Millisecond, 100*time.Millisecond
-	defer func() { hy2UDPIdleTimeout, dnsUDPIdleTimeout = oldFlow, oldDNS }()
+	oldFlow, oldDNS := udpIdleTimeout, dnsUDPIdleTimeout
+	udpIdleTimeout, dnsUDPIdleTimeout = 600*time.Millisecond, 100*time.Millisecond
+	defer func() { udpIdleTimeout, dnsUDPIdleTimeout = oldFlow, oldDNS }()
 
 	_, _, dnsDone := idleFlow(t, netip.MustParseAddrPort("203.0.113.7:53"))
 	app, remote, done := idleFlow(t, netip.MustParseAddrPort("203.0.113.7:4000"))

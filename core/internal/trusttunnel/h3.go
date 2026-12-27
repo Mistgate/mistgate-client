@@ -118,8 +118,8 @@ func listenUDP(_ context.Context, target netip.AddrPort) (net.PacketConn, error)
 	return net.ListenUDP(network, nil)
 }
 
-// h3CheckTimeout bounds the _check that decides for HTTP/3 while HTTP/2 is still a way out; h3Retry is how long a host that
-// got HTTP/3 is left to HTTP/2. Variables for the test.
+// h3CheckTimeout is how long HTTP/2, though it is up, waits for the _check of an HTTP/3 that was first; h3Retry is how
+// long a host that got HTTP/3 is left to HTTP/2. Variables for the test.
 var (
 	h3CheckTimeout = 3 * time.Second
 	h3Retry        = 10 * time.Minute
@@ -154,13 +154,15 @@ type dialResult struct {
 
 // Connect opens a session and checks it. Without config.H3 that is Dial and Check. With it, the HTTP/3 and the HTTP/2
 // handshakes start together and the first to finish leads: HTTP/3 (one round trip against two) wins only if its QUIC
-// handshake ends before the TLS one and its _check passes within h3CheckTimeout. HTTP/2 is not authorised until then, so
-// the loser is closed unused and takes none of the account's connections. Where UDP is cut nothing waits for it; where
-// it works the connection is about one round trip quicker.
+// handshake ends before the TLS one and its _check passes within h3CheckTimeout, or later while HTTP/2 is still not up.
+// HTTP/2 is not authorised until then, so the loser is closed unused and takes none of the account's connections. Where
+// UDP is cut nothing waits for it; where it works the connection is about one round trip quicker.
 //
-// HTTP/3 decides no failure: a refusal or a silent server is what HTTP/2 answers. The one exception is a server that TCP
-// does not reach at all, which HTTP/3 alone can still serve. A host that got HTTP/3 within h3Retry is dialled over HTTP/2
-// alone, so a session that was lost goes to HTTP/2 at once.
+// HTTP/3 decides no failure: a refusal or a silent server is what HTTP/2 answers. The one exception is a server with
+// which the HTTP/2 handshake fails, most often since TCP does not reach it: HTTP/3 alone can still serve it, or say that
+// it refuses the account, and its _check then has all of its own time (checkTimeout). Which of the two handshakes ended
+// first makes no difference to that. A host that got HTTP/3 within h3Retry is dialled over HTTP/2 alone, so a session
+// that was lost goes to HTTP/2 at once.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	if ctx == nil {
 		return nil, ErrConfig
@@ -182,43 +184,73 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 		h3Result <- dialResult{client, err}
 	}()
 
+	var h2 dialResult
 	select {
-	case h2 := <-h2Result:
-		if h2.err != nil {
-			// TCP does not reach the server. If QUIC does, its _check has the last word.
-			h3 := <-h3Result
-			if h3.err != nil {
-				return nil, h2.err
-			}
-			if err := h3.client.Check(ctx); err != nil {
-				_ = h3.client.Close()
-				return nil, err
-			}
-			rememberH3(config.Host)
-			return h3.client, nil
+	case h2 = <-h2Result:
+		if h2.err == nil {
+			h3Cancel()
+			discard(h3Result)
+			return checked(ctx, h2.client)
 		}
-		h3Cancel()
-		discard(h3Result)
-		return checked(ctx, h2.client)
-	case h3 := <-h3Result:
-		if h3.err == nil {
-			checkCtx, cancel := context.WithTimeout(ctx, h3CheckTimeout)
-			err := h3.client.Check(checkCtx)
-			cancel()
-			if err == nil {
-				h2Cancel()
-				discard(h2Result)
-				rememberH3(config.Host)
-				return h3.client, nil
-			}
-			_ = h3.client.Close()
-		}
-		h2 := <-h2Result
-		if h2.err != nil {
+		h3 := <-h3Result
+		if h3.err != nil {
 			return nil, h2.err
 		}
-		return checked(ctx, h2.client)
+		return lastWord(ctx, config.Host, h3.client, h3.client.Check(ctx), h2.err)
+	case h3 := <-h3Result:
+		if h3.err != nil {
+			if h2 = <-h2Result; h2.err != nil {
+				return nil, h2.err
+			}
+			return checked(ctx, h2.client)
+		}
+		check := make(chan error, 1)
+		go func() { check <- h3.client.Check(ctx) }()
+		patience := time.NewTimer(h3CheckTimeout)
+		defer patience.Stop()
+		var up <-chan dialResult // HTTP/2 is not looked at before HTTP/3 has had its time
+		for {
+			select {
+			case <-patience.C:
+				up = h2Result
+			case h2 = <-up:
+				if h2.err == nil {
+					_ = h3.client.Close() // ends its _check too
+					return checked(ctx, h2.client)
+				}
+				return lastWord(ctx, config.Host, h3.client, <-check, h2.err)
+			case err := <-check:
+				if err == nil {
+					h2Cancel()
+					discard(h2Result)
+					rememberH3(config.Host)
+					return h3.client, nil
+				}
+				_ = h3.client.Close()
+				if h2 = <-h2Result; h2.err == nil {
+					return checked(ctx, h2.client)
+				}
+				return lastWord(ctx, config.Host, h3.client, err, h2.err)
+			}
+		}
 	}
+}
+
+// lastWord is the outcome where the HTTP/2 handshake failed (h2Err) and that of HTTP/3 did not: checkErr is what its _check
+// said.
+func lastWord(ctx context.Context, host string, client *Client, checkErr, h2Err error) (*Client, error) {
+	if checkErr == nil {
+		rememberH3(host)
+		return client, nil
+	}
+	_ = client.Close()
+	if IsRefusal(checkErr) {
+		return nil, checkErr
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, h2Err
 }
 
 func connectH2(ctx context.Context, config Config) (*Client, error) {

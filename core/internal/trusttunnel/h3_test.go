@@ -21,6 +21,17 @@ type h3TestServer struct {
 	conn   net.PacketConn
 	addr   string
 	conns  atomic.Int64 // QUIC connections accepted
+	live   atomic.Int64 // and those of them that have not ended
+}
+
+// ended waits until the client has left none of its connections open.
+func (s *h3TestServer) ended(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); s.live.Load() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a QUIC connection was left open")
+		}
+	}
 }
 
 // startH3TestServer listens on address; streams is the stream limit of a connection, 0 for the default. It returns the
@@ -36,8 +47,10 @@ func startH3TestServer(t *testing.T, certificate tls.Certificate, handler http.H
 		Handler:    handler,
 		TLSConfig:  &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS13},
 		QUICConfig: &quic.Config{MaxIncomingStreams: streams},
-		ConnContext: func(ctx context.Context, _ *quic.Conn) context.Context {
+		ConnContext: func(ctx context.Context, conn *quic.Conn) context.Context {
 			s.conns.Add(1)
+			s.live.Add(1)
+			context.AfterFunc(conn.Context(), func() { s.live.Add(-1) })
 			return ctx
 		},
 	}

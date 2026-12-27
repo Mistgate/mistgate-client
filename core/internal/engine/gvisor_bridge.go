@@ -33,10 +33,11 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// How long a UDP flow may stay silent. Windows sends every DNS question from a port of its own, so those flows are many
-// and one question each: they go sooner.
+// How long a UDP flow may stay silent: two minutes, the least RFC 4787 (REQ-5) allows, since a program may count on it and
+// send its keepalives no more often. The server at the other end has a time of its own. Windows sends every DNS question
+// from a port of its own, so those flows are many and one question each: they go sooner.
 var (
-	hy2UDPIdleTimeout = 60 * time.Second // variables for the test
+	udpIdleTimeout    = 2 * time.Minute // variables for the test
 	dnsUDPIdleTimeout = 10 * time.Second
 )
 
@@ -76,7 +77,10 @@ type gvisorBridge struct {
 	mu     sync.Mutex
 	closed bool
 	flows  map[*udpFlow]struct{}
-	wg     sync.WaitGroup
+	// openingUDP: flows let in and not in flows yet, and whether each is DNS (see admitUDP)
+	openingUDP  map[net.Conn]bool
+	udpFullTold time.Time // when the log was last told that a limit is reached
+	wg          sync.WaitGroup
 }
 
 func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, dnsTarget), apps *appRouter, doh dnsAsker) (*gvisorBridge, error) {
@@ -136,10 +140,11 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 		ctx:          ctx,
 		cancel:       cancel,
 		flows:        make(map[*udpFlow]struct{}),
+		openingUDP:   make(map[net.Conn]bool),
 	}
 	tcpForwarder := tcp.NewForwarder(st, 0, 1024, bridge.forwardTCP)
 	udpForwarder := udp.NewForwarder(st, func(req *udp.ForwarderRequest) bool {
-		// every UDP flow is ours but QUIC the bypass refuses: an unhandled one gets an ICMP unreachable
+		// every UDP flow is ours but those forwardUDP refuses: an unhandled one gets an ICMP unreachable
 		return bridge.forwardUDP(req)
 	})
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
@@ -402,7 +407,7 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		req.Complete(false)
 		local = gonet.NewTCPConn(&queue, endpoint)
 	}
-	if !b.startForward(func() { proxyTCP(local, remote, watch) }) {
+	if !b.startForward(func() { proxyTCP(b.ctx, local, remote, watch) }) {
 		_ = local.Close()
 		_ = remote.Close()
 	}
@@ -435,11 +440,13 @@ var noAnswerAfter = 10 * time.Second // a variable for the test
 // flowWatch reads the answers of one TLS flow for the tracker: the first byte is a success; a close, a reset or
 // 10 s of silence before it is a failure. Read runs on the one goroutine that copies remote -> local.
 type flowWatch struct {
-	track   *geo.Tracker
-	route   geo.Route
-	name    string
-	remote  net.Conn
-	closing atomic.Bool // proxyTCP is ending the flow itself (the app went away), so a read error is not the site's
+	track  *geo.Tracker
+	route  geo.Route
+	name   string
+	remote net.Conn
+	// closing: the app has ended its side, or proxyTCP ends the flow, so silence or a close is not the site's failure. (A TLS
+	// app has more to say until the first answer: one that ends its side before that has given up.)
+	closing atomic.Bool
 	started bool
 	got     bool
 	silent  bool // the 10 s ran out and the failure is counted
@@ -466,7 +473,9 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 		var timeout net.Error
 		if !w.silent && errors.As(err, &timeout) && timeout.Timeout() {
 			w.silent = true
-			w.track.Fail(w.route, w.name, time.Now())
+			if !w.closing.Load() {
+				w.track.Fail(w.route, w.name, time.Now())
+			}
 			_ = w.remote.SetReadDeadline(time.Time{})
 			continue
 		}
@@ -478,31 +487,114 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 	}
 }
 
-func proxyTCP(local, remote net.Conn, watch *flowWatch) {
+// How long a flow of which one direction has ended may stay quiet; variables for the test. afterApp: the server has been
+// told that the app has said all, and may take a while to answer. afterEnd: everything else, where nothing much is to be
+// expected. The server has closed (an app that keeps such a connection in its pool must not hold a stream of a tunnel that
+// has 64 of them), or it cannot be told of the app's end (Hysteria2 and VLESS close only both ways).
+var (
+	quietAfterApp = time.Minute
+	quietAfterEnd = 15 * time.Second
+	slowWrite     = 5 * time.Minute // on top while a write waits: whoever takes the bytes is slow, or takes none at all
+)
+
+// proxyTCP copies both ways until both have ended and closes both sides. The end of one direction is passed on as a
+// half-close and the other goes on: an app may close its side and then read the answer.
+func proxyTCP(ctx context.Context, local, remote net.Conn, watch *flowWatch) {
 	var answers io.Reader = remote
 	if watch != nil {
 		watch.remote = remote
 		answers = watch
 	}
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(remote, local)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(local, answers)
-		done <- struct{}{}
-	}()
-	<-done
-	if watch != nil {
-		watch.closing.Store(true)
+	moved := movement{start: time.Now()}
+	ended := make(chan time.Duration, 2) // how long the other direction may stay quiet, 0: the flow is over
+	leaving := func() {
+		if watch != nil {
+			watch.closing.Store(true)
+		}
 	}
+	go func() { ended <- pumpTCP(remote, local, &moved, quietAfterApp, leaving) }()
+	go func() { ended <- pumpTCP(local, answers, &moved, quietAfterEnd, func() {}) }()
+
+	running := 2
+	var quiet time.Duration
+	var limit <-chan time.Time // none while both directions run
+	for running > 0 {
+		select {
+		case quiet = <-ended:
+			running--
+			if quiet > 0 && running > 0 {
+				limit = time.After(quiet)
+				continue
+			}
+		case <-limit:
+			if rest := quiet - moved.quiet(); rest > 0 {
+				limit = time.After(min(rest, quiet))
+				continue
+			}
+		case <-ctx.Done(): // a direction that waits for the outbound does not see that the bridge closes
+		}
+		break
+	}
+	leaving()
 	_ = local.Close()
 	_ = remote.Close()
-	<-done
+	for ; running > 0; running-- {
+		<-ended
+	}
 }
 
-// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
+// pumpTCP copies one direction to its end, calls atEnd and passes the end on. It returns how long the other direction may
+// stay quiet from now on: told when dst has taken the end, 0 after an error, when the flow is over.
+func pumpTCP(dst net.Conn, src io.Reader, moved *movement, told time.Duration, atEnd func()) time.Duration {
+	_, err := io.Copy(movedWriter{dst, moved}, src)
+	atEnd() // first: a site may answer the end with its own at once
+	if err != nil {
+		return 0
+	}
+	// no reason to end the flow: the answer may be here already, and a dead connection shows in the read
+	if half, ok := dst.(interface{ CloseWrite() error }); !ok || half.CloseWrite() != nil {
+		return quietAfterEnd
+	}
+	return told
+}
+
+// movement is when bytes last went through a flow, either way, by the clock that nobody sets.
+type movement struct {
+	start   time.Time
+	last    atomic.Int64
+	writing atomic.Int32
+}
+
+// quiet is how long nothing has moved; the first slowWrite of a write that waits does not count.
+// ponytail: a write tells nothing of its progress, and gVisor wakes it only when half its buffer is free. A reader of a few
+// KB a second may still lose the end; a write in parts would not help, only an endpoint that says how much it has sent.
+func (m *movement) quiet() time.Duration {
+	waits := m.writing.Load() > 0 // first: a write that ends between the two has set last already
+	quiet := time.Since(m.start) - time.Duration(m.last.Load())
+	if waits {
+		quiet -= slowWrite
+	}
+	return quiet
+}
+
+func (m *movement) note() { m.last.Store(int64(time.Since(m.start))) }
+
+type movedWriter struct {
+	io.Writer
+	moved *movement
+}
+
+func (w movedWriter) Write(p []byte) (int, error) {
+	w.moved.note() // its five minutes begin here, however long the flow was idle
+	w.moved.writing.Add(1)
+	n, err := w.Writer.Write(p)
+	w.moved.note()
+	w.moved.writing.Add(-1)
+	return n, err
+}
+
+// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away, IPv6
+// with no way out, a flow over the limit).
 func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	id := req.ID()
 	address, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
@@ -522,18 +614,25 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	if b.udpDeadEnd6(target, app, ready) {
 		return false
 	}
+	dns := target.Port() == 53
+	if !b.admitUDP(dns) {
+		return false
+	}
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
 		return true
 	}
 	local := gonet.NewUDPConn(&queue, endpoint)
+	b.openUDP(local, dns)
 	if !b.startForward(func() {
+		defer b.openedUDP(local)
 		if !ready {
 			app = b.appResolve(true, src)
 		}
 		b.runUDP(local, target, app)
 	}) {
+		b.openedUDP(local)
 		_ = local.Close()
 	}
 	return true
@@ -575,6 +674,7 @@ func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.
 		flow.close()
 		return
 	}
+	delete(b.openingUDP, local) // under one lock: never counted twice
 	b.flows[flow] = struct{}{}
 	b.mu.Unlock()
 	if !b.startForward(func() {
@@ -900,7 +1000,7 @@ func (f *udpFlow) run() {
 	}()
 
 	// One timer, moved to what is left of the idle time each time it fires: a flow that is silent wakes no one twice.
-	idleTimeout := hy2UDPIdleTimeout
+	idleTimeout := udpIdleTimeout
 	if f.target.Port() == 53 {
 		idleTimeout = dnsUDPIdleTimeout
 	}
@@ -1087,6 +1187,14 @@ func (c countedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.rx.Add(uint64(n))
 	return n, err
+}
+
+// CloseWrite is the half-close of a connection that has one.
+func (c countedConn) CloseWrite() error {
+	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 type countedFlow struct {
