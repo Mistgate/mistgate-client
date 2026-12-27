@@ -118,6 +118,8 @@ jobs:
       - run: pnpm build
       - run: node tools/check-protocol.mjs
         timeout-minutes: 5
+      - run: node --experimental-strip-types tools/check-qr.mjs
+        timeout-minutes: 5
       - run: node tools/check-card-gap.mjs
         timeout-minutes: 5
       - run: node tools/prepare-bundle.mjs
