@@ -1508,7 +1508,7 @@ Who may connect. By default only `127.0.0.1`. With `proxy_lan` the listeners are
 and a connection is served only from loopback or from a private or link-local address (10/8, 172.16/12, 192.168/16,
 169.254/16); any other source is closed at once, without an answer. From this machine no login is needed, but one that
 is sent is checked and refused if wrong. With `proxy_local_login` it is needed there too, and switching that on closes every
-open connection that came in without it; switching it off closes none. From any other address a login is required: user `mistgate` and the password,
+open connection that has not logged in with the password of now by that moment, one that was about to among them; switching it off closes none. From any other address a login is required: user `mistgate` and the password,
 as SOCKS5 username/password (RFC 1929) or HTTP `Proxy-Authorization: Basic` (answer 407). A wrong login is answered after
 a second; five wrong logins in a minute from one address close its connections without an answer for the rest of
 the minute. The password is kept in `<data directory>\proxy.json` (`{"password": "..."}`), next to the settings and in

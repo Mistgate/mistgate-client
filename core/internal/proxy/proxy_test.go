@@ -684,7 +684,10 @@ func TestSwitchingNeverCutsALogin(t *testing.T) {
 	for range programs {
 		c := tcp(t, h.httpAddr())
 		reader := bufio.NewReader(c)
-		httpAsk(t, c, reader, "GET /", login)
+		// a request to the proxy itself: 400 is past the login, 407 is not
+		if status := httpAsk(t, c, reader, "GET /", login); status != 400 {
+			t.Fatalf("status %d", status)
+		}
 		go func() {
 			for {
 				select {
@@ -697,6 +700,9 @@ func TestSwitchingNeverCutsALogin(t *testing.T) {
 				response, err := http.ReadResponse(reader, nil)
 				if err == nil {
 					_, err = io.Copy(io.Discard, response.Body)
+				}
+				if err == nil && response.StatusCode != 400 {
+					err = errors.New(response.Status)
 				}
 				if err != nil {
 					failed <- err

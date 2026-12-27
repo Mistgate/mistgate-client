@@ -142,10 +142,12 @@ func (p *Proxy) Reload() {
 	p.mu.Lock()
 	asked := configured.ProxyLocalLogin && !p.localLogin
 	p.localLogin = configured.ProxyLocalLogin
-	p.mu.Unlock()
+	var out []*session
 	if asked { // what came in without the login goes
-		p.killSessions(func(s *session) bool { return !s.loggedIn })
+		out = p.pick(func(s *session) bool { return !s.loggedIn })
 	}
+	p.mu.Unlock()
+	kill(out)
 	if configured.Proxy && needPassword {
 		p.createPassword()
 	}
@@ -226,19 +228,21 @@ func (p *Proxy) NewPassword() (State, error) {
 	if err == nil {
 		err = writePassword(p.cfg.Dir, password)
 	}
+	var out []*session
 	if err == nil {
 		p.mu.Lock()
 		p.password = password
 		for s := range p.sessions {
 			s.loggedIn = false // it was with the old one
 		}
+		out = p.pick(func(s *session) bool { return !s.local || p.localLogin })
 		p.mu.Unlock()
 	}
 	p.ctl.Unlock()
 	if err != nil {
 		return p.State(), errors.New("the new password could not be saved")
 	}
-	p.killSessions(func(s *session) bool { return (!s.local || p.localLogin) && !s.loggedIn })
+	kill(out)
 	return p.State(), nil
 }
 
@@ -346,7 +350,10 @@ func (p *Proxy) teardown(i int) {
 	r.cancel() // before the sessions are listed: admit refuses a new one once this is done
 	_ = r.ln.Close()
 	r.stop()
-	p.killSessions(func(s *session) bool { return s.ctx == r.ctx })
+	p.mu.Lock()
+	out := p.pick(func(s *session) bool { return s.ctx == r.ctx })
+	p.mu.Unlock()
+	kill(out)
 }
 
 // withoutLogin says whether a connection that sent no login may go on: from the home network never, from this machine
@@ -358,16 +365,18 @@ func (p *Proxy) withoutLogin(s *session) bool {
 	return s.local && !p.localLogin
 }
 
-// killSessions closes the connections that which picks; it is asked under p.mu.
-func (p *Proxy) killSessions(which func(*session) bool) {
-	p.mu.Lock()
-	list := make([]*session, 0, len(p.sessions))
+// pick lists the connections that have to go; the caller holds p.mu, so that the list is of the moment of its change, and
+// kills them after it.
+func (p *Proxy) pick(which func(*session) bool) (list []*session) {
 	for s := range p.sessions {
 		if which(s) {
 			list = append(list, s)
 		}
 	}
-	p.mu.Unlock()
+	return list
+}
+
+func kill(list []*session) {
 	for _, s := range list {
 		s.kill()
 	}
