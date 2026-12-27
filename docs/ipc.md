@@ -1491,7 +1491,8 @@ to one decimal.
 
 The host is `speed.cloudflare.com` (`/__down`, `/__up`), over HTTPS with HTTP/1.1, four connections side by side that
 are kept and used again. The download takes 8 s and 200 MB at most, the upload 4 s and 60 MB, in pieces of 8 MiB and
-256 KiB; the volume is reserved before it is asked for, so it is never exceeded. The other three upload connections
+256 KiB; the volume is reserved before it is asked for, so it is never exceeded. When it is used
+up the stage ends at once: the last pieces, which come over fewer connections, are not counted. The other three upload connections
 start when the first piece is answered for, so that a slow line still confirms something.
 
 Without `direct` every connection is made through the tunnel (the engine's way out for the local proxy), whatever the

@@ -464,7 +464,11 @@ type speedMeter struct {
 	// cut and cutElapsed: what had come when a connection that was delivering dropped out first
 	cut        []int
 	cutElapsed time.Duration
-	// broke: the last connection to leave was cut off, not ended by the volume or refused by the host
+	// empty is closed when a connection finds no volume left. Nothing counts after that: the pieces still on the way come
+	// over fewer and fewer connections, and one slow end would be the last seconds of a fast line, as with a shaper.
+	empty chan struct{}
+	full  bool
+	// broke: the last connection to leave was cut off, not refused by the host
 	broke    bool
 	noTunnel bool
 }
@@ -475,8 +479,9 @@ func (m *speedMeter) take(n int) int {
 	defer m.mu.Unlock()
 	n = min(n, m.left)
 	m.left -= n
-	if n == 0 {
-		m.broke = false
+	if n == 0 && !m.full {
+		m.full, m.broke = true, false
+		close(m.empty)
 	}
 	return n
 }
@@ -492,6 +497,9 @@ func (m *speedMeter) begin(at time.Time) {
 func (m *speedMeter) add(n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.full {
+		return
+	}
 	now := time.Now()
 	if m.start.IsZero() {
 		m.start = now
@@ -509,6 +517,9 @@ func (m *speedMeter) add(n int) {
 func (m *speedMeter) drop(delivered bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.full {
+		return
+	}
 	m.broke = !errors.Is(err, errSpeedRefused)
 	m.noTunnel = m.noTunnel || errors.Is(err, ErrSpeedNoTunnel)
 	if delivered && m.cut == nil {
@@ -531,7 +542,7 @@ func (t *SpeedTest) stage(run *speedRun, client *http.Client, name string, check
 	}
 	ctx, cancel := context.WithTimeout(run.ctx, length)
 	defer cancel()
-	meter = &speedMeter{left: limit, warp: t.config.warp}
+	meter = &speedMeter{left: limit, warp: t.config.warp, empty: make(chan struct{})}
 	// The upload's other connections wait for the first answer: four chunks at once would all be on the way when the
 	// time is up on a slow line, and nothing would be confirmed.
 	gate := make(chan struct{})
@@ -578,6 +589,10 @@ running:
 		select {
 		case <-done:
 			break running
+		case <-meter.empty:
+			cancel()
+			<-done
+			break running
 		case now := <-ticker.C:
 			if why = check(); why != "" {
 				cancel()
@@ -593,7 +608,7 @@ running:
 			t.progress(run, name, mbps(meter.moved()-from.total, now.Sub(from.at)*t.config.warp))
 		}
 	}
-	expired, end := ctx.Err() != nil, time.Now()
+	expired, end := errors.Is(ctx.Err(), context.DeadlineExceeded), time.Now()
 	switch why = check(); {
 	case why != "":
 		return meter, 0, why
