@@ -117,7 +117,7 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 		defaults.KillSwitch = "off" // The unsigned utun backend intentionally has no PF integration.
 	}
 	s := &Store{path: filepath.Join(dir, fileName), value: defaults, changes: make(chan struct{}, 1), noKillSwitch: noKillSwitch}
-	data, err := os.ReadFile(s.path)
+	data, err := aside.Read(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}

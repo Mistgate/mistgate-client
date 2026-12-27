@@ -195,11 +195,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	_ = os.Remove(s.asidePath()) // the service was stopped while it removed a subscription
 	// what the file at path holds; false: it is damaged, or there is an error
 	read := func(path string) (state diskState, data []byte, ok bool, err error) {
-		data, err = os.ReadFile(path)
-		for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ { // another program may hold it for a moment
-			time.Sleep(200 * time.Millisecond)
-			data, err = os.ReadFile(path)
-		}
+		data, err = aside.Read(path)
 		if err != nil {
 			return state, nil, false, err
 		}

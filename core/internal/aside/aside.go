@@ -7,7 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// Read is os.ReadFile that tries three times more: another program may hold the file for a moment. That there is no file
+// is said at once.
+func Read(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ {
+		time.Sleep(200 * time.Millisecond)
+		data, err = os.ReadFile(path)
+	}
+	return data, err
+}
 
 // names are the copies of one file, in the order they are taken. The first two stay as they are and only the last is
 // written over: a machine whose fault comes back at every start would otherwise lose the one copy that is worth having.

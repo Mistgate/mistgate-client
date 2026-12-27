@@ -244,7 +244,9 @@ func Open(dataDir string, options ...Options) (*Store, error) {
 		}
 	}
 	store.suggest = newTracker(store.fixed)
-	store.loadRules()
+	if err := store.loadRules(); err != nil {
+		return nil, err
+	}
 	store.rebuildSiteRules()
 	return store, nil
 }

@@ -71,17 +71,19 @@ func emptyRules() Rules {
 	return Rules{Direct: emptySelection(), VPN: emptySelection(), Block: emptySelection(), Bypass: emptySelection()}
 }
 
-func (s *Store) loadRules() {
+func (s *Store) loadRules() error {
 	s.rules = emptyRules()
-	data, err := os.ReadFile(s.routesPath)
+	data, err := aside.Read(s.routesPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return
+		return nil
+	}
+	// A file that cannot be read may be whole: taken for damaged, it would be written over by the next change.
+	if err != nil {
+		return errors.New("cannot read route rules")
 	}
 	var rules Rules
 	var kind *json.UnmarshalTypeError // a value of another kind costs only itself: the rest has been read
-	if err == nil {
-		err = json.Unmarshal(data, &rules)
-	}
+	err = json.Unmarshal(data, &rules)
 	if err == nil || errors.As(err, &kind) {
 		lost := err != nil
 		// An entry that this version refuses costs that entry, not the whole file.
@@ -98,11 +100,12 @@ func (s *Store) loadRules() {
 			s.rules = rules
 		}
 		if !lost && err == nil {
-			return
+			return nil
 		}
 	}
 	s.damaged = true
 	slog.Default().With("src", "geo").Warn("the route rules could not be read whole: what can be read of them is kept")
+	return nil
 }
 
 // usable is what can be used of a saved list. lost is set when something is left out.
