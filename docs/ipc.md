@@ -264,7 +264,7 @@ is no memory.
   failed in the memory (an ordinary death is not marked: a change of Wi-Fi is no fault of the server). But two deaths in a
   row on one path, each within 10 minutes of its connection, are marked, and put the path aside.
 - A lost network and a sleep. No stall, freeze or young death is held against the path when the network changed or the PC
-  woke up while the connection was up and less than a minute before, or, for a young death, up to 6 seconds after. What the
+  woke up while the connection was up and less than a minute before, or, for the first young death, up to 6 seconds after. What the
   session does then is the same. At most three changes in 30 minutes count so (not among them: a sleep of 2 minutes or
   longer, after which the session makes a new connection itself). A return from the path for allowlists (below) is marked
   whatever the network did.
@@ -283,8 +283,8 @@ is no memory.
 - Probes of the other paths. Now and then, about every 30 minutes (70 to 130 percent of it, by chance; every 10 minutes
   while the connection is degraded or on the path for allowlists), Auto makes one handshake, outside the tunnel and as
   `connect` makes it, to the best few other paths and writes what it saw to the memory: an answer is a success with its
-  round trip, no answer a failure (two in a row put the path aside as above; when no path answered, only once a health
-  probe of the connection has passed after the round, and never when the network changed during it), and a path that is not tried (the one
+  round trip, no answer a failure (two in a row put the path aside as above), but only once a health probe of the
+  connection has passed after the round, and never when the network changed during it, and a path that is not tried (the one
   whose AmneziaWG key the live tunnel uses, or another with the same key: a second handshake with a key cuts the first
   tunnel) is noted for neither. The rounds are made while the connection works: not while its own health probes are
   failing two in a row, since a path that is silent then may be a cut network. The paths are those of the subscription's

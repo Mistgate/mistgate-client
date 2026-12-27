@@ -225,9 +225,21 @@ func TestBackgroundProbesOfALostNetworkBlameNobody(t *testing.T) {
 	}
 	t.Run("the network is away", func(t *testing.T) { round(t, errors.New("no network")).blamesNobody(t) })
 	t.Run("it is there", func(t *testing.T) {
-		stats := round(t, nil).mem.Stats("net")
-		if stats["p2"].Bad == 0 || stats["p3"].Bad == 0 {
-			t.Fatalf("two paths that do not answer: %#v", stats)
+		r := round(t, nil)
+		waitFor(t, "the marks of two paths that do not answer", func() bool {
+			stats := r.mem.Stats("net")
+			return stats["p2"].Bad != 0 && stats["p3"].Bad != 0
+		})
+	})
+	t.Run("it went in the middle", func(t *testing.T) {
+		r, _ := lossRig(t, nil, "p1", "p2")
+		state := &actorState{probeCancel: func() {}}
+		state.status.State = "connected"
+		r.manager.measureDone(state, measureResult{began: r.c.now(), net: "net", ids: []string{"p2", "p3"},
+			rtts: map[string]time.Duration{"p3": time.Millisecond}})
+		r.manager.noteProbe(state, probeResult{generation: 1, err: errors.New("no network")})
+		if stats := r.mem.Stats("net"); stats["p2"].Bad != 0 || stats["p3"].OK == 0 {
+			t.Fatalf("one answered, one did not: %#v", stats)
 		}
 	})
 	t.Run("it changed in the middle", func(t *testing.T) {

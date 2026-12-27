@@ -111,9 +111,7 @@ func (m *Manager) proofDone(state *actorState, r proofResult) {
 	}
 	if state.returned {
 		// a return from the path for allowlists that carries nothing goes back to it, not on to another ordinary path
-		if !excused {
-			m.auto.Paths.Failure(r.net, r.path, m.auto.now())
-		}
+		m.auto.Paths.Failure(r.net, r.path, m.auto.now())
 		state.returned = false
 		m.chooseWhitelist(state)
 	}
@@ -381,13 +379,13 @@ func (m *Manager) sampleCounters(state *actorState, now time.Time) {
 	state.stalled = stall
 }
 
-// noteProbe keeps the outcome of a probe of an Auto connection, and settles a round of background probes that nobody
-// answered: when the connection's own probe passes after it, the network is there and the silence is the paths'.
+// noteProbe keeps the outcome of a probe of an Auto connection, and settles a round of background probes with a
+// silent path: when the connection's own probe passes after it, the network is there and the silence is the path's.
 func (m *Manager) noteProbe(state *actorState, r probeResult) {
 	if silent := state.trouble.silent; silent != nil && r.generation > state.trouble.asked {
 		state.trouble.silent = nil
-		if r.err == nil && silent.live == state.liveID {
-			m.noteRound(state, *silent, true)
+		if silent.live == state.liveID {
+			m.noteRound(state, *silent, r.err == nil)
 		}
 	}
 	if m.autoOwn(state) {
@@ -469,14 +467,13 @@ func (m *Manager) maybeMeasure(state *actorState, now time.Time, mode string) {
 
 // measureDone writes the round to the memory and to the history: a path that answered is a success with its round trip, one
 // that did not is a failure, one that was skipped nothing. A path is not blamed for a network that was away: not while the
-// connection's own probes fail (see maybeMeasure), nor when the network changed since the round began. When nobody
-// answered, the connection's own probe is asked first (noteProbe).
+// connection's own probe fails, which is asked first (noteProbe), nor when the network changed since the round began.
 func (m *Manager) measureDone(state *actorState, r measureResult) {
 	if r.live != state.liveID || state.status.State != "connected" {
 		return
 	}
 	state.measuring = false
-	if len(r.rtts) == 0 && len(r.skipped) < len(r.ids) {
+	if len(r.rtts)+len(r.skipped) < len(r.ids) {
 		state.trouble.silent, state.trouble.asked = &r, state.generation
 		if state.probeCancel == nil {
 			m.startProbe(state)
@@ -485,7 +482,7 @@ func (m *Manager) measureDone(state *actorState, r measureResult) {
 		}
 		return
 	}
-	m.noteRound(state, r, state.probeFailures < 2)
+	m.noteRound(state, r, true)
 }
 
 // noteRound writes what a round found. there: the network is, so a silence is the path's.
@@ -546,7 +543,7 @@ func (m *Manager) noteDeath(state *actorState) {
 
 const (
 	troubleFor   = time.Minute      // a change of the network or a sleep explains what goes wrong this long after it
-	lateWord     = 6 * time.Second  // the word of a wake comes 5 s after it: a death before the sleep is older than this
+	lateWord     = 6 * time.Second  // the word of a wake comes 5 s after the last event of it: a death before the sleep is older than this
 	troubleEvery = 30 * time.Minute // and in this time
 	troubleMost  = 3                // so many changes explain anything: a poor path is found on a restless network too
 )
@@ -558,7 +555,7 @@ type netTrouble struct {
 	used   bool           // it has explained something, and is in spent
 	spent  []time.Time    // the changes that have explained something
 	died   time.Time      // when shortDeath was set
-	silent *measureResult // a round of background probes that nobody answered, until the connection's own probe is back:
+	silent *measureResult // a round of background probes with a silent path, until the connection's own probe is back:
 	asked  uint64         // one that began after the round, so of a later generation than this
 }
 
