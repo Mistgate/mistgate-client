@@ -93,11 +93,11 @@ func testUpgradeNotIdle(t *testing.T) {
 	r.measured(t, 2)
 	r.stays(t, "a line in use", 1)
 	r.fake.SetTraffic(10<<10, 0) // 1.25 KB/s
-	settle()                     // the first quiet tick
+	r.ticks(t)                   // the first quiet tick
 	r.c.advance(59 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "59 s of quiet", 1)
-	r.quietUntil(t, 2)
+	r.c.advance(2 * time.Second)
 	r.upgraded(t, "p2")
 }
 
@@ -105,7 +105,7 @@ func testUpgradeTooSoon(t *testing.T) {
 	r := quickPath(t, func(timing *managerTiming) { timing.upgradeOnPath = 4 * time.Hour })
 	r.connect(t)
 	r.confirmed(t)
-	settle()
+	r.ticks(t)
 	r.stays(t, "under the time on the path", 1)
 	r.c.advance(2 * time.Hour)
 	r.upgraded(t, "p2")
@@ -116,7 +116,7 @@ func testUpgradeSettingOff(t *testing.T) {
 	r.setting(t, "auto_switch", "false")
 	r.connect(t)
 	r.confirmed(t)
-	settle()
+	r.ticks(t)
 	r.stays(t, "auto_switch off", 1)
 	r.setting(t, "auto_switch", "true")
 	r.upgraded(t, "p2")
@@ -127,7 +127,7 @@ func testUpgradeGame(t *testing.T) {
 	r.setting(t, "game", "true")
 	r.connect(t)
 	r.confirmed(t)
-	settle()
+	r.ticks(t)
 	r.stays(t, "the game mode", 1)
 	r.setting(t, "game", "false")
 	r.upgraded(t, "p2")
@@ -189,9 +189,9 @@ func testReturnMoves(t *testing.T) {
 	base := r.fake.StartCount()
 	r.answeredTwice(t)
 	r.c.advance(4 * time.Second) // the speed was under 64 KB/s for 4 s: not yet
-	settle()
+	r.ticks(t)
 	r.stays(t, "4 quiet seconds", base)
-	r.quietUntil(t, base+1)
+	r.c.advance(2 * time.Second)
 	back := waitForStatus(t, r.events.C, connected)
 	if back.ServerID != "p1" || !back.Auto || back.Reason != "upgrade" || back.Purpose != "" || back.WhitelistByRule {
 		t.Fatalf("status = %#v, want p1 by Auto, upgrade, no mark of the path for allowlists", back)
@@ -208,7 +208,7 @@ func testReturnMoves(t *testing.T) {
 func testReturnIgnoresAutoSwitch(t *testing.T) {
 	r := whitelisted(t, func(r *rig) { r.setting(t, "auto_switch", "false") })
 	r.answeredTwice(t)
-	r.quietUntil(t, r.fake.StartCount()+1)
+	r.c.advance(6 * time.Second)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {
 		t.Fatalf("status = %#v, want p1 by upgrade: the path for allowlists is not a place to stay on", back)
 	}
@@ -218,7 +218,7 @@ func testReturnFails(t *testing.T) {
 	r := whitelisted(t, nil)
 	r.answeredTwice(t)
 	r.fake.SetFailing("p1") // the path answers the probes, but a connection to it does not come up
-	r.quietUntil(t, r.fake.StartCount()+1)
+	r.c.advance(6 * time.Second)
 	back := waitForStatus(t, r.events.C, connected)
 	if back.ServerID != "wl" || !back.WhitelistByRule || back.Purpose != profile.PurposeWhitelist || back.Auto {
 		t.Fatalf("status = %#v, want the path for allowlists again, by the rule", back)
@@ -233,7 +233,7 @@ func testReturnFails(t *testing.T) {
 	}
 	// the next return is not made on the old answers, nor before the path answers twice again
 	r.c.advance(6 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "after the failed return", uint64(len(targets)))
 }
 
@@ -241,7 +241,7 @@ func testReturnFreezes(t *testing.T) {
 	r := whitelisted(t, nil)
 	r.answeredTwice(t)
 	r.fake.SetProof("p1", "freeze")
-	r.quietUntil(t, r.fake.StartCount()+1)
+	r.c.advance(6 * time.Second)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {
 		t.Fatalf("status = %#v, want the return to p1", back)
 	}
@@ -260,16 +260,16 @@ func testReturnNeedsTwo(t *testing.T) {
 	r.idle(t, 14*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(6 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "one answer", base)
 	// a busy line waits for its quiet, but not for longer than a minute
 	r.fake.SetTraffic(10<<20, 0)
 	r.c.advance(14 * time.Minute)
 	r.measured(t, 2)
 	r.c.advance(50 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "a busy line for 50 s", base)
-	r.quietUntil(t, base+1)
+	r.c.advance(11 * time.Second)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {
 		t.Fatalf("status = %#v, want p1 by upgrade after the limit of the wait", back)
 	}

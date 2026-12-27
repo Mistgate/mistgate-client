@@ -315,7 +315,9 @@ func TestHistoryOfMovesByChoice(t *testing.T) {
 	r = whitelisted(t, nil)
 	wantMoves(t, r.manager, "p1>wl session_lost service")
 	r.answeredTwice(t)
-	r.quietUntil(t, r.fake.StartCount()+1)
+	r.c.advance(4 * time.Second)
+	r.ticks(t)
+	r.c.advance(2 * time.Second)
 	waitForStatus(t, r.events.C, connected)
 	wantMoves(t, r.manager, "p1>wl session_lost service", "wl>p1 return service auto")
 }

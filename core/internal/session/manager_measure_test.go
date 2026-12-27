@@ -35,7 +35,7 @@ func (r *rig) idle(t *testing.T, d time.Duration) {
 // ticks is settle on a connection that is up, however slow the PC is: the session has looked at the clock as it is now.
 func (r *rig) ticks(t *testing.T) {
 	t.Helper()
-	n := r.fake.StatsCount() + 3 // the first may have begun already, the third may not have ended
+	n := r.fake.StatsCount() + 6 // two for the reads of a new connection, two half ticks, one to find a path, one to see the quiet
 	settle()
 	waitFor(t, "the ticks of the counters", func() bool { return r.fake.StatsCount() >= n })
 }

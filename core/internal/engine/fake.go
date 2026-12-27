@@ -207,7 +207,7 @@ func (f *Fake) Stats() Traffic {
 	return Traffic{RXBPS: f.rxBPS.Load(), TXBPS: f.txBPS.Load(), RTTMS: f.rttMS.Load()}
 }
 
-// StatsCount is how many times the counters were read: once a tick of the session.
+// StatsCount is how many times the counters were read: at every tick of the session, and twice for a new connection.
 func (f *Fake) StatsCount() uint64 { return f.statsCalls.Load() }
 
 // SetTraffic is the speed, in bits per second, that Stats reports.
