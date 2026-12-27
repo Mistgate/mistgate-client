@@ -35,10 +35,19 @@ func proxyServer(t *testing.T, logs *bytes.Buffer) (*Server, func(method, params
 	if err != nil {
 		t.Fatal(err)
 	}
+	socks, web := freePort(t), freePort(t)
+	for web == socks {
+		web = freePort(t)
+	}
+	if _, err := settingsStore.Set(map[string]json.RawMessage{
+		"proxy_socks_port": json.RawMessage(strconv.Itoa(socks)), "proxy_http_port": json.RawMessage(strconv.Itoa(web)),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	manager := session.NewManager(engine.NewFake(engine.FakeConfig{}), settingsStore.Get)
 	t.Cleanup(manager.Close)
 	local := proxy.New(proxy.Config{
-		Dir: dataDir, Settings: settingsStore.Get, SocksPort: freePort(t), HTTPPort: freePort(t),
+		Dir: dataDir, Settings: settingsStore.Get,
 		Host: func() string { return "192.168.1.5" },
 		Dial: func(context.Context, string, uint16) (net.Conn, error) { return nil, engine.ErrNoTunnel },
 	})
@@ -74,7 +83,7 @@ func TestProxyRPCShapeAndTrust(t *testing.T) {
 	server, call := proxyServer(t, &logs)
 	object := asObject(t, mustCall(t, call, "proxy.get"))
 	for key, want := range map[string]any{"on": false, "lan": false, "host": "192.168.1.5", "user": "mistgate", "password": "",
-		"error": "", "error_port": 0.0, "clients": 0.0} {
+		"socks_error": "", "http_error": "", "clients": 0.0} {
 		if got, ok := object[key]; !ok || got != want {
 			t.Errorf("proxy.get[%q] = %v, want %v", key, got, want)
 		}
@@ -159,7 +168,7 @@ func TestSettingsSetStartsAndStopsTheProxy(t *testing.T) {
 	set(`{"proxy":true}`)
 	// the answer to the next proxy.get already shows the result
 	object := asObject(t, mustCall(t, call, "proxy.get"))
-	if object["on"] != true || object["error"] != "" || object["password"] == "" || !listening() {
+	if object["on"] != true || object["socks_error"] != "" || object["http_error"] != "" || object["password"] == "" || !listening() {
 		t.Fatalf("after proxy=true: %v", object)
 	}
 	set(`{"proxy_lan":true}`)
@@ -175,5 +184,60 @@ func TestSettingsSetStartsAndStopsTheProxy(t *testing.T) {
 	}
 	if !server.Settings.Get().ProxyLAN {
 		t.Fatal("proxy_lan was not kept")
+	}
+}
+
+func TestFreePortChangesOnlyTheProxyThatAsked(t *testing.T) {
+	var logs bytes.Buffer
+	server, call := proxyServer(t, &logs)
+	before := server.Settings.Get()
+	blocker, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(before.ProxyHTTPPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Close()
+	if _, rpcErr := call("settings.set", `{"proxy":true}`, true); rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	if object := asObject(t, mustCall(t, call, "proxy.get")); object["http_error"] != "port_busy" || object["socks_error"] != "" {
+		t.Fatalf("busy: %v", object)
+	}
+	answer, rpcErr := call("proxy.free_port", `{"port":"http"}`, true)
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	after := server.Settings.Get()
+	if object := asObject(t, answer); object["http_error"] != "" || object["http_port"] != float64(after.ProxyHTTPPort) {
+		t.Fatalf("answer: %v", object)
+	}
+	if after.ProxyHTTPPort == before.ProxyHTTPPort || after.ProxySocksPort != before.ProxySocksPort {
+		t.Fatalf("before %+v, after %+v", before, after)
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(after.ProxyHTTPPort)), time.Second)
+	if err != nil {
+		t.Fatal("the new port does not listen")
+	}
+	conn.Close()
+	// a port that the person chose is in force when the answer comes
+	chosen := freePort(t)
+	if _, rpcErr := call("settings.set", fmt.Sprintf(`{"proxy_http_port":%d}`, chosen), true); rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	if conn, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(chosen)), time.Second); err != nil {
+		t.Fatal("the chosen port does not listen")
+	}
+	conn.Close()
+	after = server.Settings.Get()
+	// one that works keeps its port
+	if _, rpcErr := call("proxy.free_port", `{"port":"socks"}`, true); rpcErr != nil || server.Settings.Get() != after {
+		t.Fatalf("%v, %+v", rpcErr, server.Settings.Get())
+	}
+	for _, params := range []string{`{}`, `{"port":"ftp"}`, `{"port":1080}`} {
+		if _, rpcErr := call("proxy.free_port", params, true); rpcErr == nil || rpcErr.Code != "bad_params" {
+			t.Errorf("%s: %v", params, rpcErr)
+		}
+	}
+	if _, rpcErr := call("proxy.free_port", `{"port":"http"}`, false); rpcErr == nil || rpcErr.Code != "not_trusted" {
+		t.Errorf("an untrusted caller: %v", rpcErr)
 	}
 }

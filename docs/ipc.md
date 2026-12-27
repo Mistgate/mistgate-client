@@ -100,6 +100,7 @@ at home or on the same PC is a real case.
 | `history.get` | none | the moves between servers of the last 7 days (see "Moves between servers") |
 | `proxy.get` | none | ProxyState (see "The local proxy"); carries the password |
 | `proxy.password` | none | ProxyState, after a new password was made and the connections from other machines were cut |
+| `proxy.free_port` | `{"port": "socks"}` or `{"port": "http"}` | ProxyState, after a proxy that could not have its port was moved to a free one; see "The local proxy" |
 | `routes.get` | none | Route state, rules, and named collection status |
 | `routes.update` | none | The `routes.get` object as it is now; the downloads go on in the background and a `routes` event follows when they end |
 | `routes.lists` | none | `{"lists": [{"id": "<list id>", "entries": N, "updated_unix": N, "error": "<code>"}], "unique": N, "duplicates": N}` |
@@ -463,8 +464,9 @@ Connection settings added after the first ones (all keys of `settings.get` / `se
 | `restore` | `true`, `false` | `false` | Bring the VPN back when the service starts if it was on when the service stopped (see Auto-connect) |
 | `dns` | `auto`, or one or two IP addresses joined with a comma | `auto` | The tunnel's DNS servers. `auto` takes the first that exists of: the profile's own (AmneziaWG), the panel's (managed subscriptions, see "The panel's DNS"), `1.1.1.1` and `1.0.0.1` |
 | `mtu` | `0`, or `1280` to `1500` | `0` | The tunnel adapter's MTU. `0` is automatic |
-| `proxy` | `true`, `false` | `false` | The local proxy (SOCKS5 on 1080, HTTP on 8080, this machine only); see "The local proxy" |
+| `proxy` | `true`, `false` | `false` | The local proxy (SOCKS5 and HTTP, this machine only); see "The local proxy" |
 | `proxy_lan` | `true`, `false` | `false` | Let the devices of the home network use the proxy too; does nothing while `proxy` is off |
+| `proxy_socks_port`, `proxy_http_port` | 1024 to 65535, and the two differ | `1080`, `8080` | Where the local proxy listens. A file of an older version has none and gets the defaults; so does one where both are the same |
 
 `dns` takes one or two valid IPv4 or IPv6 addresses (no port, not unspecified, not loopback); a value is stored
 normalised (`netip.Addr` text, joined with `,`), and anything else is `bad_params`. The servers are reached through the
@@ -1450,24 +1452,29 @@ trusted.
 
 ## The local proxy
 
-`settings.set {"proxy": true}` starts a SOCKS5 proxy (port 1080) and an HTTP proxy (port 8080) in the service. Programs
+`settings.set {"proxy": true}` starts a SOCKS5 proxy (`proxy_socks_port`, 1080) and an HTTP proxy (`proxy_http_port`, 8080) in the service. Programs
 on this PC (or, with `proxy_lan: true`, devices of the home network: a TV, a set-top box, another PC) set them as their
 proxy and their TCP traffic goes through the VPN tunnel that is up. `settings.set` answers after the listeners have been
 changed, so a `proxy.get` right after it shows the result; the service also follows the settings itself.
 
-`proxy.get` and `proxy.password` answer with the same object (trusted callers only; the password is in it, so it is
+`proxy.get`, `proxy.password` and `proxy.free_port` answer with the same object (trusted callers only; the password is in it, so it is
 never logged and never in a `settings` event):
 
 ```json
 {"on": true, "lan": false, "host": "192.168.1.5", "socks_port": 1080, "http_port": 8080, "user": "mistgate",
- "password": "<16 characters>", "error": "", "error_port": 0, "clients": 3}
+ "password": "<16 characters>", "socks_error": "", "http_error": "", "clients": 3}
 ```
 
 `on` and `lan` are the settings in force (`lan` is `proxy_lan` and `proxy`). `host` is this machine's IPv4 address on the
 interface the internet is reached through outside the tunnel, when it is a private one (empty otherwise): what to type
-into the TV. `password` is empty until the proxy has been switched on once. `error` is empty, or `port_busy` when
-another program holds a port (`error_port` says which; the proxy is then not listening at all, and the next
-`settings.set` or service start tries again). `clients` is the number of open connections. `proxy.password` makes a
+into the TV. `password` is empty until the proxy has been switched on once. `socks_error` and `http_error` say why that
+proxy does not listen though it should: `port_busy`, another program listens on its port, or `port_reserved`, Windows
+keeps the port for itself (`netsh interface ipv4 show excludedportrange protocol=tcp`). Each of the two starts, moves and
+fails alone: the other one works on and keeps its connections. One that failed is tried again when a setting
+changes and at the service's start. A program that listens on every address has the port too, though Windows would let the service listen
+on `127.0.0.1` beside it. `proxy.free_port {"port": "socks"}` (or `"http"`) moves a proxy that failed to the next port up
+that is free (its own, if that is free by now), saves that port alone in the settings and answers with the same object; one that works stays where it is.
+`clients` is the number of open connections. `proxy.password` makes a
 new 16-character password (no `0`, `O`, `1`, `l`, `I`) and closes every connection that did not come from this machine.
 
 Who may connect. By default only `127.0.0.1`. With `proxy_lan` the listeners are on every IPv4 address of the machine,
@@ -1496,9 +1503,9 @@ with the hop-by-hop headers and `Proxy-Authorization` removed; any other request
 and selected modes and the blocked names do not apply to the proxy, everything goes through the VPN.
 
 The Windows Firewall blocks inbound connections by default, so while `proxy` and `proxy_lan` are both on the service adds
-the rule `MistgateLocalProxy` (inbound TCP 1080 and 8080, this program only, private and domain profiles, local subnet
-only; `netsh advfirewall firewall`), and removes it when either is switched off, when the service stops and in
-`uninstall`. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
+the rule `MistgateLocalProxy` (inbound TCP at the ports where the proxy listens and no others, this program only, private
+and domain profiles, local subnet only; `netsh advfirewall firewall`). The rule follows a change of the ports, and is
+removed when either is switched off, when the service stops and in `uninstall`. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
 false` and the kill switch active the devices of the home network cannot reach the proxy.
 
 ## The path MTU step of the network check

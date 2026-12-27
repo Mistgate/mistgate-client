@@ -16,7 +16,10 @@ import { disconnectVPN, noteAsk } from './asks';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
-type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
+type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; socks_error: PortError; http_error: PortError };
+type PortError = '' | 'port_busy' | 'port_reserved'; // each of the two proxies starts and fails on its own
+// the two ports in the design's order: as proxy.free_port names it, its field in proxy.get, why it does not work, its setting, its input
+const PORTS = [['socks', 'socks_port', 'socks_error', 'proxy_socks_port', 'px-s'], ['http', 'http_port', 'http_error', 'proxy_http_port', 'px-h']] as const;
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
@@ -193,9 +196,48 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
   return class LiveSettings extends (liveChip(Base) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
-    loadProxy = () => rpc<Proxy>('proxy.get').then((p) => { this.proxy = p; this.setState({ px: !p.on ? 'off' : p.lan ? 'lan' : 'on' }); }, () => {});
-    // the proxy starts and stops a moment after the setting changes: ask again once it has
-    setProxy(patch: object) { void rpc('settings.set', patch).then(this.loadProxy).then(() => setTimeout(this.loadProxy, 700), () => {}); }
+    pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
+    loadProxy = () => { const mine = ++this.pxAsk; return rpc<Proxy>('proxy.get').then((p) => { if (mine === this.pxAsk) this.showProxy(p); }, () => {}); };
+    // into the design's own state: the saved ports. What is typed and not saved yet (pVal) stays, unless it is what is saved now
+    showProxy(p: Proxy, more: object = {}) {
+      this.proxy = p;
+      this.pxAsk++;
+      const saved = PORTS.map(([, port]) => String(p[port]));
+      this.setState((old: any) => ({
+        px: !p.on ? 'off' : p.lan ? 'lan' : 'on', pHost: p.on && p.lan && p.host ? p.host : '127.0.0.1', pSaved: saved, pErr: PORTS.map(([, , error]) => p[error] ?? ''),
+        pVal: saved.map((port, i) => (old?.pVal?.[i] === port ? null : old?.pVal?.[i] ?? null)), ...more,
+      }));
+    }
+    setProxy(patch: object) { this.changeProxy(async () => { await rpc('settings.set', patch); return rpc<Proxy>('proxy.get'); }); }
+    // The switches, the ports and the password are changed one request after another: each starts from what the one before it left. A refusal changes nothing
+    // on the screen: what was typed stays, and nothing says that it is saved.
+    pxTurn: Promise<unknown> = Promise.resolve();
+    changeProxy(change: () => Promise<Proxy | null>) {
+      this.pxTurn = this.pxTurn.then(async () => {
+        const was = this.proxy!, p = await change();
+        if (!p) return;
+        const noted: boolean[] = this.state?.pNote ?? [];
+        // the other programs still have the old port: said while the proxy is on
+        this.showProxy(p, { pNote: PORTS.map(([, port], i) => p.on && (p[port] !== was[port] || !!noted[i])) });
+        setTimeout(this.loadProxy, 700);
+      }).catch(this.loadProxy); // it may have been done all the same, and only the answer was late
+    }
+    savePorts(typed: (number | null)[]) {
+      this.changeProxy(async () => {
+        const patch: Record<string, number> = {}, now: Partial<Proxy> = {};
+        PORTS.forEach(([, port, error, setting], i) => { const n = typed[i]; if (n && n !== this.proxy![port]) { patch[setting] = now[port] = n; now[error] = ''; } });
+        if (!Object.keys(patch).length) return null; // pressed twice
+        await rpc('settings.set', patch);
+        return rpc<Proxy>('proxy.get').catch(() => ({ ...this.proxy!, ...now })); // the service has tried the new port by now
+      });
+    }
+    // the service picks a free port for this one proxy and saves it
+    freePort(i: number) {
+      const [port, , error] = PORTS[i];
+      this.changeProxy(async () => (this.proxy![error] ? rpc<Proxy>('proxy.free_port', { port }) : null)); // no error any more: pressed twice
+    }
+    // a button that was pressed from the keyboard goes away with its row: the keyboard's place moves to the port it was about
+    toPort(e: { detail?: number } | undefined, i: number) { if (e?.detail === 0) document.getElementById(PORTS[i][4])?.focus({ preventScroll: true }); }
     // "Start with Windows" shows what the Run key says. Windows has its own switch for what starts with it: off there, our
     // window does not open whatever ours says. That choice is the person's and is only told. They may change it in Windows
     // and come back, so each return asks again.
@@ -280,7 +322,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // password's takes the password itself, shown or not.
       const row = t?.closest?.('.sx-row.ad'), button = t?.closest?.('.sx-row.ad .lsb');
       if (row && button && this.proxy) {
-        if (button.querySelector('.g-refresh')) void rpc<Proxy>('proxy.password').then((p) => { this.proxy = p; this.forceUpdate(); }, () => {});
+        if (button.querySelector('.g-refresh')) this.changeProxy(() => rpc<Proxy>('proxy.password'));
         else if (button.querySelector('.g-copy')) void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : row.querySelector('.mo')?.textContent ?? '').catch(() => {});
         return;
       }
@@ -409,12 +451,16 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       if (u) this.subVals(v, u);
       const p = this.proxy;
       if (p) {
-        const lan = p.on && p.lan;
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),
-          pxHost: lan && p.host ? p.host : '127.0.0.1', pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12),
+          pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12),
         });
-        if (p.error) v.pxSub = words().proxyBusy;
+        // The ports: the design's fields, words and checks; what they do is the service's
+        const pp = v.pp, fields = [pp.s, pp.h], typed = fields.map((f: { v: string }, i) => (f.v === String(p[PORTS[i][1]]) ? null : Number(f.v)));
+        const first = Math.max(0, typed.findIndex((n) => n !== null)), { undo } = pp;
+        pp.save = (e?: { detail?: number }) => { if (pp.ok) { this.toPort(e, first); this.savePorts(typed); } };
+        pp.undo = (e?: { detail?: number }) => { this.toPort(e, first); undo(); };
+        fields.forEach((f, i) => { f.find = (e?: { detail?: number }) => { this.toPort(e, i); this.freePort(i); }; });
       }
       const soon = new Set([...(u ? [] : [1]), ...(p ? [] : [6])]); // the design's order: conn, sub, priv, look, notif, upd, proxy, about
       v.nav = v.nav.map((n: any, i: number) => (soon.has(i) ? { ...n, c: 'soon', b: '', bc: 'hide', go: () => {} } : n));

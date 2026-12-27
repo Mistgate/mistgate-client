@@ -49,6 +49,9 @@ type Settings struct {
 	// The local SOCKS5/HTTP proxy through the tunnel; ProxyLAN (the home network may use it too) does nothing without Proxy.
 	Proxy    bool `json:"proxy"`
 	ProxyLAN bool `json:"proxy_lan"`
+	// Where it listens; the two differ.
+	ProxySocksPort int `json:"proxy_socks_port"`
+	ProxyHTTPPort  int `json:"proxy_http_port"`
 	// Try the panel's marked whitelist path after every ordinary path in the failover round has failed.
 	WhitelistAuto bool `json:"whitelist_auto"`
 	// What connect does: "vpn" goes through a server, "bypass" needs none. BypassDirect: in "vpn" the direct flows of
@@ -89,8 +92,14 @@ func (s *Store) LossSeen() error {
 var ErrBadParams = errors.New("bad settings parameters")
 var ErrKillSwitchUnsupported = errors.New("kill switch is unavailable in this macOS build")
 
+// The local proxy's ports until the person chooses others.
+const (
+	SocksPort = 1080
+	HTTPPort  = 8080
+)
+
 func Defaults() Settings {
-	return Settings{KillSwitch: "while", LAN: true, Protocol: "auto", RouteMode: "all", RouteRegion: "auto", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto", Mode: "vpn", BypassDirect: true}
+	return Settings{ProxySocksPort: SocksPort, ProxyHTTPPort: HTTPPort, KillSwitch: "while", LAN: true, Protocol: "auto", RouteMode: "all", RouteRegion: "auto", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto", Mode: "vpn", BypassDirect: true}
 }
 
 // KillSwitchNow is the kill switch that is in force: without a server there is no tunnel whose loss could leak, so
@@ -153,6 +162,9 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 				slog.Warn("a saved setting is not known to this version, its default is used", "setting", key)
 			}
 		}
+	}
+	if s.value.ProxySocksPort == s.value.ProxyHTTPPort { // written by hand, or one of the two was lost with a damaged file
+		s.value.ProxySocksPort, s.value.ProxyHTTPPort = SocksPort, HTTPPort
 	}
 	if _, unknown := s.kept["mode"]; unknown {
 		s.value.LastUp = false // it was up in that mode: the network is not held for a VPN in its place. Restore and Auto-connect still start it
@@ -232,6 +244,9 @@ func (s *Store) set(patch map[string]json.RawMessage) (Settings, error) {
 		if !apply(&value, key, raw) || !profile.MistAvailable && value.Protocol == "mist" {
 			return s.value, ErrBadParams
 		}
+	}
+	if value.ProxySocksPort == value.ProxyHTTPPort {
+		return s.value, ErrBadParams
 	}
 	if _, explicit := patch["kill_switch"]; explicit && s.noKillSwitch && value.KillSwitch != "off" {
 		return s.value, ErrKillSwitchUnsupported
@@ -382,6 +397,16 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 			return false
 		}
 		value.MTU = v
+	case "proxy_socks_port", "proxy_http_port":
+		var v int
+		if json.Unmarshal(raw, &v) != nil || v < 1024 || v > 65535 {
+			return false
+		}
+		if key == "proxy_socks_port" {
+			value.ProxySocksPort = v
+		} else {
+			value.ProxyHTTPPort = v
+		}
 	case "last_server", "last_sub":
 		var v string
 		if json.Unmarshal(raw, &v) != nil || len(v) > 128 {
@@ -400,7 +425,7 @@ func apply(value *Settings, key string, raw json.RawMessage) bool {
 
 func knownKey(key string) bool {
 	switch key {
-	case "kill_switch", "lan", "protocol", "game", "route_mode", "route_region", "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "whitelist_auto", "auto_switch", "on_server_down", "dns", "mtu", "last_server", "last_sub", "mode", "bypass_direct":
+	case "kill_switch", "lan", "protocol", "game", "route_mode", "route_region", "autoconnect", "restore", "last_on", "last_up", "proxy", "proxy_lan", "proxy_socks_port", "proxy_http_port", "whitelist_auto", "auto_switch", "on_server_down", "dns", "mtu", "last_server", "last_sub", "mode", "bypass_direct":
 		return true
 	default:
 		return false

@@ -27,7 +27,7 @@ func TestStoreRoundTripAndChanges(t *testing.T) {
 		"route_mode":   json.RawMessage(`"smart"`),
 		"route_region": json.RawMessage(`"ru"`),
 	}
-	if got, err := store.Set(patch); err != nil || got != (Settings{KillSwitch: "always", LAN: false, Protocol: "awg", Game: true, RouteMode: "smart", RouteRegion: "ru", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto", Mode: "vpn", BypassDirect: true}) {
+	if got, err := store.Set(patch); err != nil || got != (Settings{KillSwitch: "always", LAN: false, Protocol: "awg", Game: true, RouteMode: "smart", RouteRegion: "ru", OnServerDown: "reconnect", AutoSwitch: true, DNS: "auto", ProxySocksPort: 1080, ProxyHTTPPort: 8080, Mode: "vpn", BypassDirect: true}) {
 		t.Fatalf("Set() = %#v, %v", got, err)
 	}
 	select {
@@ -246,6 +246,67 @@ func TestProxyKeys(t *testing.T) {
 	data, _ := json.Marshal(reopened.Get())
 	if !strings.Contains(string(data), `"proxy":true`) || !strings.Contains(string(data), `"proxy_lan":true`) {
 		t.Fatalf("encoded = %s", data)
+	}
+}
+
+func TestProxyPorts(t *testing.T) {
+	open := func(file string) Settings {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, fileName), []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.Get()
+	}
+	for file, want := range map[string][2]int{
+		`{"proxy":true,"proxy_lan":true}`:                                    {1080, 8080}, // of a version without the ports
+		`{"proxy":true,"proxy_socks_port":1090}`:                             {1090, 8080},
+		`{"proxy":true,"proxy_socks_port":8080,"proxy_http_port":1080}`:      {8080, 1080},
+		`{"proxy":true,"proxy_socks_port":80,"proxy_http_port":9000}`:        {1080, 9000},
+		`{"proxy":true,"proxy_socks_port":9000,"proxy_http_port":9000}`:      {1080, 8080},
+		`{"proxy":true,"proxy_socks_port":8080}`:                             {1080, 8080}, // both would be 8080
+		`{"proxy":true,"proxy_socks_port":"9000","proxy_http_port":70000.5}`: {1080, 8080},
+	} {
+		if got := open(file); !got.Proxy || got.ProxySocksPort != want[0] || got.ProxyHTTPPort != want[1] {
+			t.Errorf("%s: %v, %d and %d, want %v", file, got.Proxy, got.ProxySocksPort, got.ProxyHTTPPort, want)
+		}
+	}
+
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(patch string) error {
+		t.Helper()
+		var values map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(patch), &values); err != nil {
+			t.Fatal(err)
+		}
+		_, err := store.Set(values)
+		return err
+	}
+	for _, bad := range []string{`{"proxy_http_port":1023}`, `{"proxy_http_port":65536}`, `{"proxy_http_port":"9000"}`, `{"proxy_http_port":null}`, `{"proxy_http_port":9000.5}`,
+		`{"proxy_http_port":1080}`, `{"proxy_socks_port":9000,"proxy_http_port":9000}`} {
+		if err := set(bad); err != ErrBadParams {
+			t.Errorf("%s: err = %v, want ErrBadParams", bad, err)
+		}
+	}
+	for _, good := range []string{`{"proxy_socks_port":1024,"proxy_http_port":65535}`, `{"proxy_socks_port":65535,"proxy_http_port":1024}`, `{"proxy_http_port":9000}`} {
+		if err := set(good); err != nil {
+			t.Errorf("%s: %v", good, err)
+		}
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Get(); got.ProxySocksPort != 65535 || got.ProxyHTTPPort != 9000 {
+		t.Fatalf("after a restart: %d and %d", got.ProxySocksPort, got.ProxyHTTPPort)
 	}
 }
 

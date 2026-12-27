@@ -3,4 +3,4 @@
 package proxy
 
 // FirewallRule: only Windows has the rule.
-func FirewallRule(bool) error { return nil }
+func FirewallRule([]int) error { return nil }
