@@ -423,11 +423,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       v.tg.min = () => flip('min');
       v.tg.tray = () => flip('tray');
       for (const k of Object.keys(PR)) v.prSet[k] = () => this.save({ protocol: PR[k] });
-      // Only a capable service returns Mist paths. Keep a saved choice visible
-      // when the subscription expires, so the user can switch back to Auto.
-      const mist = this.state?.pr === 'mist';
-      v.mistHide = !(mist || this.subs.some((s) => s.managed && s.servers.some((p) => p.protocol === 'mist')));
+      // The list offers what the subscription has: with any other protocol the VPN would not turn on. The path for
+      // allowlists does not count, Auto never takes it. A saved choice stays on the list, to be seen and changed. While no
+      // servers are known (not read yet, ended) all are offered but Mist: not every service has it, and only one that has
+      // it returns such servers.
+      const mist = this.state?.pr === 'mist', had = (this.sub() as Sub | null)?.servers ?? [];
+      const has = new Set(had.filter((p) => p.purpose !== 'whitelist').map((p) => p.protocol));
       v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
+      v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';
       // Privacy. Block reports: the person's switch for the subscription on screen, there only when its panel takes

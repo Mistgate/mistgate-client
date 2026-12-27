@@ -40,8 +40,8 @@ export async function loadScreens(lang: Lang) {
       // The protocol radio group becomes a list: six ways do not fit one row, and the design's sliding plate counts
       // at most five buttons. The words are the translation's own; Mist stays hidden until a subscription has it.
       markup = markup.replace(/<div class="pick" role="radiogroup" aria-label="([^"]*)">((?:(?!<\/div>).)*prSet\.auto(?:(?!<\/div>).)*)<\/div>/, (_, label: string, buttons: string) => {
-        const options = [...buttons.matchAll(/onClick="\{\{prSet\.(\w+)\}\}">([^<]*)<\/button>/g)].map(([, key, word]) => `<option value="${key}">${word}</option>`);
-        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{mistHide}}">Mist</option></select>`;
+        const options = [...buttons.matchAll(/onClick="\{\{prSet\.(\w+)\}\}">([^<]*)<\/button>/g)].map(([, key, word]) => `<option value="${key}"${key === 'auto' ? '' : ` hidden="{{prHide.${key}}}"`}>${word}</option>`);
+        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
       });
     }
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;
