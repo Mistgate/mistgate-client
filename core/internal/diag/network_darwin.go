@@ -239,9 +239,10 @@ func (f *hy2BoundFactory) New(net.Addr) (net.PacketConn, error) {
 		f.mu.Unlock()
 		return nil, err
 	}
+	bound := conn // conn is written below, and the end may come meanwhile
 	f.mu.Lock()
 	f.conn = conn
-	f.stop = context.AfterFunc(f.ctx, func() { _ = conn.Close() })
+	f.stop = context.AfterFunc(f.ctx, func() { _ = bound.Close() })
 	f.mu.Unlock()
 	conn = &timedConn{PacketConn: conn, factory: f}
 	if f.kind == "none" {
