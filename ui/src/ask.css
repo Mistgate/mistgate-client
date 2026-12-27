@@ -20,7 +20,9 @@
 .ak-n:hover{background:color-mix(in oklab,var(--text) 8%,transparent);color:var(--text)}
 /* on Diagnostics there is no subscription above it to point at */
 .ak-m.flat{margin:0}
-.ak-m.flat::before{display:none}
+.ak-m.flat::before,.ak-m.lost::before{display:none}
+/* a damaged file (live-damaged.ts): nobody asks for it, so no tail; its words are ours and are shown whole */
+.ak-m.lost .tx span{display:block;text-wrap:balance}
 @keyframes ak-in{from{opacity:0}}
 
 /* ---- Окно ---- */
