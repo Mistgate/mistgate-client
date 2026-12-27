@@ -5,6 +5,7 @@
 // A template is compiled once into render functions. A subtree without holes becomes one React element made at compile
 // time and reused on every render, so React skips it: a screen that ticks once a second only rebuilds what can change.
 import React from 'react';
+import { NAMES } from './attrs';
 
 type Scope = Record<string, unknown>;
 export type Navigate = (screen: string) => void;
@@ -73,11 +74,6 @@ function styleOf(css: string): React.CSSProperties {
   return out as React.CSSProperties;
 }
 
-// The HTML parser lower-cases attribute names; React wants its own spelling for these.
-const NAMES: Record<string, string> = {
-  class: 'className', for: 'htmlFor', onclick: 'onClick', onmouseenter: 'onMouseEnter', onmouseleave: 'onMouseLeave', tabindex: 'tabIndex', maxlength: 'maxLength',
-  spellcheck: 'spellCheck', readonly: 'readOnly', autocomplete: 'autoComplete',
-};
 const propName = (attr: string) =>
   attr.startsWith('aria-') || attr.startsWith('data-') ? attr : NAMES[attr] ?? camel(attr);
 const PAGE = /^([A-Za-z]+)\.dc\.html$/;
