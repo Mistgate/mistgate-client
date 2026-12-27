@@ -245,7 +245,7 @@ type portsRig struct {
 type portsRules struct {
 	shouldDirect func(netip.Addr, string, []string) bool
 	hasSiteRules func() bool
-	names        func(string) (bool, netip.AddrPort)
+	names        func(string) (bool, dnsTarget)
 	apps         *appRouter
 }
 
@@ -564,8 +564,8 @@ func TestExtraPortsKeepTheirRoute(t *testing.T) {
 							return directByRulesNames(address, name, remembered, "selected", nil, store.ActiveSiteRules())
 						},
 						hasSiteRules: func() bool { return len(c.vpn)+len(c.block) > 0 },
-						names: func(name string) (bool, netip.AddrPort) {
-							return store.ActiveSiteRules().ByName("selected", name) == geo.RuleBlock, netip.AddrPort{}
+						names: func(name string) (bool, dnsTarget) {
+							return store.ActiveSiteRules().ByName("selected", name) == geo.RuleBlock, dnsTarget{}
 						},
 					}
 					if c.app != appNone {

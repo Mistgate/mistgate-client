@@ -373,8 +373,10 @@ var routeCache struct {
 	rows [2][]routeCandidate
 }
 
-// InvalidateRoutes drops the cached routes: Windows has said that a route or an interface changed.
+// InvalidateRoutes drops the cached routes and the network's DNS resolver: Windows has said that a route or an interface
+// changed.
 func InvalidateRoutes() {
+	forgetOwnDNS()
 	routeCache.Lock()
 	routeCache.at = [2]time.Time{}
 	routeCache.Unlock()
