@@ -609,3 +609,74 @@ func TestARemovedDeviceIsEnrolledByAPersonOnly(t *testing.T) {
 		}
 	}
 }
+
+// The person's own name and the mark of a removed device are in one record, and each has to outlive what is done for the other.
+func TestTheNameAndTheMarkOfARemovedDevice(t *testing.T) {
+	ctx := context.Background()
+	for _, old := range []bool{false, true} { // the file of an older build has no mark
+		panel, store, id, now := removedStore(t)
+		both := func(when, name string, removed bool) {
+			t.Helper()
+			if sub := store.List()[0]; sub.Name != name || sub.Removed != removed {
+				t.Fatalf("%s: %q, removed %v", when, sub.Name, sub.Removed)
+			}
+		}
+		reopen := func() {
+			store = openTestStore(t, store.dir, panel.server)
+			store.SetClock(func() time.Time { return *now })
+			panel.store = store
+		}
+		rename := func(name string) {
+			t.Helper()
+			if _, err := store.Rename(id, name); err != nil {
+				t.Fatal(err)
+			}
+			both("renamed", name, true)
+		}
+		rename("Mine")
+		if old {
+			store.state.Marks, store.state.Subscriptions[0].Removed = false, false
+			if err := store.save(store.state); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reopen()
+		both("read from the file", "Mine", true)
+		allOfTheServices(store, id)
+		both("asked by the service", "Mine", true)
+
+		panel.set(func() { panel.enrolCode = "user_inactive" })
+		if _, err := store.Refresh(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		both("an update that is refused", "Mine", true)
+		if _, err := store.Add(ctx, panel.link("tok")); err != nil {
+			t.Fatal(err)
+		}
+		both("added again", "Mine", true)
+		rename("Mine 2")
+		panel.plainAnswers(502)
+		_, _ = store.Refresh(ctx, id)
+		both("no answer", "Mine 2", true)
+		reopen()
+		both("read again", "Mine 2", true)
+
+		panel.set(func() { panel.plainOut, panel.enrolCode = 0, "" })
+		if sub, err := store.Refresh(ctx, id); err != nil || !sub.Managed {
+			t.Fatalf("%+v, %v", sub, err)
+		}
+		both("enrolled again by a person", "Mine 2", false)
+		reopen()
+		both("and read", "Mine 2", false)
+	}
+	// a live subscription without servers is not taken for a removed one after a new name
+	panel := newPanel(t, true)
+	store := panel.openStore(t)
+	sub, err := store.Add(ctx, panel.link("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Rename(sub.ID, "Mine"); err != nil || !store.state.Marks {
+		t.Fatalf("%v, marks %v", err, store.state.Marks)
+	}
+}
