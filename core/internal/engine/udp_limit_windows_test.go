@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -25,12 +26,13 @@ type silentFlow struct {
 	ctx  context.Context
 	done chan struct{}
 	once sync.Once
+	got  atomic.Bool // a packet came through: the flow has noted its time
 }
 
 func (silentOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
 	return &silentFlow{ctx: ctx, done: make(chan struct{})}, nil
 }
-func (*silentFlow) WriteTo([]byte, netip.AddrPort) error { return nil }
+func (f *silentFlow) WriteTo([]byte, netip.AddrPort) error { f.got.Store(true); return nil }
 func (f *silentFlow) ReadFrom() ([]byte, netip.AddrPort, error) {
 	<-f.done
 	return nil, netip.AddrPort{}, net.ErrClosed
@@ -56,7 +58,8 @@ func (r *limitRig) open(from, to uint16) bool {
 	refused := r.refusals()
 	r.device.in <- udpPacket(netip.AddrPortFrom(netip.MustParseAddr("198.18.0.1"), from), netip.AddrPortFrom(netip.MustParseAddr("203.0.113.7"), to), []byte("x"))
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		if r.flow(from) != nil {
+		// its first packet is through: nothing sets the flow's time after the test does
+		if flow := r.flow(from); flow != nil && flow.remote.(countedFlow).packetFlow.(*silentFlow).got.Load() {
 			return true
 		}
 		if r.refusals() != refused {
