@@ -258,7 +258,7 @@
                 <sc-if value="{{u.rn}}" hint-placeholder-val="{{false}}">
                 <div class="so-ren {{ren.c}}" role="group" aria-label="{{u.name}}">
                   <span class="sav {{u.tone}}">{{u.ini}}</span>
-                  <span class="sx-in"><input type="text" dir="auto" maxlength="64" autocomplete="off" spellcheck="false" value="{{ren.t}}" onInput="{{ren.set}}" readonly="{{ren.busy}}" aria-label="تغییر نام" aria-invalid="{{ren.bad}}"></span>
+                  <span class="sx-in"><input type="text" dir="auto" maxlength="64" autocomplete="off" spellcheck="false" value="{{ren.t}}" onInput="{{ren.set}}" readonly="{{ren.busy}}" aria-label="نام اشتراک" aria-invalid="{{ren.bad}}"></span>
                   <sc-if value="{{ren.bad}}" hint-placeholder-val="{{false}}"><span class="px-m" role="alert">ذخیره نشد. دوباره امتحان کنید</span></sc-if>
                   <div class="px-a"><button class="lsb" onClick="{{ren.no}}">لغو</button><button class="addb {{ren.bc}}" onClick="{{ren.go}}">ذخیره</button></div>
                 </div>

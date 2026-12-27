@@ -5,10 +5,10 @@ import type { Sub } from './live';
 import { once } from './live-portal';
 
 // The updates of this session, by subscription: one that runs outlives the screen, as the latency numbers do. How it ended is
-// the service's code, or '', and stays until the list is closed.
-type Update = { on: boolean; err: string };
+// the service's code, or '', and stays until the list is closed; at: the copy it had, for a refusal is over when a newer one comes.
+type Update = { on: boolean; err: string; at?: number };
 const UPDATES = new Map<string, Update>();
-let redraw = () => {};
+let redraw = () => {}, listed = () => false; // the list is open
 export const updateOf = (id?: string) => UPDATES.get(id ?? '');
 
 type Ren = { id: string; was: string; t: string; busy: boolean; bad: boolean };
@@ -22,6 +22,7 @@ export function withSubMenu(Base: any): any {
     componentDidMount() {
       super.componentDidMount?.();
       redraw = () => this.forceUpdate();
+      listed = () => !!this.st().subsPop;
       document.addEventListener('keydown', this.smKey, true);
     }
     componentWillUnmount() {
@@ -29,10 +30,12 @@ export function withSubMenu(Base: any): any {
       document.removeEventListener('keydown', this.smKey, true);
       clearTimeout(this.cpLate);
       this.cpAsk++;
+      listed = () => false;
     }
-    componentDidUpdate(a: unknown, was?: { subsPop?: boolean }, ...rest: unknown[]) {
+    componentDidUpdate(a: unknown, was?: { subsPop?: boolean; mFor?: string }, ...rest: unknown[]) {
       super.componentDidUpdate?.(a, was, ...rest);
       const { subsPop, mFor, ren } = this.st(), lost = (id?: string) => !!id && !this.smSub(id);
+      if (was?.subsPop && (!subsPop || was.mFor !== mFor)) this.cpAsk++; // the menu was closed: a link that comes for it is late
       if (was?.subsPop && !subsPop) for (const [id, u] of UPDATES) if (!u.on) UPDATES.delete(id);
       // the list was closed, or came without the subscription: what was open for it goes, and the focus is not left nowhere
       if (ren && !subsPop || lost(ren?.id) || lost(mFor)) this.setState({ mFor: undefined, ren: undefined }, () => { if (subsPop && document.activeElement === document.body) focus(document.querySelector<HTMLElement>('.subsel')); });
@@ -47,11 +50,12 @@ export function withSubMenu(Base: any): any {
     async refresh(asked?: string): Promise<boolean> {
       const id: string | undefined = asked ?? this.sub()?.id;
       if (!id || updateOf(id)?.on) return false;
+      const at = this.smSub(id)?.updated_unix;
       UPDATES.set(id, { on: true, err: '' });
       redraw();
       // the button turns for a moment even when the panel answers at once
       const [err] = await Promise.all([rpc<Sub>('subs.refresh', { id }).then((u) => u.error, (e) => e?.code || 'error'), new Promise((done) => setTimeout(done, 800))]);
-      if (asked) UPDATES.set(id, { on: false, err }); else UPDATES.delete(id);
+      if (asked && listed()) UPDATES.set(id, { on: false, err, at }); else UPDATES.delete(id);
       redraw();
       return !err;
     }
@@ -83,11 +87,11 @@ export function withSubMenu(Base: any): any {
       const r: Ren | undefined = this.st().ren, name = r?.t.trim();
       if (!r || r.busy) return;
       if (name === r.was.trim()) return this.rnShut();
-      const asked = { ...r, busy: true, bad: false }, still = () => this.st().ren === asked;
+      const asked = { ...r, busy: true, bad: false }, had = this.smSub(r.id)?.name, still = () => this.st().ren === asked;
       this.setState({ ren: asked });
       rpc<Sub>('subs.rename', { id: r.id, name }).then((u) => {
         if (!still() || this.gone) return; // the event about the list has the name too
-        this.applySubs(this.subsList.map((x: Sub) => (x.id === u.id ? { ...x, name: u.name } : x)));
+        this.applySubs(this.subsList.map((x: Sub) => (x.id === u.id && x.name === had ? { ...x, name: u.name } : x)));
         this.rnShut();
       }).catch(() => { if (still()) this.setState({ ren: { ...asked, busy: false, bad: true } }, () => focus(nameField())); });
     }
@@ -112,7 +116,7 @@ export function withSubMenu(Base: any): any {
 
     // what the menu and the row of this subscription show; said: the words for a code
     smVals(u: Sub, said: (err: string) => string, done: string) {
-      const { mFor, ren, cp } = this.st(), up = updateOf(u.id), err = u.error || up?.err, rf = !!up?.on;
+      const { mFor, ren, cp } = this.st(), up = updateOf(u.id), err = u.error || (up?.at === u.updated_unix ? up.err : ''), rf = !!up?.on;
       const say = rf ? '' : err ? said(err) : up ? done : '';
       return {
         mOpen: mFor === u.id, menu: () => this.setState({ mFor: mFor === u.id ? undefined : u.id, ren: undefined, cp: undefined }),

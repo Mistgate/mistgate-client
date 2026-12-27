@@ -8,11 +8,11 @@ import assert from 'node:assert/strict';
 import { inBrowser } from './browser.mjs';
 
 const WORDS = { // the boards'
-  en: { items: ['Update now', 'Rename', 'Copy link', 'Show QR code', 'Remove'], copied: 'Copied', on: 'Updating…', no: 'Cancel', go: 'Save', bad: 'Couldn’t save. Try again', stale: 'The subscription server didn’t answer · using the copy from ', late: 'Couldn’t update · using the copy from ' },
-  ru: { items: ['Обновить сейчас', 'Переименовать', 'Скопировать ссылку', 'Показать QR-код', 'Удалить'], copied: 'Скопировано', on: 'Обновляем…', no: 'Отмена', go: 'Сохранить', bad: 'Не удалось сохранить. Попробуйте ещё раз', stale: 'Сервер подписки не ответил · используется копия от ', late: 'Не удалось обновить · используется копия от ' },
-  zh: { items: ['立即更新', '重命名', '复制链接', '显示二维码', '移除'], copied: '已复制', on: '正在更新…', no: '取消', go: '保存', bad: '保存失败，请重试', stale: '订阅服务器没有响应 · 正在使用 ', late: '更新失败 · 正在使用 ' },
-  fa: { items: ['به‌روزرسانی اکنون', 'تغییر نام', 'کپی لینک', 'نمایش کد QR', 'حذف'], copied: 'کپی شد', on: 'در حال به‌روزرسانی…', no: 'لغو', go: 'ذخیره', bad: 'ذخیره نشد. دوباره امتحان کنید', stale: 'سرور اشتراک پاسخ نداد · نسخهٔ ', late: 'به‌روزرسانی نشد · نسخهٔ ' },
-  tr: { items: ['Şimdi güncelle', 'Yeniden adlandır', 'Bağlantıyı kopyala', 'QR kodunu göster', 'Kaldır'], copied: 'Kopyalandı', on: 'Güncelleniyor…', no: 'İptal', go: 'Kaydet', bad: 'Kaydedilemedi. Tekrar deneyin', stale: 'Abonelik sunucusu yanıt vermedi · ', late: 'Güncellenemedi · ' },
+  en: { field: 'Subscription name', items: ['Update now', 'Rename', 'Copy link', 'Show QR code', 'Remove'], copied: 'Copied', on: 'Updating…', no: 'Cancel', go: 'Save', bad: 'Couldn’t save. Try again', stale: 'The subscription server didn’t answer · using the copy from ', late: 'Couldn’t update · using the copy from ' },
+  ru: { field: 'Имя подписки', items: ['Обновить сейчас', 'Переименовать', 'Скопировать ссылку', 'Показать QR-код', 'Удалить'], copied: 'Скопировано', on: 'Обновляем…', no: 'Отмена', go: 'Сохранить', bad: 'Не удалось сохранить. Попробуйте ещё раз', stale: 'Сервер подписки не ответил · используется копия от ', late: 'Не удалось обновить · используется копия от ' },
+  zh: { field: '订阅名称', items: ['立即更新', '重命名', '复制链接', '显示二维码', '移除'], copied: '已复制', on: '正在更新…', no: '取消', go: '保存', bad: '保存失败，请重试', stale: '订阅服务器没有响应 · 正在使用 ', late: '更新失败 · 正在使用 ' },
+  fa: { field: 'نام اشتراک', items: ['به‌روزرسانی اکنون', 'تغییر نام', 'کپی لینک', 'نمایش کد QR', 'حذف'], copied: 'کپی شد', on: 'در حال به‌روزرسانی…', no: 'لغو', go: 'ذخیره', bad: 'ذخیره نشد. دوباره امتحان کنید', stale: 'سرور اشتراک پاسخ نداد · نسخهٔ ', late: 'به‌روزرسانی نشد · نسخهٔ ' },
+  tr: { field: 'Abonelik adı', items: ['Şimdi güncelle', 'Yeniden adlandır', 'Bağlantıyı kopyala', 'QR kodunu göster', 'Kaldır'], copied: 'Kopyalandı', on: 'Güncelleniyor…', no: 'İptal', go: 'Kaydet', bad: 'Kaydedilemedi. Tekrar deneyin', stale: 'Abonelik sunucusu yanıt vermedi · ', late: 'Güncellenemedi · ' },
 };
 const LONG = 'A subscription with a name that is longer than the sixty-four letters a person may give it';
 const sub = (id, name, kind = 'url', more = {}) => ({ id, kind, managed: false, name, host: 'panel.example.com', updated_unix: 1700000000, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers: [{ id: `${id}-1`, name: 'Germany', protocol: 'hysteria2' }], ...more });
@@ -23,8 +23,8 @@ const linkOf = (id) => `https://panel.example.com/s/personal-${id}`;
 const service = (all) => {
   if (location.protocol !== 'http:') return;
   const handlers = [], heard = {}, said = [];
-  // hold: the methods whose answers wait for answer(); refuse: method -> code
-  Object.assign(window, { calls: [], copied: [], late: [], hold: [], refuse: {}, said, subs: all, noClipboard: false });
+  // hold: the methods whose answers wait for answer(), early: though the service has done it; refuse: method -> code
+  Object.assign(window, { calls: [], copied: [], late: [], hold: [], early: false, refuse: {}, said, subs: all, noClipboard: false });
   window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   window.list = (change) => { window.subs = change(window.subs); window.tell('mg://subs', { subs: window.subs }); };
   for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => said.push(a.map((x) => x?.stack ?? (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(' '));
@@ -46,6 +46,7 @@ const service = (all) => {
       const { method, params } = a, answer = () => { if (window.refuse[method]) throw { code: window.refuse[method] }; return rpc[method](params); };
       if (['subs.link', 'subs.refresh', 'subs.rename'].includes(method)) window.calls.push([method, params]);
       if (!rpc[method]) throw { code: 'unknown_method' };
+      if (window.early) { const done = answer(); return new Promise((yes) => window.late.push(() => yes(done))); }
       return window.hold.includes(method) ? new Promise((yes, no) => window.late.push(() => { try { yes(answer()); } catch (e) { no(e); } })) : answer();
     },
   };
@@ -76,7 +77,7 @@ const tools = () => {
     type: async (value) => { const f = $('.so-ren input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, value); f.dispatchEvent(new Event('input', { bubbles: true })); await rest(); },
     key: async (key, more) => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })); await rest(); },
     now: () => ({ list: !!$('.subpop'), menu: $$('.so-more').findIndex((x) => x.getAttribute('aria-expanded') === 'true'), field: !!$('.so-ren'), focus: document.activeElement === $('.subsel') ? 'name' : $$('.so-more').includes(document.activeElement) ? $$('.so-more').indexOf(document.activeElement) : document.activeElement?.tagName }),
-    answer: async () => { window.hold = []; window.late.splice(0).forEach((f) => f()); await rest(); },
+    answer: async () => { window.hold = []; window.early = false; window.late.splice(0).forEach((f) => f()); await rest(); },
     places: () => ({ page: document.documentElement.outerHTML, title: document.title, address: location.href, kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }]), console: window.said.join('\n'), ...(() => { // what the screen itself keeps
       const root = document.getElementById('root'), seen = new Set(), held = [], look = (x, deep) => { if (typeof x === 'string') held.push(x); else if (x && typeof x === 'object' && deep < 6 && !seen.has(x) && !(x instanceof Node)) { seen.add(x); for (const k of Object.keys(x)) look(x[k], deep + 1); } };
       for (let f = root[Object.keys(root).find((k) => k.startsWith('__reactContainer'))], all = [f]; all.length;) { f = all.pop(); if (!f) continue; if (f.stateNode?.setState) { look(f.stateNode.state, 0); for (const k of Object.keys(f.stateNode)) if (!k.startsWith('_') && !['context', 'props', 'refs', 'updater'].includes(k)) look(f.stateNode[k], 0); } all.push(f.child, f.sibling); }
@@ -131,7 +132,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     // the name
     await click('.somenu [role=menuitem]', 1);
     const f = await page('field()'), side = lang === 'fa' ? 'right' : 'left';
-    assert.deepEqual(f, { row: B, value: 'Twin', picked: 'Twin', focus: true, max: 64, label: w.items[1], whose: 'Twin', buttons: [w.no, w.go], bad: null, invalid: 'false', reads: 'ltr', side, inside: true, whole: true }, `${lang}: the field`);
+    assert.deepEqual(f, { row: B, value: 'Twin', picked: 'Twin', focus: true, max: 64, label: w.field, whose: 'Twin', buttons: [w.no, w.go], bad: null, invalid: 'false', reads: 'ltr', side, inside: true, whole: true }, `${lang}: the field`);
     await page('type("خانه VPN")'); assert.deepEqual([(await page('field()')).reads, (await page('field()')).side], ['rtl', side], `${lang}: a name in Farsi`);
     await page('type("VPN خانه")'); assert.equal((await page('field()')).reads, 'ltr', lang);
     await set({ refuse: { 'subs.rename': 'service_error' } }); await key('Enter');
@@ -152,6 +153,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   assert.equal((await page('now()')).menu, 1, 'the menu stays with its subscription');
   await page('rest(800)'); await page('answer()'); assert.ok((await page('row(1)')).says.startsWith('Updated ')); assert.ok(!(await page('row(0)')).says.startsWith('Updated '));
   await page('key("Escape")'); await page('key("Escape")'); await page('list()'); assert.ok(!(await page('row(1)')).says.startsWith('Updated '), 'how it ended goes with the list');
+  // closed while it runs: how it ended is not kept for the next time; open again by then, it is said
+  for (const refuse of [{}, { 'subs.refresh': 'timeout' }]) {
+    await start(); await page(`menu(${B})`); const { says } = await page(`row(${B})`); await set({ hold: ['subs.refresh'], refuse }); await page('press(0)'); await page('key("Escape")'); await page('key("Escape")'); await page('rest(800)'); await page('answer()');
+    await page('list()'); assert.deepEqual(await page(`row(${B})`), { name: 'Twin', says, bad: false }, `it ended with the list closed: ${JSON.stringify(refuse)}`);
+  }
+  await start(); await page(`menu(${B})`); await set({ hold: ['subs.refresh'] }); await page('press(0)'); await page('key("Escape")'); await page('key("Escape")'); await page('list()'); await page('rest(800)'); await page('answer()');
+  assert.ok((await page(`row(${B})`)).says.startsWith('Updated '), 'the list is open again when it ends');
+  // refused, and then the service has got a newer copy by itself
+  await start(); await page(`menu(${B})`); await set({ refuse: { 'subs.refresh': 'timeout' } }); await page('press(0)'); await page('rest(850)'); assert.equal((await page(`row(${B})`)).bad, true);
+  await evaluate(`window.list((l) => l.map((u) => (u.id === 'b' ? { ...u, updated_unix: u.updated_unix + 3600 } : u)))`); await page('rest()'); const newer = await page(`row(${B})`); assert.ok(newer.says.startsWith('Updated ') && !newer.bad, `a newer copy after a refusal: ${newer.says}`);
   // one that runs outlives the screen: no second question from the new one
   await start(); await page(`menu(${A})`); await set({ hold: ['subs.refresh'] }); await page('press(0)');
   await evaluate(`(dispatchEvent(new CustomEvent('mg-nav', { detail: 'Routes' })), window.t.rest().then(() => dispatchEvent(new CustomEvent('mg-nav', { detail: 'Main' }))))`);
@@ -167,7 +178,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   // two presses: the later one is in the clipboard; the menu is closed: what comes then touches nothing
   await set({ copied: [], hold: ['subs.link'] }); await page('press(2)'); await page(`menu(${C})`); await page('press(2)'); await page('answer()');
   assert.deepEqual([await evaluate('window.copied'), (await page('item(2)')).word], [[linkOf('c')], 'Copied'], 'two presses'); await page(`menu(${B})`); assert.equal((await page('item(2)')).word, 'Copy link', '"Copied" is of its own menu');
-  for (const [why, act] of Object.entries({ 'the menu is closed': 'window.t.key("Escape")', 'the subscription is removed': 'window.list((l) => l.filter((u) => u.id !== "b"))', 'another screen': `(dispatchEvent(new CustomEvent('mg-nav', { detail: 'Routes' })), window.t.rest())` })) {
+  for (const [why, act] of Object.entries({ 'the menu is closed': 'window.t.key("Escape")', 'the menu is closed and opened again': `window.t.key("Escape").then(() => window.t.menu(${B}))`, 'the subscription is removed': 'window.list((l) => l.filter((u) => u.id !== "b"))', 'another screen': `(dispatchEvent(new CustomEvent('mg-nav', { detail: 'Routes' })), window.t.rest())` })) {
     await start(); await page(`menu(${B})`); await set({ hold: ['subs.link'] }); await page('press(2)'); await evaluate(act); await page('answer()'); assert.deepEqual(await evaluate('window.copied'), [], why); await nowhere(why);
   }
 
@@ -199,6 +210,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   assert.deepEqual([await page('field()').then((f) => [f.row, f.value, f.focus]), await evaluate(`window.kept === document.querySelector('.so-ren input') && window.kept.selectionStart`)], [[1, 'Mine', true], 2], 'the list in another order');
   await evaluate(`window.list((l) => l.map((u) => (u.id === 'a' ? { ...u, name: 'Elsewhere' } : u)))`); await page('rest()'); assert.equal((await page('field()')).value, 'Mine', 'renamed elsewhere');
   await evaluate(`window.list((l) => l.filter((u) => u.id !== 'a'))`); await page('rest()'); assert.deepEqual(await page('now()'), { list: true, menu: -1, field: false, focus: 'name' }, 'removed'); await calls();
+  // renamed elsewhere while the answer is on its way: the later name stays
+  await start(); await rename(B); await page('type("Mine")'); await set({ early: true }); await key('Enter'); await evaluate(`window.list((l) => l.map((u) => (u.id === 'b' ? { ...u, name: 'Elsewhere' } : u)))`); await page('answer()');
+  assert.deepEqual([(await page(`row(${B})`)).name, (await page('now()')).field], ['Elsewhere', false], 'an answer older than the list');
   // removed while its answer is awaited
   await start(); await rename(B); await page('type("Gone")'); await set({ hold: ['subs.rename'], refuse: { 'subs.rename': 'unknown_subscription' } }); await key('Enter'); await evaluate(`window.list((l) => l.filter((u) => u.id !== 'b'))`); await page('answer()');
   assert.deepEqual([(await page('now()')).field, (await page('row(1)')).name], [false, 'Twin']); await quiet('the name');
@@ -207,7 +221,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await start(); await page(`menu(${B})`);
   await key('Escape'); assert.deepEqual(await page('now()'), { list: true, menu: -1, field: false, focus: B }, 'Escape: the menu');
   await key('Escape'); assert.deepEqual(await page('now()'), { list: false, menu: -1, field: false, focus: 'name' }, 'Escape: the list');
-  await page(`menu(${B})`); await evaluate(`window.list((l) => l.filter((u) => u.id !== 'b'))`); await page('rest()'); assert.equal((await page('now()')).menu, -1, 'the menu of a removed one is not another one’s');
+  await page(`menu(${B})`); await evaluate(`window.list((l) => l.filter((u) => u.id !== 'b'))`); await page('rest()'); assert.deepEqual(await page('now()'), { list: true, menu: -1, field: false, focus: 'name' }, 'the menu of a removed one is not another one’s');
   await start(); await rename(B); await page(`menu(${A})`); assert.equal((await page('now()')).field, false, 'the menu of another one');
   await key('Escape'); await rename(B); await page('type("Other")'); await click('.tb'); assert.deepEqual([(await page('now()')).list, await calls()], [false, []], 'a click beside it'); await page('list()'); assert.equal(await page('field()'), null, 'and it is not there again');
   // a double click: its second half falls on what has come under the pointer
