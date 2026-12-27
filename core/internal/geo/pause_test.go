@@ -276,6 +276,30 @@ func TestAnUpdateDuringTheLookAtTheWayCounts(t *testing.T) {
 	}
 }
 
+// The wait after a failed update ends while an older download is still under way, so nothing is asked then. The older one's
+// end brings the next look.
+func TestAnOlderDownloadDoesNotEndTheLooks(t *testing.T) {
+	r := newPauseRig(t, "geosite:youtube")
+	r.store.now = time.Now
+	if _, _, err := r.store.SetRules(Rules{VPN: Selection{Collections: []string{r.id}}}); err != nil {
+		t.Fatal(err)
+	}
+	r.idle(t)
+	older := r.store.begin(r.id)
+	before := r.asked.Load()
+	r.store.mu.Lock()
+	r.store.askedFor([]string{r.id})
+	r.store.pauses[r.id] = &pause{until: time.Now(), wait: firstPause}
+	r.store.failed(r.id, older)
+	r.store.mu.Unlock()
+	for deadline := time.Now().Add(10 * time.Second); r.asked.Load() == before; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the list is not asked for again")
+		}
+	}
+	r.idle(t)
+}
+
 // The person's update downloads the lists of the rules. The panel's own go on waiting, and are not forgotten.
 func TestAnUpdateLeavesThePanelsListsWaiting(t *testing.T) {
 	r := newPauseRig(t, "geosite:youtube")

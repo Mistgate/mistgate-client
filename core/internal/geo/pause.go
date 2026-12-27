@@ -87,7 +87,12 @@ func (s *Store) begin(id string) attempt {
 // failed makes the next wait of a list longer. s.mu is held.
 func (s *Store) failed(id string, a attempt) {
 	if s.asked[id] != a.asked {
-		return // the person's Update came meanwhile: its own result counts
+		// The person's Update came meanwhile: its own result counts. Its wait may have ended while this download stood in
+		// the way of the next one.
+		if p := s.pauses[id]; p != nil {
+			s.lookLater(id, p)
+		}
+		return
 	}
 	wait := s.firstPause
 	if p := s.pauses[id]; p != nil {
@@ -95,9 +100,14 @@ func (s *Store) failed(id string, a attempt) {
 	}
 	p := &pause{until: s.now().Add(wait), wait: wait, way: a.way}
 	s.pauses[id] = p
-	// A country's list is looked at with the flows. A site list may not be looked at again for the whole session.
+	s.lookLater(id, p)
+}
+
+// lookLater looks at a site list when its pause ends: it may not be looked at again for the whole session. A country's
+// list is looked at with the flows. s.mu is held.
+func (s *Store) lookLater(id string, p *pause) {
 	if !strings.HasPrefix(id, "region:") {
-		time.AfterFunc(wait+time.Second, func() { s.lookAgain(id, p) })
+		time.AfterFunc(max(0, p.until.Sub(s.now()))+time.Second, func() { s.lookAgain(id, p) })
 	}
 }
 
