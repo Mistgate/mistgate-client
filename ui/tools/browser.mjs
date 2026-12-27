@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
 
-// work({ open, evaluate }): open(query) loads the page anew; before is a script that runs ahead of the page's own
+// work({ open, evaluate, send }): open(query) loads the page anew; send is the browser's own protocol (real keys and clicks); before is a script that runs ahead of the page's own
 export async function inBrowser({ width, height }, work, before = '') {
   const browser = [process.env.MG_BROWSER, ...['ProgramFiles', 'ProgramFiles(x86)'].flatMap((v) => [
     join(process.env[v] ?? '', 'Google/Chrome/Application/chrome.exe'), join(process.env[v] ?? '', 'Microsoft/Edge/Application/msedge.exe')])].find((f) => f && existsSync(f));
@@ -68,7 +68,7 @@ export async function inBrowser({ width, height }, work, before = '') {
         await new Promise((r) => setTimeout(r, 50));
       }
     };
-    await work({ open, evaluate });
+    await work({ open, evaluate, send });
     await send('Browser.close').catch(() => {});
   } finally {
     child.kill();

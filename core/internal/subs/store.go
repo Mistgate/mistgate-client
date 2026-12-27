@@ -45,6 +45,7 @@ type Subscription struct {
 	ID          string   `json:"id"`
 	Kind        string   `json:"kind"`
 	Name        string   `json:"name"`
+	OwnName     string   `json:"own_name,omitempty"` // the person's name for it; Name stays what the panel or the link gave
 	Host        string   `json:"host"`
 	UpdatedUnix int64    `json:"updated_unix"`
 	ExpireUnix  int64    `json:"expire_unix"`
@@ -467,7 +468,7 @@ func (s *Store) add(ctx context.Context, text string) (Subscription, error) {
 	hadKey := ""
 	for i := range candidate.Subscriptions {
 		if candidate.Subscriptions[i].ID == id {
-			hadKey = candidate.Subscriptions[i].Key
+			hadKey, stored.OwnName = candidate.Subscriptions[i].Key, candidate.Subscriptions[i].OwnName
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			break
 		}
@@ -487,6 +488,46 @@ func (s *Store) add(ctx context.Context, text string) (Subscription, error) {
 	}
 	s.changed()
 	return publicCopy(stored.Subscription), err
+}
+
+// Shown is the subscription as a window gets it: under the person's own name, if there is one.
+func (sub Subscription) Shown() Subscription {
+	if sub.OwnName != "" {
+		sub.Name, sub.OwnName = sub.OwnName, ""
+	}
+	return sub
+}
+
+// Rename gives a subscription the person's own name; an empty one, or the name it has anyway, takes that away.
+func (s *Store) Rename(id, name string) (Subscription, error) {
+	s.mu.Lock()
+	candidate := cloneState(s.state)
+	for i := range candidate.Subscriptions {
+		sub := &candidate.Subscriptions[i]
+		if sub.ID != id {
+			continue
+		}
+		if name = shortText(name); name == sub.Name {
+			name = ""
+		}
+		renamed := sub.OwnName != name
+		if renamed {
+			sub.OwnName = name
+			if err := s.save(candidate); err != nil {
+				s.mu.Unlock()
+				return Subscription{}, err
+			}
+			s.state = candidate
+		}
+		result := publicCopy(sub.Subscription)
+		s.mu.Unlock()
+		if renamed {
+			s.changed()
+		}
+		return s.withLast(result), nil
+	}
+	s.mu.Unlock()
+	return Subscription{}, &Error{Code: "unknown_subscription"}
 }
 
 func (s *Store) Remove(id string) error {
@@ -705,7 +746,8 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 	candidate := cloneState(s.state)
 	for i := range candidate.Subscriptions {
 		if candidate.Subscriptions[i].ID == id {
-			next.Report = candidate.Subscriptions[i].Report // the person may have used the switch while the sync ran
+			// the person may have used the switch, or given a name, while the sync ran
+			next.Report, next.OwnName = candidate.Subscriptions[i].Report, candidate.Subscriptions[i].OwnName
 			candidate.Subscriptions[i] = next
 			break
 		}
@@ -1456,7 +1498,7 @@ func (s *Store) changed() {
 func publicCopy(sub Subscription) Subscription {
 	sub.ID = shortTextN(sub.ID, 128)
 	sub.Kind = shortText(sub.Kind)
-	sub.Name = shortText(sub.Name)
+	sub.Name, sub.OwnName = shortText(sub.Name), shortText(sub.OwnName)
 	sub.Host = shortText(sub.Host)
 	sub.Error = shortText(sub.Error)
 	sub.Notice = shortTextN(sub.Notice, maxNotice)
