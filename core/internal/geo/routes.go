@@ -75,6 +75,7 @@ func (s *Store) loadRules() error {
 	s.rules = emptyRules()
 	data, err := aside.Read(s.routesPath)
 	if errors.Is(err, os.ErrNotExist) {
+		s.loss = aside.Note(s.routesPath, nil, "")
 		return nil
 	}
 	// A file that cannot be read may be whole: taken for damaged, it would be written over by the next change.
@@ -100,12 +101,34 @@ func (s *Store) loadRules() error {
 			s.rules = rules
 		}
 		if !lost && err == nil {
+			s.loss = aside.Note(s.routesPath, data, "")
 			return nil
 		}
 	}
 	s.damaged = true
 	slog.Default().With("src", "geo").Warn("the route rules could not be read whole: what can be read of them is kept")
+	lost := "all"
+	for _, selection := range []Selection{s.rules.Direct, s.rules.VPN, s.rules.Block, s.rules.Bypass} {
+		if len(selection.Collections)+len(selection.Sites)+len(selection.Apps) != 0 {
+			lost = "part"
+		}
+	}
+	s.loss = aside.Note(s.routesPath, data, lost)
 	return nil
+}
+
+// Lost says what the person has not been told yet of a damaged routes.json: "all" (no rule is left), "part" or "".
+func (s *Store) Lost() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Word
+}
+
+// LossSeen notes that the person has been told. No rule changes, so Changes() is not signalled.
+func (s *Store) LossSeen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Seen()
 }
 
 // usable is what can be used of a saved list. lost is set when something is left out.

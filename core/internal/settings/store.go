@@ -67,13 +67,24 @@ type Store struct {
 	// What the file has and this version does not take: settings of a newer version, and values that it does not know. They
 	// stay in the file until the setting is chosen anew, so that a return to that version finds them.
 	kept    map[string]json.RawMessage
-	damaged bool // the file is still as it was: a copy of it is kept before it is written over
-	lost    bool
+	damaged bool       // the file is still as it was: a copy of it is kept before it is written over
+	loss    aside.Loss // what the person is still to be told of a damaged file
 }
 
-// Damaged: there was a settings file and it could not be read whole. What stood before the damage is kept, the rest is
-// the defaults.
-func (s *Store) Damaged() bool { return s.lost }
+// Lost is "all" while the person has not been told that the settings file could not be read whole, else "". What stood
+// before the damage is kept, the rest is the defaults.
+func (s *Store) Lost() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.loss.Word
+}
+
+// LossSeen notes that the person has been told. No setting changes, so Changes() is not signalled.
+func (s *Store) LossSeen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Seen()
+}
 
 var ErrBadParams = errors.New("bad settings parameters")
 var ErrKillSwitchUnsupported = errors.New("kill switch is unavailable in this macOS build")
@@ -119,16 +130,19 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 	s := &Store{path: filepath.Join(dir, fileName), value: defaults, changes: make(chan struct{}, 1), noKillSwitch: noKillSwitch}
 	data, err := aside.Read(s.path)
 	if errors.Is(err, os.ErrNotExist) {
+		s.loss = aside.Note(s.path, nil, "")
 		return s, nil
 	}
 	if err != nil {
 		return nil, errors.New("cannot read settings")
 	}
 	patch, whole := readWhole(data)
+	lost := ""
 	if !whole {
-		s.damaged, s.lost = true, true
+		s.damaged, lost = true, "all"
 		slog.Warn("the settings file is damaged: what can be read of it is kept", "settings", len(patch))
 	}
+	s.loss = aside.Note(s.path, data, lost)
 	// One value that is not known here says nothing about the others. For the kill switch that means "while": it holds the
 	// network while a VPN that was up is coming back, and does not close the internet of a person who never asked for that.
 	s.kept = make(map[string]json.RawMessage)

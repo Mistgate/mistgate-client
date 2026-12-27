@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"io"
 	"net/http"
@@ -170,7 +171,8 @@ type Options struct {
 type Store struct {
 	dir             string
 	routesPath      string
-	damaged         bool // routes.json is still as it was found: a copy is kept before it is written over
+	damaged         bool       // routes.json is still as it was found: a copy is kept before it is written over
+	loss            aside.Loss // what the person is still to be told of a damaged routes.json; under mu
 	client          *http.Client
 	primaryURL      string
 	fallbackURL     string

@@ -152,6 +152,7 @@ type Store struct {
 	// Online reports network availability; nil means online. Set before Run.
 	Online  func() bool
 	state   diskState
+	loss    aside.Loss // the list was started empty and the person has not been told yet; under mu
 	changes chan struct{}
 	client  *http.Client
 	protect func([]byte) ([]byte, error)
@@ -208,6 +209,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	}
 	state, data, ok, readErr := read(s.path)
 	if ok {
+		s.loss = aside.Note(s.path, nil, "")
 		s.state = state
 		s.fillVersions()
 		if spare, err := os.ReadFile(s.sparePath()); err != nil || !bytes.Equal(spare, data) {
@@ -224,9 +226,10 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		return nil, errors.New("cannot quarantine unreadable subscription store")
 	}
 	// The spare has the install id and the device keys too: with new ones the panel would count this PC as one more device.
-	spare, _, ok, err := read(s.sparePath())
+	spare, spareData, ok, err := read(s.sparePath())
 	if ok {
 		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", !damaged)
+		s.loss = aside.Note(s.path, nil, "") // nothing is lost
 		s.state = spare
 		s.fillVersions()
 		if err := s.save(s.state); err != nil {
@@ -240,9 +243,15 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	if err == nil && aside.Keep(s.sparePath()) != nil {
 		return nil, errors.New("cannot quarantine unreadable subscription store")
 	}
+	lost := ""
 	if damaged || err == nil {
 		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")
+		lost = "all"
+		if !damaged {
+			data = spareData
+		}
 	}
+	s.loss = aside.Note(s.path, data, lost) // before the empty list is saved: after it no start finds a damaged file
 	id, err := installID()
 	if err != nil {
 		return nil, errors.New("cannot create install id")
@@ -255,6 +264,20 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 }
 
 func (s *Store) Changes() <-chan struct{} { return s.changes }
+
+// Lost is "all" while the person has not been told that the list was started empty over a damaged file, else "".
+func (s *Store) Lost() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.loss.Word
+}
+
+// LossSeen notes that the person has been told. The list does not change, so Changes() is not signalled.
+func (s *Store) LossSeen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Seen()
+}
 
 // fillVersions gives stored client API paths the AmneziaWG generation an older build did not keep: the panel answers
 // "not changed" to a sync, so the stored copy is all there is until the list changes.
@@ -347,6 +370,16 @@ func (s *Store) Preview(ctx context.Context, text string) (Subscription, error) 
 }
 
 func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
+	added, err := s.add(ctx, text)
+	if err == nil { // the person has a list again: what was lost is no news any more
+		if seenErr := s.LossSeen(); seenErr != nil {
+			slog.Default().With("src", "subs").Warn("the lost subscriptions will be told of again", "error", seenErr)
+		}
+	}
+	return added, err
+}
+
+func (s *Store) add(ctx context.Context, text string) (Subscription, error) {
 	// the wait for the lock is in it: the window does not know about the lock
 	ctx, cancel := context.WithTimeout(ctx, mirrors.TotalWait)
 	defer cancel()
