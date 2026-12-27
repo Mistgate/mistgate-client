@@ -11,15 +11,31 @@ import (
 	"time"
 )
 
+var pause = time.Sleep // the tests' own
+
 // Read is os.ReadFile that tries three times more: another program may hold the file for a moment. That there is no file
 // is said at once.
-func Read(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ {
-		time.Sleep(200 * time.Millisecond)
+func Read(path string) (data []byte, err error) {
+	err = again(func() error {
 		data, err = os.ReadFile(path)
-	}
+		return err
+	})
 	return data, err
+}
+
+// Replace is os.Rename that tries three times more: Windows does not put a file in the place of one that an antivirus or a
+// backup holds, and what the person has just changed would not be saved.
+func Replace(from, to string) error {
+	return again(func() error { return os.Rename(from, to) })
+}
+
+func again(do func() error) error {
+	err := do()
+	for try := 0; try < 3 && err != nil && !errors.Is(err, os.ErrNotExist); try++ {
+		pause(200 * time.Millisecond)
+		err = do()
+	}
+	return err
 }
 
 // names are the copies of one file, in the order they are taken. The first two stay as they are and only the last is
@@ -74,5 +90,5 @@ func write(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), path)
+	return Replace(temp.Name(), path)
 }
