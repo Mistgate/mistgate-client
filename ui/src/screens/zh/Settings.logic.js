@@ -59,7 +59,7 @@ class Component extends DCLogic {
     };
     const ksV = s0.ks || 'while', prV = s0.pr || 'auto', chV = s0.ch || 'stable';
     // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
-    const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
+    const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks' || (s0.mv || pr.move) === 'ask';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
     const [prk, prA, prSet] = mkPick('pr', prV, ['auto', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
@@ -185,6 +185,17 @@ class Component extends DCLogic {
     const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
       + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
     const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? '已复制' : '复制链接', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
+    // ---- the settings as a file for another PC (a sample; in the app live-transfer.ts gives the real groups). ks: the words of the kill switch above, weakest first
+    const MV = { g: [['internet', 'sky', '网站规则'], ['app-window', 'lav', '程序规则'], ['dns', 'neu', 'DNS'], ['shield-check', 'rose', '模式和 Kill Switch'], ['color-filter', 'sand', '外观和语言']], ks: ['关闭', '连接期间', '始终'], to: '→', ok: '已应用', no: '未应用', done: '设置已加载', undone: '已恢复原设置', part: '部分设置未应用',
+      apps: (n) => '此处未找到 ' + n + ' 个程序，安装后其规则即生效' };
+    const mvK = s0.mv || pr.move || 'none', mvOff = s0.mvOff || {}, mvGo = (k) => () => this.setState({ mv: k, mvOff: {} }), mvHead = (i) => ({ g: MV.g[i][0], tone: MV.g[i][1], t: MV.g[i][2] });
+    // n: what is on the right, ks: the kill switch from and to; a weaker one has the sign too, while its group is on
+    const mvRow = (i, off, n, ks, flip) => { const weak = !!ks && ks[1] < ks[0] && !off; return Object.assign(mvHead(i), { id: 'mv-' + i, off: off ? 'off' : '', on: off ? '' : 'on', a: off ? 'false' : 'true', flip: flip, n: n, nc: i === 2 ? 'mo' : '', ks: ks ? { a: MV.ks[ks[0]], to: MV.to, b: MV.ks[ks[1]], c: weak ? 'warn' : 'neu' } : null }); };
+    const mvRes = (i, ok) => Object.assign(mvHead(i), { vc: ok ? 'neu' : 'warn', vi: ok ? 'check-circle' : 'warning-circle', vt: ok ? MV.ok : MV.no });
+    const mvPick = mvK === 'pick' || mvK === 'ks', mvN = { done: MV.done, partdone: MV.part, undone: MV.undone, ask: MV.done }[mvK] || '';
+    const mv = { W: MV, row: mvRow, res: mvRes, er: mvK === 'nosave', note: mvN, noteC: mvK === 'partdone' ? 'some' : '', back: mvK !== 'undone', pick: mvPick, bad: mvK === 'bad', newer: mvK === 'newer', same: mvK === 'same', none: mvK === 'nothing', part: mvK === 'part', ask: mvK === 'ask', busy: '',
+      groups: mvPick ? MV.g.map((g, i) => mvRow(i, !!mvOff[i], ['12', '5', '9.9.9.9', '', ''][i], i === 3 && mvK === 'ks' ? [2, 0] : null, () => this.setState({ mvOff: Object.assign({}, mvOff, { [i]: !mvOff[i] }) }))) : MV.g.map((g, i) => mvRes(i, i !== 2)),
+      apps: mvOff[1] ? '' : MV.apps(2), dis: MV.g.every((g, i) => mvOff[i]), save: mvGo('none'), load: mvGo('pick'), apply: mvGo('done'), undo: mvGo('undone'), shut: mvGo(mvK === 'part' ? 'partdone' : mvK === 'ask' ? 'done' : 'none'), upd: () => this.setState({ mv: 'none', sec: 'upd' }) };
     const repOn = ON.rep && !basic && sb !== 'old';
     return {
       theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
@@ -193,7 +204,7 @@ class Component extends DCLogic {
       startOff: ON.start && pr.startup === 'off', openStartup: () => {}, // «Автозагрузка» самой Windows: Mistgate там отключён
       ksNote: KSN[ksV], prNote: PRN[prV], prNew: pr.proto === 'next', chNote: chV === 'beta' ? '提前约一周获得新功能。偶尔可能出现问题' : '经过测试的版本。推荐',
       excSum: excSum, excCls: ksV === 'off' ? 'dim' : '', openExc: () => this.setState({ sec: 'exc' }), closeExc: () => this.setState({ sec: 'conn' }), excList: excList, excEmpty: excList.length ? 'hide' : '',
-      S: S, B: B, qr: qr, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
+      S: S, B: B, qr: qr, mv: mv, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
       renaming: renaming && !basic && sb !== 'removed', renOpen: () => this.setState({ ren: true }), renClose: () => this.setState({ ren: false }),
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? '重试' : (syncing ? '正在更新' : '立即更新'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },

@@ -3769,3 +3769,47 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 
 /* ---- the service was started again after a crash: a row of the results that does not open (Diagnostics) ---- */
 .dr.ex-cr .addb{height:34px;padding:0 12px;border-radius:10px;font-size:12.5px;background:color-mix(in oklab,var(--accent) 22%,transparent);color:var(--accent-text)}
+
+/* ---- the settings as a file for another PC: a row of Settings > About and its windows ---- */
+.sx-row.ex-mr{padding-bottom:4px}
+.ex-mb{display:flex;gap:8px;padding:4px 0 12px;padding-inline-start:48px}
+.ex-mb .lsb{height:38px;padding:0 14px;border-radius:11px}
+.ex-mb .lsb .gl{width:15px;height:15px}
+.ex-n{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:18px;color:var(--muted);text-wrap:pretty}
+.ex-n .gl{width:15px;height:15px;margin-top:1px;flex:none}
+.ex-n.ex-ml{padding:0 0 14px;padding-inline-start:48px}
+.ex-n.ex-er{padding-bottom:8px;color:var(--warning-text);font-weight:500}
+.ex-ok{display:flex;align-items:center;gap:10px;min-height:52px;margin:0 -6px 6px;padding:8px;padding-inline-start:14px;border-radius:12px;background:color-mix(in oklab,var(--accent) 11%,transparent);animation:mg-fade .25s ease both}
+.ex-ok b{flex:1;min-width:0;font-size:13.5px;line-height:18px;font-weight:600}
+.ex-ok .lsb{height:36px;background:color-mix(in oklab,var(--text) 9%,transparent);color:var(--text)}
+.ex-ck{width:20px;height:20px;display:grid;place-items:center;border-radius:50%;background:var(--accent);color:var(--ink);flex:none}
+.ex-ck .i{width:12px;height:12px;stroke-width:3}
+.ex-ok>.gl{display:none;width:20px;height:20px;flex:none;color:var(--warning-text)}
+.ex-ok.some{background:color-mix(in oklab,var(--warning) 11%,transparent)}
+.ex-ok.some>.gl{display:block}
+.ex-ok.some>.ex-ck{display:none}
+.sx-card:has(.ex-ok){padding-bottom:4px}
+.sheet.ex-mv{width:452px;gap:12px;padding:20px;outline:none}
+.sheet.conf[tabindex="-1"]{outline:none}
+.ex-l{display:flex;flex-direction:column}
+.ex-r{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 0}
+.ex-l>.ex-r+.ex-r{box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 7%,transparent)}
+.ex-r>.tx{flex:1;min-width:0}
+.ex-r>.tx b{display:block;font-size:14px;line-height:20px;font-weight:600;text-align:start;text-wrap:balance}
+.ex-c{font:500 13px/18px "JetBrains Mono","Noto Sans SC Variable",monospace;color:var(--muted);text-align:end}
+.ex-c.mo{min-width:0;direction:ltr;white-space:pre-line;overflow-wrap:anywhere}
+.ex-r:has(>.ex-c.mo)>.tx{flex:1 0 auto}
+[dir=rtl] .ex-r>.tx b{text-align:right}
+[dir=rtl] .ex-c.mo{text-align:left}
+.ex-ks:not(.warn)>.gl{display:none}
+.ex-ks:not(.warn){padding:0 7px}
+.cf-a.ex-a{grid-template-columns:1fr 1.6fr;margin-top:4px}
+.cf-a.ex-a .addb:disabled,.ex-a .addb.busy{opacity:.35}
+.sheet.conf.ex-cf .cf-p{font-weight:400;text-wrap:pretty}
+.ex-cf .cf-a.one{grid-template-columns:1fr}
+.ex-cf .cf-a .addb{padding:0 12px}
+.cf-ic.ex-am{background:color-mix(in oklab,var(--warning) 14%,transparent);color:var(--warning-text)}
+.cf-ic.ex-ne{background:color-mix(in oklab,var(--text) 8%,transparent);color:var(--text)}
+.ex-cf .cf-ic .gl{width:22px;height:22px;color:inherit}
+.cf-n.ex-kn{margin-top:-4px}
+@media (prefers-reduced-motion:reduce){.ex-ok{animation:none}}

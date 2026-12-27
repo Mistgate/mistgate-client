@@ -16,6 +16,8 @@ import { LANGS, loadScreens, type Lang } from './screens';
 // ?lang=ru picks the language (kept for the next start); English is the default.
 const query = Object.fromEntries(new URLSearchParams(location.search));
 const { screen: first = 'Main', lang: asked, shell, ...props } = query;
+// the screen to come back to when the page is loaded anew on purpose (a file of settings with another language)
+const back = (() => { try { const s = sessionStorage.getItem('mg.screen'); sessionStorage.removeItem('mg.screen'); return s; } catch { return null; } })();
 const stored = (() => { try { return localStorage.getItem('lang'); } catch { return null; } })();
 const inApp = '__TAURI_INTERNALS__' in window;
 const label = inApp ? (window as any).__TAURI_INTERNALS__.metadata?.currentWindow?.label : '';
@@ -72,7 +74,7 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
     screens.Diag = moves.liveMoves(diag.liveDiag(screens.Diag));
   }
   function App() {
-    const [screen, setScreen] = React.useState(first);
+    const [screen, setScreen] = React.useState(back ?? first);
     // the theme is the window's, not one screen's: Settings changes it, every screen gets it
     const [theme, setTheme] = React.useState(() => { try { return localStorage.getItem('theme'); } catch { return null; } });
     React.useEffect(() => {
