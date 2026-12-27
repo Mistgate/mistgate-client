@@ -292,7 +292,7 @@ type timedConn struct {
 func (c *timedConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	c.factory.mu.Lock()
 	if c.factory.sent.IsZero() {
-		c.factory.sent = time.Now()
+		c.factory.sent = clock()
 	}
 	c.factory.mu.Unlock()
 	return c.PacketConn.WriteTo(b, addr)
@@ -303,7 +303,7 @@ func (c *timedConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	if err == nil {
 		c.factory.mu.Lock()
 		if c.factory.answered.IsZero() {
-			c.factory.answered = time.Now()
+			c.factory.answered = clock()
 		}
 		c.factory.mu.Unlock()
 	}
@@ -317,7 +317,7 @@ func (f *hy2BoundFactory) roundTrip() time.Duration {
 	if f.sent.IsZero() || f.answered.IsZero() {
 		return 0
 	}
-	return f.answered.Sub(f.sent)
+	return roundTrip(f.sent, f.answered)
 }
 
 func (f *hy2BoundFactory) failure() error {
@@ -383,7 +383,7 @@ func attemptHy2(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort, ph
 			if rtt := factory.roundTrip(); rtt > 0 {
 				return rtt, nil
 			}
-			return roundTripSince(started), nil
+			return RoundTripSince(started), nil
 		}
 		if err := factory.failure(); err != nil {
 			return 0, err
@@ -415,7 +415,7 @@ func attemptVLESS(ctx context.Context, p *profile.VLESS, endpoint netip.AddrPort
 	if err != nil {
 		return 0, errNoAnswer
 	}
-	rtt := roundTripSince(started)
+	rtt := RoundTripSince(started)
 	_ = conn.Close()
 	iface, err := net.InterfaceByIndex(int(physical.Index))
 	if err != nil {
@@ -468,7 +468,7 @@ func attemptTT(ctx context.Context, p *profile.TrustTunnel, endpoint netip.AddrP
 			return 0, errNoAnswer
 		}
 	}
-	return roundTripSince(started), nil
+	return RoundTripSince(started), nil
 }
 
 func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, physical interfaceInfo, timeout time.Duration) (time.Duration, error) {
@@ -529,7 +529,7 @@ func attemptAWG(ctx context.Context, p *profile.AWG, endpoint netip.AddrPort, ph
 		}
 		return 0, errNoAnswer
 	}
-	return roundTripSince(started), nil
+	return RoundTripSince(started), nil
 }
 
 func waitHandshake(ctx context.Context, awgDevice *device.Device, serverKey string, timeout time.Duration) error {

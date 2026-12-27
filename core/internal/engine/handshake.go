@@ -25,6 +25,7 @@ import (
 	"github.com/apernet/hysteria/core/v2/client"
 	"github.com/apernet/hysteria/extras/v2/obfs"
 	"github.com/apernet/hysteria/extras/v2/transport/udphop"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/xray"
 )
@@ -272,7 +273,7 @@ func startAWGScoped(ctx context.Context, tunDevice tun.Device, p *profile.AWG, e
 		awgDevice.Close()
 		return 0, err
 	}
-	return time.Since(sent), nil
+	return diag.RoundTripSince(sent), nil
 }
 
 type gatedTun struct {

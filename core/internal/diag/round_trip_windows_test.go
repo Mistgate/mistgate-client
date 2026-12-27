@@ -66,10 +66,10 @@ func awgTestServer(t *testing.T) (*profile.AWG, netip.AddrPort) {
 	return p, endpoint
 }
 
-// The clock stands still, as it does within one tick of Windows: a server that answered has a round trip all the same.
-// Zero is what Auto and the numbers on the screen take for a server that did not answer.
+// The clock stands still, as it does within one tick of Windows: a server that answered has a round trip all the same, of
+// a millisecond, for zero milliseconds are read as none. The clock is ahead, so that a measure by another one shows.
 func TestRoundTripWithinOneTick(t *testing.T) {
-	now := time.Now()
+	now := time.Now().Add(time.Hour)
 	clock = func() time.Time { return now }
 	defer func() { clock = time.Now }()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -78,7 +78,14 @@ func TestRoundTripWithinOneTick(t *testing.T) {
 
 	t.Run("awg", func(t *testing.T) {
 		p, endpoint := awgTestServer(t)
-		if rtt, err := attemptAWG(ctx, p, endpoint, physical, 10*time.Second); err != nil || rtt <= 0 {
+		if rtt, err := attemptAWG(ctx, p, endpoint, physical, 10*time.Second); err != nil || rtt != time.Millisecond {
+			t.Errorf("%v, %v", rtt, err)
+		}
+	})
+	t.Run("hysteria2", func(t *testing.T) {
+		p := hy2TestServer(t, "none")
+		endpoint := netip.AddrPortFrom(netip.MustParseAddr(p.Host), p.Port)
+		if rtt, err := attemptHy2(ctx, p, endpoint, physical); err != nil || rtt != time.Millisecond {
 			t.Errorf("%v, %v", rtt, err)
 		}
 	})
@@ -94,7 +101,7 @@ func TestRoundTripWithinOneTick(t *testing.T) {
 		{Protocol: "mist", Mist: &profile.Mist{Paths: []profile.MistPath{{Host: "127.0.0.1", Port: port}}}},
 	} {
 		t.Run(p.Protocol, func(t *testing.T) {
-			if rtt, err := Latency(ctx, p, 10*time.Second); err != nil || rtt <= 0 {
+			if rtt, err := Latency(ctx, p, 10*time.Second); err != nil || rtt != time.Millisecond {
 				t.Errorf("%v, %v", rtt, err)
 			}
 		})

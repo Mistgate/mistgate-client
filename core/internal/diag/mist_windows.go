@@ -42,5 +42,5 @@ func attemptMist(ctx context.Context, p *profile.Mist, endpoint netip.AddrPort, 
 		}
 	}
 	defer stream.Close()
-	return roundTripSince(started), nil
+	return RoundTripSince(started), nil
 }

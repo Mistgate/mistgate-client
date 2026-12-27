@@ -639,10 +639,13 @@ func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (t
 // clock is time.Now, but for the tests.
 var clock = time.Now
 
-// roundTripSince is the time since started, and never zero: the clock of Windows goes in ticks, an answer can come within
-// one, and who reads a round trip of zero takes it for no answer.
-func roundTripSince(started time.Time) time.Duration {
-	return max(clock().Sub(started), time.Microsecond)
+// RoundTripSince is the time since started as a round trip to a server that answered: a millisecond at least. The clock
+// of Windows goes in ticks and an answer can come within one, and round trips are kept in whole milliseconds, where zero
+// means that there is none.
+func RoundTripSince(started time.Time) time.Duration { return roundTrip(started, clock()) }
+
+func roundTrip(sent, answered time.Time) time.Duration {
+	return max(answered.Sub(sent), time.Millisecond)
 }
 
 // Latency is the round trip to p's server, for a number on the screen. For VLESS, TrustTunnel and Mist, one TCP connect to
@@ -669,7 +672,7 @@ func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (tim
 	if err != nil {
 		return 0, errNoAnswer
 	}
-	rtt := roundTripSince(started)
+	rtt := RoundTripSince(started)
 	_ = conn.Close()
 	return rtt, nil
 }
