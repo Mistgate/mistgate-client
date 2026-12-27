@@ -111,6 +111,10 @@ class Component extends DCLogic {
       R = Object.assign({}, R, { net: R.net.map((x, i) => i === dnsI ? row : x), netSum: key === 'good' ? (calm ? R.netSum : DX.sum1) : (calm && wasBad ? DX.sum4 : R.netSum) });
     }
     const dnsWarn = key === 'good' && dnsK !== 'auto' && dnsK !== 'ok' && !(dnsK === 'spoof' && vp !== 'off');
+    // ---- the service was started again after a crash (a sample; in the app live-diag.ts gives it). Often is not "all good" any more
+    const crK = s0.cr || this.props.crash || 'none', often = crK === 'often';
+    if (often && R.tone === 'ok') R = Object.assign({}, R, { tone: 'warn', title: "یک مورد نیاز به توجه دارد", sub: "سرویس Mistgate مرتب متوقف می‌شود" });
+    const cr = { on: crK !== 'none', t: often ? "سرویس مرتب متوقف می‌شود" : "سرویس Mistgate پس از خرابی دوباره راه‌اندازی شد", s: often ? "از صاحب VPN کمک بخواهید" : crK === 'one' ? "1 بار در 7 روز، امروز 14:20" : "3 بار در 7 روز، آخرین بار امروز 14:20", help: often, go: () => this.setState({ rep: 'open' }) };
     const DX0 = { whyOpen: false };
     const open = s0.open || (dnsK !== 'auto' && dnsK !== 'ok' && dnsI >= 0 ? { ['net' + dnsI]: true } : (key === 'issues' ? { net0: true, srv0: true } : {}));
     const acted = s0.acted || {};
@@ -148,6 +152,7 @@ class Component extends DCLogic {
     ['idle', 'run', 'issues', 'good'].forEach((v) => devOpt('ck', v, ck === v, () => { clearTimeout(this.tk); this.setState({ ck: v, step: v === 'run' ? 1 : 0, open: v === 'issues' ? { net0: true } : {} }); }));
     ['res', 'log', 'mv'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
     ['auto', 'replaced', 'spoof', 'both'].forEach((v) => devOpt('dn', v, dnsK === v || (v === 'auto' && dnsK === 'ok'), () => this.setState({ dns: v, open: null, why: false })));
+    ['none', 'one', 'many', 'often'].forEach((v) => devOpt('cr', v, crK === v, () => this.setState({ cr: v })));
     ['on', 'off'].forEach((v) => devOpt('vp', v, (vp === 'off') === (v === 'off'), () => { clearTimeout(this.vt); this.setState({ vp: v }); }));
     ['closed', 'open', 'sent', 'off', 'asked'].forEach((v) => devOpt('rp', v, rep === v, () => this.setState({ rep: v, copied: false })));
     ['mg', 'basic'].forEach((v) => devOpt('md', v, md === v, () => this.setState({ md: v, rep: 'closed' })));
@@ -167,7 +172,7 @@ class Component extends DCLogic {
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
-      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : 'okc',
+      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: cr.on ? 'hide' : key === 'issues' || dnsWarn ? 'warn' : 'okc', cr: cr,
       hasRes: done, noRes: !done, emBtn: 'hide',
       emT: ck === 'run' ? 'نتایج اینجا نمایش داده می‌شوند' : 'هنوز نتیجه‌ای نیست', emS: ck === 'run' ? 'ابتدا سرورها، سپس مسدودسازی، پروتکل‌های سریع، نشانی‌ها و سایت‌های خارجی' : 'بررسی را از سمت راست شروع کنید — نتیجه هر سرور و شبکه شما اینجا نمایش داده می‌شود',
       ovTxt: done ? '2 دقیقه پیش بررسی شد' : (ck === 'run' ? 'در حال بررسی…' : 'هنوز بررسی نشده'), rTitle: tab === 'log' ? 'گزارش سرویس' : 'نتایج',
