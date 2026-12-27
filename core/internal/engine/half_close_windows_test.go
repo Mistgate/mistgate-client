@@ -318,9 +318,16 @@ func TestTheEndOfARunFreesAStuckFlow(t *testing.T) {
 }
 
 // slowConn takes a second for each write.
-type slowConn struct{ *net.TCPConn }
+type slowConn struct {
+	*net.TCPConn
+	writing chan struct{} // room for one
+}
 
 func (c slowConn) Write(p []byte) (int, error) {
+	select {
+	case c.writing <- struct{}{}:
+	default:
+	}
 	time.Sleep(time.Second)
 	return c.TCPConn.Write(p)
 }
@@ -337,9 +344,10 @@ func TestASlowReaderGetsTheWholeAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = site.Close()
+	done, writing := make(chan struct{}), make(chan struct{}, 1)
+	go func() { proxyTCP(context.Background(), slowConn{local, writing}, remote, nil); close(done) }()
+	<-writing
 	_ = app.CloseWrite()
-	done := make(chan struct{})
-	go func() { proxyTCP(context.Background(), slowConn{local}, remote, nil); close(done) }()
 	if got, err := io.ReadAll(app); err != nil || !bytes.Equal(got, answer) {
 		t.Errorf("%d of %d bytes, %v", len(got), len(answer), err)
 	}
@@ -354,14 +362,15 @@ func TestAnAppThatReadsNothingLosesTheFlow(t *testing.T) {
 	t.Cleanup(func() { quietAfterApp, slowWrite = oldQuiet, oldSlow })
 	remote, site := tcpPair(t)
 	local, app := tcpPair(t)
-	stuck := &halfStuckConn{TCPConn: local, closed: make(chan struct{})}
+	stuck := &halfStuckConn{TCPConn: local, writing: make(chan struct{}), closed: make(chan struct{})}
 	done := make(chan struct{})
 	go func() { proxyTCP(context.Background(), stuck, remote, nil); close(done) }()
 	time.Sleep(1500 * time.Millisecond) // idle for longer than slowWrite
 	start := time.Now()
 	if _, err := site.Write([]byte("answer")); err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	<-stuck.writing
 	_ = app.CloseWrite()
 	select {
 	case <-done:
@@ -378,11 +387,16 @@ func TestAnAppThatReadsNothingLosesTheFlow(t *testing.T) {
 // halfStuckConn is read as usual, but a write waits until the close.
 type halfStuckConn struct {
 	*net.TCPConn
-	closed chan struct{}
-	once   sync.Once
+	writing, closed chan struct{}
+	once            sync.Once
 }
 
-func (c *halfStuckConn) Write([]byte) (int, error) { <-c.closed; return 0, net.ErrClosed }
+func (c *halfStuckConn) Write([]byte) (int, error) {
+	close(c.writing)
+	<-c.closed
+	return 0, net.ErrClosed
+}
+
 func (c *halfStuckConn) Close() error {
 	c.once.Do(func() { close(c.closed) })
 	return c.TCPConn.Close()

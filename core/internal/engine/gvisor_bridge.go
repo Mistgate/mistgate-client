@@ -561,6 +561,8 @@ type movement struct {
 }
 
 // quiet is how long nothing has moved; the first slowWrite of a write that waits does not count.
+// ponytail: a write tells nothing of its progress, and gVisor wakes it only when half its buffer is free. A reader of a few
+// KB a second may still lose the end; a write in parts would not help, only an endpoint that says how much it has sent.
 func (m *movement) quiet() time.Duration {
 	waits := m.writing.Load() > 0 // first: a write that ends between the two has set last already
 	quiet := time.Since(m.start) - time.Duration(m.last.Load())
