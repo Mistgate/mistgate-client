@@ -55,6 +55,7 @@ export function withQr(Base: any): any {
     };
     // no answer, or a refusal: nothing opens, and the button is there to press again
     qrGo(id: string, from: HTMLElement | null) {
+      if (this.qrLink) return; // pressed again before the window was drawn over the button
       const mine = ++this.qrAsk;
       this.qrOf = id;
       invoke<{ url: string }>('rpc', { method: 'subs.link', params: { id } }).then(({ url }) => {

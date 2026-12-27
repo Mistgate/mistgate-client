@@ -1,11 +1,12 @@
-// What this checks: "Show QR code", in a subscription's menu on Home and in Settings > Subscription. qr.ts: a whole code, and the longest
-// text that has one. The item and the row are there for a subscription added by a link, and for no other; a press asks the service for
+// What this checks: "Show QR code", in a subscription's menu on Home and in Settings > Subscription. qr.ts: a whole code, all sizes, and the
+// longest text that has one. The item and the row are there for a subscription added by a link, and for no other; a press asks the service for
 // the link of that very subscription, and nothing asks before it; the code on the screen is of that link, in five languages. It goes
 // with the window (×, beside it, Escape), when the app is minimized or hidden, with the screen, with the subscription; an answer
 // that comes after that opens nothing, nor does a refusal. The link is in no other place: page, title, storage, console.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`:
 // node --experimental-strip-types tools/check-qr.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { inBrowser } from './browser.mjs';
 import { qr } from '../src/qr.ts';
 
@@ -47,7 +48,10 @@ assert.deepEqual(rows(SHORT), [
   '#.....#.#.##..#.#.#.#####.#.#..#.',
   '#######..#.#.#.###.###.###..##.##',
 ], 'the code of a short link');
-assert.equal(qr('x'.repeat(292))?.length, 77, 'the longest text that has a code');
+// all 15 sizes, each with the longest link it holds
+const sizes = [11, 20, 32, 46, 60, 74, 86, 108, 130, 151, 177, 203, 241, 258, 292].map((n) => qr(('https://panel.example.com/sub/' + 'aZ09-_xYq7'.repeat(30)).slice(0, n)));
+assert.deepEqual(sizes.map((m) => m?.length), sizes.map((_, i) => i * 4 + 21), 'every size is used up');
+assert.equal(createHash('sha256').update(sizes.map((m) => m.map((row) => row.map(Number).join('')).join('\n')).join('\n\n')).digest('hex'), '21920507f93138f089522cd39518cb28b11de4340fa27f888cec2c68c2e28200', 'the codes of all sizes');
 assert.equal(qr('x'.repeat(293)), null, 'one byte more');
 assert.equal(qr('я'.repeat(146))?.length, 77, 'bytes are counted, not letters');
 assert.equal(qr('я'.repeat(146) + 'x'), null);
@@ -118,7 +122,8 @@ const tools = () => {
       const row = by('.sx-row');
       return row ? ['b', '.tx > span', 'button'].map((s) => row.querySelector(s).textContent.trim()) : null;
     },
-    press: async () => { press(by('.somenu button') ?? by('.sx-row').querySelector('button')); await rest(); return window.t.now(); },
+    button: () => by('.somenu button') ?? by('.sx-row').querySelector('button'),
+    press: async () => { press(window.t.button()); await rest(); return window.t.now(); },
     // what the window shows
     now: () => {
       const w = $('.sheet.ex-qr');
@@ -236,6 +241,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       assert.equal(await page('press()'), null, `${screen}: a window after ${code}`); await gone(`${screen}: ${code}`);
       assert.deepEqual(await evaluate("window.said.filter((x) => x.startsWith('unhandled'))"), [], `${screen}: ${code} is left to the page`);
       await evaluate('window.refuse = null'); shows(await page('press()'), LINKS.a, `${screen}: once more after ${code}`);
+    }
+    // a second press when the answer has come and the window is not drawn yet: it asks nothing, and the window can be closed
+    for (const second of ['null', `{ code: 'service_error' }`]) {
+      await start(screen); await calls(); await evaluate('window.hold = true'); await page('press()');
+      await evaluate(`(async () => { const b = window.t.button(); window.hold = false; window.late.splice(0).forEach((f) => f()); for (let i = 0; i < 50; i++) await null; window.refuse = ${second}; window.early = !document.querySelector('.ex-qr'); b.click(); })()`);
+      assert.equal(await evaluate('window.early'), true, 'the second press is before the window');
+      shows((await page('left()'), await page('now()')), LINKS.a, `${screen}: a second press`); assert.deepEqual(await calls(), ['a'], `${screen}: a second press asks again`);
+      await page(`key('Escape')`); await gone(`${screen}: a second press, closed`, screen === 'Main' ? 'name' : 'row');
     }
     await start(screen); await evaluate(`window.__TAURI_INTERNALS__.invoke = ((was) => async (c, a) => (a?.method === 'subs.link' ? { url: '' } : was(c, a)))(window.__TAURI_INTERNALS__.invoke)`);
     assert.equal(await page('press()'), null, `${screen}: a window without a link`);
