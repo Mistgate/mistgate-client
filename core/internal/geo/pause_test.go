@@ -258,6 +258,24 @@ func TestAnOlderFailureDoesNotCountBesideTheUpdate(t *testing.T) {
 	})
 }
 
+// The same when the update comes while the automatic download is still finding out its way.
+func TestAnUpdateDuringTheLookAtTheWayCounts(t *testing.T) {
+	r := newPauseRig(t, "geosite:youtube")
+	r.store.SetWay(func() string {
+		r.store.mu.Lock()
+		defer r.store.mu.Unlock()
+		r.store.askedFor([]string{r.id})
+		return ""
+	})
+	older := r.store.begin(r.id)
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	r.store.failed(r.id, older)
+	if p := r.store.pauses[r.id]; p != nil {
+		t.Fatalf("a download from before the update set a wait of %s", p.wait)
+	}
+}
+
 // The person's update downloads the lists of the rules. The panel's own go on waiting, and are not forgotten.
 func TestAnUpdateLeavesThePanelsListsWaiting(t *testing.T) {
 	r := newPauseRig(t, "geosite:youtube")

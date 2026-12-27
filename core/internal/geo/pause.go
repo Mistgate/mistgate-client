@@ -78,10 +78,10 @@ func (s *Store) wayNow() string {
 }
 
 func (s *Store) begin(id string) attempt {
-	way := s.wayNow() // now: it may change during the request
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return attempt{way, s.asked[id]}
+	asked := s.asked[id] // first: the way may take a moment, and the person's Update may come in it
+	s.mu.Unlock()
+	return attempt{s.wayNow(), asked} // the way now: it may change during the request
 }
 
 // failed makes the next wait of a list longer. s.mu is held.
