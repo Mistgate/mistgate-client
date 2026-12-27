@@ -45,7 +45,7 @@ var names = []string{".bad", ".bad2", ".bad3"}
 // Keep copies "x.json", as it is on the disk now, to "x.bad" beside it. A content that is kept already is not kept twice,
 // and no file is nothing to keep.
 func Keep(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

@@ -10,8 +10,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// An antivirus that reads the file while the person changes a setting: the change is saved all the same.
-func TestASettingIsSavedWhileTheFileIsHeldForAMoment(t *testing.T) {
+// An antivirus that holds the file while the person changes a setting: the service waits for it before it gives up, and the
+// file stays whole. That a file let go meanwhile is written is the test of package aside.
+func TestASettingWaitsForAFileThatIsHeld(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir)
 	if err != nil {
@@ -32,14 +33,21 @@ func TestASettingIsSavedWhileTheFileIsHeldForAMoment(t *testing.T) {
 	if os.Rename(filepath.Join(dir, fileName), filepath.Join(dir, "other")) == nil {
 		t.Fatal("the file is not held")
 	}
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		_ = windows.CloseHandle(held)
-	}()
+	start := time.Now()
+	_, err = s.Set(map[string]json.RawMessage{"proxy": json.RawMessage("false")})
+	if took := time.Since(start); err == nil || took < 600*time.Millisecond || !s.Get().Proxy {
+		t.Errorf("held: %v after %v", err, took)
+	}
+	if err := windows.CloseHandle(held); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Open(dir); err != nil || !again.Get().Proxy {
+		t.Errorf("the old file: %v", err)
+	}
 	if _, err := s.Set(map[string]json.RawMessage{"proxy": json.RawMessage("false")}); err != nil {
 		t.Fatal(err)
 	}
 	if again, err := Open(dir); err != nil || again.Get().Proxy {
-		t.Errorf("after a restart: %v, %v", again.Get().Proxy, err)
+		t.Errorf("after a restart: %v", err)
 	}
 }

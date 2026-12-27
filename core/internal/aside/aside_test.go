@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,6 +62,13 @@ func TestAHeldFileIsWaitedFor(t *testing.T) {
 		for name, do := range map[string]func(path string) (string, error){
 			"read": func(path string) (string, error) {
 				data, err := Read(path)
+				return string(data), err
+			},
+			"keep": func(path string) (string, error) {
+				if err := Keep(path); err != nil {
+					return "", err
+				}
+				data, err := os.ReadFile(strings.TrimSuffix(path, ".json") + ".bad")
 				return string(data), err
 			},
 			"replace": func(path string) (string, error) {
