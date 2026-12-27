@@ -73,6 +73,9 @@ type Server struct {
 	debugSnap *debugSnapshot // the bundle of the latest debug.preview
 }
 
+// freePortTries is how many ports proxy.free_port tries to start the proxy on.
+const freePortTries = 5
+
 func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 	if !trusted {
 		if err := conn.SetReadDeadline(time.Now().Add(untrustedReadTimeout)); err != nil {
@@ -559,11 +562,16 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		}
 		s.proxyTurn.Lock()
 		defer s.proxyTurn.Unlock()
-		setting, port, ok := s.Proxy.FreePort(params.Port)
-		if !ok {
-			return nil, nil, badParams()
-		}
-		if port != 0 {
+		// A program may take the port between the search and the start: then the proxy has failed again, and the search goes
+		// on from there. Port 0: it listens, or there is nothing to find.
+		for range freePortTries {
+			setting, port, ok := s.Proxy.FreePort(params.Port)
+			if !ok {
+				return nil, nil, badParams()
+			}
+			if port == 0 {
+				break
+			}
 			if _, err := s.Settings.Set(map[string]json.RawMessage{setting: json.RawMessage(strconv.Itoa(port))}); err != nil {
 				return nil, nil, &RPCError{Code: "service_error", Message: "settings could not be saved"}
 			}

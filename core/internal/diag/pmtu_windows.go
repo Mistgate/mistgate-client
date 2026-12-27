@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -52,6 +53,7 @@ func newPMTUProbe(target netip.Addr, iface uint32) (probe func(int) (bool, bool,
 	}
 	src, dst := source.As4(), target.As4()
 	options := ipOptionInformation{TTL: 128, Flags: ipFlagDF}
+	var wait echoWait
 	probe = func(size int) (bool, bool, error) {
 		payload := make([]byte, size)
 		reply := make([]byte, unsafe.Sizeof(icmpEchoReply{})+uintptr(size)+128)
@@ -61,17 +63,24 @@ func newPMTUProbe(target netip.Addr, iface uint32) (probe func(int) (bool, bool,
 			uintptr(unsafe.Pointer(&payload[0])), uintptr(size),
 			uintptr(unsafe.Pointer(&options)),
 			uintptr(unsafe.Pointer(&reply[0])), uintptr(len(reply)),
-			uintptr(pmtuTimeout.Milliseconds()),
+			uintptr(wait.now().Milliseconds()),
 		)
 		if count == 0 { // the local interface's own limit is reported this way, a silent path as a time-out
-			return false, errno == windows.Errno(ipPacketTooBig), nil
+			tooBig := errno == windows.Errno(ipPacketTooBig)
+			if !tooBig {
+				wait.silent++
+			}
+			return false, tooBig, nil
 		}
-		switch (*icmpEchoReply)(unsafe.Pointer(&reply[0])).Status {
+		answer := (*icmpEchoReply)(unsafe.Pointer(&reply[0]))
+		switch answer.Status {
 		case ipSuccess:
+			wait.answered(time.Duration(answer.RoundTripTime) * time.Millisecond)
 			return true, false, nil
 		case ipPacketTooBig: // a router on the way: fragmentation needed
 			return false, true, nil
 		}
+		wait.silent++
 		return false, false, nil
 	}
 	return probe, func() { procIcmpCloseHandle.Call(handle) }, nil
