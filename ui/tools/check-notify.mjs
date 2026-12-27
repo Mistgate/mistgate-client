@@ -98,8 +98,8 @@ kept.n1 = '0'; await say(A); told.length = 0; await say(B); assert.deepEqual(tol
   // over: said by the service at a start, or put away on Home. The next damage is news
   await start({}); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after a start without one');
   { const h = damage(none); h.read(); await settle(); h.say(1, none, none).hide({ detail: 1 }); await settle(); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after the message was put away'); }
-  { fresh(); await start({ settings: true, routes: 'all' }); const h = damage(none); h.read(); await settle(); h.say(1, none, none).hide({ detail: 1 }); await settle(); told.length = 0; await up(); assert.deepEqual(told, [], 'the settings were put away, and the rules are told again'); }
   { const h = damage(none); lost = {}; h.read(); await settle(); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after Home heard that all is well'); }
+  { fresh(); await start({ settings: true, routes: 'all' }); const h = damage(none); h.read(); await settle(); h.say(1, none, none).hide({ detail: 1 }); await settle(); told.length = 0; await up(); assert.deepEqual(told, [], 'the settings were put away, and the rules are told again'); }
   fresh(); kept.nt = '0'; await start({ settings: true }); assert.deepEqual(told, [], 'the main switch is off'); delete kept.nt;
   fresh(); answer = () => { throw { code: 'unknown_method' }; }; await start({ settings: true }); assert.deepEqual(told, [], 'an old service');
   // two questions at once: one notification, by the later answer
