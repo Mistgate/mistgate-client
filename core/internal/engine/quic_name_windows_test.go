@@ -20,6 +20,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/header"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
 )
 
@@ -454,66 +455,96 @@ func TestQUICWithoutANameLosesNothing(t *testing.T) {
 	})
 }
 
-// refused sends p until the answer is a refusal.
-func (r *siteRig) refused(conn net.Conn, p []byte) {
+// A blocked site gets a refusal for its own packets only, by the rules of that moment.
+func TestQUICToABlockedSiteIsClosed(t *testing.T) {
+	block := geo.Rules{VPN: sites("listed.example"), Block: sites("blocked.example")}
+	for _, app := range []appVerdict{appNone, appVPN} { // a program's rule does not lift a block
+		r := newSiteRig(t, "selected", block)
+		r.app = app
+		conn := r.socket()
+		refused := func(packets ...[]byte) {
+			t.Helper()
+			for _, p := range packets {
+				_, _ = conn.Write(p) // an error is the refusal of the one before
+			}
+			select {
+			case <-r.tun.refused:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no refusal")
+			}
+		}
+		flight := quicFlight(t, "blocked.example")
+		refused(flight...)
+		refused(flight[0], flight[0]) // by its id, not read again: half a hello tells no name
+		refused(laterPacket, laterPacket)
+		if len(r.vpn.sent)+len(r.direct.sent) != 0 {
+			t.Fatal("a datagram to a blocked site went out")
+		}
+		r.idle()
+
+		// another program gets the port at once
+		_ = conn.Close()
+		conn = r.socket()
+		way := map[appVerdict]string{appNone: "direct", appVPN: "vpn"}[app]
+		r.want(conn, way, quicFlight(t, "other.example")...)
+		r.silence()
+		refused(flight...)
+		r.idle()
+
+		// the block is lifted
+		r.rules(geo.Rules{VPN: sites("listed.example"), Block: sites("third.example")})
+		_ = conn.Close()
+		r.want(r.socket(), way, laterPacket)
+	}
+}
+
+// idle waits until no flow is open, and forgets the refusals.
+func (r *siteRig) idle() {
 	r.t.Helper()
-	for deadline := time.After(5 * time.Second); ; {
-		_, _ = conn.Write(p)
-		select {
-		case <-r.tun.refused:
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		r.b.mu.Lock()
+		open := len(r.b.flows) + len(r.b.openingUDP)
+		r.b.mu.Unlock()
+		if open == 0 {
+			time.Sleep(50 * time.Millisecond) // the last refusals are on their way to the program
+			for len(r.tun.refused) > 0 {
+				<-r.tun.refused
+			}
 			return
-		case <-deadline:
-			r.t.Fatal("no refusal")
-		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatal("a flow is still open")
 		}
 	}
 }
 
-func TestQUICToABlockedSiteIsClosed(t *testing.T) {
-	for _, app := range []appVerdict{appNone, appVPN} { // a program's rule does not lift a block
-		r := newSiteRig(t, "selected", geo.Rules{VPN: sites("listed.example"), Block: sites("blocked.example")})
-		r.app = app
-		conn := r.socket()
-		key := quicKey{sitePort, netip.AddrPortFrom(portsAddr, 443)}
-		flight := quicFlight(t, "blocked.example")
-		for _, p := range flight {
-			portsSend(t, conn, p)
-		}
-		for deadline := time.Now().Add(5 * time.Second); !r.b.quic.refuses(key); time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("the flow is not closed")
-			}
-		}
-		r.refused(conn, flight[0]) // not read again
-		// later: still blocked, by the id alone
-		r.b.quic.mu.Lock()
-		entry := r.b.quic.past[key]
-		entry.refused = time.Time{}
-		r.b.quic.past[key] = entry
-		r.b.quic.mu.Unlock()
-		_, _ = conn.Write(laterPacket) // may only bring the refusal of the one before
-		_, _ = conn.Write(laterPacket)
-		for deadline := time.Now().Add(5 * time.Second); !r.b.quic.refuses(key); time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("a later packet of a blocked connection goes on")
-			}
-		}
-		if len(r.vpn.sent)+len(r.direct.sent) != 0 {
-			t.Fatal("a datagram to a blocked site went out")
-		}
-		if app != appNone {
-			continue
-		}
-		// the block is lifted
-		r.rules(geo.Rules{VPN: sites("listed.example")})
-		for deadline := time.After(5 * time.Second); len(r.direct.sent) == 0; time.Sleep(20 * time.Millisecond) {
-			_, _ = conn.Write(laterPacket)
-			select {
-			case <-deadline:
-				t.Fatal("the site is still blocked")
-			default:
-			}
-		}
+func TestPortUnreachable(t *testing.T) {
+	src, target := netip.MustParseAddrPort("198.18.0.1:40000"), netip.MustParseAddrPort("203.0.113.7:443")
+	p := portUnreachable(src, target, 1200)
+	ip := header.IPv4(p)
+	icmp := header.ICMPv4(ip.Payload())
+	inner := header.IPv4(icmp.Payload())
+	if !ip.IsValid(len(p)) || !ip.IsChecksumValid() || ip.SourceAddress().String() != "203.0.113.7" || ip.DestinationAddress().String() != "198.18.0.1" ||
+		icmp.Type() != header.ICMPv4DstUnreachable || icmp.Code() != header.ICMPv4PortUnreachable || header.ICMPv4Checksum(icmp, 0) != icmp.Checksum() ||
+		inner.SourceAddress().String() != "198.18.0.1" || inner.TotalLength() != 1228 || !inner.IsChecksumValid() {
+		t.Errorf("IPv4: %x", p)
+	}
+	if datagram := header.UDP(p[48:]); datagram.SourcePort() != 40000 || datagram.DestinationPort() != 443 || datagram.Length() != 1208 {
+		t.Errorf("IPv4: %x", p)
+	}
+	src, target = netip.MustParseAddrPort("[fd00::1]:40000"), netip.MustParseAddrPort("[2001:db8::7]:443")
+	p = portUnreachable(src, target, 1200)
+	ip6 := header.IPv6(p)
+	icmp6 := header.ICMPv6(ip6.Payload())
+	inner6 := header.IPv6(p[48:])
+	sum := header.ICMPv6Checksum(header.ICMPv6ChecksumParams{Header: icmp6, Src: ip6.SourceAddress(), Dst: ip6.DestinationAddress()})
+	if !ip6.IsValid(len(p)) || ip6.SourceAddress().String() != "2001:db8::7" || ip6.DestinationAddress().String() != "fd00::1" ||
+		icmp6.Type() != header.ICMPv6DstUnreachable || icmp6.Code() != header.ICMPv6PortUnreachable || sum != icmp6.Checksum() ||
+		inner6.SourceAddress().String() != "fd00::1" || inner6.PayloadLength() != 1208 {
+		t.Errorf("IPv6: %x", p)
+	}
+	if datagram := header.UDP(p[88:]); datagram.SourcePort() != 40000 || datagram.DestinationPort() != 443 || datagram.Length() != 1208 {
+		t.Errorf("IPv6: %x", p)
 	}
 }
 
@@ -541,7 +572,7 @@ func TestQUICMemoryHasALimit(t *testing.T) {
 	m := &quicMemory{}
 	key := func(i int) quicKey { return quicKey{uint16(i), netip.MustParseAddrPort("203.0.113.7:443")} }
 	for i := range quicPastMax + 10 {
-		m.put(key(i), quicPast{name: "a.example"}, false)
+		m.put(key(i), quicPast{name: "a.example"})
 		if i == 0 { // the clock may stand still for all of them
 			entry := m.past[key(0)]
 			entry.until = entry.until.Add(-time.Second)
@@ -568,7 +599,7 @@ func TestQUICMemoryHasALimit(t *testing.T) {
 		entry.until = time.Now().Add(-time.Second)
 		m.past[k] = entry
 	}
-	m.put(last, quicPast{}, false)
+	m.put(last, quicPast{})
 	if len(m.past) != 1 {
 		t.Fatalf("%d connections are kept", len(m.past))
 	}

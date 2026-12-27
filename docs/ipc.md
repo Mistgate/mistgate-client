@@ -691,7 +691,7 @@ search list over every adapter and the app waits for seconds. A name that goes d
 when the machine has no IPv6 route beside the tunnel, and a direct decision for an IPv6 address then falls to the VPN:
 the app would otherwise connect to an address the flow cannot reach, and would not fall back to IPv4.
 A TCP flow to port 80 or 443 whose sniffed name matches is closed without a dial. Block wins over `direct` and `vpn`.
-So is a QUIC flow to port 443 (below): its first packets get no answer, the later ones an ICMP unreachable. For three seconds after that every packet of the same port to the same address is refused, whatever its connection and the rules are by then. Flows that never show a name (other ports) are not blocked by name. In `all` there is no forwarder:
+So is a QUIC flow to port 443 (below): the program gets an ICMP unreachable and goes on over TCP, which is closed as well. Flows that never show a name (other ports) are not blocked by name. In `all` there is no forwarder:
 block does nothing (`block_active` is `false`).
 
 ### Rules by program
@@ -854,6 +854,7 @@ decide. Without a name (a connection begun before the VPN, a hello that did not 
 together with encrypted DNS, a program that moved the connection to another port, one that began in a version not known here)
 the flow goes by its address, in `selected` direct. The name is read once for a flow: a second connection from the same port to the same address,
 while the first goes on, takes the first one's way.
+The name is what the program says, as over TCP: one that forges its packets to hide a site is not caught.
 With the bypass active, TCP ports 2053, 2083, 2087, 2096 and 8443 are also read for TLS names when a DNS name for the address is handled by the bypass, with the same 300 ms limit. Such a server-first connection waits for that limit before the server is dialed; non-TLS bytes are replayed. Site names, DNS questions, and destination addresses are never logged.
 
 `status.route` is `all`, `smart:<cc>` when a smart region list is available, `smart` when it is not, `selected`, or

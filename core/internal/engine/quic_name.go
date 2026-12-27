@@ -9,6 +9,10 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/geo"
+	"gvisor.dev/gvisor/pkg/buffer"
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/header"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
 )
 
 // A browser that encrypts its DNS leaves nothing in dnsMemory, so the first packets of a QUIC flow are read for the
@@ -21,9 +25,6 @@ const (
 
 	quicPastKeep = 10 * time.Minute // after the flow's end; servers end a silent connection much sooner
 	quicPastMax  = 1024
-	// How long a closed connection's packets are refused unread, whatever they and the rules are by then. The first repeat
-	// of a hello may come after a second (RFC 9002: three times 333 ms, the first guess at the round trip).
-	quicRefuse = 3 * time.Second
 )
 
 // quicKey is a program's socket and where it sends. The adapter's address is left out: it may change with the server.
@@ -49,8 +50,7 @@ type quicMemory struct {
 
 type quicEntry struct {
 	quicPast
-	until   time.Time
-	refused time.Time
+	until time.Time
 }
 
 // pastQUIC outlives a bridge: the connections of the programs go on after the VPN connects again.
@@ -67,13 +67,10 @@ func (m *quicMemory) get(key quicKey) (quicPast, bool) {
 	return entry.quicPast, true
 }
 
-// put keeps a connection whose flow ends. refused: it was closed for its name, and its next packets are to be refused.
-func (m *quicMemory) put(key quicKey, past quicPast, refused bool) {
+// put keeps a connection whose flow ends.
+func (m *quicMemory) put(key quicKey, past quicPast) {
 	now := time.Now()
 	entry := quicEntry{quicPast: past, until: now.Add(quicPastKeep)}
-	if refused {
-		entry.refused = now.Add(quicRefuse)
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.past == nil {
@@ -98,17 +95,6 @@ func (m *quicMemory) drop(key quicKey) {
 	m.mu.Lock()
 	delete(m.past, key)
 	m.mu.Unlock()
-}
-
-// refuses is asked on the packet pump: the program gets an ICMP unreachable and turns to TCP at once.
-func (m *quicMemory) refuses(key quicKey) bool {
-	if m == nil {
-		return false
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	entry, ok := m.past[key]
-	return ok && time.Now().Before(entry.refused)
 }
 
 // quicStart is what startQUIC read: the datagrams, which are still to be sent, and what they told.
@@ -212,7 +198,7 @@ func (s *quicStart) learn(b *gvisorBridge, name string) {
 }
 
 // closesQUIC says whether the name ends the flow: it is blocked, or belongs into a VPN that carries no IPv6 (deadEnd6).
-// The endpoint exists by now, so the program is told by silence, and by quicMemory.refuses at its next packet.
+// The endpoint exists by now, so gVisor does not refuse the packet any more: refuseUDP does.
 func (b *gvisorBridge) closesQUIC(target netip.AddrPort, app appVerdict, known quicPast) bool {
 	if known.name == "" {
 		return false
@@ -227,6 +213,53 @@ func (b *gvisorBridge) closesQUIC(target netip.AddrPort, app appVerdict, known q
 	}
 	_, route := b.routeUDP(target, app, known)
 	return route == geo.ViaVPN
+}
+
+// refuseUDP answers a datagram of size bytes with an ICMP unreachable, by which the program turns to TCP or IPv4 at once.
+func (b *gvisorBridge) refuseUDP(src, target netip.AddrPort, size int) {
+	packet := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(portUnreachable(src, target, size))})
+	defer packet.DecRef()
+	var list stack.PacketBufferList
+	list.PushBack(packet)
+	_, _ = b.link.WritePackets(list)
+}
+
+// portUnreachable is the packet by which target says that nobody there takes the datagram of src. It carries the headers
+// of the datagram, by which the system finds the socket (RFC 792, RFC 4443).
+func portUnreachable(src, target netip.AddrPort, size int) []byte {
+	from, to := tcpip.AddrFromSlice(src.Addr().AsSlice()), tcpip.AddrFromSlice(target.Addr().AsSlice())
+	udpHeader := func(p header.UDP) {
+		p.Encode(&header.UDPFields{SrcPort: src.Port(), DstPort: target.Port(), Length: uint16(header.UDPMinimumSize + size)})
+	}
+	if src.Addr().Is4() {
+		const ip, icmp = header.IPv4MinimumSize, header.IPv4MinimumSize + header.ICMPv4MinimumSize
+		p := make([]byte, icmp+ip+header.UDPMinimumSize)
+		head := func(p header.IPv4, length int, protocol tcpip.TransportProtocolNumber, from, to tcpip.Address) {
+			p.Encode(&header.IPv4Fields{TotalLength: uint16(length), TTL: 64, Protocol: uint8(protocol), SrcAddr: from, DstAddr: to})
+			p.SetChecksum(^p.CalculateChecksum())
+		}
+		head(p, len(p), header.ICMPv4ProtocolNumber, to, from)
+		head(p[icmp:], ip+header.UDPMinimumSize+size, header.UDPProtocolNumber, from, to)
+		udpHeader(p[icmp+ip:])
+		message := header.ICMPv4(p[ip:])
+		message.SetType(header.ICMPv4DstUnreachable)
+		message.SetCode(header.ICMPv4PortUnreachable)
+		message.SetChecksum(header.ICMPv4Checksum(message, 0))
+		return p
+	}
+	const ip, icmp = header.IPv6MinimumSize, header.IPv6MinimumSize + header.ICMPv6MinimumSize
+	p := make([]byte, icmp+ip+header.UDPMinimumSize)
+	head := func(p header.IPv6, length int, protocol tcpip.TransportProtocolNumber, from, to tcpip.Address) {
+		p.Encode(&header.IPv6Fields{PayloadLength: uint16(length), HopLimit: 64, TransportProtocol: protocol, SrcAddr: from, DstAddr: to})
+	}
+	head(p, len(p)-ip, header.ICMPv6ProtocolNumber, to, from)
+	head(p[icmp:], header.UDPMinimumSize+size, header.UDPProtocolNumber, from, to)
+	udpHeader(p[icmp+ip:])
+	message := header.ICMPv6(p[ip:])
+	message.SetType(header.ICMPv6DstUnreachable)
+	message.SetCode(header.ICMPv6PortUnreachable)
+	message.SetChecksum(header.ICMPv6Checksum(header.ICMPv6ChecksumParams{Header: message, Src: to, Dst: from}))
+	return p
 }
 
 // directQUIC is shouldDirect for a flow whose name was read. Under encrypted hello the name may be a front of many sites,

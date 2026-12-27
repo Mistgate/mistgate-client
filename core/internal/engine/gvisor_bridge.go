@@ -610,7 +610,7 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	// This runs on the packet pump (readTun), which must never wait: finding the owner of the socket may wait for a
 	// table snapshot, and the outbound's ListenUDP may redial a dead QUIC session for seconds. So the endpoint is made
 	// first (the flow's next packets queue on it instead of starting new requests) and the rest runs on the flow's goroutine.
-	if b.refusesQUIC(target) || target.Port() == 443 && b.quic.refuses(quicKey{src.Port(), target}) {
+	if b.refusesQUIC(target) {
 		return false
 	}
 	app, ready := b.appQuick(true, src, target)
@@ -647,7 +647,8 @@ func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app ap
 	if b.readsQUICName(target, app) {
 		start = b.startQUIC(local, quicKey{src.Port(), target})
 		if b.closesQUIC(target, app, start.quicPast) {
-			b.quic.put(start.key, start.quicPast, true)
+			b.quic.put(start.key, start.quicPast)
+			b.refuseUDP(src, target, len(start.first[len(start.first)-1]))
 			_ = local.Close()
 			return
 		}
@@ -661,7 +662,7 @@ func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app ap
 	if err != nil {
 		cancel()
 		if start.name != "" {
-			b.quic.put(start.key, start.quicPast, false)
+			b.quic.put(start.key, start.quicPast)
 		}
 		_ = local.Close()
 		return
@@ -1061,7 +1062,7 @@ func (f *udpFlow) run() {
 func (f *udpFlow) close() {
 	f.once.Do(func() {
 		if f.start.name != "" { // before the endpoint goes: the next packet opens a new flow
-			f.quic.put(f.start.key, f.start.quicPast, false)
+			f.quic.put(f.start.key, f.start.quicPast)
 		}
 		f.cancel()
 		f.mu.Lock()
