@@ -9,6 +9,7 @@ import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
+import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
@@ -20,6 +21,8 @@ type Status = { state: string; step: string; since_unix: number; server: string;
   resync?: string; resync_unix?: number; route?: string; other_vpn?: { engine: string; state: string };
   renewed_unix?: number; // the VPN came back by itself: the subscription was renewed
   portal?: Portal; // the network asks to sign in on its page
+  pause?: Pause; // a pause, and after it until the VPN is up
+  perhaps_closed?: boolean; // the network is not known to be open, though it could not be closed
   switched?: Switched }; // the subscription asked for again after no server answered: running, changed, same, failed
 // The path Auto left on its own in this session, and why (the service's code)
 export type Switched = { from_protocol: string; from_server: string; reason: string; unix: number };
@@ -249,7 +252,7 @@ const seen: { status?: Status; subs?: Sub[]; route?: { mode: string; effective: 
 let pingedAtStart = false; // the first list of the session is measured without being asked
 
 export function liveHome(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveHome extends (Base as any) {
+  return class LiveHome extends (withPause(Base) as any) {
     off: Promise<UnlistenFn>[] = [];
     live: Status | null = null;
     traffic: Traffic | null = null;
@@ -441,9 +444,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
     take(answer: Promise<Status>, look = true, own = false) {
-      answer.then((s) => { serviceUp(); if (own) this.mine = true; this.apply(s); }, (err) => {
+      const newest = this.seq.ask();
+      answer.then((s) => { serviceUp(); if (own) this.mine = true; if (newest()) this.apply(s); else if (own && this.live) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (downOf(err)) this.setState({ cs: 'svc', wave: false });
+        if (downOf(err)) { if (newest()) this.setState({ cs: 'svc', wave: false }); }
         else if (look) this.ask('status'); // a refused call sends no event: show what is true
       });
     }
@@ -452,14 +456,21 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     apply(s: Status) {
       // the bypass has its own screens: here the VPN is off, and its errors are not this card's
       if (s.route === 'bypass') s = { ...s, state: 'off', step: '', server: '', server_id: '', protocol: '', error: '', purpose: '', whitelist_hint: false, other_vpn: undefined };
+      this.seq.heard();
       const was = this.live?.state;
       this.live = seen.status = s;
       if (s.state !== 'connected') this.traffic = null;
-      const next: Record<string, unknown> = { sw: false, cs: '', wave: false, strip: stripOf(s) };
+      const next: Record<string, unknown> = { sw: false, cs: '', wave: false, strip: stripOf(s), ...this.pzNext(s) };
       if (s.state !== 'connecting') next.wlTry = false; // "Try" on the hint shows busy until the connect ends either way
       if (!s.whitelist_hint) next.wlHintOff = false; // "Not now" lasts as long as this hint does
       if (!s.other_vpn || (s.state === 'connecting' && was !== 'connecting')) next.ovOff = false; // the banner's close lasts until the next connect
-      if (s.state === 'connected') {
+      if (paused(s)) Object.assign(next, { phase: 'off', cs: 'pz' });
+      else if (pauseEnded(s) && ['connecting', 'reconnecting'].includes(s.state)) {
+        // It tries by itself. When it has not come back in its time, that is a failure with its reason, though it goes on
+        // trying; held closed by "always" it stays an attempt (the line under it says that the internet is blocked).
+        const error = pauseError(s);
+        Object.assign(next, { phase: 'ing', cs: error === 'offline' ? 'offline' : error !== null && pauseLost(s) && s.pause!.open ? this.failed({ ...s, error, resync: s.resync === 'same' ? 'same' : '' }) : 'rec' });
+      } else if (s.state === 'connected') {
         Object.assign(next, { phase: 'on', secs: Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix), wave: was === 'connecting' });
         if (next.wave) { clearTimeout(this.t2); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }
       } else if (s.state === 'connecting') Object.assign(next, { phase: 'ing', cstep: STEP[s.step] ?? 0, ...(s.resync === 'changed' ? { cs: 'rfnew' } : {}) }); // the attempt the new settings started
@@ -471,7 +482,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (!s.step) this.mine = false; // no attempt runs
       const card = portalCard(s, this.mine);
       if (card) Object.assign(next, { cs: card, under: next.cs, phase: card === 'cpc' ? 'ing' : 'off', cpLeft: secondsLeft(s) });
-      this.count(netOpen(s) && !this.gone);
+      this.count((netOpen(s) || paused(s)) && !this.gone);
       this.setState(next);
     }
 
@@ -526,7 +537,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     choose(id: string, picked = false) {
       pref.set('server', id);
       this.setState({ sel: id, pop: false, prof: picked ? 'h2' : 'auto' }, () => {
-        if (this.live && ['connected', 'connecting', 'reconnecting'].includes(this.live.state)) this.connect();
+        if (this.live && ['connected', 'connecting', 'reconnecting', 'paused'].includes(this.live.state)) this.connect(); // a pause ends with it
       });
     }
     // node by node, as the design staggers it: the numbers arrive down the list
@@ -663,8 +674,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     setPhase(p: string) { if (p === 'off') this.ask('disconnect'); else this.connect(); }
     toggle() {
       if (this.blk || this.cs?.startsWith('svc')) return;
+      if (paused(this.live)) {
+        this.pzLeft();
+        this.setState({ phase: 'ing', cs: '', cstep: 0, wave: false });
+        return this.take(endPause<Status>(), true, true);
+      }
       // off, failed, held closed after a retry that cannot succeed, or a sign-in is wanted: the button connects; otherwise it stops
-      const idle = !this.live || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
+      const idle = !this.live || pauseLost(this.live) && !!this.live.pause!.open && !['offline', 'rec'].includes(this.cs) || ['off', 'error', 'blocked', 'sign_in'].includes(this.live.state) || ['cpa', 'cpd', 'cpe'].includes(this.cs);
       if (!idle) return this.ask('disconnect');
       this.setState({ phase: 'ing', cs: '', cstep: 0, wave: false }); // the button answers at once; the service confirms
       this.connect();
@@ -682,8 +698,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
-      // before the first status the design's own default is "connected"
-      this.state = { ...real, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
+      // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
+      this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       // support asked for diagnostics: said under the subscription's name until it is answered, past its time or put off
       const q = askOf(this.sub());
@@ -700,7 +716,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.up = mbps(this.traffic.tx_bps);
         v.msTxt.cur = v.cur.ms = this.traffic.rtt_ms ? String(this.traffic.rtt_ms) : '—'; // 0: not measured yet
       } else if (on) v.down = v.up = '0.0';
-      v.nb.close = once(() => this.take(pressStrip(s))); // on the card "Close now" is one of csB
+      this.pzVals(v);
+      v.toggle = once(() => this.toggle()); // it stands where the pause's button was
+      v.nb.close = once(() => this.take(pressStrip(s), true, paused(s))); // on the card "Close now" is one of csB
       v.csUnblock = () => void unblock(s).catch(() => this.ask('status')); // refused: show what is true
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {
@@ -713,6 +731,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const moved = s?.switched ? switchLine(s, this.subsList ?? []).text : '';
       v.det = !on || wlSel || !(back || moved) ? { on: false } : back ? { on: true, c: 'said', t: words().renewed[0], a: '' }
         : { on: false, mv: true, t: moved, go: () => { try { sessionStorage.setItem('mg.tab', 'mv'); } catch { /* it opens on the results */ } this.context('Diag'); } }; // on "Server changes"
+      if (v.pz.fail) v.det = { on: false }; // one line at a time
       if (this.cs === 'wlerr' && s?.error !== 'no_server_answers') v.csS = ''; // "no DNS server answers" is that code only
       if (!s) v.offOk = false; // nothing is known yet: neither "connected" nor "off" is said
       v.rdDiag = diagDot(this.sub(), s);
@@ -736,6 +755,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         // the new key is tried at once, unless the person or the service has moved on meanwhile
         refresh: () => void this.refresh().then((ok) => { if (ok && !this.gone && this.sub()?.id === asked && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
         signin: once(() => (this.cs === 'cpe' ? openPage() : this.take(openNet()))), more: once(() => this.take(openNet())),
+        on: once(() => this.toggle()), keep: once(() => this.ask('disconnect')),
         done: once(() => this.connect()), // closes the network first, and goes to the server picked meanwhile
         shut: once(() => this.take(closeNet())),
         skip: once(() => { putAway(this.live); if (this.live) this.apply(this.live); }),

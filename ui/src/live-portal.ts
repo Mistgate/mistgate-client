@@ -2,11 +2,12 @@
 // the service's status means, the time left while the network is open, and what the buttons ask for. Shared by Home, the
 // strip on the other screens and the tray.
 import { invoke } from '@tauri-apps/api/core';
+import { endPause, paused, pauseEnded, pauseOf, toMidnight, type Pause } from './live-pause';
 import { pref } from './live-settings';
 import { unblock } from './unblock';
 
 export type Portal = { state: string; held: boolean; found_unix: number; until_unix?: number };
-type Status = { state: string; error?: string; route?: string; portal?: Portal; cannot_close?: boolean; perhaps_closed?: boolean; gone?: boolean };
+type Status = { state: string; error?: string; route?: string; portal?: Portal; pause?: Pause; cannot_close?: boolean; perhaps_closed?: boolean; gone?: boolean };
 
 const AWAY = 'portal.away'; // the finding the person has put aside, by its found_unix
 
@@ -27,14 +28,16 @@ export const netOpen = (s?: Status | null) => ['cpb', 'cpf'].includes(portalCard
 // Whether the service says that traffic goes out beside the VPN now. Not what a kill switch setting would mean: the status
 // of an attempt (connecting, reconnecting) does not say whether the attempt holds the network. Where the firewall refuses
 // (`cannot_close`) it is open, unless the rules before may be there still (`perhaps_closed`). `gone`: the service does not answer.
+// In a pause, and after it until the VPN is up, the service does say it (`pause.open`).
 export const knownOpen = (s?: Status | null) => !!s && !s.gone && !s.perhaps_closed
-  && (['off', 'error', 'sign_in'].includes(s.state) || s.state === 'connected' && s.route === 'bypass');
+  && (['off', 'error', 'sign_in'].includes(s.state) || (paused(s) || pauseEnded(s) && ['connecting', 'reconnecting'].includes(s.state)) && s.pause!.open || s.state === 'connected' && s.route === 'bypass');
 // The strip in the title bar. open: for a sign-in; bad: for one, and it does not close; stuck: without one, though the kill
 // switch wants it closed: nothing to press, the service goes on trying. maybe: the same, but the network may be closed all
-// the same (docs/ipc.md, `perhaps_closed`), so there is "Unblock internet".
+// the same (docs/ipc.md, `perhaps_closed`), so there is "Unblock internet". pause: the VPN is paused. A sign-in goes first, since its
+// minutes are few; the service never says it, or that the network does not close, in a pause. After the pause the others count.
 export function stripOf(s?: Status | null): string {
   const card = portalCard(s);
-  return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : !s?.cannot_close ? 'closed' : s.perhaps_closed ? 'maybe' : 'stuck';
+  return card === 'cpf' ? 'bad' : card === 'cpb' ? 'open' : paused(s) ? 'pause' : !s?.cannot_close ? 'closed' : s.perhaps_closed ? 'maybe' : 'stuck';
 }
 export const secondsLeft = (s?: Status | null) => Math.max(0, Math.ceil((s?.portal?.until_unix ?? 0) - Date.now() / 1000));
 
@@ -43,6 +46,13 @@ export function ticker(draw: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const next = () => { timer = setTimeout(() => { next(); if (!document.hidden) draw(); }, 1000 - (Date.now() % 1000)); };
   return (on: boolean) => { clearTimeout(timer); if (on) next(); };
+}
+
+// Which status is the newest. An answer counts only when nothing was heard since it was asked for: no event, and no later
+// question. The service tells each change by an event, so an answer left out loses nothing.
+export function order() {
+  let n = 0;
+  return { heard: () => { n++; }, ask: () => { const mine = ++n; return () => mine === n; } };
 }
 
 // The card changes under the pointer: the second half of a double click must not press the button that took the place.
@@ -56,8 +66,9 @@ export const openNet = <T>() => (opening ??= invoke('rpc', { method: 'portal.ope
   .then((s) => { openPage(); pref.set(AWAY, ''); return s; }).finally(() => { opening = null; })) as Promise<T>;
 // without a sign-in; after one the window connects, and the service closes the network first
 export const closeNet = <T>() => invoke<T>('rpc', { method: 'portal.close', params: {} });
-// The strip's button: "Unblock internet" in maybe, "Close now" with a sign-in. Its answer is the status afterwards.
-export const pressStrip = <T>(s?: Status | null) => (stripOf(s) === 'maybe'
+// The strip's button: "Unblock internet" in maybe, "Turn on now" in a pause, "Close now" with a sign-in. Its answer is the
+// status afterwards.
+export const pressStrip = <T>(s?: Status | null) => (stripOf(s) === 'pause' ? endPause<T>() : stripOf(s) === 'maybe'
   ? unblock({ error: '', ...s! }).then(() => invoke<T>('rpc', { method: 'status', params: {} })) : closeNet<T>());
 export function putAway(s?: Status | null) {
   pref.set(AWAY, String(s?.portal?.found_unix ?? ''));
@@ -70,21 +81,30 @@ export function withStrip(Base: any) {
   return class WithStrip extends Base {
     gone = false; // another screen is open: a late answer must not start the count again
     netNow: Status | null = null;
+    seq = order();
     count = ticker(() => this.setState({ netLeft: secondsLeft(this.netNow) }));
+    night: ReturnType<typeof setTimeout> | undefined; // the pause's words change at midnight
     componentWillUnmount() {
       super.componentWillUnmount?.();
       this.count(false);
+      clearTimeout(this.night);
       this.gone = true;
     }
     status(s: Status | null) {
+      this.seq.heard();
       this.netNow = s;
-      this.setState({ strip: stripOf(s), netLeft: secondsLeft(s) });
+      this.setState({ strip: stripOf(s), netLeft: secondsLeft(s), pz: pauseOf(s) });
       this.count(netOpen(s) && !this.gone);
+      this.midnight();
+    }
+    midnight() {
+      clearTimeout(this.night);
+      if (paused(this.netNow) && !this.gone) this.night = setTimeout(() => { this.setState({ pz: pauseOf(this.netNow) }); this.midnight(); }, toMidnight());
     }
     renderVals() {
       const v = super.renderVals(), s = this.netNow;
       const read = () => invoke<Status>('rpc', { method: 'status', params: {} });
-      v.nb.close = once(() => void pressStrip<Status>(s).catch(read).then((x) => this.status(x), () => {})); // refused: what is true
+      v.nb.close = once(() => { const newest = this.seq.ask(); void pressStrip<Status>(s).catch(read).then((x) => { if (newest()) this.status(x); }, () => {}); }); // refused: what is true
       return v;
     }
   };

@@ -30,6 +30,9 @@
     <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
     <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="ZhMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
     </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="ZhMain.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
       <a class="tbs-s" href="ZhBypass.dc.html" title="打开主页"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
@@ -161,7 +164,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"strip": {"editor": "enum", "options": ["closed", "open", "bad"], "default": "closed", "section": "State"}, "mode": {"editor": "enum", "options": ["off", "start", "probe", "on", "re", "err"], "default": "on", "section": "State"}, "net": {"editor": "enum", "options": ["home", "slow", "deep", "mobile"], "default": "home", "section": "State"}, "sub": {"editor": "enum", "options": ["yes", "no"], "default": "yes", "section": "State"}, "tg": {"editor": "enum", "options": ["no", "yes"], "default": "no", "section": "State"}, "tab": {"editor": "enum", "options": ["svc", "sites", "exc"], "default": "svc", "section": "State"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Look"}, "accent": {"editor": "enum", "options": ["lavender", "mint", "sand", "rose"], "default": "lavender", "section": "Look"}}'>
+<script type="text/x-dc" data-dc-script data-props='{"strip": {"editor": "enum", "options": ["closed", "open", "bad","pause","pauseday","pausenight"], "default": "closed", "section": "State"}, "mode": {"editor": "enum", "options": ["off", "start", "probe", "on", "re", "err"], "default": "on", "section": "State"}, "net": {"editor": "enum", "options": ["home", "slow", "deep", "mobile"], "default": "home", "section": "State"}, "sub": {"editor": "enum", "options": ["yes", "no"], "default": "yes", "section": "State"}, "tg": {"editor": "enum", "options": ["no", "yes"], "default": "no", "section": "State"}, "tab": {"editor": "enum", "options": ["svc", "sites", "exc"], "default": "svc", "section": "State"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Look"}, "accent": {"editor": "enum", "options": ["lavender", "mint", "sand", "rose"], "default": "lavender", "section": "Look"}}'>
 class Component extends DCLogic {
   componentDidMount() {}
   componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearInterval(this.tp); }
@@ -169,6 +172,11 @@ class Component extends DCLogic {
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar() {
     const s = this.st(), n = s.strip || this.props.strip || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN 已暂停至明天 %s", night: "VPN 已暂停至 %s" }[P.d] || "VPN 已暂停，将于 %s 开启").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "立即开启", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
     const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
     // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
     return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? '解除阻断' : '立即关闭', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };

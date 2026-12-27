@@ -81,7 +81,7 @@ export function startShell() {
       if (s.state === 'sign_in') return; // the network is open for its page: nothing goes out beside the VPN on its own
       // this device's own trouble with the panel: a refresh by hand
       if (!u || u.kind !== 'url' || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
-      const ended = (s.route === 'bypass' || ['off', 'error', 'blocked'].includes(s.state)) // the bypass is no VPN
+      const ended = (s.route === 'bypass' || ['off', 'error', 'blocked', 'paused'].includes(s.state)) // the bypass is no VPN
         && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
       if (!ended && (!u.managed || since < 10 * 60_000)) return;
       await rpc('subs.refresh', { id: u.id, auto: true });
@@ -129,12 +129,13 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
       super.componentDidMount?.();
+      const ask = (first: boolean) => { const newest = this.seq.ask(); rpc<Status>('status').then((s) => { if (newest()) this.status(s); }, () => { if (first && newest()) this.status({ state: 'off', server: '', gone: true }); }); };
       this.off = [
         listen<Status>('mg://status', (e) => this.status(e.payload)),
         // the service went away or came back: no status event tells of it
-        listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? rpc<Status>('status').then((s) => this.status(s), () => {}) : this.status({ state: 'off', server: '', gone: true }))),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(false); else this.status({ state: 'off', server: '', gone: true }); }),
       ];
-      rpc<Status>('status').then((s) => this.status(s), () => this.status({ state: 'off', server: '', gone: true }));
+      ask(true);
       this.mounted();
     }
     componentWillUnmount() {

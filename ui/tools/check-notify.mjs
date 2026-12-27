@@ -59,4 +59,14 @@ await say(A); told.length = 0; await say({ ...A, server: 'Norway', server_id: 'c
 await say(A); told.length = 0; await say({ ...A, server_id: 'd' }); assert.deepEqual(told, [['Switched to another path', 'New path to Germany.']], 'another path to the same server');
 await say(A); told.length = 0; await say({ ...A, protocol: 'awg', server_id: 'd', ...note(now) }); assert.equal(told[0][0], 'Switched to a backup way'); assert.match(told[0][1], /^Mistgate moved you to AmneziaWG\. .*Hysteria2/, 'another protocol of the same server');
 kept.n1 = '0'; await say(A); told.length = 0; await say(B); assert.deepEqual(told, [], 'its switch in Settings is off');
+// at start the service sends a list before it answers the question for one: the answer is the older of the two
+{ const sub = (days) => ({ id: 's', name: 'Work', servers: [], expire_unix: now + days * 86400 - 60 }), T = window.__TAURI_INTERNALS__, invoke = T.invoke; let give;
+  T.invoke = (cmd, a) => (cmd === 'rpc' && a.method === 'subs.list' ? new Promise((yes) => { give = yes; }) : invoke(cmd, a));
+  for (const early of [false, true]) {
+    for (const name in events) delete events[name];
+    delete kept['ntf.end.s']; told.length = 0; startNotify(); await settle();
+    if (early) events['mg://subs'].forEach((f) => f({ payload: { subs: [sub(30)] } }));
+    give({ subs: [sub(2)] }); await settle(); assert.equal(told.length, early ? 0 : 1, `an answer ${early ? 'after' : 'without'} a newer list`);
+  }
+  T.invoke = invoke; }
 console.log('the notification of a move: a reason only when there is one of this move, in 5 languages');

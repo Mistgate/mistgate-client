@@ -5,6 +5,11 @@ class Component extends DCLogic {
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
   netBar() {
     const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN 已暂停至明天 %s", night: "VPN 已暂停至 %s" }[P.d] || "VPN 已暂停，将于 %s 开启").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "立即开启", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
     const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
     // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
     return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? '解除阻断' : '立即关闭', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
@@ -155,7 +160,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? '打印机和其他家庭设备可能无法访问' : '部分%s银行和服务会屏蔽境外地址'.replace('%s', R.adj),
       allT: vp === 'on' ? '所有流量都经过 VPN' : '所有流量都将经过 VPN', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? '德国' : '服务器', srvSub: vp === 'on' ? 'VLESS · TCP' : '未连接',
-      tunSub: vp === 'on' ? '加密隧道' : '隧道已关闭', ksSub: vp === 'on' ? '已开启 · 无泄漏' : '随 VPN 一同开启', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? '加密隧道' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "VPN 已暂停" : '隧道已关闭', ksSub: vp === 'on' ? '已开启 · 无泄漏' : '随 VPN 一同开启', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? '家庭设备' : '%s网站'.replace('%s', R.adj),
       cardTitle: m === 'only' ? '经过 VPN' : '直连，不经过 VPN',
       R: R, regs: regs, regOpen: !!regOpen, regUp: '本地列表今天 09:12 更新', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),

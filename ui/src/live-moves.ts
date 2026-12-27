@@ -78,6 +78,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
     conn = '';
     fresh = ''; // the day the history on the screen was read; '' after a failure
     clock = 0;
+    quiet = ''; // how the empty list on the screen says since when: it changes with the hours
     runs = new Map<number, string>(); // the name of the run a move was drawn in: it stays when the run grows, and when its oldest move is a week old and goes
     unfolded = new Set<number>(); // the moves of the runs that are open, by `n`: a run that grows stays open
     tab(): string { return this.state?.tab || this.props?.tab || 'res'; }
@@ -87,11 +88,15 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(listen('mg://subs', () => this.read()), listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.read(); }));
       // Home's line about a move led here
       try { if (sessionStorage.getItem('mg.tab') === 'mv') this.setState({ tab: 'mv' }); sessionStorage.removeItem('mg.tab'); } catch { /* the tab is there to press */ }
-      this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.book && !this.wait && this.past(this.book.history.moves)) this.read(); }, 60_000);
+      this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.book && !this.wait && this.past(this.book.history)) this.read(); }, 60_000);
       this.read();
     }
-    // what is on the screen may be old: "Today" is over, the oldest move is more than a week old, or the last reading failed
-    past(moves: History['moves']) { return this.fresh !== new Date().toDateString() || moves.some((m) => m.unix < Date.now() / 1000 - 7 * 86400); }
+    // what is on the screen may be old: "Today" is over, the oldest move is more than a week old, a week has passed without a
+    // move, or the last reading failed
+    past({ moves, since_unix }: History) {
+      const now = Date.now() / 1000;
+      return this.fresh !== new Date().toDateString() || (moves.length ? moves.some((m) => m.unix < now - 7 * 86400) : quietFor(since_unix, now) !== this.quiet);
+    }
     componentWillUnmount() {
       this.asked++; // an answer that is still on its way finds nobody
       clearTimeout(this.wait);
@@ -116,6 +121,8 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
         const back = keepPlace();
         this.book = { history, subs };
         this.fresh = today;
+        const here = new Set(history.moves.map((m) => m.n));
+        for (const known of [this.runs, this.unfolded]) for (const n of known.keys()) if (!here.has(n)) known.delete(n);
         done(() => { back(); keepFocus(); });
       }, (err) => {
         if (mine !== this.asked) return;
@@ -130,6 +137,7 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
       const v = super.renderVals(), w = words(), W = w.mv, on = this.tab() === 'mv', book = this.book;
       const now = Date.now() / 1000, since = book?.history.since_unix ?? 0, any = !!book?.history.moves.length;
       const quiet = on && book && !any ? quietFor(since, now) : 'week';
+      this.quiet = quiet;
       v.mv = {
         has: has ?? (on || this.slow), on, // not known yet: an older service refuses at once
         list: any, days: [], disk: book?.history.kept === 'disk', load: !book && this.slow, err: !book && this.failed && !this.slow, empty: !!book && !any,
@@ -180,12 +188,14 @@ function keepPlace(): () => void {
   return () => {
     const same = n && rows().find((r) => r.dataset.n === n);
     if (same) box.scrollTop += same.getBoundingClientRect().top - was;
-    if (button) rows().find((r) => r.dataset.n === its)?.querySelector<HTMLElement>('button.' + cls)?.focus({ preventScroll: true });
+    // a run that is a run no more has no button: the open tab has the focus then
+    if (button) (rows().find((r) => r.dataset.n === its)?.querySelector<HTMLElement>('button.' + cls) ?? openTab())?.focus({ preventScroll: true });
   };
 }
+const openTab = () => document.querySelector<HTMLElement>('.dg-r [role=tab][aria-selected=true]');
 // "Try again" and "Check network" go away when they are pressed: the focus goes to the open tab, not to the page
 let held = false;
 function keepFocus() {
-  if (held && document.activeElement === document.body) document.querySelector<HTMLElement>('.dg-r [role=tab][aria-selected=true]')?.focus({ preventScroll: true });
+  if (held && document.activeElement === document.body) openTab()?.focus({ preventScroll: true });
   held = false;
 }

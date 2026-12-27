@@ -409,7 +409,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const over = Date.now() > j.until || elsewhere
         || (j.phase === 'ask' ? on || card.id !== j.from && !(j.from === 'clock' && card.id === 'old') // the clock was set: the check looks old by it
           : j.helped && !helped || j.how === 'check' && (at !== j.at || helped && s.state === 'blocked') // with the internet closed a check alone has not helped
-            || !helped && card.id === 'ok' && j.phase === 'done' && !j.on || j.how === 'connect' && j.phase === 'done' && s.state === 'off');
+            || !helped && card.id === 'ok' && j.phase === 'done' && !j.on || j.how === 'connect' && j.phase === 'done' && ['off', 'paused'].includes(s.state));
       if (over) { drop(); return null; }
       j.helped = helped;
       return j;

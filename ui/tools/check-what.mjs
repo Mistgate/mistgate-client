@@ -303,6 +303,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     cancel(); await settle(); assert.deepEqual(calls, [], `${status.state}, ${status.error}: "Cancel" has opened the network`); close(r);
   }
   r = await open({ ...silentOne, status: st('sign_in', '', MINE) }); await press(r); calls = []; cancel(); await settle(); assert.deepEqual([calls, kept.server], [['connect s1'], 's1'], 'open for a sign-in'); close(r);
+  r = await open({ ...silentOne, status: st('paused', '', MINE) }); await press(r); calls = []; cancel(); await settle(); assert.deepEqual([calls, kept.server], [['connect s1'], 's1'], 'in a pause: the VPN was to come back'); close(r);
   // cancelled, and pressed again before the first answer: the late one does not end the second
   { const [w1, g1] = later(); r = await open({ ...silentOne, connect: w1 }); await press(r); await press(r); answer.connect = GOING; await press(r); calls = []; g1(GOING); await settle(); assert.deepEqual(calls, []); isOf(r, { t: W.checking }); close(r); }
   // the same, and the second is on by then. Cancelled, and a check of the network instead, which runs, is cancelled too or is over: VPN is stopped

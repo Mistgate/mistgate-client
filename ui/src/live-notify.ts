@@ -5,7 +5,8 @@ import { listen } from '@tauri-apps/api/event';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
-import type { Portal } from './live-portal';
+import { pauseEnded, type Pause } from './live-pause';
+import { order, type Portal } from './live-portal';
 import { version } from '../package.json';
 
 // "Update installed": the design's words, with the version this build is
@@ -17,7 +18,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause; perhaps_closed?: boolean };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -38,6 +39,16 @@ function signIn({ portal }: Status) {
   if (document.hidden) show('nt', ...words().notify.portal);
 }
 
+// A pause is over and the VPN did not come back: once for each pause, also when the window starts later. The person counts on
+// that VPN as on one that was lost, so the switch is that of "Connection lost". What the pause does by itself is no news:
+// neither "lost" nor "switched to another path" comes of it.
+function pauseFailed(s: Status) {
+  if (!pauseEnded(s) || !s.pause!.failed || get('ntf.pause') === String(s.pause!.until_unix)) return;
+  set('ntf.pause', String(s.pause!.until_unix));
+  const { title, open, closed, maybe } = words().notify.pause;
+  show('n0', title, s.perhaps_closed ? maybe : s.pause!.open ? open : closed);
+}
+
 const LOST_AFTER = 30_000;
 
 export function startNotify() {
@@ -52,6 +63,7 @@ export function startNotify() {
   let lostTimer = 0;
   const status = (s: Status) => {
     signIn(s);
+    pauseFailed(s);
     if (s.state === 'connected') {
       window.clearTimeout(lostTimer);
       lostTimer = 0;
@@ -74,14 +86,15 @@ export function startNotify() {
     } else if (s.state === 'reconnecting') {
       if (was && !lostTimer) lostTimer = window.setTimeout(() => { const [title, body] = words().notify.lost; show('n0', title, body); }, LOST_AFTER);
     } else {
-      // off, an error the user sees in the window, or a new connect of their own: not "the same session"
+      // off, a pause, an error the user sees in the window, or a new connect of their own: not "the same session"
       window.clearTimeout(lostTimer);
       lostTimer = 0;
       was = null;
     }
   };
-  void listen<Status>('mg://status', (e) => status(e.payload));
-  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { signIn(s); if (s.state === 'connected') was = s; }, () => {});
+  void listen<Status>('mg://status', (e) => { said.heard(); status(e.payload); });
+  const said = order(), newest = said.ask();
+  void invoke<Status>('rpc', { method: 'status', params: {} }).then((s) => { if (!newest()) return; signIn(s); pauseFailed(s); if (s.state === 'connected') was = s; }, () => {});
 
   // ---- the subscriptions: about to end (once a day each), and this PC removed
   const removed = new Set<string>();
@@ -108,8 +121,9 @@ export function startNotify() {
     }
     first = false;
   };
-  void listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs));
+  let told = false; // the service has sent a list by itself: the answer to the first question may be an older one
+  void listen<{ subs: Sub[] }>('mg://subs', (e) => { told = true; subs(e.payload.subs); });
   // the window may start before the service: then the list comes with it, for the names only
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up && !list.length) void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => { if (!list.length) list = r.subs; }, () => {}); });
-  void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => subs(r.subs), () => { first = false; });
+  void invoke<{ subs: Sub[] }>('rpc', { method: 'subs.list', params: {} }).then((r) => { if (!told) subs(r.subs); }, () => { first = false; });
 }

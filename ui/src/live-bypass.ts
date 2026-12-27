@@ -9,7 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { words } from './live-i18n';
-import { withStrip, type Portal } from './live-portal';
+import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { disconnectVPN, noteAsk } from './asks';
 import { pref } from './live-settings';
@@ -37,9 +37,11 @@ const lost = (e: any) => { if (e?.code === 'service_down' || e?.code === 'timeou
 const put = (b: BypassState) => { if (b.catalog) S.cat = b.catalog; S.b = b; S.down = false; bump(); };
 const putRoutes = (r: Routes) => { S.routes = r; bump(); };
 const loadBypass = () => rpc<BypassState>('bypass.get').then(put, lost);
+const said = order();
 const loadAll = () => {
   void loadBypass();
-  rpc<Status>('status').then((s) => { S.st = s; S.down = false; bump(); }, lost);
+  const newest = said.ask();
+  rpc<Status>('status').then((s) => { if (newest()) { S.st = s; S.down = false; bump(); } }, lost);
   rpc<{ mode?: string }>('settings.get').then((s) => { S.mode = s.mode ?? ''; bump(); }, lost);
   rpc<Routes>('routes.get').then(putRoutes, lost);
   rpc<{ subs: unknown[] }>('subs.list').then((r) => { S.subs = r.subs.length; bump(); }, lost);
@@ -49,7 +51,7 @@ function start() {
   if (started) return;
   started = true;
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
-  void listen<Status>('mg://status', (e) => { S.st = e.payload; S.down = false; bump(); });
+  void listen<Status>('mg://status', (e) => { said.heard(); S.st = e.payload; S.down = false; bump(); });
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
   void listen<{ mode?: string }>('mg://settings', (e) => { S.mode = e.payload.mode ?? S.mode; bump(); });
   // the rules changed: which services are on is the service's to say
