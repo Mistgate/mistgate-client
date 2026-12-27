@@ -489,6 +489,7 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 var (
 	quietAfterApp = time.Minute
 	quietAfterEnd = 15 * time.Second
+	slowWrite     = 5 * time.Minute // on top while a write waits: whoever takes the bytes is slow, or takes none at all
 )
 
 // proxyTCP copies both ways until both have ended and closes both sides. The end of one direction is passed on as a
@@ -517,13 +518,12 @@ func proxyTCP(ctx context.Context, local, remote net.Conn, watch *flowWatch) {
 		case quiet = <-ended:
 			running--
 			if quiet > 0 && running > 0 {
-				moved.watched.Store(true)
 				limit = time.After(quiet)
 				continue
 			}
 		case <-limit:
-			if rest := quiet - moved.ago(); rest > 0 {
-				limit = time.After(rest)
+			if rest := quiet - moved.quiet(); rest > 0 {
+				limit = time.After(min(rest, quiet))
 				continue
 			}
 		case <-ctx.Done(): // a direction that waits for the outbound does not see that the bridge closes
@@ -557,33 +557,29 @@ func pumpTCP(dst net.Conn, src io.Reader, moved *movement, told time.Duration, a
 type movement struct {
 	start   time.Time
 	last    atomic.Int64
-	watched atomic.Bool // one direction has ended: the quiet time counts
+	writing atomic.Int32
 }
 
-func (m *movement) note()              { m.last.Store(int64(time.Since(m.start))) }
-func (m *movement) ago() time.Duration { return time.Since(m.start) - time.Duration(m.last.Load()) }
+// quiet is how long nothing has moved; the first slowWrite of a write that waits does not count.
+func (m *movement) quiet() time.Duration {
+	quiet := time.Since(m.start) - time.Duration(m.last.Load())
+	if m.writing.Load() > 0 {
+		quiet -= slowWrite
+	}
+	return quiet
+}
 
 type movedWriter struct {
 	io.Writer
 	moved *movement
 }
 
-// Write goes in small parts once the quiet time counts: on a very slow line one whole buffer may take longer than that.
-func (w movedWriter) Write(p []byte) (done int, err error) {
-	for {
-		part := p[done:]
-		if w.moved.watched.Load() {
-			part = part[:min(len(part), 2<<10)]
-		}
-		n, err := w.Writer.Write(part)
-		done += n
-		if n > 0 {
-			w.moved.note()
-		}
-		if err != nil || n < len(part) || done == len(p) {
-			return done, err
-		}
-	}
+func (w movedWriter) Write(p []byte) (int, error) {
+	w.moved.writing.Add(1)
+	n, err := w.Writer.Write(p)
+	w.moved.last.Store(int64(time.Since(w.moved.start)))
+	w.moved.writing.Add(-1)
+	return n, err
 }
 
 // forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).

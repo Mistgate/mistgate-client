@@ -273,14 +273,16 @@ func (refusingConn) CloseWrite() error { return net.ErrClosed }
 func TestAFailedHalfCloseKeepsTheAnswer(t *testing.T) {
 	remote, site := tcpPair(t)
 	local, app := tcpPair(t)
-	go proxyTCP(context.Background(), local, refusingConn{remote}, nil)
+	done := make(chan struct{})
+	go func() { proxyTCP(context.Background(), local, refusingConn{remote}, nil); close(done) }()
 	_ = app.CloseWrite()
 	time.Sleep(50 * time.Millisecond)
 	_, _ = site.Write([]byte("answer"))
 	_ = site.Close()
 	if got, err := io.ReadAll(app); err != nil || string(got) != "answer" {
-		t.Fatalf("%q, %v", got, err)
+		t.Errorf("%q, %v", got, err)
 	}
+	<-done
 }
 
 // stuckConn is an outbound's connection whose server is gone: a read and a write wait until it is closed.
@@ -315,31 +317,70 @@ func TestTheEndOfARunFreesAStuckFlow(t *testing.T) {
 	}
 }
 
-// slowConn takes two seconds for 32 KB.
+// slowConn takes a second for each write.
 type slowConn struct{ *net.TCPConn }
 
 func (c slowConn) Write(p []byte) (int, error) {
-	time.Sleep(time.Duration(len(p)) * 2 * time.Second / (32 << 10))
+	time.Sleep(time.Second)
 	return c.TCPConn.Write(p)
 }
 
-// An answer that crawls is not silence, though one buffer of it takes longer than the quiet time.
-func TestASlowAnswerIsNotSilence(t *testing.T) {
+// An app that reads slowly gets the whole answer, though one write to it takes longer than the quiet time.
+func TestASlowReaderGetsTheWholeAnswer(t *testing.T) {
 	old := quietAfterApp
-	quietAfterApp = time.Second
+	quietAfterApp = 300 * time.Millisecond
 	t.Cleanup(func() { quietAfterApp = old })
 	remote, site := tcpPair(t)
 	local, app := tcpPair(t)
-	go proxyTCP(context.Background(), slowConn{local}, remote, nil)
 	answer := lossStream(4, 48<<10)
-	go func() {
-		_, _ = io.ReadAll(site)
-		time.Sleep(400 * time.Millisecond) // the bridge has taken note of the end by then, also on a slow PC
-		_, _ = site.Write(answer)
-		_ = site.Close()
-	}()
-	_ = app.CloseWrite()
-	if got, err := io.ReadAll(app); err != nil || !bytes.Equal(got, answer) {
-		t.Fatalf("%d of %d bytes, %v", len(got), len(answer), err)
+	if _, err := site.Write(answer); err != nil {
+		t.Fatal(err)
 	}
+	_ = site.Close()
+	_ = app.CloseWrite()
+	done := make(chan struct{})
+	go func() { proxyTCP(context.Background(), slowConn{local}, remote, nil); close(done) }()
+	if got, err := io.ReadAll(app); err != nil || !bytes.Equal(got, answer) {
+		t.Errorf("%d of %d bytes, %v", len(got), len(answer), err)
+	}
+	<-done
+}
+
+// An app that has closed its side and reads nothing does not hold the flow for ever.
+func TestAnAppThatReadsNothingLosesTheFlow(t *testing.T) {
+	oldQuiet, oldSlow := quietAfterApp, slowWrite
+	quietAfterApp, slowWrite = 200*time.Millisecond, time.Second
+	t.Cleanup(func() { quietAfterApp, slowWrite = oldQuiet, oldSlow })
+	remote, site := tcpPair(t)
+	local, app := tcpPair(t)
+	if _, err := site.Write([]byte("answer")); err != nil {
+		t.Fatal(err)
+	}
+	_ = app.CloseWrite()
+	stuck := &halfStuckConn{TCPConn: local, closed: make(chan struct{})}
+	done, start := make(chan struct{}), time.Now()
+	go func() { proxyTCP(context.Background(), stuck, remote, nil); close(done) }()
+	select {
+	case <-done:
+		if took := time.Since(start); took < time.Second {
+			t.Errorf("over after %v", took)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the flow is still there")
+		_ = stuck.Close()
+		<-done
+	}
+}
+
+// halfStuckConn is read as usual, but a write waits until the close.
+type halfStuckConn struct {
+	*net.TCPConn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *halfStuckConn) Write([]byte) (int, error) { <-c.closed; return 0, net.ErrClosed }
+func (c *halfStuckConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.TCPConn.Close()
 }
