@@ -477,8 +477,8 @@
 
   <sc-if value="{{qr.on}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{qr.shut}}"></div>
-    <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="اشتراک در دستگاه دیگر" tabindex="-1">
-      <div class="sh-h"><div class="tx"><b>اشتراک در دستگاه دیگر</b><span>این کد شخصی است: با آن می‌توان به اشتراک شما وصل شد</span></div><button class="back" onClick="{{qr.shut}}" aria-label="بستن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+    <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="اشتراک در دستگاه دیگر" aria-describedby="qr-n" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>اشتراک در دستگاه دیگر</b><sc-if value="{{qr.name}}" hint-placeholder-val="{{true}}"><span class="ex-qn" id="qr-n" dir="auto" title="{{qr.name}}">{{qr.name}}</span></sc-if><span>این کد شخصی است: با آن می‌توان به اشتراک شما وصل شد</span></div><button class="back" onClick="{{qr.shut}}" aria-label="بستن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
       <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="کد QR"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/blob/6ef4c77f36aa9977e02df940710cd927.svg" alt=""></div><p class="ex-qp">دوربین گوشی را روی آن بگیرید یا کد را در برنامه VPN اسکن کنید</p></sc-if>
       <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>لینک برای کد QR بیش از حد طولانی است</b><span>آن را کپی کنید</span></div></sc-if>
       <button class="addb ex-w {{qr.cpC}}" onClick="{{qr.copy}}"><span class="gl g-copy" aria-hidden="true"></span><span aria-live="polite">{{qr.cpT}}</span></button>

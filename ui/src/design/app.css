@@ -3746,7 +3746,9 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .somenu{width:216px}
 .ex-w{width:100%;justify-content:center}
 .sheet.ex-qr{width:400px;gap:16px;padding:20px;outline:none}
+.ex-qr .sh-h .tx{min-width:0}
 .ex-qr .sh-h .tx span{text-wrap:pretty}
+.ex-qr .sh-h .tx .ex-qn{align-self:flex-start;max-width:100%;font-size:13px;line-height:18px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ex-q{position:relative;align-self:center;width:264px;height:264px;padding:6px;border-radius:20px;background:#fff;forced-color-adjust:none}
 .t-light .ex-q{box-shadow:inset 0 0 0 1px var(--border)}
 .ex-q svg{display:block;width:100%;height:100%}

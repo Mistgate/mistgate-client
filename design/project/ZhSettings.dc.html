@@ -81,8 +81,8 @@
   </sc-if>
   <sc-if value="{{qr.on}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{qr.shut}}"></div>
-    <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="在其他设备上使用订阅" tabindex="-1">
-      <div class="sh-h"><div class="tx"><b>在其他设备上使用订阅</b><span>此码仅供您本人使用：扫描后即可连接到您的订阅</span></div><button class="back" onClick="{{qr.shut}}" aria-label="关闭"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+    <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="在其他设备上使用订阅" aria-describedby="qr-n" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>在其他设备上使用订阅</b><sc-if value="{{qr.name}}" hint-placeholder-val="{{true}}"><span class="ex-qn" id="qr-n" dir="auto" title="{{qr.name}}">{{qr.name}}</span></sc-if><span>此码仅供您本人使用：扫描后即可连接到您的订阅</span></div><button class="back" onClick="{{qr.shut}}" aria-label="关闭"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
       <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="二维码"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/_blob/6ef4c77f36aa9977e02df940710cd927" alt=""></div><p class="ex-qp">用手机相机对准，或在 VPN 应用中扫描</p></sc-if>
       <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>链接太长，无法生成二维码</b><span>请复制链接</span></div></sc-if>
       <button class="addb ex-w {{qr.cpC}}" onClick="{{qr.copy}}"><span class="gl g-copy" aria-hidden="true"></span><span aria-live="polite">{{qr.cpT}}</span></button>
@@ -281,7 +281,7 @@ class Component extends DCLogic {
     const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21;
     const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
       + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
-    const qr = { row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? '已复制' : '复制链接', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
+    const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? '已复制' : '复制链接', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
     const repOn = ON.rep && !basic && sb !== 'old';
     return {
       theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],

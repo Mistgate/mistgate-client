@@ -334,6 +334,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const { subsPop, mFor } = this.st(), list: Sub[] = this.subsList ?? [];
       return list.some((u) => u.id === id && u.kind === 'url') && (open || !!subsPop && list[mFor]?.id === id);
     }
+    qrName(id: string) { return (this.subsList as Sub[] | null)?.find((u) => u.id === id)?.name ?? ''; }
     recall() {
       // only while it has what is chosen now: applySubs drops a choice that its list does not know (made on another screen)
       const { liveSub, sel } = this.st();

@@ -418,6 +418,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const u: Sub | null = this.sub();
       return u?.id === id && u.kind === 'url' && (this.state?.sec || this.props.section) === 'sub';
     }
+    qrName(id: string) { return this.subs.find((u) => u.id === id)?.name ?? ''; }
     // into the design's own switches, so its notes and summaries follow
     said = 0; // how many times the service has told its settings: a slow answer to settings.get is older than what came meanwhile
     apply(s: Settings) {

@@ -27,6 +27,7 @@ export function withQr(Base: any): any {
     qrOff: Promise<UnlistenFn>[] = [];
     // whether the window may open, or stay open, for this subscription
     qrMay(_id: string, _open: boolean): boolean { return true; }
+    qrName(_id: string): string { return ''; }
     qrOpens = {}; // what else of the screen's state changes when it opens
     componentDidMount() {
       super.componentDidMount?.();
@@ -89,7 +90,7 @@ export function withQr(Base: any): any {
     };
     renderVals() {
       const v = super.renderVals();
-      v.qr = { ...v.qr, box: '', d: '', ...this.qrCode, on: !!this.qrLink, ok: !!this.qrCode, long: !!this.qrLink && !this.qrCode, shut: this.qrShut,
+      v.qr = { ...v.qr, name: this.qrName(this.qrOf).trim(), box: '', d: '', ...this.qrCode, on: !!this.qrLink, ok: !!this.qrCode, long: !!this.qrLink && !this.qrCode, shut: this.qrShut,
         copy: () => { const link = this.qrLink; void navigator.clipboard?.writeText(link).then(() => { if (link === this.qrLink) this.setState({ qrCp: true }); }, () => {}); } };
       return v;
     }

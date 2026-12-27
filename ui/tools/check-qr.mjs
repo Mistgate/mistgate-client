@@ -1,8 +1,9 @@
 // What this checks: "Show QR code", in a subscription's menu on Home and in Settings > Subscription. qr.ts: a whole code, all sizes, and the
 // longest text that has one. The item and the row are there for a subscription added by a link, and for no other; a press asks the service for
-// the link of that very subscription, and nothing asks before it; the code on the screen is of that link, in five languages. It goes
-// with the window (×, beside it, Escape), when the app is minimized or hidden, with the screen, with the subscription; an answer
-// that comes after that opens nothing, nor does a refusal. The link is in no other place: page, title, storage, console.
+// the link of that very subscription, and nothing asks before it; the code on the screen is of that link, and under the title is the
+// name of that subscription, in five languages. It goes with the window (×, beside it, Escape), when the app is minimized or hidden,
+// with the screen, with the subscription; an answer that comes after that opens nothing, nor does a refusal. The link is in no other
+// place: page, title, storage, console.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`:
 // node --experimental-strip-types tools/check-qr.mjs
 import assert from 'node:assert/strict';
@@ -128,8 +129,10 @@ const tools = () => {
     now: () => {
       const w = $('.sheet.ex-qr');
       if (!w) return null;
-      const svg = w.querySelector('.ex-q svg');
-      return { name: w.getAttribute('aria-label'), modal: w.getAttribute('aria-modal'), role: w.getAttribute('role'), t: text('.ex-qr .sh-h b'), s: text('.ex-qr .sh-h .tx span'), x: w.querySelector('.back').getAttribute('aria-label'), copy: text('.ex-qr .ex-w'),
+      const svg = w.querySelector('.ex-q svg'), n = w.querySelector('.ex-qn'), box = (e) => e.getBoundingClientRect(), side = getComputedStyle(w).direction === 'rtl' ? 'right' : 'left';
+      return { sub: n && { text: n.textContent, title: n.title, spoken: document.getElementById(w.getAttribute('aria-describedby')) === n, inside: n.children.length, height: n.offsetHeight, cut: n.scrollWidth > n.clientWidth && getComputedStyle(n).textOverflow === 'ellipsis',
+          reads: getComputedStyle(n).direction, starts: Math.abs(box(n)[side] - box(w.querySelector('.tx'))[side]) < 1 }, size: [w.offsetWidth, w.offsetHeight],
+        name: w.getAttribute('aria-label'), modal: w.getAttribute('aria-modal'), role: w.getAttribute('role'), t: text('.ex-qr .sh-h b'), s: text('.ex-qr .tx > span:last-child'), x: w.querySelector('.back').getAttribute('aria-label'), copy: text('.ex-qr .ex-w'),
         p: text('.ex-qp'), l: text('.ex-ql b'), l2: text('.ex-ql > span:last-child'), paths: svg?.querySelectorAll('*').length ?? 0, box: svg?.getAttribute('viewBox') ?? '', d: svg?.querySelector('path').getAttribute('d') ?? '',
         focus: w.contains(document.activeElement), behind: [...w.parentElement.children].filter((x) => x !== w && !x.matches('.scrim')).every((x) => x.inert), whole: w.getBoundingClientRect().top >= 0 && w.getBoundingClientRect().bottom <= innerHeight };
     },
@@ -181,6 +184,8 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       assert.deepEqual(await calls(), ['a'], at);
       shows(now, LINKS.a, at);
       assert.deepEqual([now.name, now.role, now.modal, now.t, now.s, now.p, now.copy, now.x, now.l, now.paths], [w.t, 'dialog', 'true', w.t, w.s, w.p, w.copy, w.x, '', 1], at);
+      const named = (id) => ({ text: `Example ${id}`, title: `Example ${id}`, spoken: true, inside: 0, height: 18, cut: false, reads: 'ltr', starts: true });
+      assert.deepEqual(now.sub, named('a'), `${at}: whose link it is`);
       assert.deepEqual([now.focus, now.behind, now.whole], [true, true, true], `${at}: the focus is in it, the rest waits, all of it is seen`);
       await nowhere(at);
       assert.equal(await page('copy()'), w.copied, at);
@@ -191,6 +196,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       if (screen === 'Main') await page('menu(2)'); else await start(screen, lang, 'long');
       now = await page('press()');
       assert.deepEqual([now.t, now.s, now.l, now.l2, now.p, now.d, now.copy, now.whole], [w.t, w.s, w.l, w.l2, '', '', w.copy, true], `${at}: a long link`);
+      assert.deepEqual(now.sub, named('long'), `${at}: whose long link it is`);
       await page('copy()'); assert.equal(await evaluate('window.copied.at(-1)'), LONG, at);
       await nowhere(`${at}: a long link`);
     }
@@ -206,6 +212,26 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   await start('Settings', 'en', 'b'); shows(await page('press()'), LINKS.b, 'the row is of the subscription in use');
   await page(`click('.scrim')`); await gone('a press beside the window', 'row');
   assert.deepEqual(await calls(), ['b']);
+
+  // ---- the name of that subscription: as it is now, as text, in one line
+  const call = (names) => evaluate(`window.tell('mg://subs', ${JSON.stringify({ subs: ALL.map((u) => ({ ...u, name: names[u.id] ?? u.name })) })})`);
+  const FAR = 'A subscription with a name <b>longer</b> than any window would like to show in one line', FARSI = 'اشتراک خانه';
+  for (const [screen, lang] of [['Main', 'en'], ['Settings', 'en'], ['Main', 'fa'], ['Settings', 'fa']]) {
+    const at = `${screen}, ${lang}`, seen = async (names) => { await call(names); await page('left()'); return page('now()'); };
+    await start(screen, lang); await call({ a: 'Home', b: 'Work' });
+    const { sub: first, size } = await page('press()');
+    assert.equal(first.text, 'Home', `${at}: renamed before the press`);
+    assert.equal((await seen({ a: 'Home', b: 'Other' })).sub.text, 'Home', `${at}: another one is renamed`);
+    const far = await seen({ a: FAR });
+    assert.deepEqual(far.sub, { text: FAR, title: FAR, spoken: true, inside: 0, height: 18, cut: true, reads: 'ltr', starts: true }, `${at}: a long name, renamed while the window is open`);
+    assert.deepEqual(far.size, size, `${at}: a long name stretches the window`);
+    assert.deepEqual((await seen({ a: FARSI })).sub, { text: FARSI, title: FARSI, spoken: true, inside: 0, height: 18, cut: false, reads: 'rtl', starts: true }, `${at}: a name in Farsi`);
+    for (const none of ['', '  ']) { const bare = await seen({ a: none }); assert.deepEqual([bare.sub, bare.size], [null, [size[0], size[1] - 21]], `${at}: no name, and no room for it`); shows(bare, LINKS.a, at); }
+  }
+  // not the one in use, but the one of the menu; and after it the next one
+  await start('Main'); await page('menu(1)'); assert.equal((await page('press()')).sub.text, 'Example b', 'the name of the menu it was pressed in');
+  await page(`key('Escape')`); await page('menu(0)'); assert.equal((await page('press()')).sub.text, 'Example a', 'the name after another one');
+  await start('Settings', 'en', 'b'); assert.equal((await page('press()')).sub.text, 'Example b', 'the name of the subscription in use');
 
   // ---- what takes the window away, and what then comes too late to open it
   const others = JSON.stringify({ subs: ALL.slice(1) }), pasted = JSON.stringify({ subs: [sub('a', 'links'), ...ALL.slice(1)] });
