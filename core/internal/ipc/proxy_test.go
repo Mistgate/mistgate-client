@@ -20,11 +20,12 @@ import (
 )
 
 // freePort is a port nobody has. Not one from the system (":0"): those come one after another, and a test in another
-// process would get this one next, or have the one above it.
+// process would get this one next, or have the one above it. And from below them: Windows' own services listen on every
+// address there, which does not stop a listener on the loopback, and the proxy says that the port is taken.
 func freePort(t *testing.T) int {
 	t.Helper()
 	for range 100 {
-		port := 10000 + rand.IntN(50000)
+		port := 10000 + rand.IntN(22000)
 		if ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
 			_ = ln.Close()
 			return port
