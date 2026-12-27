@@ -434,9 +434,9 @@ left and `part` when some are; `subs` is `true` when the subscriptions were star
 place). The note is kept beside the file (`settings.lost`, `routes.lost`, `subscriptions.lost`: a word and the sha256 of
 the damaged content), so it outlives a restart and the service writing the file anew. `damaged.seen` ends it: it changes
 no file of settings, rules or subscriptions, and a file that is still as it was is not told of again. Once it has been
-written over, a later damage is told of. A successful `subs.add` ends the note of the subscriptions by itself. A note that
-cannot be read counts as `all`; one that cannot be written does not stop the service, which then tells it until it
-restarts; `damaged.seen` answers `service_error` when it cannot write. There is no event.
+written over, a later damage is told of. A list with a subscription in it ends the note of the subscriptions by itself.
+A note that cannot be read counts as `all`; one that cannot be written does not stop the service, which then tells it until
+the file has been written over and the service restarts; `damaged.seen` answers `service_error` when it cannot write. There is no event.
 
 With an unknown `mode` the service does not bring back at its start what was up,
 unless `restore` or `autoconnect` is on: these connect the VPN.

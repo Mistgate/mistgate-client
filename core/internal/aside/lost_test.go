@@ -67,7 +67,7 @@ func TestWhatWasSeenDoesNotCount(t *testing.T) {
 }
 
 func TestAMarkThatMakesNoSenseIsAll(t *testing.T) {
-	for _, content := range []string{"", "par", "\x00\x00\x00", "nothing 12"} {
+	for _, content := range []string{"", "par", "\x00\x00\x00", "nothing 12", "seen"} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "x.json")
 		for _, lost := range []string{"", "part"} {

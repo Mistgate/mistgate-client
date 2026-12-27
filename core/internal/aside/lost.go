@@ -22,15 +22,15 @@ const (
 // Loss is what a store has to tell the person of its damaged file.
 type Loss struct {
 	Word string // "all" or "part"; "": nothing to tell
-	path string // of the file
-	mark string // and of its mark
+	mark string // the path of the mark
 	sum  string // of the damaged content
+	same bool   // the file is still as it was found
 }
 
 // Note is called by a store as it opens. lost says what the damage of data took, "all" or "part"; it is "" for a file
 // that is whole or not there.
 func Note(path string, data []byte, lost string) Loss {
-	l := Loss{path: path, mark: strings.TrimSuffix(path, filepath.Ext(path)) + ".lost"}
+	l := Loss{mark: strings.TrimSuffix(path, filepath.Ext(path)) + ".lost"}
 	word, sum := readMark(l.mark)
 	if lost == "" {
 		if word != markSeen {
@@ -40,7 +40,7 @@ func Note(path string, data []byte, lost string) Loss {
 		}
 		return l
 	}
-	l.sum = fingerprint(data)
+	l.sum, l.same = fmt.Sprintf("%x", sha256.Sum256(data)), true
 	if word == markSeen && sum == l.sum {
 		return l
 	}
@@ -61,7 +61,7 @@ func (l *Loss) Seen() error {
 		return nil
 	}
 	var err error
-	if data, readErr := Read(l.path); readErr == nil && fingerprint(data) == l.sum {
+	if l.same {
 		err = l.write(markSeen)
 	} else if err = os.Remove(l.mark); errors.Is(err, os.ErrNotExist) {
 		err = nil
@@ -75,12 +75,11 @@ func (l *Loss) Seen() error {
 
 // Rewritten is called once the damaged file has been written over: what the person has seen is of the file before.
 func (l *Loss) Rewritten() {
+	l.same = false
 	if l.Word == "" {
 		_ = os.Remove(l.mark) // the next start tries again
 	}
 }
-
-func fingerprint(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
 func (l *Loss) write(word string) error {
 	return write(l.mark, []byte(word+" "+l.sum+"\n"))
@@ -93,11 +92,8 @@ func readMark(path string) (word, sum string) {
 		return "", ""
 	}
 	fields := strings.Fields(string(data))
-	if err != nil || len(fields) == 0 || fields[0] != markAll && fields[0] != markPart && fields[0] != markSeen {
+	if err != nil || len(fields) != 2 || fields[0] != markAll && fields[0] != markPart && fields[0] != markSeen {
 		return markAll, ""
 	}
-	if len(fields) > 1 {
-		sum = fields[1]
-	}
-	return fields[0], sum
+	return fields[0], fields[1]
 }

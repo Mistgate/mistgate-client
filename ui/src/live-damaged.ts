@@ -14,9 +14,11 @@ export function damage(draw: () => void) {
   const put = new Set<Kept>(); // put away on this visit, whatever the service says
   const seq = order();
   const call = (method: string, params: object = {}) => invoke<Damage>('rpc', { method, params });
+  let came = false; // a list with a subscription, since the question
   const read = () => {
     const newest = seq.ask();
-    call('damaged.get').then((d) => { if (newest()) { now = d; draw(); } }, () => {});
+    came = false;
+    call('damaged.get').then((d) => { if (!newest()) return; now = d; if (d.subs && came) read(); draw(); }, () => {});
   };
   const seen = (file: Kept) => {
     if (put.has(file)) return;
@@ -29,7 +31,7 @@ export function damage(draw: () => void) {
   return {
     read,
     // the list came: a subscription that was added has ended the note, and the service says so when it is asked
-    listed: (n: number) => { if (n && now.subs) read(); },
+    listed: (n: number) => { if (n && now.subs) read(); came ||= n > 0; },
     // the message to show. subs: how many subscriptions there are, unknown before the service has said
     say(subs: number | undefined, open: (screen: string) => void, field: () => void) {
       const is = (file: Kept) => !!now[file] && !put.has(file);

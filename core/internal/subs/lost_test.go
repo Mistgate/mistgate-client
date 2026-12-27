@@ -112,3 +112,59 @@ func TestAnAddedSubscriptionEndsTheWordOfALoss(t *testing.T) {
 		t.Error("it is still told")
 	}
 }
+
+// Not told yet when the empty list is damaged too, and the spare helps: it is still to be told.
+func TestTheSpareDoesNotEndTheWordOfAnEarlierLoss(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, fileName, nil)
+	spareStore(t, dir)
+	put(t, dir, fileName, nil)
+	if got := spareStore(t, dir).Lost(); got != "all" {
+		t.Errorf("%q", got)
+	}
+}
+
+// The mark is still there, but the list has a subscription: the word would be false once the person removes it.
+func TestAListWithASubscriptionHasLostNothing(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, fileName, nil)
+	s := spareStore(t, dir)
+	mark := filepath.Join(dir, "subscriptions.lost")
+	left := fileOf(t, dir, "subscriptions.lost")
+	if err := os.Remove(mark); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(mark, "in the way"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add(context.Background(), "hy2://auth@one.example:443#one"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Lost(); got != "" {
+		t.Errorf("the mark could not be removed: %q", got)
+	}
+	if err := os.RemoveAll(mark); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, "subscriptions.lost", left)
+	if got := spareStore(t, dir).Lost(); got != "" {
+		t.Errorf("at the next start: %q", got)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the mark stayed")
+	}
+}
+
+// Seen in the same run that found the damage: the list was written anew by then, so the same damage is news again.
+func TestTheSameDamageOfTheListIsToldOfAgain(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, fileName, nil)
+	lostSeen(t, spareStore(t, dir))
+	put(t, dir, fileName, nil)
+	if err := os.Remove(filepath.Join(dir, spareName)); err != nil {
+		t.Fatal(err)
+	}
+	if got := spareStore(t, dir).Lost(); got != "all" {
+		t.Errorf("%q", got)
+	}
+}

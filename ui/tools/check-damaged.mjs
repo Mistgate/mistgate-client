@@ -136,6 +136,14 @@ for (const lang of Object.keys(SAY)) {
   { const h = await home(lost({ subs: true }), []); answer['damaged.get'] = lost(); const n = asked(); events['mg://subs'].forEach((f) => f({ payload: { subs: [sub] } })); assert.equal(title(h), '', `${lang}: a subscription came, and the message stays`); await settle();
     assert.equal(asked(), n + 1, `${lang}: the list changed, and the service is not asked`); events['mg://subs'].forEach((f) => f({ payload: { subs: [] } })); await settle(); assert.equal(title(h), '', `${lang}: the subscription was removed by the person, and is called lost`);
     assert.equal(asked(), n + 1, `${lang}: asked with nothing to learn`); assert.deepEqual(told(), []); }
+  { const h = await home(lost({ subs: true }), []), n = asked(); events['mg://subs'].forEach((f) => f({ payload: { subs: [] } })); await settle(); assert.deepEqual([asked(), title(h)], [n, say.subs[0]], `${lang}: asked again for a list that is still empty`); }
+  { // the subscription came before the answer to an older question: that answer is asked for once more, and only once
+    const [getCall, waits] = later(), h = await home(getCall, []); events['mg://subs'].forEach((f) => f({ payload: { subs: [sub] } })); waits[0].yes(lost({ subs: true })); await settle(); assert.equal(waits.length, 2, `${lang}: an answer of before the subscription is believed`);
+    waits[1].yes(lost()); await settle(); events['mg://subs'].forEach((f) => f({ payload: { subs: [] } })); await settle(); assert.deepEqual([title(h), waits.length], ['', 2], `${lang}: a subscription that the person removed is called lost`);
+    const [again, more] = later(), g = await home(again, [sub]); for (let i = 0; i < 3; i++) { more[i]?.yes(lost({ subs: true })); await settle(); } assert.equal(more.length, 2, `${lang}: it asks without end`); assert.equal(title(g), ''); }
+  { // a key held down on a button of the message does not answer the next one too
+    const h = await home(every, []), key = (repeat, on) => { let stopped = 0; h.onKeyDown({ key: 'Enter', repeat, target: { closest: (q) => (on && q === '.ak-m' ? {} : null) }, preventDefault: () => { stopped++; } }); return stopped; };
+    assert.deepEqual([key(true, true), key(false, true), key(true, false)], [1, 0, 0], `${lang}: a key held down`); }
 
   // ---- an old service, no service, one that starts again
   for (const code of ['unknown_method', 'service_down']) { const h = await home(refuse(code), [asking]); assert.equal(title(h), say.ask, `${lang}: ${code}`); assert.equal(title(await home(refuse(code), [])), '', `${lang}: ${code}, an empty list`); }

@@ -210,6 +210,9 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	state, data, ok, readErr := read(s.path)
 	if ok {
 		s.loss = aside.Note(s.path, nil, "")
+		if len(state.Subscriptions) != 0 {
+			s.endLoss() // the service was stopped while it added one, or the file was put back
+		}
 		s.state = state
 		s.fillVersions()
 		if spare, err := os.ReadFile(s.sparePath()); err != nil || !bytes.Equal(spare, data) {
@@ -226,7 +229,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		return nil, errors.New("cannot quarantine unreadable subscription store")
 	}
 	// The spare has the install id and the device keys too: with new ones the panel would count this PC as one more device.
-	spare, spareData, ok, err := read(s.sparePath())
+	spare, _, ok, err := read(s.sparePath())
 	if ok {
 		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", !damaged)
 		s.loss = aside.Note(s.path, nil, "") // nothing is lost
@@ -247,9 +250,6 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	if damaged || err == nil {
 		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")
 		lost = "all"
-		if !damaged {
-			data = spareData
-		}
 	}
 	s.loss = aside.Note(s.path, data, lost) // before the empty list is saved: after it no start finds a damaged file
 	id, err := installID()
@@ -260,6 +260,7 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 	if err := s.save(s.state); err != nil {
 		return nil, err
 	}
+	s.loss.Rewritten()
 	return s, nil
 }
 
@@ -371,12 +372,21 @@ func (s *Store) Preview(ctx context.Context, text string) (Subscription, error) 
 
 func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 	added, err := s.add(ctx, text)
-	if err == nil { // the person has a list again: what was lost is no news any more
-		if seenErr := s.LossSeen(); seenErr != nil {
-			slog.Default().With("src", "subs").Warn("the lost subscriptions will be told of again", "error", seenErr)
-		}
+	if err == nil {
+		s.endLoss()
 	}
 	return added, err
+}
+
+// endLoss: the person has a list again, and what was lost is no news any more. Told later, over a list that the person has
+// emptied, it would be false: so it is dropped also when that cannot be noted.
+func (s *Store) endLoss() {
+	if err := s.LossSeen(); err != nil {
+		slog.Default().With("src", "subs").Warn("the word of the lost subscriptions stays on the disk", "error", err)
+		s.mu.Lock()
+		s.loss = aside.Loss{}
+		s.mu.Unlock()
+	}
 }
 
 func (s *Store) add(ctx context.Context, text string) (Subscription, error) {

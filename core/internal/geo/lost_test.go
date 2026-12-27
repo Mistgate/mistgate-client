@@ -30,6 +30,13 @@ func TestWhatADamagedRoutesFileCost(t *testing.T) {
 	if s, err := openRules(t.TempDir()); err != nil || s.Lost() != "" {
 		t.Errorf("no file: %v", err)
 	}
+	dir, _ := openedRules(t, "") // not told yet, and the file is gone
+	if err := os.Remove(filepath.Join(dir, "routes.json")); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := openRules(dir); err != nil || s.Lost() != "all" {
+		t.Errorf("forgotten with the file: %v", err)
+	}
 }
 
 func TestADamagedRoutesFileIsToldOfOnce(t *testing.T) {
