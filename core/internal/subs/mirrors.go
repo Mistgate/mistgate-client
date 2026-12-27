@@ -1,6 +1,7 @@
 package subs
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -109,11 +110,10 @@ func (s *Store) inBackground(ctx context.Context, id string, noteFailure bool) (
 			switch {
 			case again && ok && now.UpdatedUnix != before.UpdatedUnix && !now.Halt:
 				return publicCopy(now.Subscription), nil
-			case now.Error == "device_removed", // without its key the refresh would enrol it anew, which is for a person
-				deadLinkWaits(now, s.now().Unix()),                                           // whatever the reason to ask: a person or a connect asks sooner
+			case leftAlone(now, s.now().Unix()), // whatever the reason to ask: a person asks sooner, and so does a connect, but for a removed device
 				again && now.Halt && (now.RetryUnix == 0 || retryWaits(now, s.now().Unix())), // a halt that is not due
 				again && now.NextUnix != before.NextUnix && syncWaits(now, s.now().Unix()):   // the panel has said when
-				return publicCopy(now.Subscription), &Error{Code: now.Error}
+				return publicCopy(now.Subscription), &Error{Code: cmp.Or(now.Error, "device_removed")}
 			}
 			ctx, cancel := context.WithTimeout(context.WithValue(ctx, askerKey{}, automatic), mirrors.TotalWait)
 			defer cancel()

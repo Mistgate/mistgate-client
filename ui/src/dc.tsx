@@ -148,7 +148,8 @@ function compile(n: ChildNode, key: number): Compiled {
           const items = list(scope);
           return React.createElement(React.Fragment, { key }, ...(Array.isArray(items) ? items : []).map((item, i) => {
             const inner = Object.assign(Object.create(scope), { [as]: item, $index: i });
-            return React.createElement(React.Fragment, { key: i }, ...kids.map((k) => k.render(inner, nav)));
+            // a list that comes anew may name its items: a field in one of them then keeps what is typed
+            return React.createElement(React.Fragment, { key: item?.dcKey ?? i }, ...kids.map((k) => k.render(inner, nav)));
           }));
         },
       };

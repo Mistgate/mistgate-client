@@ -89,6 +89,7 @@ at home or on the same PC is a real case.
 | `subs.preview` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription, not saved (`id` is empty) |
 | `subs.add` | `{"text": "<URL, links, Mihomo profile, or AWG config>"}` | Subscription |
 | `subs.refresh` | `{"id": "<subscription id>", "auto": false}`; `auto`: the window asks by itself, nobody pressed Update, so the request gives way to what a person does | Subscription |
+| `subs.rename` | `{"id": "<subscription id>", "name": "<text>"}` | Subscription, now under the person's own name (64 characters at most) in every answer and event; an update does not change it. An empty name gives back the one of the panel or the link. It stays on this computer |
 | `subs.remove` | `{"id": "<subscription id>"}` | `{}` |
 | `subs.link` | `{"id": "<subscription id>"}` | `{"url": "<link the user pasted>"}`; `no_link` for a subscription that is not a `url` one |
 | `servers.ping` | `{"sub": "<subscription id>", "servers": ["<server id>", …]}` (both optional; empty `sub` selects the first subscription, empty `servers` means all of its servers) | `{"rtt": {"<server id>": <ms>, …}}` |
@@ -903,8 +904,8 @@ service asks again 30 minutes after such an answer, then after 1, 2, 4, 8 and 16
 Everything that the service or the window asks by itself keeps this wait: after a refused key, when no server answers,
 and `subs.refresh` with `auto`, which answers the stored error at once.
 `subs.refresh` without `auto` asks at once, and so does a person's connect (unless the link was refreshed, or asked by a connect, in the last 5
-minutes; when Auto chooses among all the subscriptions, each dead link is asked, for 3 seconds together, shared between them); neither makes the wait longer. Any other answer of the link ends this. A subscription that the panel had stopped or
-blocked before its link went dead is not asked again by the service: it waits for a refresh by hand.
+minutes; when Auto chooses among all the subscriptions, each dead link is asked, for 3 seconds together, shared between them); neither makes the wait longer. Any other answer of the link ends this. When the panel had stopped the subscription before
+its link went dead, the stop stays, and the link is asked once a day, whichever of the service's own requests comes first.
 No answer (`offline`, `fetch_failed`, `server_error`, `service_error`) neither
 begins nor ends it: the RPC error says it, and `error` stays `bad_link`. In the same way a subscription that the panel has
 stopped (the table below) stays stopped, with its code in `error`, when a refresh by hand gets no answer.
@@ -1047,8 +1048,14 @@ A managed subscription reports its state in `error`; `subs.refresh` also returns
 | `link_changed` | true | kept | stopped | The panel's link has changed; add the new link (same panel) to keep this one |
 | `device_blocked` | true | none | stopped, one request about every 6 hours and at a connect | This device is blocked by the owner; once unblocked it comes back by itself |
 | `device_removed` | false | none | stopped | This device was removed; refresh to enrol again |
-| `device_exists`, `device_limit` | false | the plain ones | stopped | The panel did not accept this device (the code says why); refresh by hand to try again |
+| `device_exists`, `device_limit` | false | the plain ones | stopped; a session that reaches no server and the window that comes to the front still ask for other paths | The panel did not accept this device (the code says why); refresh by hand to try again |
 | `user_inactive`, `app_disabled`, `client_api_off`, `device_blocked` | false | the plain ones | stopped, one attempt a day | The panel did not accept this device, and the owner can undo it by switching the subscription or the app back on or unblocking the device; the service asks again 24 hours after each refusal, and a refresh by hand works at any time |
+
+After `device_removed` the subscription has `"removed": true` until the panel takes the device again, whatever `error` becomes
+later. The service asks nothing for such a subscription by itself, since the panel makes the device anew at any request that
+names it: only `subs.refresh` without `auto`, `subs.add` and `subs.preview` do, so a client must call them at a person's press alone, and not as
+its window opens. A panel without the Client API takes the device by giving servers to such a press, and the mark goes. `device_exists`
+to a key that was sent before means a removed device too: the panel had taken it, and the answer or the first sync was lost.
 
 The last two rows are an enrol that the panel refused: the subscription stays in basic mode with the servers of the plain
 answer. After `user_inactive`, `app_disabled`, `client_api_off` and `device_blocked` the ordinary schedule stays stopped, but one automatic

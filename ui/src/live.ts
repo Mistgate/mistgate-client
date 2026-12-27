@@ -14,6 +14,7 @@ import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, order, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { withQr } from './live-qr';
+import { updateOf, withSubMenu } from './live-sub-menu';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
@@ -42,6 +43,7 @@ export type Server = { id: string; name: string; protocol: string; node?: string
 export type Sub = {
   id: string; kind: 'url' | 'links' | 'awg'; managed?: boolean; name: string; host: string; updated_unix: number; expire_unix: number;
   used_bytes: number; total_bytes: number; error: string; notice?: string; unsupported: number; servers: Server[];
+  removed?: boolean; // the owner removed this device: only a person's press asks the panel for it again
   unsupported_kinds?: Record<string, number>; // what the servers that were not read are, by kind
   // a Mistgate panel only: MTProto proxies as links Telegram opens, and this person's devices
   telegram?: { node?: string; country?: string; city?: string; via?: string; via_country?: string; ipv6?: boolean; link: string }[];
@@ -257,7 +259,7 @@ const seen: { status?: Status; subs?: Sub[]; route?: { mode: string; effective: 
 let pingedAtStart = false; // the first list of the session is measured without being asked
 
 export function liveHome(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveHome extends (withPause(withQr(Base)) as any) {
+  return class LiveHome extends (withPause(withSubMenu(withQr(Base))) as any) {
     off: Promise<UnlistenFn>[] = [];
     live: Status | null = null;
     traffic: Traffic | null = null;
@@ -280,7 +282,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // (live-damaged.ts), or the field, which would take the link from the clipboard
       if (e.repeat && e.key === 'Enter') { e.preventDefault(); return; }
       this.onEnter(e);
-      if (e.key === 'Escape') { this.closeSubs(); if (this.adding && this.st().add === 'none') this.addMode(false); }
+      if (e.key === 'Escape') { this.closeSubs(() => document.querySelector<HTMLElement>('.subsel')?.focus()); if (this.adding && this.st().add === 'none') this.addMode(false); }
       // the design's hint on the search field
       if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); document.querySelector<HTMLInputElement>('.servers input[type=search]')?.focus(); }
     };
@@ -290,10 +292,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (t?.matches?.('.servers input[type=search]')) this.setState({ q: t.value });
     };
     onClickAway = (e: MouseEvent) => {
-      const t = e.target as Element;
-      if (!t.closest('.subsel') && !document.querySelector('.pop-h')?.parentElement?.contains(t)) this.closeSubs();
+      // by the path: a press that redrew the list (a menu's item, "Cancel") has taken its own button away by now
+      if (!e.composedPath().some((x) => (x as Element).matches?.('.subsel, .subpop'))) this.closeSubs();
     };
-    closeSubs() { if (this.st().subsPop) this.setState({ subsPop: false, mFor: undefined }); }
+    closeSubs(then?: () => void) { if (this.st().subsPop) this.setState({ subsPop: false, mFor: undefined }, then); }
     tipLast: unknown = null; // the card keeps its last content while it fades out
     route: { mode: string; effective: string } | null = seen.route ?? null; // the route mode, for the chip beside the state
     rmId = '';
@@ -331,10 +333,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     qrOpens = { subsPop: false, mFor: undefined };
     // the answer opens it only while the menu it was asked from is still there
     qrMay(id: string, open: boolean) {
-      const { subsPop, mFor } = this.st(), list: Sub[] = this.subsList ?? [];
-      return list.some((u) => u.id === id && u.kind === 'url') && (open || !!subsPop && list[mFor]?.id === id);
+      return open ? this.smSub(id)?.kind === 'url' : this.smOpen(id);
     }
-    qrName(id: string) { return (this.subsList as Sub[] | null)?.find((u) => u.id === id)?.name ?? ''; }
+    qrName(id: string) { return this.smSub(id)?.name ?? ''; }
     recall() {
       // only while it has what is chosen now: applySubs drops a choice that its list does not know (made on another screen)
       const { liveSub, sel } = this.st();
@@ -368,8 +369,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // the message under the subscription's name (support's request, a damaged file) goes with the button that has the focus:
     // the focus goes to that name. The next message keeps the buttons and the focus
     getSnapshotBeforeUpdate() { return !!document.activeElement?.closest?.('.ak-m'); }
-    componentDidUpdate(_: unknown, __: unknown, onMsg?: boolean) {
-      super.componentDidUpdate?.();
+    componentDidUpdate(a: unknown, was: unknown, onMsg?: boolean) {
+      super.componentDidUpdate?.(a, was);
       this.paint();
       if (onMsg && !document.querySelector('.ak-m')) document.querySelector<HTMLElement>('.subsel')?.focus();
       const field = this.offered ? document.querySelector<HTMLInputElement>('.onb-in input') : null;
@@ -562,16 +563,6 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         this.pingNodes(sub.servers);
       }
     }
-    // Whether the panel gave it. A refusal is said on the subscription's card.
-    async refresh(): Promise<boolean> {
-      const sub = this.sub();
-      if (!sub || this.st().ref) return false;
-      this.setState({ ref: true });
-      // the button turns for a moment even when the panel answers at once
-      const [ok] = await Promise.all([rpc<Sub>('subs.refresh', { id: sub.id }).then((u) => !u.error, () => false), new Promise((done) => setTimeout(done, 800))]);
-      this.setState({ ref: false });
-      return ok;
-    }
     connect() {
       const sel = this.st().sel;
       this.mine = true;
@@ -752,7 +743,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // chosen: its advice is about Auto. (The tray says why VPN is off, which is so until the next connect.)
       const noProto = !real?.cs && real?.phase === 'off' && (real?.sel || 'auto') === 'auto' && noProtocol(this.live, this.sub()?.servers ?? []);
       // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
-      this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : noProto ? { cs: 'proto' } : {}) };
+      this.state = { ...real, ref: updateOf(this.sub()?.id)?.on, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : noProto ? { cs: 'proto' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
       // under the subscription's name: what a damaged file cost, then support's request for diagnostics, until it is answered,
       // past its time or put off
@@ -811,7 +802,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         // the list lights up; for the keyboard the focus goes there too
         other: () => { show(); setTimeout(() => document.querySelector<HTMLElement>('.servers .list button')?.focus({ preventScroll: true })); },
         // the new key is tried at once, unless the person or the service has moved on meanwhile
-        refresh: () => void this.refresh().then((ok) => { if (ok && !this.gone && this.sub()?.id === asked && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
+        refresh: () => void this.refresh().then((ok: boolean) => { if (ok && !this.gone && this.sub()?.id === asked && ['error', 'blocked'].includes(this.live?.state ?? '') && this.live?.error === 'auth_rejected') this.toggle(); }),
         signin: once(() => (this.cs === 'cpe' ? openPage() : this.take(openNet()))), more: once(() => this.take(openNet())),
         on: once(() => this.toggle()), keep: once(() => this.ask('disconnect')),
         done: once(() => this.connect()), // closes the network first, and goes to the server picked meanwhile
@@ -883,6 +874,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sel: string = this.st().sel || 'auto';
       const now = realNow();
 
+      // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive puts its status, or its own text, in the notice)
+      const trouble = (u: Sub, err: string) => w.subErr[err === 'inactive' ? u.notice ?? '' : err] || (err === 'inactive' && u.notice) || w.stale(w.time(u.updated_unix), w.keep[err]);
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
         const ended = u.expire_unix > 0 && u.expire_unix <= now;
@@ -894,8 +887,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const file = u.kind === 'awg'; // pasted links are links; an AmneziaWG config is a file
         return {
           name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), tone: 'lav', host: u.host, st, stCls: tone,
-          // a stopped subscription says why (a panel that is inactive puts its status, or its own text, in the notice)
-          meta: u.error ? w.subErr[u.error === 'inactive' ? u.notice ?? '' : u.error] || (u.error === 'inactive' && u.notice) || w.stale(w.time(u.updated_unix), w.keep[u.error]) : `${w.servers(nodesOf(u.servers).length)} · ${forever ? w.noEnd : ended ? w.expiredMeta(w.date(u.expire_unix)) : w.left(w.days(daysLeft))}`,
+          meta: u.error ? trouble(u, u.error) : `${w.servers(nodesOf(u.servers).length)} · ${forever ? w.noEnd : ended ? w.expiredMeta(w.date(u.expire_unix)) : w.left(w.days(daysLeft))}`,
           metaC: u.error ? 'stale' : '',
           tV: forever ? w.lifetime : ended ? w.expired : w.days(daysLeft), tS: forever ? w.noEnd : ended ? w.expiredOn(w.date(u.expire_unix)) : w.until(w.date(u.expire_unix)),
           tP: forever ? '100%' : `${Math.max(0, Math.min(100, Math.round((daysLeft / 30) * 100)))}%`, tG: forever ? 'inf' : tone, tN: 1, tInf: forever, tFin: !forever,
@@ -910,17 +902,16 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
 
       // ---- the subscription card and the switcher
       if (sub) v.sub = card(sub);
-      const mFor = this.st().mFor;
       const rmT = v.subs?.[1]?.rmT ?? 'Remove';
-      v.subs = list.map((u, i) => ({
-        ...card(u), i, cls: u.id === sub?.id ? 'on' : '', on: u.id === sub?.id ? 'true' : 'false',
-        // choosing a subscription also leaves the "add one more" form
-        pick: () => { this.adding = false; this.whereOpen = false; this.setState({ liveSub: u.id, subsPop: false, mFor: undefined, sel: 'auto' }, () => this.applySubs(list)); },
-        mOpen: mFor === i, menu: () => this.setState({ mFor: mFor === i ? undefined : i }),
+      v.subs = list.map((u) => ({
+        ...card(u), ...this.smVals(u, (err: string) => trouble(u, err), w.synced(w.time(u.updated_unix))), dcKey: u.id, cls: u.id === sub?.id ? 'on' : '', on: u.id === sub?.id ? 'true' : 'false',
+        // choosing a subscription also leaves the "add one more" form. (A row comes under the pointer when the name's field goes: see once)
+        pick: once(() => { this.adding = false; this.whereOpen = false; this.setState({ liveSub: u.id, subsPop: false, mFor: undefined, sel: 'auto' }, () => this.applySubs(list)); }),
         // the design words the dialog from its own sample at this index: 1 is its "link" sample ("Remove", not "Sign out")
         ask: () => { this.rmId = u.id; this.setState({ rmAsk: 1, mFor: undefined }); }, rmT,
         qrCan: u.kind === 'url', qrGo: (e?: { currentTarget: HTMLElement }) => this.qrGo(u.id, e?.currentTarget ?? null),
       }));
+      v.ren = this.renVals();
       if (v.rmOpen) {
         const name = list.find((u) => u.id === this.rmId)?.name ?? '';
         v.rmTitle = v.rmTitle.replace(v.rmName, name);
@@ -928,15 +919,15 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.rmDo = () => { void rpc('subs.remove', { id: this.rmId }).catch(() => {}); this.setState({ rmAsk: null, subsPop: false }); };
       }
       const baseToggle = v.toggleSubs;
-      v.toggleSubs = (e?: { currentTarget?: Element }) => {
+      v.toggleSubs = (e?: { currentTarget?: Element; detail?: number }) => {
         // the "Add subscription" row of the switcher shares the switcher's handler in the design
-        if (e?.currentTarget?.classList.contains('add')) this.addMode(true);
+        if (e?.currentTarget?.classList.contains('add')) once(() => this.addMode(true))(e);
         else baseToggle();
       };
       v.addSub = () => this.addFromField();
       v.addFile = () => this.addFromFile();
       v.updT = sub?.updated_unix ? w.synced(w.time(sub.updated_unix)) : ''; // under "No servers yet": when the list was last taken
-      v.refCls = this.st().ref ? 'busy' : '';
+      v.refCls = updateOf(sub?.id)?.on ? 'busy' : '';
       v.refreshSub = () => void this.refresh();
       // Telegram proxies come from a Mistgate panel only; their rows are plain markup, filled in paintTg
       const tgN = sub?.telegram?.length ?? 0;

@@ -3744,6 +3744,17 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 @media (prefers-reduced-motion:reduce){.pz-b.busy .gl,.pz-pop{animation:none}.pz-tk mask circle,.pz-op,.pz-face{transition:none}.pz-op:active,.pz-orb:hover .pz-face,.pz-orb:active .pz-face{transform:none}}
 /* the subscription as a QR code: the quiet zone of 4 modules is in the drawing; 6px keep its corners clear of the rounded ones */
 .somenu{width:216px}
+.somenu .done,.somenu .done .i{color:var(--ok-text)}
+/* a subscription in the list: how its update ended, and its name in a field */
+.so .tx .sl.say{align-items:flex-start;line-height:16px;white-space:normal}
+.so .tx .sl.say span{white-space:normal;text-wrap:pretty}
+.so .sl.bad::before{content:"";width:6px;height:6px;flex:none;margin-top:5px;border-radius:50%;background:var(--warning)}
+.so-ren{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 11px;padding:8px 10px}
+.so-ren input{text-align:left}
+.mg .so-ren.bad .sx-in{box-shadow:inset 0 0 0 1.5px var(--warning)}
+.so-ren .px-m{grid-column:2;color:var(--warning-text)}
+.so-ren .px-a{grid-column:2;justify-content:flex-end;margin:0}
+.so-ren .busy{opacity:.65;pointer-events:none}
 .ex-w{width:100%;justify-content:center}
 .sheet.ex-qr{width:400px;gap:16px;padding:20px;outline:none}
 .ex-qr .sh-h .tx{min-width:0}
