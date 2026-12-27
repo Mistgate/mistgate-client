@@ -16,8 +16,9 @@ import (
 const (
 	pmtuFloor    = 548  // payload of the smallest MTU an IPv4 host must take (576)
 	pmtuCeiling  = 1472 // payload of a full 1500-byte packet
-	pmtuTries    = 2    // per size: a lost echo reads as a size that does not pass
+	pmtuLost     = 4    // echoes of the smallest size lost in a row: nothing answers any more
 	pmtuTimeout  = time.Second
+	pmtuShortest = 500 * time.Millisecond // the wait once a round trip is known: a black hole is searched by waiting
 	pmtuBudget   = 10 * time.Second
 	ipv4Overhead = 28 // IPv4 header 20 + ICMP echo header 8
 )
@@ -34,54 +35,82 @@ type PathMTU struct {
 var errNoReply = errors.New("no reply")
 
 // searchPayload finds the largest echo payload in [lo, hi] that passes. probe says for one size: passed (ok), got
-// "fragmentation needed" (tooBig), or neither (silence). Silence is tried again, "too big" is final. A size that
-// fails is taken as too big however it failed, so a black hole above some size reads as that size's limit.
+// "fragmentation needed" (tooBig), or neither (silence). "Too big" is final. After silence the smallest size is asked:
+// if that is answered, the silence was about the size (a black hole), else the line lost the echo and it is asked again.
+// One lost echo can still pass for a size, so a limit found by silence is asked twice more at the end; when it passes
+// after all, the search goes on above it.
 // Nothing answering even at lo is errNoReply; a limit below lo reports lo.
 func searchPayload(ctx context.Context, probe func(size int) (ok, tooBig bool, err error), lo, hi int) (int, error) {
-	passes := func(size int) (pass, big bool, err error) {
-		for try := 0; try < pmtuTries; try++ {
+	pass, tooBig, err := probe(hi)
+	if err != nil {
+		return 0, err
+	}
+	if pass {
+		return hi, nil
+	}
+	// ask tries a size until it passes, is too big or has met so many silences that are its own
+	ask := func(size, silences int) (pass, big bool, err error) {
+		for lost := 0; silences > 0; {
 			if err := ctx.Err(); err != nil {
 				return false, false, err
 			}
-			ok, tooBig, err := probe(size)
-			if err != nil || ok {
-				return ok, false, err
+			if pass, big, err = probe(size); pass || big || err != nil {
+				return pass, big, err
 			}
-			if tooBig {
-				return false, true, nil
+			answered := false
+			if size != lo {
+				small, below, err := probe(lo)
+				if err != nil {
+					return false, false, err
+				}
+				answered = small || below
+			}
+			if answered {
+				silences, lost = silences-1, 0
+			} else if lost++; lost == pmtuLost {
+				return false, false, errNoReply
 			}
 		}
 		return false, false, nil
 	}
-	if pass, _, err := passes(hi); pass || err != nil {
-		if pass {
-			return hi, nil
-		}
+	if _, big, err := ask(lo, 1); err != nil {
 		return 0, err
-	}
-	pass, big, err := passes(lo)
-	switch {
-	case err != nil:
-		return 0, err
-	case big:
+	} else if big {
 		return lo, nil
-	case !pass:
-		return 0, errNoReply
 	}
-	for hi-lo > 1 {
-		mid := (lo + hi) / 2
-		pass, _, err := passes(mid)
+	for {
+		limit, silent := hi, !tooBig
+		for limit-lo > 1 {
+			mid := (lo + limit) / 2
+			pass, big, err := ask(mid, 1)
+			if err != nil {
+				return 0, err
+			}
+			if pass {
+				lo = mid
+			} else {
+				limit, silent = mid, !big
+			}
+		}
+		if !silent {
+			return lo, nil
+		}
+		pass, _, err := ask(limit, 2)
 		if err != nil {
 			return 0, err
 		}
-		if pass {
-			lo = mid
-		} else {
-			hi = mid
+		if !pass {
+			return lo, nil
 		}
+		if limit == hi {
+			return hi, nil
+		}
+		lo = limit
 	}
-	return lo, nil
 }
+
+// pmtuWait is how long an echo is waited for once one has come back after rtt.
+func pmtuWait(rtt time.Duration) time.Duration { return min(max(4*rtt, pmtuShortest), pmtuTimeout) }
 
 // tunnelNeed is the path MTU the tunnel to this profile wants.
 // ponytail: rough constants. AmneziaWG: the profile's MTU plus WireGuard over IPv4 (20 IP + 8 UDP + 32 header; junk
