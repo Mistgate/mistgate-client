@@ -15,6 +15,7 @@ import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify'
 import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
 import { withQr } from './live-qr';
+import { withTransfer } from './live-transfer';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
@@ -199,7 +200,7 @@ function upText(Base: typeof DCLogic, up: string) {
 const mb = (bytes: number) => (bytes / 2 ** 20).toFixed(1);
 
 export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveSettings extends (liveChip(withQr(Base)) as any) {
+  return class LiveSettings extends (liveChip(withTransfer(withQr(Base))) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
@@ -332,6 +333,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         const to = at === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
         to?.scrollIntoView({ block: 'center' });
         to?.focus({ preventScroll: true });
+        // "about transfer": the page was loaded anew by the language of a file of settings
+        if (at === 'transfer' && !this.mvOpen()) this.mvBack();
       });
       // the update card follows the app's one updater
       const up = () => this.setState({ up: updates.get().up, upP: updates.get().pct });
@@ -429,6 +432,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       return u?.id === id && u.kind === 'url' && (this.state?.sec || this.props.section) === 'sub';
     }
     qrName(id: string) { return this.subs.find((u) => u.id === id)?.name ?? ''; }
+    mvLook() { return { theme: pref.get('theme') || 'dark', lang: document.documentElement.lang || 'en' }; }
+    mvWear({ theme, lang }: { theme: string; lang: string }) {
+      const now = this.mvLook();
+      if (theme !== now.theme) setTheme(theme);
+      if (lang === now.lang) return;
+      try { sessionStorage.setItem('mg.screen', 'Settings'); sessionStorage.setItem('mg.sec', 'about transfer'); } catch { /* it opens on Home */ }
+      setLang(lang);
+    }
     // into the design's own switches, so its notes and summaries follow
     said = 0; // how many times the service has told its settings: a slow answer to settings.get is older than what came meanwhile
     apply(s: Settings) {
@@ -447,7 +458,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const on = Object.assign({ lan: true, game: false, wl: false }, this.state?.on);
       v.ksSet.off = () => this.save({ kill_switch: 'off' });
       v.ksSet.while = () => this.save({ kill_switch: 'while' });
-      v.ksYes = () => this.save({ kill_switch: 'always' }); // "always" goes through the design's confirmation first
+      if (!v.mv.ask) v.ksYes = () => this.save({ kill_switch: 'always' }); // "always" goes through the design's confirmation first
       v.tg.lan = () => this.save({ lan: !on.lan });
       v.tg.game = () => this.save({ game: !on.game });
       v.tg.wl = () => this.save({ whitelist_auto: !on.wl }); // move to the channel for allowlists by itself
