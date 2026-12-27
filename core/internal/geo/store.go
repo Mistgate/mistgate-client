@@ -284,7 +284,7 @@ func (s *Store) Region(cc string) (*Set, bool) {
 	if now := s.now(); now.Sub(s.staleChecked[cc]) >= staleCheckEvery {
 		s.staleChecked[cc] = now
 		info, statErr := os.Stat(filepath.Join(s.dir, cc+".list"))
-		if (statErr != nil || time.Since(info.ModTime()) >= maxAge) && !s.refreshing[cc] && !s.waits("region:"+cc) {
+		if (statErr != nil || time.Since(info.ModTime()) >= maxAge) && !s.refreshing[cc] {
 			s.refreshing[cc] = true
 			go s.refresh(cc)
 		}
@@ -340,7 +340,11 @@ func (s *Store) Routes(mode, region, autoRegion string) Routes {
 	}
 	s.mu.Lock()
 	s.effective = effective
+	panelSites := s.panelSites // replaced whole, never changed
 	s.mu.Unlock()
+	for _, collection := range panelSites {
+		_, _ = s.Sites(collection) // the engine names them before the tunnel is up, and nothing else looks at them after
+	}
 	routes.Rules = s.GetRules()
 	for _, selection := range [...]*Selection{&routes.Rules.Direct, &routes.Rules.VPN, &routes.Rules.Block, &routes.Rules.Bypass} {
 		for i, site := range selection.Sites {
@@ -394,7 +398,7 @@ func (s *Store) refresh(cc string) {
 // A list that came back less than half or more than three times the size of the copy in use is not taken by the
 // daily refresh (see jumped); asked for by the person (manual), it is taken as it is.
 func (s *Store) pullRegion(ctx context.Context, cc string, manual bool) bool {
-	way := s.wayNow() // before the request: it may change meanwhile
+	began := s.begin("region:" + cc)
 	data, set, err := s.fetch(ctx, cc)
 	if err == nil && !manual {
 		s.mu.Lock()
@@ -411,7 +415,7 @@ func (s *Store) pullRegion(ctx context.Context, cc string, manual bool) bool {
 	defer s.mu.Unlock()
 	if err != nil {
 		s.errs["region:"+cc] = err.Error()
-		s.failed("region:"+cc, way)
+		s.failed("region:"+cc, began)
 		return false
 	}
 	delete(s.errs, "region:"+cc)

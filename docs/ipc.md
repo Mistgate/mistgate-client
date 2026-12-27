@@ -514,7 +514,7 @@ Country lists are fetched from `https://raw.githubusercontent.com/MetaCubeX/meta
 with `https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/<cc>.list` as the fallback. Plain cached
 files are kept at `<data directory>\geo\<cc>.list` and refreshed after 24 hours over ordinary sockets, so refreshes
 use the VPN when it is connected. A stale list remains in use if refresh fails. A list whose download failed or was refused
-is asked for again after a minute, then after 2, 4, 8 and so on, an hour at most. The waits begin anew when requests take
+is asked for again after about a minute, then after 2, 4, 8 and so on, an hour at most, when it is used. The waits begin anew when requests take
 another way (another network, the VPN up or down), and end with a good download or `routes.update`; they are kept in
 memory only. The site lists below wait the same way. For `route_region: "auto"`, the
 service checks one STUN answer against `ru`, `by`, `kz`, `cn`, `ir` and `tr`. The public address is used only for that

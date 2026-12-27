@@ -157,6 +157,66 @@ func TestAnotherWayEndsThePause(t *testing.T) {
 	})
 }
 
+// The network came, or the tunnel is up, moments after a failure: a site list may be looked at that one time only.
+func TestAnotherWayCountsAtOnceForASiteList(t *testing.T) {
+	r := newPauseRig(t, "geosite:youtube")
+	r.look(t)
+	r.goes("tunnel home")
+	if !r.look(t) {
+		t.Fatal("not asked for by the new way")
+	}
+	if r.look(t) {
+		t.Fatal("asked again by the same way")
+	}
+}
+
+// The panel's lists are named while the network is held; the session looks at the routes when the tunnel is up.
+func TestAPanelListIsAskedForWhenTheTunnelIsUp(t *testing.T) {
+	r := newPauseRig(t, "geosite:youtube")
+	r.goes("held home")
+	r.store.SetPanelSites([]string{r.id}, false)
+	r.idle(t)
+	before := r.asked.Load()
+	r.goes("tunnel home")
+	r.store.Routes("all", "none", "")
+	r.idle(t)
+	if r.asked.Load() == before {
+		t.Fatal("the list is not asked for through the tunnel")
+	}
+}
+
+// A look during the wait is not lost: the list is looked at once more when the wait ends.
+func TestALookDuringTheWaitIsMadeLater(t *testing.T) {
+	r := newPauseRig(t, "geosite:youtube")
+	r.look(t)
+	r.move(firstPause - 10*time.Millisecond)
+	if r.look(t) || r.look(t) {
+		t.Fatal("asked during the wait")
+	}
+	r.move(time.Minute)
+	for deadline := time.Now().Add(10 * time.Second); r.asked.Load() != 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the list was not looked at again")
+		}
+	}
+	r.idle(t)
+}
+
+// An automatic download that was under way when the person asked does not count beside the person's own.
+func TestAnOlderFailureDoesNotLengthenTheWait(t *testing.T) {
+	r := newPauseRig(t, "geosite:youtube")
+	r.look(t)
+	older := r.store.begin(r.id)
+	r.store.Update(context.Background(), "") // clears the waits
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	r.store.failed(r.id, attempt{way: r.way})
+	r.store.failed(r.id, older)
+	if got := r.store.pauses[r.id].wait; got != firstPause {
+		t.Fatalf("the wait is %s, want %s", got, firstPause)
+	}
+}
+
 func TestThePersonsUpdateEndsThePause(t *testing.T) {
 	eachList(t, func(t *testing.T, r *pauseRig) {
 		region := ""

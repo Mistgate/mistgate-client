@@ -15,9 +15,16 @@ const (
 // the request went. It is kept in memory only, by the list's id as in Store.errs. The times are monotonic: the PC's clock
 // may be set meanwhile.
 type pause struct {
-	until, looked time.Time // looked: when the way was last compared, which is not free
-	wait          time.Duration
-	way           string
+	until time.Time
+	wait  time.Duration
+	way   string
+	again *time.Timer // a site list that was looked at during the wait is looked at once more when it ends
+}
+
+// attempt is what a download knew when it began.
+type attempt struct {
+	way    string
+	paused *pause
 }
 
 // Every automatic download goes through here: a list that fails is not asked for at each look, but after longer and
@@ -27,7 +34,11 @@ func (s *Store) download(id string, pull func(context.Context) bool) bool {
 	way := s.wayNow()
 	s.mu.Lock()
 	if p := s.pauses[id]; p != nil {
-		if p.way == way && s.now().Before(p.until) {
+		if left := p.until.Sub(s.now()); p.way == way && left > 0 {
+			// A country's list is looked at with the flows. A site list may not be looked at again for the whole session.
+			if p.again == nil && !strings.HasPrefix(id, "region:") {
+				p.again = time.AfterFunc(left+time.Second, func() { s.lookAgain(id, p) })
+			}
 			s.mu.Unlock()
 			return false
 		}
@@ -37,6 +48,16 @@ func (s *Store) download(id string, pull func(context.Context) bool) bool {
 	}
 	s.mu.Unlock()
 	return pull(context.Background())
+}
+
+func (s *Store) lookAgain(id string, p *pause) {
+	s.mu.Lock()
+	current := s.pauses[id] == p
+	p.again = nil
+	s.mu.Unlock()
+	if current {
+		_, _ = s.Sites(id)
+	}
 }
 
 // SetWay names how a request leaves now: the network, and whether it goes through the tunnel. Without it the way is always
@@ -57,29 +78,24 @@ func (s *Store) wayNow() string {
 	return way()
 }
 
-// waits says that a stale list is in its pause and its way was compared within staleCheckEvery: nothing is started for it.
-// s.mu is held.
-func (s *Store) waits(id string) bool {
-	p, now := s.pauses[id], s.now()
-	if p == nil || !now.Before(p.until) {
-		return false
-	}
-	if now.Sub(p.looked) < staleCheckEvery {
-		return true
-	}
-	p.looked = now
-	return false
+func (s *Store) begin(id string) attempt {
+	way := s.wayNow() // now: it may change during the request
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return attempt{way, s.pauses[id]}
 }
 
 // failed makes the next wait of a list longer. s.mu is held.
-func (s *Store) failed(id, way string) {
-	p, now := s.pauses[id], s.now()
-	if p == nil {
-		p = &pause{}
-		s.pauses[id] = p
+func (s *Store) failed(id string, a attempt) {
+	p := s.pauses[id]
+	if p != a.paused {
+		return // the person's Update came meanwhile: its own result counts
 	}
-	p.wait = min(max(2*p.wait, firstPause), longestPause)
-	p.until, p.looked, p.way = now.Add(p.wait), now, way
+	wait := firstPause
+	if p != nil {
+		wait = min(2*p.wait, longestPause)
+	}
+	s.pauses[id] = &pause{until: s.now().Add(wait), wait: wait, way: a.way}
 }
 
 // forgetPauses drops the waits of site lists that nothing names any more. s.mu is held.
