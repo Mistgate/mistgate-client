@@ -50,6 +50,11 @@ func Port(t testing.TB) uint16 {
 
 var freePort = Port // a variable for the test of a port that is taken
 
+// SiteHangsUp is how long a MaskSite made from now on keeps a connection. REALITY's server needs the site's part of the
+// handshake for each client: with many clients at once a short time cuts some of them off. It also keeps its connection
+// to the site until the site hangs up, so a test that counts goroutines wants it short.
+var SiteHangsUp = 3 * time.Second
+
 // MaskSite is a TLS 1.3 server with a throw-away certificate for "mask.test": what REALITY's dest points at.
 func MaskSite(t testing.TB) string {
 	t.Helper()
@@ -66,15 +71,14 @@ func MaskSite(t testing.TB) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
+	keep := SiteHangsUp
 	go func() {
 		for {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
-			// REALITY's start-up probe cannot finish this handshake (it does not trust the certificate) and
-			// reads until the site hangs up; hanging up soon keeps that short.
-			time.AfterFunc(300*time.Millisecond, func() { c.Close() })
+			time.AfterFunc(keep, func() { c.Close() })
 			go func() { _ = c.(*tls.Conn).Handshake() }()
 		}
 	}()

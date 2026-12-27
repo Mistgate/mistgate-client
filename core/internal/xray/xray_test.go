@@ -327,6 +327,10 @@ func TestStaysQuietAndTalksToTheServerOnly(t *testing.T) {
 }
 
 func TestCloseEndsItsGoroutines(t *testing.T) {
+	// the test's own server has goroutines until the site hangs up: they must be gone from the count below, or they hide a leak
+	was := xraytest.SiteHangsUp
+	xraytest.SiteHangsUp = 300 * time.Millisecond
+	defer func() { xraytest.SiteHangsUp = was }()
 	p := xraytest.Server(t, xraytest.RealityProfile("raw", profile.VLESSFlowVision, ""), "")
 	echo := netip.MustParseAddrPort(xraytest.TCPEcho(t))
 	udp, haveUDP := xraytest.UDPEcho(t, "127.0.0.1:0")
