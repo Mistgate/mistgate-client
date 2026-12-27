@@ -73,7 +73,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['در حال بررسی اشتراک', 'امتحان Hysteria2 به %s'.replace('%s', node[1]), '‏UDP مسدود است — VLESS · TCP را امتحان می‌کنیم', 'در حال راه‌اندازی تونل'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: 'هیچ سروری پاسخ نمی‌دهد', key: 'سرور کلید را نپذیرفت', addr: 'نشانی سرور پیدا نشد', nodata: 'از طریق VPN چیزی باز نمی‌شود', start: '‏VPN روی این رایانه اجرا نشد', cert: 'سرور تأیید نشد', ipv6: 'این سرور به IPv6 نیاز دارد', kskey: 'اینترنت مسدود است: سرور کلید را نپذیرفت', offline: 'اینترنت نیست', svc: 'سرویس پاسخ نمی‌دهد' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: 'هیچ سروری پاسخ نمی‌دهد', key: 'سرور کلید را نپذیرفت', addr: 'نشانی سرور پیدا نشد', nodata: 'از طریق VPN چیزی باز نمی‌شود', start: '‏VPN روی این رایانه اجرا نشد', cert: 'سرور تأیید نشد', ipv6: 'این سرور به IPv6 نیاز دارد', clock: 'ساعت رایانه را بررسی کنید', kskey: 'اینترنت مسدود است: سرور کلید را نپذیرفت', offline: 'اینترنت نیست', svc: 'سرویس پاسخ نمی‌دهد' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'متصل', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'متصل', menuS: nodeT + ' · 0:42', menuAct: 'قطع اتصال', tip: '‏Mistgate · متصل به %s'.replace('%s', node[1]), orb: 'قطع اتصال' },
       off: { k: 'متصل نیست', t: '‏VPN خاموش است', tC: '', s: 'برای اتصال دکمه را بزنید', menuT: '‏VPN خاموش است', menuS: 'آخرین سرور: ' + node[1], menuAct: 'اتصال', tip: '‏Mistgate · VPN خاموش است', orb: 'اتصال' },
@@ -98,6 +98,8 @@ class Component extends DCLogic {
       Object.assign(HX.ing, { k: "مکث تمام شد", s: pzN, menuS: pzN }); HX.ks.k = "مکث تمام شد";
       Object.assign(HX.error, { k: "مکث تمام شد", t: "‏VPN وصل نشد", s: pzN, menuT: "مکث تمام شد، VPN وصل نشد", menuS: pzN, tip: "‏Mistgate · مکث تمام شد، VPN وصل نشد" });
     }
+    // a wrong clock is said after a pause too; ckRun: the service still tries by itself, so the button stops it
+    if (why === 'clock') Object.assign(HX.error, { t: WHY.clock, menuT: WHY.clock, tip: '‏Mistgate · ' + WHY.clock }, s0.ckRun ? { menuAct: HX.ing.menuAct, orb: HX.ing.orb } : {});
     if (pzBz) Object.assign(HX.on, { t: "در حال مکث…", tC: '', menuT: "در حال مکث…", tip: "‏Mistgate · در حال مکث…" });
     const pzSet = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.tk); this.tk = setTimeout(() => this.setState({ ts: 'pz', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
     const pz = { open: pzUi === 'open', ask: pzUi === 'ask', sheet: pzUi === 'open' || pzUi === 'ask', card: pzUi !== 'open' && pzUi !== 'ask', shC: pzUi === 'ask' ? 'q' : '', bC: state === 'on' && D.can && !pzBz ? '' : 'hide', q: "تا %s اینترنت این رایانه بدون VPN خواهد بود. سپس Mistgate دوباره آن را مسدود می‌کند و وصل می‌شود. «قطع اینترنت بدون VPN» روی «همیشه» می‌ماند".replace('%s', U(D.terms[t])),

@@ -129,13 +129,13 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
       super.componentDidMount?.();
-      const ask = (first: boolean) => { const newest = this.seq.ask(); rpc<Status>('status').then((s) => { if (newest()) this.status(s); }, () => { if (first && newest()) this.status({ state: 'off', server: '', gone: true }); }); };
+      const ask = () => { const newest = this.seq.ask(); rpc<Status>('status').then((s) => { if (newest()) this.status(s); }, () => { if (newest()) this.status({ state: 'off', server: '', gone: true }); }); };
       this.off = [
         listen<Status>('mg://status', (e) => this.status(e.payload)),
         // the service went away or came back: no status event tells of it
-        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(false); else this.status({ state: 'off', server: '', gone: true }); }),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else this.status({ state: 'off', server: '', gone: true }); }),
       ];
-      ask(true);
+      ask();
       this.mounted();
     }
     componentWillUnmount() {

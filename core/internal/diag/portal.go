@@ -25,11 +25,13 @@ const (
 	loginLimit = 5 * time.Second
 )
 
-// AskLogin asks beside the VPN, through the physical network and its own resolver. IPv4 only.
-func AskLogin(ctx context.Context) Login {
+// AskLogin asks beside the VPN, through the physical network and its own resolver. IPv4 only. off: how far this machine's
+// clock is ahead of the time in the answer (behind: negative), 0 under an hour; known: the answer told the time. It counts
+// only with the file itself; the answer is not encrypted, so it is a hint and nothing more.
+func AskLogin(ctx context.Context) (login Login, off time.Duration, known bool) {
 	physical, err := physicalNetwork()
 	if err != nil {
-		return LoginUnknown
+		return LoginUnknown, 0, false
 	}
 	return askLogin(ctx, loginURL, func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
@@ -49,12 +51,12 @@ func AskLogin(ctx context.Context) Login {
 
 // askLogin sends nothing that tells the client from any other program, and follows no redirect: where the network leads
 // is for the person's browser.
-func askLogin(ctx context.Context, url string, dial func(ctx context.Context, network, address string) (net.Conn, error)) Login {
+func askLogin(ctx context.Context, url string, dial func(ctx context.Context, network, address string) (net.Conn, error)) (Login, time.Duration, bool) {
 	ctx, cancel := context.WithTimeout(ctx, loginLimit)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return LoginUnknown
+		return LoginUnknown, 0, false
 	}
 	request.Header.Set("User-Agent", "") // none at all, not Go's own
 	client := &http.Client{
@@ -63,24 +65,28 @@ func askLogin(ctx context.Context, url string, dial func(ctx context.Context, ne
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return LoginUnknown
+		return LoginUnknown, 0, false
 	}
 	defer response.Body.Close()
 	switch code := response.StatusCode; {
 	case code == http.StatusNetworkAuthenticationRequired,
 		code == http.StatusMovedPermanently, code == http.StatusFound, code == http.StatusSeeOther,
 		code == http.StatusTemporaryRedirect, code == http.StatusPermanentRedirect:
-		return LoginAsked
+		return LoginAsked, 0, false
 	case code != http.StatusOK:
-		return LoginUnknown // a refusal or a server in trouble is no login page
+		return LoginUnknown, 0, false // a refusal or a server in trouble is no login page
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1024))
 	text := strings.TrimSpace(string(body))
 	switch {
 	case text == loginText:
-		return LoginDone
+		off, known := clockAgainst(response.Header, time.Now())
+		if off.Abs() < clockEnough {
+			off = 0
+		}
+		return LoginDone, off, known
 	case err != nil || text == "": // cut short: it may have been the file
-		return LoginUnknown
+		return LoginUnknown, 0, false
 	}
-	return LoginAsked
+	return LoginAsked, 0, false
 }

@@ -1,4 +1,4 @@
-// What this checks: on Home's sign-in cards the words never touch the buttons under them, in every language and at the
+// What this checks: on Home's sign-in cards and the clock's the words never touch the buttons under them, in every language and at the
 // window's one size. The words are longer in one language than in another, so the gap is measured where it shows: in a
 // browser, on the built pages (dist), between the last line of the text and the first button.
 // Run after `pnpm build`: node tools/check-card-gap.mjs   (Chrome or Edge; MG_BROWSER names another one)
@@ -11,7 +11,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LEAST = 28.5; // px: 29, as the design has it, less a rounding
-const CARDS = ['cpa', 'cpd', 'cpe'], LANGS = ['en', 'ru', 'tr', 'zh', 'fa'];
+const CARDS = ['cpa', 'cpd', 'cpe', 'clock'], LANGS = ['en', 'ru', 'tr', 'zh', 'fa'];
 const ui = fileURLToPath(new URL('..', import.meta.url)), dist = resolve(ui, 'dist');
 const [win] = JSON.parse(readFileSync(join(ui, 'src-tauri', 'tauri.conf.json'), 'utf8')).app.windows;
 assert.equal(win.resizable, false, 'the window can be resized now: measure its smallest size as well');

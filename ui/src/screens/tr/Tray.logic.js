@@ -43,7 +43,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['Abonelik denetleniyor', 'Hysteria2 deneniyor: %s'.replace('%s', node[1]), 'UDP engelli — VLESS · TCP deneniyor', 'Tünel başlatılıyor'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: 'Hiçbir sunucu yanıt vermiyor', key: 'Sunucu anahtarı kabul etmedi', addr: 'Sunucunun adresi bulunamadı', nodata: 'VPN üzerinden hiçbir şey açılmıyor', start: 'VPN bu bilgisayarda başlamadı', cert: 'Sunucu doğrulanamadı', ipv6: 'Bu sunucuya IPv6 gerekiyor', kskey: 'İnternet engellendi: sunucu anahtarı kabul etmedi', offline: 'İnternet yok', svc: 'Hizmet yanıt vermiyor' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: 'Hiçbir sunucu yanıt vermiyor', key: 'Sunucu anahtarı kabul etmedi', addr: 'Sunucunun adresi bulunamadı', nodata: 'VPN üzerinden hiçbir şey açılmıyor', start: 'VPN bu bilgisayarda başlamadı', cert: 'Sunucu doğrulanamadı', ipv6: 'Bu sunucuya IPv6 gerekiyor', clock: 'Bilgisayarın saatini denetleyin', kskey: 'İnternet engellendi: sunucu anahtarı kabul etmedi', offline: 'İnternet yok', svc: 'Hizmet yanıt vermiyor' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'Bağlı', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'Bağlı', menuS: nodeT + ' · 0:42', menuAct: 'Bağlantıyı kes', tip: 'Mistgate · Bağlı: %s'.replace('%s', node[1]), orb: 'Bağlantıyı kes' },
       off: { k: 'Bağlı değil', t: 'VPN kapalı', tC: '', s: 'Bağlanmak için düğmeye basın', menuT: 'VPN kapalı', menuS: 'Son sunucu: ' + node[1], menuAct: 'Bağlan', tip: 'Mistgate · VPN kapalı', orb: 'Bağlan' },
@@ -68,6 +68,8 @@ class Component extends DCLogic {
       Object.assign(HX.ing, { k: "Duraklatma bitti", s: pzN, menuS: pzN }); HX.ks.k = "Duraklatma bitti";
       Object.assign(HX.error, { k: "Duraklatma bitti", t: "VPN bağlanamadı", s: pzN, menuT: "Duraklatma bitti, VPN bağlanamadı", menuS: pzN, tip: "Mistgate · Duraklatma bitti, VPN bağlanamadı" });
     }
+    // a wrong clock is said after a pause too; ckRun: the service still tries by itself, so the button stops it
+    if (why === 'clock') Object.assign(HX.error, { t: WHY.clock, menuT: WHY.clock, tip: 'Mistgate · ' + WHY.clock }, s0.ckRun ? { menuAct: HX.ing.menuAct, orb: HX.ing.orb } : {});
     if (pzBz) Object.assign(HX.on, { t: "Duraklatılıyor…", tC: '', menuT: "Duraklatılıyor…", tip: "Mistgate · Duraklatılıyor…" });
     const pzSet = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.tk); this.tk = setTimeout(() => this.setState({ ts: 'pz', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
     const pz = { open: pzUi === 'open', ask: pzUi === 'ask', sheet: pzUi === 'open' || pzUi === 'ask', card: pzUi !== 'open' && pzUi !== 'ask', shC: pzUi === 'ask' ? 'q' : '', bC: state === 'on' && D.can && !pzBz ? '' : 'hide', q: "Bu bilgisayar %s saatine kadar internete VPN’siz bağlanır. Sonra Mistgate interneti yeniden engeller ve bağlanır. “VPN yokken interneti engelle” ayarı “Her zaman” olarak kalır".replace('%s', U(D.terms[t])),

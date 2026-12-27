@@ -50,6 +50,9 @@ type Status struct {
 	OtherVPN *OtherVPN `json:"other_vpn,omitempty"`
 	// Portal: the network wants a sign-in on its page first (portal.go sets it, after every command).
 	Portal *PortalStatus `json:"portal,omitempty"`
+	// ClockOff: seconds the clock of the PC is ahead of the real time (behind: negative), from an hour on; with a failed
+	// connect only (portal.go sets it, after every command).
+	ClockOff int64 `json:"clock_off_s,omitempty"`
 	// Pause: the VPN is paused, or was and is not up again yet (pause.go sets it, after every command).
 	Pause *PauseStatus `json:"pause,omitempty"`
 	// CannotClose: the network is open though the kill switch wants it closed: the firewall refuses. The service goes on
@@ -711,6 +714,7 @@ func (m *Manager) run() {
 		case raw := <-m.commands:
 			switch request := raw.(type) {
 			case statusRequest:
+				m.syncClock(&state) // the clock may have been set since the last command
 				request.reply <- state.status
 			case connectRequest:
 				clearTimer(&healthTimer, &healthC)
@@ -719,7 +723,7 @@ func (m *Manager) run() {
 				status, err := m.connect(&state, request.target, request.atStart)
 				state.person = !request.atStart
 				m.syncLogin(&state)
-				status.Portal, status.CannotClose, status.PerhapsClosed = state.status.Portal, state.status.CannotClose, state.status.PerhapsClosed
+				status.Portal, status.CannotClose, status.PerhapsClosed, status.ClockOff = state.status.Portal, state.status.CannotClose, state.status.PerhapsClosed, state.status.ClockOff
 				request.reply <- connectReply{status: status, err: err}
 			case resumeRequest:
 				m.resume(&state, request.target)
@@ -982,6 +986,7 @@ func (m *Manager) run() {
 						}
 					}
 					m.notePause(&state)
+					m.noteClock(&state)
 					m.hub.Publish("status", state.status)
 					m.lookForLogin(&state, code)
 					m.missedChange(&state)
@@ -1228,6 +1233,7 @@ func (m *Manager) connect(state *actorState, target engine.Target, atStart bool)
 		state.noFailures()
 		state.userServer = target.Server
 		state.target = target
+		state.status.Step = "" // the attempt before may stand at the first step too: what this connect has changed is told
 		m.startAttempt(state, target)
 		return state.status, nil
 	}

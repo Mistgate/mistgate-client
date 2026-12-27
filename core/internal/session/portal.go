@@ -12,9 +12,10 @@ import (
 // held, Windows' own look for such a page gets no answer, so the service looks itself (docs/ipc.md, "A network that asks
 // to sign in").
 type Portal struct {
-	// Ask looks beside the VPN; it may take seconds. NetworkKey names the network, "" when there is none. Both run in
+	// Ask looks beside the VPN; it may take seconds. The duration is how far the clock of the PC is ahead of the time in the
+	// answer, 0 when it is right; false: the answer did not tell the time. NetworkKey names the network, "" when there is none. Both run in
 	// goroutines of their own, not in the actor.
-	Ask        func(ctx context.Context) diag.Login
+	Ask        func(ctx context.Context) (diag.Login, time.Duration, bool)
 	NetworkKey func() string
 }
 
@@ -55,6 +56,10 @@ type login struct {
 	keyed  bool      // the key of the network is being read, to see whether it is still the same one
 	looked time.Time // the last look after a failed attempt
 	next   time.Time // no such look before this
+	// The clock of the PC is wrong by off; 0: nothing is known against it. clock is what it showed then, less the time since
+	// the system started: only setting the clock changes that.
+	off   time.Duration
+	clock time.Duration
 	// While open:
 	until          time.Time // with the monotonic clock; the wall clock is compared on its own, for a PC that slept
 	last           time.Time
@@ -69,8 +74,11 @@ type login struct {
 type loginAnswer struct {
 	seq    uint64
 	answer diag.Login
-	key    string // of the network it began in
-	same   bool   // that was still the network at the end
+	off    time.Duration
+	known  bool          // off was told
+	clock  time.Duration // clockNow as it was
+	key    string        // of the network it began in
+	same   bool          // that was still the network at the end
 }
 type loginKey struct {
 	seq uint64
@@ -162,7 +170,12 @@ func (m *Manager) ask(state *actorState) {
 		before := portal.NetworkKey()
 		answer := loginAnswer{seq: seq, answer: diag.LoginUnknown, key: before}
 		if before != "" {
-			answer.answer = portal.Ask(context.Background())
+			was := m.clockNow()
+			answer.answer, answer.off, answer.known = portal.Ask(context.Background())
+			answer.clock = m.clockNow() // the person may set the clock before the answer is taken in
+			if (answer.clock - was).Abs() > clockSetBy {
+				answer.known = false // or during the look: by which of the two it was measured is not known
+			}
 			answer.same = portal.NetworkKey() == before
 		}
 		select {
@@ -255,6 +268,11 @@ func (m *Manager) loginAnswered(state *actorState, a loginAnswer) {
 	case diag.LoginDone:
 		m.forgetLogin(state)
 		l.next = time.Now().Add(m.loginTime().afterDone)
+		if a.known {
+			if l.off, l.clock = a.off, a.clock; l.off != 0 {
+				slog.Info("the clock of the PC is wrong", "off_s", int64(l.off/time.Second))
+			}
+		}
 	default:
 		if l.key != a.key || l.phase == loginPassed {
 			m.forgetLogin(state)
@@ -447,7 +465,7 @@ func (m *Manager) loginSettings(state *actorState) {
 // dropLogin forgets all of it: the person has disconnected, or the VPN is up.
 func (l *login) dropLogin() {
 	l.end()
-	l.phase, l.key, l.found = "", "", 0
+	l.phase, l.key, l.found = "", "", 0 // not the clock: it is as wrong as before
 }
 
 // loginMoved: the network has changed, maybe to one that has let no look through yet.
@@ -477,6 +495,7 @@ func (m *Manager) loginHeld(state *actorState) bool {
 func (m *Manager) syncLogin(state *actorState) {
 	m.syncClosed(state)
 	l := &state.login
+	m.syncClock(state)
 	if state.status.State == "connected" && l.phase != "" {
 		l.dropLogin()
 	}
@@ -493,6 +512,51 @@ func (m *Manager) syncLogin(state *actorState) {
 	}
 	state.status.Portal = now
 	m.hub.Publish("status", state.status)
+}
+
+const (
+	clockEnough = time.Hour   // as the look has it
+	clockSetBy  = time.Minute // less than this is the clock's own drift, not a hand
+)
+
+// clockNow is the clock of the PC less the time since the system started, which a sleep moves too.
+func (m *Manager) clockNow() time.Duration {
+	return time.Duration(m.pauses.now().UnixMilli())*time.Millisecond - m.pauses.boot()
+}
+
+// syncClock keeps Status.ClockOff true after every command.
+func (m *Manager) syncClock(state *actorState) {
+	if m.noteClock(state) {
+		m.hub.Publish("status", state.status)
+	}
+}
+
+// noteClock sets it and says whether it is another one now. A failure has it noted before it is told: the same failure told
+// once more without the clock is the sign that the clock was set. The window says it in place of the reason of a failure, so it
+// is there only with one that a wrong clock can bring; it is remembered through the others. The loop turns at least with every
+// report of the traffic, so a clock that is set is seen in a second.
+func (m *Manager) noteClock(state *actorState) bool {
+	l := &state.login
+	if l.off != 0 && state.status.State == "connected" {
+		l.off = 0
+	}
+	if l.off != 0 {
+		now := m.clockNow()
+		off := l.off + now - l.clock
+		if (now - l.clock).Abs() > clockSetBy {
+			l.off, l.clock = off, now
+		}
+		if off.Abs() < clockEnough {
+			l.off = 0
+		}
+	}
+	var off int64
+	if l.off != 0 && m.loginShown(state) && state.status.State != "sign_in" && (state.status.Error == "" || loginCode(state.status.Error)) && m.currentSettings().Mode != "bypass" {
+		off = int64(l.off / time.Second)
+	}
+	changed := off != state.status.ClockOff
+	state.status.ClockOff = off
+	return changed
 }
 
 func (m *Manager) forgetNames() {

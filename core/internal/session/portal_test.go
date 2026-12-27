@@ -38,6 +38,10 @@ type loginRig struct {
 	settings *settings.Store
 	mu       sync.Mutex
 	answer   diag.Login
+	off      time.Duration // the clock of the PC, as the look finds it
+	untimed  bool          // the answer does not tell the time
+	leaving  func()        // runs once, when a look is over and not yet taken in
+	time     *pauseTime
 	key      string
 	asked    atomic.Int64
 	wait     atomic.Pointer[chan struct{}] // a look does not end before this is closed
@@ -51,20 +55,25 @@ func newLoginRig(t *testing.T, killSwitch string, times loginTiming) *loginRig {
 		fake: &loginEngine{doorFake: &doorFake{slowFake: &slowFake{fake, 0, make(chan struct{})}}}}
 	timing := defaultManagerTiming()
 	timing.probeInterval, timing.probeRetryInterval = time.Hour, time.Hour
-	r.Manager = newManagerWithTimings(r.fake, r.settings.Get, timing, []time.Duration{time.Hour})
+	r.time = newPauseTime()
+	r.Manager = newManagerWithTimings(r.fake, r.settings.Get, timing, []time.Duration{time.Hour}, RouteState{Pauses: r.time.pauses(t.TempDir())})
 	t.Cleanup(r.Close)
 	r.loginTimes = &times
-	r.Portal = &Portal{Ask: func(context.Context) diag.Login {
+	r.Portal = &Portal{Ask: func(context.Context) (diag.Login, time.Duration, bool) {
 		r.asked.Add(1)
 		if wait := r.wait.Load(); wait != nil {
 			<-*wait
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.answer
+		return r.answer, r.off, !r.untimed
 	}, NetworkKey: func() string {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if r.leaving != nil && r.asked.Load() != 0 {
+			r.leaving()
+			r.leaving = nil
+		}
 		return r.key
 	}}
 	return r

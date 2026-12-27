@@ -43,7 +43,7 @@ class Component extends DCLogic {
     const step = s0.step || 0;
     const STEPS = ['正在检查订阅', '正在尝试 Hysteria2 连接 %s'.replace('%s', node[1]), 'UDP 被封锁 — 正在尝试 VLESS · TCP', '正在启动隧道'];
     // причина неудачи словами главного окна; ks и error — причина не названа
-    const WHY = { error: '没有服务器响应', key: '服务器未接受密钥', addr: '找不到服务器地址', nodata: '通过 VPN 无法打开任何内容', start: 'VPN 未能在这台电脑上启动', cert: '无法验证服务器', ipv6: '此服务器需要 IPv6', kskey: '网络已阻断：服务器未接受密钥', offline: '无网络', svc: '服务无响应' }, why = s0.why || pr.why || 'error';
+    const WHY = { error: '没有服务器响应', key: '服务器未接受密钥', addr: '找不到服务器地址', nodata: '通过 VPN 无法打开任何内容', start: 'VPN 未能在这台电脑上启动', cert: '无法验证服务器', ipv6: '此服务器需要 IPv6', clock: '请检查电脑时钟', kskey: '网络已阻断：服务器未接受密钥', offline: '无网络', svc: '服务无响应' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: '已连接', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: '已连接', menuS: nodeT + ' · 0:42', menuAct: '断开', tip: 'Mistgate · 已连接到 %s'.replace('%s', node[1]), orb: '断开' },
       off: { k: '未连接', t: 'VPN 已关闭', tC: '', s: '点击按钮连接', menuT: 'VPN 已关闭', menuS: '上次服务器：' + node[1], menuAct: '连接', tip: 'Mistgate · VPN 已关闭', orb: '连接' },
@@ -68,6 +68,8 @@ class Component extends DCLogic {
       Object.assign(HX.ing, { k: "暂停已结束", s: pzN, menuS: pzN }); HX.ks.k = "暂停已结束";
       Object.assign(HX.error, { k: "暂停已结束", t: "VPN 未能连接", s: pzN, menuT: "暂停已结束，VPN 未能连接", menuS: pzN, tip: "Mistgate · 暂停已结束，VPN 未能连接" });
     }
+    // a wrong clock is said after a pause too; ckRun: the service still tries by itself, so the button stops it
+    if (why === 'clock') Object.assign(HX.error, { t: WHY.clock, menuT: WHY.clock, tip: 'Mistgate · ' + WHY.clock }, s0.ckRun ? { menuAct: HX.ing.menuAct, orb: HX.ing.orb } : {});
     if (pzBz) Object.assign(HX.on, { t: "正在暂停…", tC: '', menuT: "正在暂停…", tip: "Mistgate · 正在暂停…" });
     const pzSet = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.tk); this.tk = setTimeout(() => this.setState({ ts: 'pz', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
     const pz = { open: pzUi === 'open', ask: pzUi === 'ask', sheet: pzUi === 'open' || pzUi === 'ask', card: pzUi !== 'open' && pzUi !== 'ask', shC: pzUi === 'ask' ? 'q' : '', bC: state === 'on' && D.can && !pzBz ? '' : 'hide', q: "在%s 之前，这台电脑将不经过 VPN 上网。之后 Mistgate 会重新阻断网络并连接。“无 VPN 时阻断网络”仍为“始终”".replace('%s', U(D.terms[t])),
