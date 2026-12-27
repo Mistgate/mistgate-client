@@ -51,15 +51,14 @@ func synPacket(src, dst netip.AddrPort) []byte {
 
 // A program that tries more dead addresses than the stack has places for must not stop the connections of the others.
 func TestDeadAddressesDoNotStopNewConnections(t *testing.T) {
-	was := tcpDialTimeout
-	tcpDialTimeout = 200 * time.Millisecond
 	vpn := &silentTCP{live: netip.MustParseAddrPort("203.0.113.8:4000"), dialed: make(chan struct{})}
 	device := newPacketTun()
 	bridge, err := newGvisorBridge(context.Background(), device, 1500, vpn, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { bridge.Close(); tcpDialTimeout = was })
+	bridge.dialLimit = 200 * time.Millisecond // before the first packet
+	t.Cleanup(bridge.Close)
 	app := netip.MustParseAddr("198.18.0.1")
 	for port := uint16(10000); port < 10000+1100; port++ {
 		device.in <- synPacket(netip.AddrPortFrom(app, port), netip.MustParseAddrPort("203.0.113.7:4000"))
@@ -77,13 +76,10 @@ func TestDeadAddressesDoNotStopNewConnections(t *testing.T) {
 
 // The time given for opening ends with the opening: a DNS connection of a run with no server goes on after it.
 func TestTheDialTimeDoesNotEndTheConnection(t *testing.T) {
-	was := tcpDialTimeout
-	tcpDialTimeout = 50 * time.Millisecond
-	defer func() { tcpDialTimeout = was }()
 	run, stop := context.WithCancel(context.Background())
 	defer stop()
 	chain := &dnsChain{steps: []dnsStep{answeringStep{t}}, sticky: 1}
-	bridge := &gvisorBridge{vpn: noTunnelOutbound{chain: chain, run: run}}
+	bridge := &gvisorBridge{dialLimit: 50 * time.Millisecond, vpn: noTunnelOutbound{chain: chain, run: run}}
 	conn, _, err := bridge.dialTCPName(run, netip.MustParseAddrPort("198.18.0.2:53"), "", appNone)
 	if err != nil {
 		t.Fatal(err)
