@@ -179,6 +179,7 @@ func TestConnectHungH3CheckFallsBackToHTTP2(t *testing.T) {
 	if client.Protocol() != "h2" || took < 350*time.Millisecond || took > 5*time.Second {
 		t.Fatalf("Protocol = %q after %v, want h2 after about h3CheckTimeout", client.Protocol(), took)
 	}
+	stub.h3.ended(t)
 }
 
 // HTTP/3 is never the one to turn an account away: HTTP/2's word counts.
