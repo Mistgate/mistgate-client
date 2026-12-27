@@ -110,7 +110,7 @@ Needs Go, Rust (MSVC) and Node with pnpm. Details, and the Go versions that must
 - Device keys and server credentials live in a store that Windows encrypts for the service's own account.
 - The log holds no keys, links, server addresses, names of sites or of programs.
 - The app tells the panel nothing about what you open. A debug bundle leaves the PC only when you press send, and the
-  app shows it line by line first.
+  app can show you every line of it first.
 
 The full list of what the app connects to, and when, is in [PRIVACY.md](PRIVACY.md).
 
