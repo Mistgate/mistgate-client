@@ -109,6 +109,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(
         listen<State>('mg://diag', (e) => this.applyDiag(e.payload)),
         listen('mg://status', () => this.reread()), listen('mg://settings', () => this.reread()),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.reread(true); }), // it may have crashed: its check is gone, and no event says so
         // a burst of lines draws once a frame, not once a line
         listen<LogEntry>('mg://log', (e) => {
           this.log = [...this.log.slice(-499), e.payload];
@@ -158,15 +159,15 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.raw = s; super.status(s);
     }
     look = () => { if (!document.hidden) this.reread(); };
-    // the answer is older than an event that came while it was awaited: then the event is what is true
-    reread() {
-      if (this.diag.state === 'running') return;
+    // the answer is older than an event that came while it was awaited: then the event is what is true, but for the crashes, which it does not tell
+    reread(back = false) {
+      if (this.diag.state === 'running' && !back) return;
       if (this.reading) { this.again = true; return; }
       this.reading = true;
       const heard = this.heard;
       rpc<{ mode?: string }>('settings.get').then((s) => { if (this.bypass !== (s.mode === 'bypass')) { this.bypass = !this.bypass; this.forceUpdate(); } }, () => {});
-      const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(); } };
-      rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); done(); }, done);
+      const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(true); } };
+      rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); else { this.crashes = s.crashes; this.forceUpdate(); } done(); }, done);
     }
     // Esc is the card's "Cancel" while it checks, unless a window is open over the screen
     onEsc = (e: KeyboardEvent) => {

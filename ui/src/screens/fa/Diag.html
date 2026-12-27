@@ -160,6 +160,7 @@
             </div>
           </sc-if>
           <sc-if value="{{noRes}}" hint-placeholder-val="{{false}}">
+            <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dlist"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">درخواست کمک</button></sc-if></div></div></div></sc-if>
             <div class="empty">
               <span class="e-ic"><span class="gl g-shield-search" aria-hidden="true"></span></span>
               <b>{{emT}}</b>

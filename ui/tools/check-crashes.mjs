@@ -1,7 +1,7 @@
 // What this checks: the row "the service was started again after a crash" on Diagnostics (`crashes` of diag.get). When it is
-// there, its words with the real number and time in five languages, today and yesterday by the calendar, that no event takes it
+// there and where (one place: over the empty state until there is a result, then in the network), its words with the real number and time in five languages, today and yesterday by the calendar, that no event takes it
 // away, the button (none where nobody takes the diagnostics), and the summary: often is not "All good", a real reason stays
-// the main one, and what is copied says what the screen says. It runs the app's own code against a stand-in of the service.
+// the main one, and what is copied says what the screen says. Also that support's window names the crashes. It runs the app's own code against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-crashes.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -61,10 +61,13 @@ const open = async (d, { status = st('off'), debug = TAKES } = {}) => {
   const r = new Screen(); r.context = none; r.componentDidMount(); await settle();
   return r;
 };
-// the row as the screen draws it: the first thing in the network's list, its holes filled, null when it is not there
+// the row as the screen draws it, its holes filled, null when it is not there: the first thing in the network's list, or, with no result, right over the empty state
 const flat = (x) => x.replace(/\u00a0/g, ' ');
 const seen = (r) => {
-  const v = r.renderVals(), html = read(lang, 'Diag.html').match(/class="n \{\{netCls\}\}">[\s\S]*?<div class="dlist">\s*(<sc-if value="\{\{cr\.on\}\}"[\s\S]*?)<sc-for/)[1];
+  const v = r.renderVals(), page = read(lang, 'Diag.html');
+  assert.equal(v.hasRes, !v.noRes, 'one place for the row'); assert.equal(page.split('ex-cr').length, 3);
+  const html = page.match(v.hasRes ? /class="n \{\{netCls\}\}">[\s\S]*?<div class="dlist">\s*(<sc-if value="\{\{cr\.on\}\}"[\s\S]*?)<sc-for/
+    : /<sc-if value="\{\{noRes\}\}"[^>]*>\s*(<sc-if value="\{\{cr\.on\}\}"[^>]*><div class="dlist">[\s\S]*?)\s*<div class="empty">/)[1].replace('<div class="dlist">', '');
   if (!v.cr.on) return null;
   const [button] = html.match(/<sc-if value="\{\{cr\.help\}\}"[\s\S]*?<\/sc-if>/), text = (x) => flat(x.replace(/<[^>]*>/g, '').replace(/\{\{cr\.(\w+)\}\}/g, (_, key) => v.cr[key])).trim();
   assert.match(html, /^<sc-if[^>]*><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart"/);
@@ -112,6 +115,46 @@ for (const to of LANGS) {
   assert.deepEqual(sum(r), [note, noteS, 'warn'], `${to}: the summary`); assert.equal(r.renderVals().W.i, 'warning-circle');
   const text = await copy(r); assert.deepEqual([text[0], text[1], text.length], [note, noteS, 3], `${to}: the summary that is copied`); assert.ok(!text.includes(flat(netSum)));
   shut(r);
+}
+
+// ---- no result yet: before the first check, while it runs and after one that failed. The same row, and the rest of the screen as without it
+const blank = (state, error = '', crashes) => ({ state, step: 0, pct: 0, error, result: null, ...(crashes && { crashes }) });
+const rest = (r) => { const v = r.renderVals(); return [v.emT, v.emS, v.isIdle, v.isRun, v.W.on && [v.W.t, v.W.s, v.W.tone, v.W.b]]; }; // the empty state and the card on the left
+for (const to of LANGS) {
+  await speak(to);
+  const [title, once, many, keeps, help, button] = BOARD[to];
+  for (const [state, error] of [['idle'], ['running'], ['failed', 'offline'], ['failed', 'no_subscription'], ['failed', 'cancelled'], ['failed', 'internal']]) {
+    let r = await open(blank(state, error)); const was = rest(r); assert.equal(seen(r), null, `${to}: ${state} ${error}, no crashes`); shut(r);
+    assert.notEqual(was[4]?.[2], 'ok', 'nothing is checked, so nothing is good');
+    for (const [crashes, line] of [[{ unix: [T(14, 20)] }, [title, once, '']], [three(T(14, 20)), [title, many, '']], [often, [keeps, help, button]]]) {
+      r = await open(blank(state, error, crashes)); assert.deepEqual(seen(r), line, `${to}: ${state} ${error}`); assert.deepEqual(rest(r), was, `${to}: ${state} ${error}, the rest`); shut(r);
+    }
+    r = await open(blank(state, error, often), { debug: null }); assert.deepEqual(seen(r), [keeps, help, ''], 'nobody takes the diagnostics'); shut(r);
+  }
+  // the whole first check: no event takes the row away, and the result has it in its own place
+  const r = await open(blank('idle', '', often)); answer['diag.get'] = new Promise(none);
+  for (const [state, error] of [['running'], ['failed', 'cancelled'], ['running'], ['failed', 'offline'], ['running']]) { await emit('mg://diag', blank(state, error)); assert.deepEqual([seen(r), r.renderVals().noRes], [[keeps, help, button], true], `${to}: ${state} ${error}`); }
+  await emit('mg://diag', diag()); assert.deepEqual([seen(r), r.renderVals().noRes], [[keeps, help, button], false], `${to}: the result`); shut(r);
+}
+await speak('ru');
+{ // the button leads where it does with a result
+  let r = await open(blank('idle', '', often)); r.renderVals().cr.go(); assert.deepEqual([r.state.rep, r.state.askFor], ['open', undefined]); shut(r);
+  r = await open(blank('idle', '', often), { debug: ASKS }); r.renderVals().cr.go(); assert.equal(r.state.askFor?.q.id, 'q1'); shut(r);
+  // opened during a check: its event comes before the first answer, which is then old in everything but the crashes
+  let say; const late = new Promise((yes) => { say = yes; });
+  r = await open(late); await emit('mg://diag', { ...blank('running'), step: 2, pct: 40 }); assert.equal(seen(r), null);
+  say(blank('idle', '', often)); await settle(); assert.ok(seen(r), 'the late answer'); assert.deepEqual([r.renderVals().isRun, r.renderVals().runPct], [true, '40%'], 'the check goes on'); shut(r);
+  // the service fell in the middle of the first check: once it is back the row is there, and the check is over
+  r = await open(blank('running')); answer['diag.get'] = blank('idle', '', { unix: [T(14, 59)] });
+  await emit('mg://service', { up: false }); assert.equal(seen(r), null); await emit('mg://service', { up: true });
+  assert.match(seen(r)[1], /14:59$/); assert.deepEqual([r.renderVals().isIdle, r.renderVals().isRun], [true, false]); shut(r);
+}
+
+// ---- support's window says that the crashes go along, in the word the row has; the sheet "Ask for help" has the words that were agreed to
+for (const [to, line, word] of [['en', 'App, service and Windows versions, settings, service crashes', 'crash'], ['ru', 'Версии приложения, службы и Windows, настройки, сбои службы', 'сбо'], ['tr', 'Uygulama, hizmet ve Windows sürümleri, ayarlar, hizmet çökmeleri', 'çök'],
+  ['zh', '应用、服务和 Windows 版本，设置，服务崩溃', '崩溃'], ['fa', 'نسخه‌های برنامه، سرویس و ویندوز، تنظیمات، خرابی‌های سرویس', 'خراب']]) {
+  await speak(to); assert.equal(words().ask.parts[0][1], line); assert.ok(line.includes(word) && BOARD[to][0].includes(word), `${to}: two words for a crash`);
+  const r = await open(diag(often)), { sub } = r.renderVals().parts[0]; assert.ok(line.startsWith(sub) && sub.length < line.length, `${to}: the sheet`); shut(r);
 }
 
 await speak('ru');
@@ -177,5 +220,5 @@ assert.equal(words().crash.line(3, words().when(T(14, 20), words().crash.today))
   mock.timers.reset(); moreGo(); await new Promise((yes) => setTimeout(yes, 5)); assert.equal(went, at); shut(r);
 }
 await settle(); assert.deepEqual(lost, [], 'nobody took an error');
-console.log('crashes of the service: the row, its days and its button, the summary and what is copied passed in 5 languages');
+console.log('crashes of the service: the row, its place, its days and its button, the summary, the window of support and what is copied passed in 5 languages');
 process.exit(0); // the screens' clocks
