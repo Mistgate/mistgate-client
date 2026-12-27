@@ -6,9 +6,10 @@ import (
 	"time"
 )
 
-var firstPause = time.Minute // after a failed download, then twice as long after each one that follows; a variable for the test
-
-const longestPause = time.Hour
+const (
+	firstPause   = time.Minute // after a failed download, then twice as long after each one that follows
+	longestPause = time.Hour
+)
 
 // pause is a list whose downloads fail: when the next one may be made, how long the last wait was, and the way (SetWay)
 // the request went. It is kept in memory only, by the list's id as in Store.errs. The times are monotonic: the PC's clock
@@ -48,6 +49,10 @@ func (s *Store) download(id string, pull func(context.Context) bool) bool {
 func (s *Store) lookAgain(id string, p *pause) {
 	s.mu.Lock()
 	current := s.pauses[id] == p
+	if current && !s.namedSites()[id] { // taken out while its download was under way
+		delete(s.pauses, id)
+		current = false
+	}
 	s.mu.Unlock()
 	if current {
 		_, _ = s.Sites(id)
@@ -84,7 +89,7 @@ func (s *Store) failed(id string, a attempt) {
 	if s.asked[id] != a.asked {
 		return // the person's Update came meanwhile: its own result counts
 	}
-	wait := firstPause
+	wait := s.firstPause
 	if p := s.pauses[id]; p != nil {
 		wait = min(2*p.wait, longestPause)
 	}

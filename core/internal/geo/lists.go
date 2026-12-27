@@ -31,7 +31,8 @@ func (s *Store) Update(ctx context.Context, region string) {
 	if s == nil {
 		return
 	}
-	asked := ruleCollections(s.GetRules())
+	collections := ruleCollections(s.GetRules()) // read once: the waits end for the very lists downloaded
+	asked := slices.Clone(collections)
 	if ValidRegion(region) {
 		asked = append(asked, "region:"+region)
 	}
@@ -62,7 +63,7 @@ func (s *Store) Update(ctx context.Context, region string) {
 	if ValidRegion(region) {
 		group.Go(func() { s.pullRegion(ctx, region, true) })
 	}
-	for _, collection := range ruleCollections(s.GetRules()) {
+	for _, collection := range collections {
 		path, _, ok := siteCachePath(s.dir, collection)
 		if !ok {
 			continue

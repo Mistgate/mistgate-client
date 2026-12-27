@@ -185,24 +185,37 @@ func TestAPanelListIsAskedForWhenTheTunnelIsUp(t *testing.T) {
 	}
 }
 
-// Nothing may look at a site list for the rest of the session: one that failed is asked for again without that.
+// Nothing may look at a site list for the rest of the session: one that failed is asked for again without that, for as
+// long as something names it.
 func TestAFailedSiteListIsAskedForAgainByItself(t *testing.T) {
-	was := firstPause
-	firstPause = 10 * time.Millisecond
 	r := newPauseRig(t, "geosite:youtube")
-	r.store.now = time.Now
-	t.Cleanup(func() { // no timer is left to read firstPause: the list is not named any more
-		r.store.mu.Lock()
-		r.store.forgetPauses(nil)
-		r.store.mu.Unlock()
-		r.idle(t)
-		firstPause = was
-	})
-	r.look(t)
+	r.store.now, r.store.firstPause = time.Now, 10*time.Millisecond
+	named := Rules{VPN: Selection{Collections: []string{r.id}}}
+	if _, _, err := r.store.SetRules(named); err != nil {
+		t.Fatal(err)
+	}
 	for deadline := time.Now().Add(15 * time.Second); r.asked.Load() < 3; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("asked %d times", r.asked.Load())
 		}
+	}
+	r.idle(t)
+	// taken out of the rules while a download was under way, which then fails
+	if _, _, err := r.store.SetRules(Rules{}); err != nil {
+		t.Fatal(err)
+	}
+	r.idle(t)
+	began := r.store.begin(r.id)
+	r.store.mu.Lock()
+	r.store.failed(r.id, began)
+	late := r.store.pauses[r.id]
+	r.store.mu.Unlock()
+	before := r.asked.Load()
+	time.Sleep(20 * time.Millisecond) // the wait is over
+	r.store.lookAgain(r.id, late)
+	r.idle(t)
+	if r.asked.Load() != before {
+		t.Fatal("a list nothing names is asked for")
 	}
 }
 

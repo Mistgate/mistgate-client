@@ -171,6 +171,7 @@ type Options struct {
 type Store struct {
 	way             func() string // see SetWay; under mu
 	now             func() time.Time
+	firstPause      time.Duration     // the constant; another one in a test
 	pauses          map[string]*pause // the lists whose downloads fail, by id; under mu
 	asked           map[string]int    // how many times the person asked for a list, by id; under mu
 	dir             string
@@ -215,6 +216,7 @@ func Open(dataDir string, options ...Options) (*Store, error) {
 	store := &Store{
 		dir:             dir,
 		now:             time.Now,
+		firstPause:      firstPause,
 		pauses:          make(map[string]*pause),
 		asked:           make(map[string]int),
 		client:          safe.FetchClient(0), // the requests carry their own deadlines
