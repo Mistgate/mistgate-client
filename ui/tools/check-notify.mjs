@@ -1,5 +1,6 @@
 // What this checks: the notification that Auto has moved the VPN says why only when the service has said why of this very
-// move; else it names the new one and claims nothing of the old. It runs ui/src/live-notify.ts against a stand-in of
+// move; else it names the new one and claims nothing of the old. And that of a damaged file: once for each loss, only with
+// the window out of sight, with the words of Home. It runs ui/src/live-notify.ts against a stand-in of
 // the app's events. Run: node --experimental-strip-types tools/check-notify.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ registerHooks({
 });
 const none = () => {}, kept = {}, handlers = [], events = {}, told = [];
 globalThis.document = { documentElement: { lang: 'en' }, hidden: true, addEventListener: none, querySelector: () => null };
-globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); } };
+globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); }, removeItem: (key) => { delete kept[key]; } };
 globalThis.window = { addEventListener: none, dispatchEvent: none, setTimeout: () => 1, clearTimeout: none, setInterval: none, __TAURI_INTERNALS__: {
   transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
@@ -69,4 +70,39 @@ kept.n1 = '0'; await say(A); told.length = 0; await say(B); assert.deepEqual(tol
     give({ subs: [sub(2)] }); await settle(); assert.equal(told.length, early ? 0 : 1, `an answer ${early ? 'after' : 'without'} a newer list`);
   }
   T.invoke = invoke; }
-console.log('the notification of a move: a reason only when there is one of this move, in 5 languages');
+// a damaged file: the words are those of Home (check-damaged.mjs has them)
+{ const T = window.__TAURI_INTERNALS__, invoke = T.invoke, { words } = await import('../src/live-i18n.ts'), { damage } = await import('../src/live-damaged.ts');
+  let lost = {}, answer = () => ({ settings: false, routes: '', subs: false, ...lost }), asked = 0;
+  T.invoke = async (cmd, a) => { if (cmd !== 'rpc' || !a.method.startsWith('damaged.')) return invoke(cmd, a); asked++; if (a.method === 'damaged.seen') lost = { ...lost, [a.params.file]: undefined }; return answer(); };
+  const up = async (yes = true) => { events['mg://service'].forEach((f) => f({ payload: { up: yes } })); await settle(); };
+  const start = async (l, hidden = true) => { for (const name in events) delete events[name]; lost = l; document.hidden = hidden; told.length = 0; startNotify(); await settle(); };
+  const fresh = () => { for (const key in kept) if (key.startsWith('ntf.lost')) delete kept[key]; };
+  for (const lang of Object.keys(WORDS)) {
+    document.documentElement.lang = lang;
+    for (const [l, it] of [[{ settings: true }, 'settings'], [{ routes: 'part' }, 'part'], [{ routes: 'all' }, 'all'], [{ subs: true }, 'subs'], [{ settings: true, routes: 'all', subs: true }, 'subs'], [{ settings: true, routes: 'all' }, 'settings']]) {
+      fresh(); await start(l); assert.deepEqual(told, [words().lost[it].slice(0, 2)], `${lang}, ${JSON.stringify(l)}`);
+      await up(); assert.equal(told.length, 1, `${lang}, ${it}: told again when the service is back`); await start(l); assert.deepEqual(told, [], `${lang}, ${it}: told again after a restart`);
+    }
+  }
+  document.documentElement.lang = 'en'; const SETTINGS = [words().lost.settings.slice(0, 2)], ROUTES = [words().lost.all.slice(0, 2)];
+  fresh(); await start({}); assert.deepEqual(told, [], 'nothing is lost');
+  lost = { settings: true }; const n = asked; await up(false); assert.equal(asked, n, 'asked with no service'); await up(); assert.deepEqual(told, SETTINGS, 'the service came after the window');
+  lost = { settings: true, routes: 'all' }; told.length = 0; await up(); assert.deepEqual(told, ROUTES, 'another loss while the first is not seen');
+  fresh(); await start({ routes: 'part' }); lost = { routes: 'all' }; told.length = 0; await up(); assert.deepEqual(told, ROUTES, 'some rules were gone, and now all are');
+  { fresh(); const notify = T.invoke; T.invoke = async (cmd, a) => { if (cmd === 'notify') throw 'refused'; return notify(cmd, a); }; await start({ settings: true }); T.invoke = notify; await up(); assert.deepEqual(told, SETTINGS, 'Windows did not take it, and it is never told'); }
+  { fresh(); const before = T.invoke, order = []; T.invoke = async (cmd, a) => { if (cmd === 'plugin:event|listen' && a.event === 'mg://service') { await settle(); order.push('heard'); } if (cmd === 'rpc' && a.method === 'damaged.get') order.push('asked'); return before(cmd, a); };
+    await start({ settings: true }); await settle(); T.invoke = before; assert.deepEqual(told, SETTINGS); assert.equal(order[0], 'heard', 'asked before the start of the service can be heard'); }
+  // on the screen Home says it; not seen there, it is told at the next start in the tray
+  fresh(); await start({ settings: true }, false); assert.deepEqual(told, [], 'told over the window'); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'the window was open, and nobody saw it');
+  await start({}, false); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after a start on the screen without one');
+  // over: said by the service at a start, or put away on Home. The next damage is news
+  await start({}); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after a start without one');
+  { const h = damage(none); h.read(); await settle(); h.say(1, none, none).hide({ detail: 1 }); await settle(); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after the message was put away'); }
+  { const h = damage(none); lost = {}; h.read(); await settle(); await start({ settings: true }); assert.deepEqual(told, SETTINGS, 'a later damage, after Home heard that all is well'); }
+  { fresh(); await start({ settings: true, routes: 'all' }); const h = damage(none); h.read(); await settle(); h.say(1, none, none).hide({ detail: 1 }); await settle(); told.length = 0; await up(); assert.deepEqual(told, [], 'the settings were put away, and the rules are told again'); }
+  fresh(); kept.nt = '0'; await start({ settings: true }); assert.deepEqual(told, [], 'the main switch is off'); delete kept.nt;
+  fresh(); answer = () => { throw { code: 'unknown_method' }; }; await start({ settings: true }); assert.deepEqual(told, [], 'an old service');
+  // two questions at once: one notification, by the later answer
+  { fresh(); const waits = []; answer = () => new Promise((yes) => { waits.push(yes); }); await start({}); await up(); waits[1]({ settings: false, routes: '', subs: false }); await settle(); waits[0]({ settings: true, routes: '', subs: false }); await settle(); assert.deepEqual(told, [], 'an older answer is believed'); }
+  T.invoke = invoke; }
+console.log('the notifications: of a move, a reason only when there is one of this move; of a damaged file, once and with the window out of sight; in 5 languages');
