@@ -87,7 +87,7 @@ func (p *Proxy) httpAuth(w http.ResponseWriter, r *http.Request, s *session) boo
 		return true
 	}
 	if header != "" {
-		if user, password, ok := parseBasic(header); ok && p.credsOK(s, user, password) {
+		if user, password := parseBasic(header); p.credsOK(s, user, password) {
 			if !s.local {
 				p.fails.clear(s.remote)
 			}
@@ -104,17 +104,18 @@ func (p *Proxy) httpAuth(w http.ResponseWriter, r *http.Request, s *session) boo
 	return false
 }
 
-func parseBasic(header string) (user, password string, ok bool) {
+// parseBasic gives two empty strings for what is no login at all: credsOK refuses them.
+func parseBasic(header string) (user, password string) {
 	scheme, encoded, found := strings.Cut(strings.TrimSpace(header), " ")
 	if !found || !strings.EqualFold(scheme, "Basic") {
-		return "", "", false
+		return "", ""
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
-		return "", "", false
+		return "", ""
 	}
-	user, password, ok = strings.Cut(string(raw), ":")
-	return user, password, ok
+	user, password, _ = strings.Cut(string(raw), ":")
+	return user, password
 }
 
 func (p *Proxy) httpConnect(w http.ResponseWriter, r *http.Request, s *session) {

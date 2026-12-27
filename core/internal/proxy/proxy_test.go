@@ -596,14 +596,21 @@ func TestThisMachineNeedsTheLoginWhenAsked(t *testing.T) {
 	reader := bufio.NewReader(mixed)
 	httpAsk(t, mixed, reader, "GET /", basic(password))
 	httpAsk(t, mixed, reader, "GET /", "")
-	waitClients(t, h, 6)
+	// and one whose last request had something that is no login
+	garbled := tcp(t, h.httpAddr())
+	reader = bufio.NewReader(garbled)
+	httpAsk(t, garbled, reader, "GET /", basic(password))
+	if status := httpAsk(t, garbled, reader, "GET /", "Basic ?"); status != 407 {
+		t.Fatalf("a garbled login = %d", status)
+	}
+	waitClients(t, h, 7)
 
 	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
 	h.p.Reload()
 	if !h.p.State().LocalLogin {
 		t.Fatal("proxy.get does not say it")
 	}
-	for _, c := range append(without, silent, mixed) {
+	for _, c := range append(without, silent, mixed, garbled) {
 		closedSoon(t, c)
 	}
 	for _, c := range with {
