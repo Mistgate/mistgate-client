@@ -49,7 +49,7 @@ func settle() { time.Sleep(60 * time.Millisecond) } // a few ticks of the counte
 func (r *rig) searched(t *testing.T, n uint64) {
 	t.Helper()
 	waitFor(t, "the search", func() bool { return r.fake.FastestCount() >= n })
-	settle()
+	r.ticks(t)
 }
 
 // quietUntil lets quiet seconds go by, one by one, until the attempt of that number begins: however slow the PC is, some
@@ -125,7 +125,7 @@ func testSwitchAtAQuietMoment(t *testing.T) {
 	}
 	r.searched(t, 1)
 	r.c.advance(4 * time.Second) // not yet 5 s of quiet
-	settle()
+	r.ticks(t)
 	r.stays(t, "after 4 quiet seconds", 1)
 	r.c.advance(2 * time.Second)
 	r.moved(t, "p2")
@@ -145,7 +145,7 @@ func testSwitchAfterTheLimit(t *testing.T) {
 	r.connect(t)
 	r.searched(t, 1)
 	r.c.advance(59 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "after 59 s of a busy line", 1)
 	r.c.advance(2 * time.Second)
 	r.moved(t, "p2")

@@ -53,6 +53,7 @@ type Fake struct {
 	rttMS         atomic.Int64
 	rxBPS, txBPS  atomic.Int64
 	fastestCalls  atomic.Uint64
+	statsCalls    atomic.Uint64
 	measured      map[string]time.Duration // what Measure answers, by path; a path not here did not answer
 	unmeasured    []string                 // paths Measure skips
 	measureCalls  [][]string               // the paths each Measure was asked about
@@ -202,8 +203,12 @@ func (f *Fake) SupportsHold() bool {
 func (f *Fake) Reapply() { f.reapplies.Add(1) }
 
 func (f *Fake) Stats() Traffic {
+	f.statsCalls.Add(1)
 	return Traffic{RXBPS: f.rxBPS.Load(), TXBPS: f.txBPS.Load(), RTTMS: f.rttMS.Load()}
 }
+
+// StatsCount is how many times the counters were read: at every tick of the session, and twice for a new connection.
+func (f *Fake) StatsCount() uint64 { return f.statsCalls.Load() }
 
 // SetTraffic is the speed, in bits per second, that Stats reports.
 func (f *Fake) SetTraffic(rxBPS, txBPS int64) {
