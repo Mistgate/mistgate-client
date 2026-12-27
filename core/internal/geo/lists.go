@@ -42,6 +42,7 @@ func (s *Store) Update(ctx context.Context, region string) {
 	}
 	done := make(chan struct{})
 	s.updating = done
+	clear(s.pauses) // the person asks: a list that fails now waits the shortest time again
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()

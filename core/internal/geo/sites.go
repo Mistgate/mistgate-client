@@ -189,7 +189,7 @@ func (s *Store) Sites(collection string) (*SiteSet, bool) {
 	set := s.siteSets[collection]
 	info, statErr := os.Stat(path)
 	stale := statErr != nil || time.Since(info.ModTime()) >= maxAge
-	if stale && !s.siteRefreshing[collection] {
+	if stale && !s.siteRefreshing[collection] && !s.waits(collection) {
 		s.siteRefreshing[collection] = true
 		go s.refreshSites(collection, path)
 	}
@@ -258,7 +258,7 @@ func (s *Store) refreshSites(collection, path string) {
 		s.siteRefreshing[collection] = false
 		s.mu.Unlock()
 	}()
-	if s.pullSites(context.Background(), collection, path, false) {
+	if s.download(collection, func(ctx context.Context) bool { return s.pullSites(ctx, collection, path, false) }) {
 		s.rebuildSiteRules()
 		s.signalChange()
 	}
@@ -266,6 +266,7 @@ func (s *Store) refreshSites(collection, path string) {
 
 // pullSites downloads one site collection now and swaps it in; a failure keeps the old copy and is remembered.
 func (s *Store) pullSites(ctx context.Context, collection, path string, manual bool) bool {
+	way := s.wayNow() // before the request: it may change meanwhile
 	data, set, err := s.fetchSites(ctx, collection)
 	if err == nil && !manual {
 		s.mu.Lock()
@@ -282,9 +283,11 @@ func (s *Store) pullSites(ctx context.Context, collection, path string, manual b
 	defer s.mu.Unlock()
 	if err != nil {
 		s.errs[collection] = err.Error()
+		s.failed(collection, way)
 		return false
 	}
 	delete(s.errs, collection)
+	delete(s.pauses, collection)
 	s.siteSets[collection] = set
 	s.siteLoaded[collection] = true
 	return true

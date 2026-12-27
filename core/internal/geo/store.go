@@ -169,6 +169,9 @@ type Options struct {
 }
 
 type Store struct {
+	way             func() string // see SetWay; under mu
+	now             func() time.Time
+	pauses          map[string]*pause // the lists whose downloads fail, by id; under mu
 	dir             string
 	routesPath      string
 	damaged         bool       // routes.json is still as it was found: a copy is kept before it is written over
@@ -210,6 +213,8 @@ func Open(dataDir string, options ...Options) (*Store, error) {
 	}
 	store := &Store{
 		dir:             dir,
+		now:             time.Now,
+		pauses:          make(map[string]*pause),
 		client:          safe.FetchClient(0), // the requests carry their own deadlines
 		primaryURL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/%s.list",
 		fallbackURL:     "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/%s.list",
@@ -276,10 +281,10 @@ func (s *Store) Region(cc string) (*Set, bool) {
 	set := s.sets[cc]
 	// A day-old list is refreshed, so the file's age is needed only now and then, not on every flow (a system call under
 	// the lock that all flows share).
-	if now := time.Now(); now.Sub(s.staleChecked[cc]) >= staleCheckEvery {
+	if now := s.now(); now.Sub(s.staleChecked[cc]) >= staleCheckEvery {
 		s.staleChecked[cc] = now
 		info, statErr := os.Stat(filepath.Join(s.dir, cc+".list"))
-		if (statErr != nil || time.Since(info.ModTime()) >= maxAge) && !s.refreshing[cc] {
+		if (statErr != nil || time.Since(info.ModTime()) >= maxAge) && !s.refreshing[cc] && !s.waits("region:"+cc) {
 			s.refreshing[cc] = true
 			go s.refresh(cc)
 		}
@@ -380,7 +385,7 @@ func (s *Store) refresh(cc string) {
 		s.refreshing[cc] = false
 		s.mu.Unlock()
 	}()
-	if s.pullRegion(context.Background(), cc, false) {
+	if s.download("region:"+cc, func(ctx context.Context) bool { return s.pullRegion(ctx, cc, false) }) {
 		s.signalChange()
 	}
 }
@@ -389,6 +394,7 @@ func (s *Store) refresh(cc string) {
 // A list that came back less than half or more than three times the size of the copy in use is not taken by the
 // daily refresh (see jumped); asked for by the person (manual), it is taken as it is.
 func (s *Store) pullRegion(ctx context.Context, cc string, manual bool) bool {
+	way := s.wayNow() // before the request: it may change meanwhile
 	data, set, err := s.fetch(ctx, cc)
 	if err == nil && !manual {
 		s.mu.Lock()
@@ -405,9 +411,11 @@ func (s *Store) pullRegion(ctx context.Context, cc string, manual bool) bool {
 	defer s.mu.Unlock()
 	if err != nil {
 		s.errs["region:"+cc] = err.Error()
+		s.failed("region:"+cc, way)
 		return false
 	}
 	delete(s.errs, "region:"+cc)
+	delete(s.pauses, "region:"+cc)
 	if !s.sets[cc].sameRanges(set) {
 		s.versions[cc]++
 	}

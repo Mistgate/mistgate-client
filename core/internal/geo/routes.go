@@ -198,6 +198,7 @@ func (s *Store) releaseSites() {
 	for _, collection := range slices.Concat(ruleCollections(s.rules), s.panelSites) {
 		named[collection] = true
 	}
+	s.forgetPauses(named)
 	for collection := range s.siteSets {
 		if !named[collection] {
 			delete(s.siteSets, collection)
