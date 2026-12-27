@@ -470,7 +470,7 @@ func TestBridgeAnswersDNSOverAPathWithoutUDP(t *testing.T) {
 
 	app, local := net.Pipe()
 	defer app.Close()
-	go bridge.runUDP(local, netip.MustParseAddrPort("10.0.0.2:53"), appNone)
+	go bridge.runUDP(local, netip.AddrPort{}, netip.MustParseAddrPort("10.0.0.2:53"), appNone)
 	query := dnsQuery(t, 0x0D0E, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 	_ = app.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err := app.Write(query); err != nil {
@@ -488,7 +488,10 @@ func TestBridgeAnswersDNSOverAPathWithoutUDP(t *testing.T) {
 	other, otherLocal := net.Pipe()
 	defer other.Close()
 	done := make(chan struct{})
-	go func() { bridge.runUDP(otherLocal, netip.MustParseAddrPort("203.0.113.7:443"), appNone); close(done) }()
+	go func() {
+		bridge.runUDP(otherLocal, netip.AddrPort{}, netip.MustParseAddrPort("203.0.113.7:443"), appNone)
+		close(done)
+	}()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):

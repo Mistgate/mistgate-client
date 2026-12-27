@@ -52,6 +52,8 @@ type gvisorBridge struct {
 	apps         *appRouter   // nil: no program has a rule of its own
 	track        *geo.Tracker // nil: flows are not watched for "doesn't open?"
 	dns          *dnsMemory
+	quic         *quicMemory
+	quicReaders  atomic.Int32
 	stack        *stack.Stack
 	link         *channel.Endpoint
 	ctx          context.Context
@@ -135,6 +137,7 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 		names:        names,
 		doh:          doh,
 		dns:          &dnsMemory{entries: make(map[netip.Addr]dnsEntry)},
+		quic:         pastQUIC,
 		stack:        st,
 		link:         link,
 		ctx:          ctx,
@@ -607,7 +610,7 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	// This runs on the packet pump (readTun), which must never wait: finding the owner of the socket may wait for a
 	// table snapshot, and the outbound's ListenUDP may redial a dead QUIC session for seconds. So the endpoint is made
 	// first (the flow's next packets queue on it instead of starting new requests) and the rest runs on the flow's goroutine.
-	if b.refusesQUIC(target) {
+	if b.refusesQUIC(target) || target.Port() == 443 && b.quic.refuses(quicKey{src.Port(), target}) {
 		return false
 	}
 	app, ready := b.appQuick(true, src, target)
@@ -630,7 +633,7 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 		if !ready {
 			app = b.appResolve(true, src)
 		}
-		b.runUDP(local, target, app)
+		b.runUDP(local, src, target, app)
 	}) {
 		b.openedUDP(local)
 		_ = local.Close()
@@ -639,9 +642,18 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 }
 
 // runUDP gives an accepted flow its outbound once the program is known.
-func (b *gvisorBridge) runUDP(local net.Conn, target netip.AddrPort, app appVerdict) {
+func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app appVerdict) {
+	var start quicStart
+	if b.readsQUICName(target, app) {
+		start = b.startQUIC(local, quicKey{src.Port(), target})
+		if b.closesQUIC(target, app, start.quicPast) {
+			b.quic.put(start.key, start.quicPast, true)
+			_ = local.Close()
+			return
+		}
+	}
 	flowCtx, cancel := context.WithCancel(b.ctx)
-	remote, err := b.listenUDP(flowCtx, target, app)
+	remote, err := b.listenUDPName(flowCtx, target, app, start.quicPast)
 	if errors.Is(err, errDNSTNoUDP) && target.Port() == 53 && b.doh != nil {
 		// The path carries no UDP, but a DNS flow needs none: its questions are answered by b.doh (see dnsPacket).
 		remote, err = noUDPFlow{flowCtx}, nil
@@ -651,11 +663,13 @@ func (b *gvisorBridge) runUDP(local net.Conn, target netip.AddrPort, app appVerd
 		_ = local.Close()
 		return
 	}
-	b.serveUDP(local, remote, target, flowCtx, cancel)
+	b.serveUDP(local, remote, target, flowCtx, cancel, start)
 }
 
-func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.AddrPort, flowCtx context.Context, cancel context.CancelFunc) {
+func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.AddrPort, flowCtx context.Context, cancel context.CancelFunc, start quicStart) {
 	flow := &udpFlow{
+		start:  start,
+		quic:   b.quic,
 		local:  local,
 		remote: remote,
 		target: target,
@@ -710,6 +724,8 @@ type udpFlow struct {
 	lastActivity atomic.Int64
 	dns          *dnsMemory
 	once         sync.Once
+	start        quicStart // the datagrams read for the site's name; empty for most flows
+	quic         *quicMemory
 
 	// Set for port 53 only; names == nil leaves every packet alone.
 	names  func(string) (bool, dnsTarget)
@@ -958,7 +974,17 @@ func (f *udpFlow) run() {
 	}
 	go func() {
 		defer func() { failed(recover()) }()
-		buf := make([]byte, 65535)
+		for _, payload := range f.start.first { // as they came, before all that follows
+			if err := f.send(payload); err != nil {
+				done <- struct{}{}
+				return
+			}
+		}
+		f.start.first = nil
+		buf := f.start.buf
+		if buf == nil {
+			buf = make([]byte, 65535)
+		}
 		for {
 			// No deadline: closing local (the idle timer, the context, the other side) wakes this read with an error.
 			n, err := f.local.Read(buf)
@@ -1031,6 +1057,9 @@ func (f *udpFlow) run() {
 
 func (f *udpFlow) close() {
 	f.once.Do(func() {
+		if f.start.name != "" { // before the endpoint goes: the next packet opens a new flow
+			f.quic.put(f.start.key, f.start.quicPast, false)
+		}
 		f.cancel()
 		f.mu.Lock()
 		f.closed = true
@@ -1123,13 +1152,25 @@ func (b *gvisorBridge) dialTCPName(ctx context.Context, target netip.AddrPort, n
 }
 
 func (b *gvisorBridge) listenUDP(ctx context.Context, target netip.AddrPort, app appVerdict) (packetFlow, error) {
-	name := ""
+	return b.listenUDPName(ctx, target, app, quicPast{})
+}
+
+// listenUDPName is listenUDP with what the flow's first packets told.
+func (b *gvisorBridge) listenUDPName(ctx context.Context, target netip.AddrPort, app appVerdict, known quicPast) (packetFlow, error) {
+	out, _ := b.routeUDP(target, app, known)
+	return out.ListenUDP(ctx)
+}
+
+func (b *gvisorBridge) routeUDP(target netip.AddrPort, app appVerdict, known quicPast) (outbound, geo.Route) {
 	var remembered []string
 	if app == appNone && target.Port() != 53 && b.hasSiteRules != nil && b.hasSiteRules() && b.dns != nil {
-		remembered = b.dns.lookupNames(target.Addr())
+		remembered = append(b.dns.lookupNames(target.Addr()), known.remembered...)
 	}
-	out, _ := selectOutbound(target, name, remembered, b.shouldDirect, app, b.vpn, b.direct)
-	return out.ListenUDP(ctx)
+	shouldDirect := b.shouldDirect
+	if known.name != "" && shouldDirect != nil {
+		shouldDirect = b.directQUIC
+	}
+	return selectOutbound(target, known.name, remembered, shouldDirect, app, b.vpn, b.direct)
 }
 
 // selectOutbound: the program's verdict replaces the site and address rules in its own direction. The DNS port, the
