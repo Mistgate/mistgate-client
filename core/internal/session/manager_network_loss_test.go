@@ -219,8 +219,11 @@ func TestBackgroundProbesOfALostNetworkBlameNobody(t *testing.T) {
 		r, _ := lossRig(t, func(timing *managerTiming) { timing.probeInterval, timing.probeFailureWindow = time.Hour, time.Hour }, "p1", "p2", "p3")
 		r.connect(t)
 		r.fake.SetProbeErr(own)
+		probes := r.fake.ProbeCount()
 		r.idle(t, 40*time.Minute)
 		r.measured(t, 1)
+		waitFor(t, "the connection's own probe", func() bool { return r.fake.ProbeCount() > probes })
+		r.ticks(t) // the session has its answer
 		return r
 	}
 	t.Run("the network is away", func(t *testing.T) { round(t, errors.New("no network")).blamesNobody(t) })
