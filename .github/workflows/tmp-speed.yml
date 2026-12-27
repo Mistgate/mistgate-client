@@ -10,6 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        gap: [3, 45]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     defaults:
@@ -21,6 +22,6 @@ jobs:
         with:
           go-version-file: core/go.mod
       - run: go test -count=1 -v -run TestTheRealSpeedHost ./internal/diag
-      - shell: bash
-        run: |
-          for n in 1000000 8388608 9500000 25000000 100000000; do curl -s -o /dev/null -w "$n: %{http_code} %{size_download} bytes in %{time_total}\n" "https://speed.cloudflare.com/__down?bytes=$n"; done
+        env:
+          GAP: ${{ matrix.gap }}
+          RUNS: 6

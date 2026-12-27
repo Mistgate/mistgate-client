@@ -2,40 +2,38 @@ package diag
 
 import (
 	"context"
-	"encoding/json"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"testing"
 	"time"
 )
 
-// The real host, on a CI machine only. Three runs in a row with the first two on the full volume.
+// The real host, on a CI machine only: what comes in each half second, run after run.
 func TestTheRealSpeedHost(t *testing.T) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
-		t.Skip("takes 260 MB of traffic")
+		t.Skip("takes much traffic")
 	}
-	for i := range 3 {
-		var moves int
-		done := make(chan SpeedTestState, 1)
-		s := NewSpeedTest(SpeedTestConfig{
-			Connected: func() string { return "x" }, NetworkKey: func() string { return "n" }, Session: func() string { return "s" },
-			DialVPN: func(ctx context.Context, host string, port uint16) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "tcp4", net.JoinHostPort(host, strconv.Itoa(int(port))))
-			},
-		}, func(st SpeedTestState) {
-			moves++
-			if st.State != "running" {
-				done <- st
-			}
-		})
-		begin := time.Now()
-		if _, err := s.Start(false); err != nil {
-			t.Fatal(err)
+	gap, _ := strconv.Atoi(os.Getenv("GAP"))
+	runs, _ := strconv.Atoi(os.Getenv("RUNS"))
+	for i := range runs {
+		s := NewSpeedTest(SpeedTestConfig{}, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		run := &speedRun{ctx: ctx, cancel: cancel}
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		transport := &http.Transport{MaxIdleConnsPerHost: 4, Protocols: protocols, DisableCompression: true, DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp4", address)
+		}}
+		m, elapsed, why := s.stage(run, &http.Client{Transport: transport}, "down", func() string { return "" })
+		halves := make([]int, len(m.buckets))
+		for i, b := range m.buckets {
+			halves[i] = b / 62500 // Mbit/s
 		}
-		st := <-done
-		text, _ := json.Marshal(st)
-		t.Logf("run %d: %v, %d events, %s", i+1, time.Since(begin).Round(time.Millisecond), moves, text)
-		time.Sleep(3 * time.Second)
+		t.Logf("run %d: %v total=%dMB left=%d why=%q broke=%v cut=%v Mbit/s by halves: %v", i+1, elapsed.Round(time.Millisecond), m.total/1000000, m.left, why, m.broke, m.cut != nil, halves)
+		transport.CloseIdleConnections()
+		cancel()
+		time.Sleep(time.Duration(gap) * time.Second)
 	}
 }
