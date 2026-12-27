@@ -97,8 +97,8 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		},
 		NoFallback: func() bool { return true },
 	})
-	names := func(name string) (bool, netip.AddrPort) {
-		return rules().ByName("smart", name) == geo.RuleBlock, netip.AddrPort{} // every question goes to the chain
+	names := func(name string) (bool, dnsTarget) {
+		return rules().ByName("smart", name) == geo.RuleBlock, dnsTarget{} // every question goes to the chain
 	}
 	hasSiteRules := func() bool {
 		active := rules()

@@ -1,7 +1,6 @@
 package geo
 
 import (
-	"net/netip"
 	"slices"
 	"strings"
 )
@@ -112,19 +111,16 @@ func DecideName(name, mode, region string, rules *SiteRules, bypass bool) (route
 }
 
 type regionInfo struct {
-	resolvers []netip.Addr
-	tlds      []string // punycode and UTF-8 forms
+	ownDNS bool     // direct names are asked at the resolver of the person's network when the panel gives none
+	tlds   []string // punycode and UTF-8 forms
 }
 
-var ruResolvers = []netip.Addr{netip.MustParseAddr("77.88.8.8"), netip.MustParseAddr("77.88.8.1")}
-
 var regionTable = map[string]regionInfo{
-	"ru": {ruResolvers, []string{"ru", "su", "xn--p1ai", "xn--80adxhks", "xn--d1acj3b", "рф", "москва", "дети"}},
-	// ponytail: no well-known public resolver inside the country; the panel's split entry replaces this
-	"by": {ruResolvers, []string{"by", "xn--90ais", "бел"}},
-	"cn": {[]netip.Addr{netip.MustParseAddr("223.5.5.5"), netip.MustParseAddr("119.29.29.29")}, []string{"cn", "xn--fiqs8s", "中国"}},
-	"ir": {nil, []string{"ir"}},
-	"tr": {nil, []string{"tr"}},
+	"ru": {true, []string{"ru", "su", "xn--p1ai", "xn--80adxhks", "xn--d1acj3b", "рф", "москва", "дети"}},
+	"by": {true, []string{"by", "xn--90ais", "бел"}},
+	"cn": {true, []string{"cn", "xn--fiqs8s", "中国"}},
+	"ir": {false, []string{"ir"}},
+	"tr": {false, []string{"tr"}},
 }
 
 // RegionTLD reports whether a lower-case name is under one of the region's own top-level domains.
@@ -140,8 +136,9 @@ func RegionTLD(region, name string) bool {
 	return slices.Contains(info.tlds, tld)
 }
 
-// RegionResolvers are the public resolvers inside a region; none when the table has none.
-func RegionResolvers(region string) []netip.Addr { return regionTable[region].resolvers }
+// AsksOwnDNS says whether the names of the region that go direct are asked at the resolver of the person's network. In the
+// other regions such a question goes through the VPN.
+func AsksOwnDNS(region string) bool { return regionTable[region].ownDNS }
 
 // Check is the answer of routes.check.
 type Check struct {

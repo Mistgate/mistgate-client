@@ -17,6 +17,9 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 )
 
+// ownDNS is a variable for the tests.
+var ownDNS = netcfg.OwnDNS
+
 // dnsChainStick is how long the sticky step that gave the last real answer is asked alone first.
 var dnsChainStick = 10 * time.Minute
 

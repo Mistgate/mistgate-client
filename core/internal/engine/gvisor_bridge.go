@@ -58,7 +58,7 @@ type gvisorBridge struct {
 
 	// names says, for a host name, whether it is blocked and which resolver (zero: none) its DNS question is sent to
 	// directly. nil: DNS questions and TLS names are left alone.
-	names   func(name string) (block bool, resolver netip.AddrPort)
+	names   func(name string) (block bool, resolver dnsTarget)
 	dnsDown atomic.Int64 // unix nanoseconds until which regional resolvers are not tried, after one was silent
 	// doh: the resolver for the questions that go through the VPN (the preset's DoH, or the DNS tunnel itself); nil leaves
 	// them plain.
@@ -79,7 +79,7 @@ type gvisorBridge struct {
 	wg     sync.WaitGroup
 }
 
-func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh dnsAsker) (*gvisorBridge, error) {
+func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, dnsTarget), apps *appRouter, doh dnsAsker) (*gvisorBridge, error) {
 	if vpn == nil {
 		return nil, errors.New("VPN outbound is unavailable")
 	}
@@ -612,7 +612,7 @@ type udpFlow struct {
 	once         sync.Once
 
 	// Set for port 53 only; names == nil leaves every packet alone.
-	names  func(string) (bool, netip.AddrPort)
+	names  func(string) (bool, dnsTarget)
 	direct outbound
 	down   *atomic.Int64
 	noVPN6 func() bool       // port 53 only: the VPN carries no IPv6
@@ -632,6 +632,7 @@ type dnsAsk struct {
 	payload []byte
 	end     int // where its question section ends
 	timer   *time.Timer
+	own     bool // dnsTarget.own
 }
 
 var (
@@ -648,7 +649,7 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 		// Another kind of question (TXT, a name with "_"...) is not ours to judge, but it belongs in the DoH too.
 		return len(payload) > 12 && payload[2]&0xF8 == 0 && f.askDoH(payload)
 	}
-	block, resolver := false, netip.AddrPort{}
+	block, resolver := false, dnsTarget{}
 	if f.names != nil {
 		block, resolver = f.names(name)
 	}
@@ -711,11 +712,11 @@ func (f *udpFlow) askDoH(payload []byte) bool {
 	return true
 }
 
-func (f *udpFlow) askDirect(payload []byte, end int, resolver netip.AddrPort) bool {
+func (f *udpFlow) askDirect(payload []byte, end int, resolver dnsTarget) bool {
 	f.mu.Lock()
 	flow, target, closed := f.dflow, f.dtarget, f.closed
 	f.mu.Unlock()
-	if closed || flow != nil && target != resolver {
+	if closed || flow != nil && target != resolver.AddrPort {
 		return false
 	}
 	if flow == nil {
@@ -729,12 +730,12 @@ func (f *udpFlow) askDirect(payload []byte, end int, resolver netip.AddrPort) bo
 			_ = flow.Close()
 			return false
 		}
-		f.dflow, f.dtarget = flow, resolver
+		f.dflow, f.dtarget = flow, resolver.AddrPort
 		f.mu.Unlock()
-		go f.readDirect(flow, resolver)
+		go f.readDirect(flow, resolver.AddrPort)
 	}
 	id := uint16(payload[0])<<8 | uint16(payload[1])
-	ask := &dnsAsk{payload: payload, end: end}
+	ask := &dnsAsk{payload: payload, end: end, own: resolver.own}
 	f.mu.Lock()
 	if f.pending == nil {
 		f.pending = make(map[uint16]*dnsAsk)
@@ -756,7 +757,7 @@ func (f *udpFlow) askDirect(payload []byte, end int, resolver netip.AddrPort) bo
 			_ = f.send(old.payload)
 		}
 	}
-	if err := flow.WriteTo(payload, resolver); err != nil {
+	if err := flow.WriteTo(payload, resolver.AddrPort); err != nil {
 		f.settle(id, ask)
 		f.down.Store(time.Now().Add(dnsDirectPause).UnixNano())
 		return false
@@ -819,6 +820,13 @@ func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
 		ask := f.pending[id]
 		f.mu.Unlock()
 		if ask == nil || len(payload) < ask.end || !bytes.Equal(payload[12:ask.end], ask.payload[12:ask.end]) || !f.settle(id, ask) {
+			continue
+		}
+		// The network's own resolver may block a name or not know it: the VPN is asked at once.
+		if ask.own && gradeAnswer(payload) != dnsGood {
+			if !f.askDoH(ask.payload) {
+				_ = f.send(ask.payload)
+			}
 			continue
 		}
 		// With no server the provider's resolver is the one that blocks: a stub address is no answer, and the question

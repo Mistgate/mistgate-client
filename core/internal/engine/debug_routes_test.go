@@ -20,7 +20,7 @@ func TestExplainRoute(t *testing.T) {
 	for _, mode := range []string{"smart", "selected", "all"} {
 		for _, name := range []string{"direct.example", "vpn.example", "block.example", "www.youtube.com", "unlisted.example", "example.ru"} {
 			for _, addr := range []netip.Addr{netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("10.0.0.1")} {
-				got := ExplainRoute(addr, name, mode, "ru", nil, rules, nil, false, false, true)
+				got := ExplainRoute(addr, name, mode, "ru", nil, rules, nil, false, false, true, func() netip.Addr { return netip.Addr{} })
 				want := "vpn"
 				if rules.ByName(mode, name) == geo.RuleBlock {
 					want = "block"
@@ -33,6 +33,7 @@ func TestExplainRoute(t *testing.T) {
 			}
 		}
 	}
+	own := func() netip.Addr { return netip.MustParseAddr("192.168.1.1") }
 	split := []profile.DNSSplit{{Suffixes: []string{"direct.example"}, Servers: []netip.Addr{netip.MustParseAddr("192.0.2.2")}}}
 	for _, tc := range []struct {
 		name, mode, region string
@@ -43,7 +44,7 @@ func TestExplainRoute(t *testing.T) {
 		{"other.example", "smart", "ru", true, true, "doh"}, {"direct.example", "smart", "ru", true, false, "doh"},
 		{"other.example", "smart", "ru", false, true, "tunnel"},
 	} {
-		got := ExplainRoute(netip.Addr{}, tc.name, tc.mode, tc.region, nil, rules, split, false, tc.doh, tc.direct)
+		got := ExplainRoute(netip.Addr{}, tc.name, tc.mode, tc.region, nil, rules, split, false, tc.doh, tc.direct, own)
 		if got.DNS != tc.want {
 			t.Errorf("%s: DNS %s want %s", tc.name, got.DNS, tc.want)
 		}
