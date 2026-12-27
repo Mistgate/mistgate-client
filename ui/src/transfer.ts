@@ -46,7 +46,7 @@ const site = (x: string) => {
 };
 const collection = (x: string) => {
   if (/^geosite:[a-z0-9!@-]{1,48}$/.test(x)) return true;
-  if (!x.startsWith('list:') || bytes(x) > 517 || !/^https:\/\/[^\s/]+\/\S+$/.test(x.slice(5))) return false; // as the field for a list's link
+  if (!x.startsWith('list:') || bytes(x) > 517 || !/^https:\/\/[^\s/]+(\/\S*)?$/.test(x.slice(5))) return false; // the field for a list's link wants a path, the service does not
   try { const u = new URL(x.slice(5)); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
 };
 const program = (x: string) => bytes(x) <= 512 && x.trim() === x && !/[\p{Cc}<>"|?*]/u.test(x) && /^[a-z]:[\\/]/i.test(x) && /[^\\/]\.exe$/i.test(x)
@@ -111,13 +111,14 @@ type Call = (method: string, params: object) => Promise<unknown>;
 export type Done = { done: Group[]; failed: Group[]; lost: Group[]; down: boolean; ask: boolean };
 export const silent = (e: any) => e?.code === 'service_down' || e?.code === 'timeout';
 // Puts the chosen groups in place, each by itself: one that is refused stops no other. "Always" is not switched on here: ask says
-// that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back). start: before a group is sent.
-export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false, start: (g: Group) => void = () => {}): Promise<Done> {
+// that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back). step: what becomes of a group, as it does.
+export type Step = 'sent' | 'done' | 'lost' | 'refused';
+export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false, step: (g: Group, is: Step) => void = () => {}): Promise<Done> {
   const out: Done = { done: [], failed: [], lost: [], down: true, ask: false };
   for (const g of GROUPS) {
     if (!groups.includes(g) || file[g] === undefined) continue;
     let ask = false;
-    start(g);
+    step(g, 'sent');
     try {
       if (g === 'sites') await call('routes.set', file.sites!);
       else if (g === 'apps') await call('routes.set', { direct: { apps: file.apps!.direct }, vpn: { apps: file.apps!.vpn } });
@@ -129,9 +130,12 @@ export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call
       } else look(file.look!);
       out.done.push(g);
       out.ask ||= ask;
+      step(g, 'done');
     } catch (e: any) {
       out.failed.push(g);
-      if (silent(e) || e?.code === 'protocol_error') out.lost.push(g);
+      const lost = silent(e) || e?.code === 'protocol_error';
+      if (lost) out.lost.push(g);
+      step(g, lost ? 'lost' : 'refused');
       out.down &&= silent(e);
     }
   }

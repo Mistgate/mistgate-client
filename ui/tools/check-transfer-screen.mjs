@@ -412,6 +412,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   // the same with a second file: the way back from the first is there too, and before anything was sent there is nothing to say
   await start('en', { ...mine('en'), sites: theirs.sites }); await page(`press('load')`); await page(`press('main')`); await put('file', fileOf({ ...theirs, sites: theirs.sites })); await page(`press('load')`); await evaluate(`window.hold = 'routes.set'`); await page(`press('main')`); await home(); await there();
   await changed(); await page(`press('undo')`); assert.deepEqual(await changed(), [sites, apps].map((f) => f(mine('en'))), 'the first file and what the second has begun');
+  // refused before the page went away: it was not changed, and is the person's
+  await start('en', theirs, { refuse: ['sites'] }); await page(`press('load')`); await evaluate(`window.hold = 'settings.set'`); await page(`press('main')`); await home(); await there();
+  await put('refuse', []); await changed(); await page(`press('undo')`); assert.deepEqual(await changed(), [apps, dns].map((f) => f(mine('en'))), 'what was refused does not come back');
+  // but when the first file has changed it, it does
+  await start('en', { ...mine('en'), sites: theirs.sites }); await page(`press('load')`); await page(`press('main')`); await put('refuse', ['sites']); await put('file', fileOf({ ...theirs, sites: { ...theirs.sites, block: { collections: [], sites: ['other.example'] } } }));
+  await page(`press('load')`); await evaluate(`window.hold = 'settings.set'`); await page(`press('main')`); await home(); await there(); await put('refuse', []); await changed(); await page(`press('undo')`); assert.deepEqual(await changed(), [sites, apps, dns].map((f) => f(mine('en'))));
+  // the page went away while they were being put back: what is back is not put back again, and "Always" is not asked about
+  await start('en', THEIRS('en', { mode: { ...theirs.mode, kill_switch: 'always' } }), { settings: { kill_switch: 'while' }, refuse: ['dns'] }); await page(`press('load')`); await page(`press('main')`); await put('refuse', []); await changed();
+  await evaluate(`window.hold = 'settings.set'`); await page(`press('undoPart')`); assert.deepEqual(await changed(), [sites, apps].map((f) => f(mine('en')))); await home(); await there();
+  x = await page('now()'); assert.deepEqual([x.win, x.note.t, x.note.undo], [null, WORDS.en.stuck, WORDS.en.undo]); await page(`press('undo')`); assert.deepEqual((await changed()).map(([m, p]) => [m, Object.keys(p).sort()]), [['settings.set', ['kill_switch', 'route_mode', 'route_region']]], 'only what was not back');
   await start('en', theirs); await page(`press('load')`); await evaluate(`window.hold = 'settings.get'`); await page(`press('main')`); await home(); await there(); assert.equal((await page('now()')).note, null, 'nothing was begun');
   await quiet('the end');
 }, `(${service})(${JSON.stringify(SETTINGS)}, ${JSON.stringify(RULES)}); (${tools})();`);

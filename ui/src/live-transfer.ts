@@ -11,21 +11,27 @@ const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { metho
 // file that is not put back yet. It outlives the page, for a new language loads it anew, but not the app. out: 'going' the groups
 // are being put in place, 'lost' the service did not answer and may have done it, 'stuck' it could not be put back; done, failed:
 // of the last file; tell: a window that the person has not closed yet; down: it says that the service is silent; ask: "Always"
-// waits for their answer.
-type Kept = { was: Partial<Parts>; groups: Group[]; out: '' | 'going' | 'done' | 'part' | 'lost' | 'stuck' | 'back'; done: Group[]; failed: Group[]; tell: '' | 'part' | 'none'; down: boolean; ask: boolean };
-const NOTHING: Kept = { was: {}, groups: [], out: '', done: [], failed: [], tell: '', down: false, ask: false };
+// waits for their answer; undoing: they are being put back.
+type Kept = { was: Partial<Parts>; groups: Group[]; out: '' | 'going' | 'done' | 'part' | 'lost' | 'stuck' | 'back'; done: Group[]; failed: Group[]; tell: '' | 'part' | 'none'; down: boolean; ask: boolean; undoing: boolean };
+const NOTHING: Kept = { was: {}, groups: [], out: '', done: [], failed: [], tell: '', down: false, ask: false, undoing: false };
 let kept: Kept = NOTHING;
 try { kept = { ...NOTHING, ...JSON.parse(sessionStorage.getItem('mg.move') ?? '{}') }; } catch { /* nothing is kept */ }
-if (kept.out === 'going') kept.out = 'part'; // the page went away in the middle: what was there can still be put back
+// the page went away in the middle: what was there can still be put back, and what is back already is the person's
+if (kept.undoing) kept = kept.groups.length ? { ...kept, out: 'stuck', tell: '', ask: false, undoing: false } : { ...NOTHING, out: 'back' };
+if (kept.out === 'going') kept.out = 'part';
 let going = false; // one change at a time, whatever screen is open
 const seen = new Set<() => void>();
 const draw = () => seen.forEach((f) => f());
-function keep(next: Partial<Kept>) {
+function write(next: Partial<Kept>) {
   kept = { ...kept, ...next };
   try { sessionStorage.setItem('mg.move', JSON.stringify(kept)); } catch { /* it lasts as long as the page */ }
+}
+function keep(next: Partial<Kept>) {
+  write(next);
   draw();
 }
 const only = (parts: Partial<Parts>, groups: Group[]): Partial<Parts> => Object.fromEntries(groups.map((g) => [g, parts[g]]));
+const without = (g: Group) => { const groups = kept.groups.filter((x) => x !== g); return { groups, was: only(kept.was, groups) }; };
 
 type Win = '' | 'pick' | 'bad' | 'newer' | 'same' | 'part' | 'none' | 'ask';
 
@@ -150,8 +156,11 @@ export function withTransfer(Base: any): any {
           return draw();
         }
         keep({ ...NOTHING, was: before.was, groups: before.groups, out: 'going' });
-        // each is kept as it is about to be sent: when the page goes away in the middle, those that were not are the person's
-        out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, false, (g) => keep({ was: { ...only(now, [g]), ...kept.was }, groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) }));
+        // each is kept as it is about to be sent, and no more when it is refused: when the page goes away in the middle, the others are the person's
+        out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, false, (g, is) => {
+          if (is === 'sent') keep({ was: { ...only(now, [g]), ...kept.was }, groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) });
+          else if (is === 'refused' && !before.groups.includes(g)) keep(without(g));
+        });
       } catch (e) { out.down = silent(e); /* the settings could not be read: nothing was changed */ }
       going = false;
       this.mvWin = '';
@@ -166,10 +175,13 @@ export function withTransfer(Base: any): any {
       if (going || !kept.groups.length) return;
       going = true;
       let look = null as Parts['look'] | null;
-      const { failed } = await put(kept.was, kept.groups, 'always', rpc, (x) => { look = x; }, true);
+      // written, and not shown until the end: when the page goes away in the middle, what is back is not put back again
+      const { was, groups } = kept;
+      write({ undoing: true });
+      const { failed } = await put(was, groups, 'always', rpc, (x) => { look = x; }, true, (g, is) => { if (is === 'done') write(without(g)); });
       going = false;
       // the button stays for those that are not back yet: the others may be changed by the person since
-      if (failed.length) keep({ was: only(kept.was, failed), groups: failed, out: 'stuck', tell: '', ask: false });
+      if (failed.length) keep({ out: 'stuck', tell: '', ask: false, undoing: false });
       else {
         const here = document.activeElement?.closest('.ex-ok');
         keep({ ...NOTHING, out: 'back' });
