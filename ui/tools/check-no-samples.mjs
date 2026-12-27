@@ -33,12 +33,12 @@ const status = (state, more) => ({ state, step: '', since_unix: now, server: 'au
 // A number written into a template by hand is a sample until a reason says otherwise: [how many places, why it may stay].
 // A new one fails here: take it from the service, or add it with its reason.
 const HIDDEN = 'shell.css hides the place', NEVER = 'the app never opens this state', REAL = 'the live code puts the real one in its place',
-  NOMS = 'paintTg in live.ts hides the delay', PORT = 'the port of the local proxy, a constant of the service (core/internal/proxy)';
+  NOMS = 'paintTg in live.ts hides the delay';
 const NUMBERS = {
   Main: { '3 5': [2, NEVER], 443: [3, REAL], 39: [1, NOMS], 48: [1, NOMS], 52: [1, NOMS] }, // the Telegram rows
   Tray: { 6.2: [1, REAL], 1.3: [1, REAL], 39: [3, REAL + '; in the menu: ' + NEVER], 48: [1, NEVER], 12: [1, NEVER], 58: [1, NEVER], 2: [1, NEVER], 15: [1, NEVER], // the drawing's menu
     30: [1, NEVER], 3: [1, NEVER], 9: [1, NEVER], '9 11': [1, NEVER], '1.5.0': [1, NEVER], '14:02': [1, HIDDEN], '06.11.2026': [1, HIDDEN] }, // its notifications (the app's are Windows' own) and its taskbar
-  Settings: { 2: [2, 'Hysteria2; "needed for 2 servers": ' + HIDDEN], '8 10.0.0.0': [1, 'an example of an address'], 5: [1, 'SOCKS5'], 1080: [1, PORT], 8080: [1, PORT],
+  Settings: { 2: [2, 'Hysteria2; "needed for 2 servers": ' + HIDDEN], '8 10.0.0.0': [1, 'an example of an address'], 5: [2, 'SOCKS5'],
     30: [3, 'the rule of the notification'], 3: [4, 'the rule of the notification; "started 3 h ago": ' + HIDDEN],
     '1.5.0': [1, REAL], '2 11 24': [1, HIDDEN] },
   Diag: { 2: [2, 'how long the check takes; "checked 2 min ago": ' + REAL], '2 5': [1, 'how long the check takes, Farsi'], 48: [1, HIDDEN], '3 7': [1, REAL], 7: [1, 'how long the service keeps the moves'] },

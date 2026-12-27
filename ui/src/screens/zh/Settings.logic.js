@@ -119,7 +119,23 @@ class Component extends DCLogic {
     U.p = upP + '%'; U.barC = up === 'downloading' ? '' : 'hide'; U.newC = (up === 'available' || up === 'ready') ? '' : 'hide'; U.b2c = U.b2 ? '' : 'hide';
 
     // прокси
-    const pxOn = px !== 'off', pxLan = px === 'lan';
+    const pxOn = px !== 'off', pxLan = px === 'lan', pxHost = s0.pHost || (pxLan ? '192.168.1.24' : '127.0.0.1');
+    // порты, по порядку SOCKS5 и HTTP. pSaved: сохранённые, pVal: введённые и ещё не сохранённые, pErr: почему прокси не работает, pNote: чей порт сменили
+    const PW = { range: '1024 到 65535 之间', same: '两个端口不能相同', busy: (n) => '端口 ' + n + ' 已被其他程序占用', res: (n) => '端口 ' + n + ' 已被 Windows 保留', busyA: (n) => '无法使用，端口 ' + n + ' 已被占用', resA: (n) => '无法使用，端口 ' + n + ' 已被保留' };
+    const pk = pr.ports || 'ok', pSv = s0.pSaved || ['1080', pk === 'saved' ? '8081' : '8080'], pDr = s0.pVal || { edit: [null, '8081'], range: [null, '80'], same: [null, '1080'] }[pk] || [];
+    const pEr = s0.pErr || { busy: ['', 'port_busy'], reserved: ['', 'port_reserved'], busysocks: ['port_busy', ''], both: ['port_busy', 'port_reserved'] }[pk] || ['', ''], pNt = s0.pNote || (pk === 'saved' ? [false, true] : []);
+    const pV = pSv.map((x, i) => pDr[i] ?? x), pCh = pV.some((x, i) => x !== pSv[i]), pBad = pV.map((x) => !/^[1-9]\d{3,4}$/.test(x) || +x < 1024 || +x > 65535), pSame = !pBad[0] && pV[0] === pV[1], pOk = pCh && !pBad[0] && !pBad[1] && !pSame;
+    const pLat = (x) => x.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).trim(); // персидская и арабская раскладки печатают свои цифры
+    const pF = pV.map((x, i) => {
+      const same = i === 1 && pSame, er = same || x !== pSv[i] ? '' : pEr[i], bad = pBad[i] || same || er, res = pEr[i] === 'port_reserved';
+      return { v: x, c: bad ? 'bad' : '', a: bad ? 'true' : 'false', m: same ? PW.same : er ? (res ? PW.res : PW.busy)(x) : PW.range, mc: pCh || er ? '' : 'hide', fc: er ? '' : 'hide',
+        set: (e) => { const d = [pDr[0], pDr[1]], t = pLat(e.target.value); d[i] = t === pSv[i] ? null : t; this.setState({ pVal: d, pNote: [] }); },
+        find: () => { const n = pSv.slice(), r = pEr.slice(), c = pNt.slice(); n[i] = String(+n[i] + 1); r[i] = ''; c[i] = true; this.setState({ pSaved: n, pErr: r, pNote: c }); },
+        dead: pEr[i] ? 'px-dead' : '', addr: pEr[i] ? (res ? PW.resA : PW.busyA)(pSv[i]) : pxHost + ':' + pSv[i] };
+    });
+    const pp = { s: pF[0], h: pF[1], ok: pOk, dis: !pOk, act: pCh ? '' : 'hide', note: pxOn && pNt.some((x, i) => x && !pEr[i]) ? '' : 'hide',
+      save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]) }); }, undo: () => this.setState({ pVal: [] }),
+      key: (e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') pp.save(); else if (e.key === 'Escape') pp.undo(); } };
     const langs0 = [['en', 'English', '英语', 'ltr'], ['ru', 'Русский', '俄语', 'ltr'], ['zh', '中文', '中文', 'ltr'], ['fa', 'فارسی', '波斯语', 'rtl'], ['tr', 'Türkçe', '土耳其语', 'ltr']];
     const lg = s0.lg || 'zh';
     const langOpen = s0.lo !== undefined ? s0.lo : pr.lang === 'open';
@@ -183,7 +199,7 @@ class Component extends DCLogic {
       U: U,
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
       pxSub: pxOn ? (pxLan ? '开启 · 对您 Wi-Fi 中知道密码的设备开放' : '开启 · 仅这台电脑上的应用可用') : '关闭 · 这台电脑没有监听任何端口',
-      pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
+      pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
       lanSub: pxLan ? '此 Wi-Fi 上知道密码的任何人都可以使用您的订阅' : '关闭 · 仅这台电脑', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
       tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? '已复制' : '复制版本信息', copyVer: () => this.setState({ verCopied: true })

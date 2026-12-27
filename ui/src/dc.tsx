@@ -115,7 +115,7 @@ function compileElement(el: Element, key: number): Compiled {
         props.href = '#';
         props.onClick = (e: React.MouseEvent) => { e.preventDefault(); nav(to); };
       }
-      if (input && 'value' in props && !props.onChange) { props.defaultValue = props.value; delete props.value; }
+      if (input && 'value' in props && !props.onChange && !props.onInput) { props.defaultValue = props.value; delete props.value; }
       return React.createElement(tag, props, ...kids.map((k) => ('fixed' in k ? k.fixed : k.render(scope, nav))));
     },
   };

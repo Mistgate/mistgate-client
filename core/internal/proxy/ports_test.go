@@ -1,0 +1,244 @@
+package proxy
+
+import (
+	"errors"
+	"net"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/settings"
+)
+
+// freePorts are ports nobody has.
+func freePorts(t *testing.T, n int) []int {
+	t.Helper()
+	ports := make([]int, n)
+	for i := range ports {
+		ln, port := hold(t, "127.0.0.1")
+		defer ln.Close()
+		ports[i] = port
+	}
+	return ports
+}
+
+// hold is another program's listener.
+func hold(t *testing.T, host string) (net.Listener, int) {
+	t.Helper()
+	ln, err := net.Listen("tcp4", host+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln, ln.Addr().(*net.TCPAddr).Port
+}
+
+func (h *harness) at(socksPort, httpPort int, lan bool) State {
+	h.t.Helper()
+	h.setSettings(settings.Settings{Proxy: true, ProxyLAN: lan, ProxySocksPort: socksPort, ProxyHTTPPort: httpPort})
+	h.p.Reload()
+	return h.p.State()
+}
+
+func answers(port int) bool {
+	c, err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
+	if err == nil {
+		_ = c.Close()
+	}
+	return err == nil
+}
+
+func (h *harness) works(t *testing.T, socksPort int) net.Conn {
+	t.Helper()
+	c, _, _ := socksOpen(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(socksPort)), []byte{0}, "", "")
+	if socksRequest(t, c, 1, "example.com", 443) != 0 {
+		t.Fatal("no tunnel")
+	}
+	return c
+}
+
+func TestABusyPortStopsOnlyItsOwnProxy(t *testing.T) {
+	blocker, busy := hold(t, "127.0.0.1")
+	free := freePorts(t, 1)[0]
+	h := newHarness(t)
+	if state := h.at(free, busy, false); state.SocksError != "" || state.HTTPError != portBusy || state.HTTPPort != busy {
+		t.Fatalf("HTTP busy: %+v", state)
+	}
+	c := h.works(t, free)
+	h.p.Reload() // still busy: tried again, and the other one's connections stay
+	if state := h.p.State(); state.HTTPError != portBusy {
+		t.Fatalf("still busy: %+v", state)
+	}
+	echoes(t, c, "alive")
+	_ = blocker.Close()
+	h.p.Reload()
+	if state := h.p.State(); state.HTTPError != "" || !answers(busy) {
+		t.Fatalf("after the port was freed: %+v", state)
+	}
+	echoes(t, c, "alive")
+
+	_, busy = hold(t, "127.0.0.1")
+	h, free = newHarness(t), freePorts(t, 1)[0]
+	if state := h.at(busy, free, false); state.SocksError != portBusy || state.HTTPError != "" || !answers(free) {
+		t.Fatalf("SOCKS busy: %+v", state)
+	}
+}
+
+func TestAPortIsChangedAlone(t *testing.T) {
+	ports := freePorts(t, 3)
+	h := newHarness(t)
+	h.at(ports[0], ports[1], false)
+	c := h.works(t, ports[0])
+	if state := h.at(ports[0], ports[2], false); state.HTTPError != "" || state.HTTPPort != ports[2] {
+		t.Fatalf("state = %+v", state)
+	}
+	if answers(ports[1]) || !answers(ports[2]) {
+		t.Fatal("the HTTP proxy did not move")
+	}
+	echoes(t, c, "the SOCKS5 connection stays")
+	// the two change places
+	if state := h.at(ports[2], ports[0], false); state.SocksError+state.HTTPError != "" {
+		t.Fatalf("swapped: %+v", state)
+	}
+	h.works(t, ports[2])
+	closedSoon(t, c)
+}
+
+func TestFreePortIsForTheOneThatFailed(t *testing.T) {
+	_, busy := hold(t, "127.0.0.1")
+	free := freePorts(t, 1)[0]
+	h := newHarness(t)
+	h.at(free, busy, false)
+	setting, port, ok := h.p.FreePort("http")
+	if !ok || setting != "proxy_http_port" || port < 1024 || port > 65535 || port == busy || port == free {
+		t.Fatalf("FreePort(http) = %q, %d, %v", setting, port, ok)
+	}
+	if state := h.at(free, port, false); state.HTTPError != "" {
+		t.Fatalf("the port it found is no good: %+v", state)
+	}
+	if setting, port, ok := h.p.FreePort("socks"); !ok || setting != "proxy_socks_port" || port != 0 {
+		t.Fatalf("a proxy that works was given %q, %d, %v", setting, port, ok)
+	}
+	if _, _, ok := h.p.FreePort("ftp"); ok {
+		t.Fatal("ftp")
+	}
+}
+
+// The next port up may be the other proxy's, though that one does not listen now either.
+func TestFreePortLeavesTheOtherProxysPort(t *testing.T) {
+	var first net.Listener
+	busy := 0
+	for busy == 0 { // a port with a free neighbour
+		ln, port := hold(t, "127.0.0.1")
+		if port < 65000 && !answers(port+1) {
+			if next, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port+1))); err == nil {
+				first, busy = next, port
+				continue
+			}
+		}
+		_ = ln.Close()
+	}
+	defer first.Close()
+	h := newHarness(t)
+	if state := h.at(busy+1, busy, false); state.SocksError != portBusy || state.HTTPError != portBusy {
+		t.Fatalf("state = %+v", state)
+	}
+	_ = first.Close() // free by now, and still the SOCKS5 proxy's
+	if _, port, _ := h.p.FreePort("http"); port == busy+1 || port == 0 {
+		t.Fatalf("FreePort(http) = %d, the other proxy's is %d", port, busy+1)
+	}
+}
+
+func (h *harness) lastRule() []int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fwCalls[len(h.fwCalls)-1]
+}
+
+func TestTheFirewallRuleFollowsThePortsOnTheHomeNetwork(t *testing.T) {
+	ports := freePorts(t, 3)
+	_, busy := hold(t, "0.0.0.0")
+	h := newHarness(t)
+	h.at(ports[0], ports[1], true)
+	if got := h.lastRule(); !slices.Equal(got, ports[:2]) {
+		t.Fatalf("rule = %v, want %v", got, ports[:2])
+	}
+	h.at(ports[2], ports[1], true)
+	if got, want := h.lastRule(), []int{ports[2], ports[1]}; !slices.Equal(got, want) {
+		t.Fatalf("after the change: rule = %v, want %v", got, want)
+	}
+	// the port of a proxy that does not listen is not opened
+	h.at(ports[2], busy, true)
+	if got := h.lastRule(); !slices.Equal(got, ports[2:]) {
+		t.Fatalf("one does not listen: rule = %v", got)
+	}
+	// a rule that could not be set is set by the next Reload, though the ports are the same
+	h.mu.Lock()
+	h.fwErr = errors.New("no")
+	h.mu.Unlock()
+	h.at(ports[2], ports[1], true)
+	h.mu.Lock()
+	h.fwErr = nil
+	n := len(h.fwCalls)
+	h.mu.Unlock()
+	h.p.Reload()
+	if h.p.Reload(); len(h.fwCalls) != n+1 {
+		t.Fatalf("%d calls after a failure, want 1", len(h.fwCalls)-n)
+	}
+	// this PC only: nothing is open
+	h.at(ports[2], ports[1], false)
+	if got := h.lastRule(); got != nil {
+		t.Fatalf("home network off: rule = %v", got)
+	}
+	h.at(ports[2], ports[1], true)
+	h.p.Close()
+	if got := h.lastRule(); got != nil {
+		t.Fatalf("Close left the rule %v", got)
+	}
+}
+
+// Everything at once, for the race detector and for a lock that is never given back. Nothing listens in the end.
+func TestThePortsChangeFromManySidesAtOnce(t *testing.T) {
+	h, ports := newHarness(t), freePorts(t, 3)
+	_, busy := hold(t, "127.0.0.1")
+	h.at(ports[0], ports[1], false)
+	var all sync.WaitGroup
+	for i := range 8 {
+		all.Go(func() {
+			for n := range 10 {
+				h.at([]int{ports[0], ports[2], busy}[(i+n)%3], ports[1], false)
+				h.p.FreePort("socks")
+				_, _ = h.p.NewPassword() // the disk may refuse, with this many at one file: not what this test is about
+			}
+		})
+	}
+	done := make(chan struct{})
+	all.Go(func() { time.Sleep(50 * time.Millisecond); h.p.Close() }) // in the middle of it
+	go func() { all.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("stuck")
+	}
+	h.at(ports[1], ports[2], false)
+	for _, port := range ports {
+		if answers(port) {
+			t.Errorf("port %d listens after the end", port)
+		}
+	}
+}
+
+// Between the saving of a new port and Reload nothing is known of that port: the old one's reason is not the new one's.
+func TestTheOldPortsReasonIsNotGivenForTheNewPort(t *testing.T) {
+	h, free := newHarness(t), freePorts(t, 2)
+	_, busy := hold(t, "127.0.0.1")
+	if state := h.at(free[0], busy, false); state.HTTPError != portBusy {
+		t.Fatalf("%+v", state)
+	}
+	h.setSettings(settings.Settings{Proxy: true, ProxySocksPort: free[0], ProxyHTTPPort: free[1]})
+	if state := h.p.State(); state.HTTPPort != free[1] || state.HTTPError != "" {
+		t.Fatalf("%+v", state)
+	}
+}

@@ -2111,6 +2111,25 @@ sc-if,sc-for{display:contents}
 .sx-uses b{font-size:13.5px;font-weight:700}
 .sx-uses span:not(.mono):not(.gl){font-size:12px;line-height:1.4;color:var(--muted)}
 .sx-row.ad .lsb+.lsb{margin-left:-4px}
+/* порты локального прокси */
+.px-c{padding:14px}
+.px-f{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.px-i{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.px-i label{font-size:13px;line-height:16px;font-weight:600}
+.px-i .sx-in{width:100%;flex:none;box-sizing:border-box}
+.mg .px-i .sx-in input{font:600 14px/1 "JetBrains Mono","Noto Sans SC Variable",monospace}
+[dir=rtl] .px-i .sx-in input{direction:ltr;text-align:right}
+.mg .px-i.bad .sx-in{box-shadow:inset 0 0 0 1.5px var(--warning)}
+.px-m{font-size:12.5px;line-height:16px;color:var(--muted)}
+.px-i.bad .px-m{color:var(--warning-text)}
+.px-i .lsb{height:36px;padding:0 14px;border-radius:10px}
+.px-a{display:flex;gap:8px;margin-top:16px}
+.px-a .addb,.px-a .lsb{height:36px;padding:0 16px;border-radius:10px;font-size:13px}
+.px-a .addb:disabled{opacity:.35;pointer-events:none}
+.px-n{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 12px;border-radius:12px;background:var(--accent-soft);font-size:13px;line-height:20px}
+.px-n .gl{width:16px;height:16px;flex:none;color:var(--accent-text)}
+.sx-row.ad.px-dead>.tx>span{color:var(--warning-text);font-family:Onest,"Noto Sans SC Variable",sans-serif;font-weight:500}
+.sx-row.ad.px-dead .lsb{display:none}
 /* о программе */
 .sx-ab{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 16px 18px;border-radius:18px;background:var(--surface);text-align:center}
 .t-light .sx-ab{box-shadow:inset 0 0 0 1px var(--border)}

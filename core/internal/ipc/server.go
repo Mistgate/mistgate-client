@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,8 @@ type Server struct {
 	Logger       *slog.Logger
 	QueueSize    int
 	callerAccess *CallerAccess
+
+	proxyTurn sync.Mutex // one change of the proxy's settings at a time, from the choice of a port to the listener on it
 
 	debugMu   sync.Mutex
 	debugSnap *debugSnapshot // the bundle of the latest debug.preview
@@ -498,6 +501,15 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Settings == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings store is unavailable"}
 		}
+		aboutProxy := false
+		for _, key := range []string{"proxy", "proxy_lan", "proxy_socks_port", "proxy_http_port"} {
+			_, asked := patch[key]
+			aboutProxy = aboutProxy || asked
+		}
+		if aboutProxy {
+			s.proxyTurn.Lock()
+			defer s.proxyTurn.Unlock()
+		}
 		configured, err := s.Settings.Set(patch)
 		if errors.Is(err, settings.ErrBadParams) {
 			return nil, nil, badParams()
@@ -506,9 +518,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings could not be saved"}
 		}
 		// the proxy follows its switches before this answer goes out, so a proxy.get right after sees the result
-		_, onKey := patch["proxy"]
-		_, lanKey := patch["proxy_lan"]
-		if s.Proxy != nil && (onKey || lanKey) {
+		if s.Proxy != nil && aboutProxy {
 			s.Proxy.Reload()
 		}
 		return configured, nil, nil
@@ -537,6 +547,29 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			s.Logger.Debug("proxy state read", "clients", state.Clients)
 		}
 		return state, nil, nil
+	case "proxy.free_port":
+		var params struct {
+			Port string `json:"port"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		if s.Proxy == nil || s.Settings == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "local proxy is unavailable"}
+		}
+		s.proxyTurn.Lock()
+		defer s.proxyTurn.Unlock()
+		setting, port, ok := s.Proxy.FreePort(params.Port)
+		if !ok {
+			return nil, nil, badParams()
+		}
+		if port != 0 {
+			if _, err := s.Settings.Set(map[string]json.RawMessage{setting: json.RawMessage(strconv.Itoa(port))}); err != nil {
+				return nil, nil, &RPCError{Code: "service_error", Message: "settings could not be saved"}
+			}
+			s.Proxy.Reload()
+		}
+		return s.Proxy.State(), nil, nil
 	case "diag.run":
 		var params struct {
 			Sub string `json:"sub"`

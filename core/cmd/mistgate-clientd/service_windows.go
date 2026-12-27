@@ -309,6 +309,6 @@ func uninstall() error {
 		return err
 	}
 	// the service takes its home-network rule away when it stops; this covers a stop that was a crash
-	_ = proxy.FirewallRule(false)
+	_ = proxy.FirewallRule(nil)
 	return nil
 }

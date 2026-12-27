@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,13 +34,14 @@ type harness struct {
 	mu       sync.Mutex
 	set      settings.Settings
 	dials    []string
-	fwCalls  []bool
+	fwCalls  [][]int
+	fwErr    error
 	dialFunc func(host string, port uint16) (net.Conn, error)
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, dir: t.TempDir(), set: settings.Settings{Proxy: true}}
+	h := &harness{t: t, dir: t.TempDir(), set: settings.Settings{Proxy: true}} // the ports are 0: any free one
 	h.dialFunc = func(string, uint16) (net.Conn, error) { return echoConn(), nil }
 	h.p = New(Config{
 		Dir:      h.dir,
@@ -52,15 +54,14 @@ func newHarness(t *testing.T) *harness {
 			return fn(host, port)
 		},
 		Host: func() string { return "192.168.1.5" },
-		Firewall: func(allow bool) error {
+		Firewall: func(ports []int) error {
 			h.mu.Lock()
-			h.fwCalls = append(h.fwCalls, allow)
-			h.mu.Unlock()
-			return nil
+			defer h.mu.Unlock()
+			h.fwCalls = append(h.fwCalls, ports)
+			return h.fwErr
 		},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	h.p.socksPort, h.p.httpPort = 0, 0 // any free port
 	h.p.failDelay = 20 * time.Millisecond
 	h.p.handshake, h.p.dialTimeout = 3*time.Second, 3*time.Second
 	t.Cleanup(h.p.Close)
@@ -70,7 +71,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) start() *harness {
 	h.t.Helper()
 	h.p.Reload()
-	if state := h.p.State(); state.Error != "" {
+	if state := h.p.State(); state.SocksError+state.HTTPError != "" {
 		h.t.Fatalf("proxy did not start: %+v", state)
 	}
 	return h
@@ -91,13 +92,13 @@ func (h *harness) dialed() []string {
 func (h *harness) socksAddr() string {
 	h.p.mu.Lock()
 	defer h.p.mu.Unlock()
-	return h.p.run.listeners[0].Addr().String()
+	return h.p.doors[socks].run.ln.Addr().String()
 }
 
 func (h *harness) httpAddr() string {
 	h.p.mu.Lock()
 	defer h.p.mu.Unlock()
-	return h.p.run.listeners[1].Addr().String()
+	return h.p.doors[web].run.ln.Addr().String()
 }
 
 func (h *harness) password() string { return h.p.State().Password }
@@ -587,11 +588,11 @@ func TestReloadFollowsTheSettings(t *testing.T) {
 	h := newHarness(t)
 	h.setSettings(settings.Settings{})
 	h.p.Reload()
-	if state := h.p.State(); state.On || state.Error != "" || state.Host != "192.168.1.5" || state.User != User {
+	if state := h.p.State(); state.On || state.SocksError+state.HTTPError != "" || state.Host != "192.168.1.5" || state.User != User {
 		t.Fatalf("state = %+v", state)
 	}
 	h.p.mu.Lock()
-	listening := h.p.run != nil
+	listening := h.p.doors[socks].run != nil || h.p.doors[web].run != nil
 	h.p.mu.Unlock()
 	if listening {
 		t.Fatal("listening while off")
@@ -639,61 +640,8 @@ func TestReloadFollowsTheSettings(t *testing.T) {
 	calls := h.fwCalls
 	h.mu.Unlock()
 	// the rule is set up once on the first Reload, added for the home network, taken away again: never repeated
-	want := []bool{false, true, false}
-	if len(calls) != len(want) {
+	if want := [][]int{nil, {0, 0}, nil}; !slices.EqualFunc(calls, want, slices.Equal) {
 		t.Fatalf("firewall calls = %v, want %v", calls, want)
-	}
-	for i := range want {
-		if calls[i] != want[i] {
-			t.Fatalf("firewall calls = %v, want %v", calls, want)
-		}
-	}
-	h.p.Close()
-	h.mu.Lock()
-	last := h.fwCalls[len(h.fwCalls)-1]
-	h.mu.Unlock()
-	if last {
-		t.Fatal("Close left the firewall rule")
-	}
-}
-
-func TestBusyPortIsReportedAndRetried(t *testing.T) {
-	blocker, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blocker.Close()
-	port := blocker.Addr().(*net.TCPAddr).Port
-	h := newHarness(t)
-	h.p.socksPort = port
-	h.p.Reload()
-	state := h.p.State()
-	if state.Error != "port_busy" || state.ErrorPort != port {
-		t.Fatalf("state = %+v", state)
-	}
-	h.p.Reload() // still busy: still reported, no crash
-	if h.p.State().Error != "port_busy" {
-		t.Fatal("error forgotten")
-	}
-	_ = blocker.Close()
-	h.p.Reload()
-	if state := h.p.State(); state.Error != "" || state.ErrorPort != 0 {
-		t.Fatalf("state = %+v after the port was freed", state)
-	}
-	// a busy HTTP port is the same
-	h2 := newHarness(t)
-	blocker2, _ := net.Listen("tcp4", "127.0.0.1:0")
-	defer blocker2.Close()
-	h2.p.httpPort = blocker2.Addr().(*net.TCPAddr).Port
-	h2.p.Reload()
-	if state := h2.p.State(); state.Error != "port_busy" || state.ErrorPort != h2.p.httpPort {
-		t.Fatalf("state = %+v", state)
-	}
-	// and the firewall rule is not kept for a proxy that is not listening
-	h2.mu.Lock()
-	defer h2.mu.Unlock()
-	if len(h2.fwCalls) != 1 || h2.fwCalls[0] {
-		t.Fatalf("firewall calls = %v", h2.fwCalls)
 	}
 }
 
