@@ -324,7 +324,7 @@ type rememberedDNSName struct {
 
 const rememberedNamesPerAddress = 4
 
-// ponytail: encrypted DNS hides its answers from this cache; upgrade = observe a local DNS proxy, while TCP uses SNI.
+// ponytail: encrypted DNS hides its answers from this cache; TCP and QUIC flows are read for their name instead.
 type dnsMemory struct {
 	mu      sync.Mutex
 	entries map[netip.Addr]dnsEntry
