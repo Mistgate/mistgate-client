@@ -9,8 +9,9 @@ import (
 )
 
 // How many UDP flows there may be at once. A flow takes about 95 KB in the bridge, and 64 KB more for the reader of a
-// direct, AmneziaWG or VLESS one: 1024 of them are some 160 MB, and the DNS ones 80 MB more. Browsers and calls need tens; a program that talks to
-// thousands of addresses (a torrent) comes to the limit. DNS has places of its own, so that no such program can stop it.
+// direct, AmneziaWG or VLESS one: 1024 of them are some 160 MB, and the DNS ones 80 MB more. Browsers and calls need
+// tens; a program that talks to thousands of addresses (a torrent) comes to the limit. DNS has places of its own, so that
+// no such program can stop it.
 var (
 	udpFlowLimit = 1024 // variables for the test
 	dnsFlowLimit = 512
@@ -71,7 +72,9 @@ func (b *gvisorBridge) admitUDP(dns bool) bool {
 		b.startForward(quietest.close) // not run when the bridge is closing: that ends every flow
 	}
 	if tell {
-		slog.Info("too many UDP flows at once: the longest silent ones are closed, or new ones refused", "limit", limit, "dns", dns)
+		b.startForward(func() { // the log may be slow, and the pump must not wait
+			slog.Info("too many UDP flows at once: the longest silent ones are closed, or new ones refused", "limit", limit, "dns", dns)
+		})
 	}
 	return admitted
 }
