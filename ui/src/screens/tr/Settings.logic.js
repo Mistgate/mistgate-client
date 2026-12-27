@@ -177,6 +177,11 @@ class Component extends DCLogic {
     const logoKey = LOGO_BY[accHex];
     U.logo = (up === 'failed' || up === 'badsig') ? logos.sand : ((up === 'ready' || up === 'available') ? logos.mint : logos[logoKey || 'lavender']);
 
+    // ---- the subscription's link as a QR code (a sample; in the app live-qr.ts draws the real one)
+    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21;
+    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
+      + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
+    const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Kopyalandı' : 'Bağlantıyı kopyala', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
     const repOn = ON.rep && !basic && sb !== 'old';
     return {
       theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
@@ -185,7 +190,7 @@ class Component extends DCLogic {
       startOff: ON.start && pr.startup === 'off', openStartup: () => {}, // «Автозагрузка» самой Windows: Mistgate там отключён
       ksNote: KSN[ksV], prNote: PRN[prV], prNew: pr.proto === 'next', chNote: chV === 'beta' ? 'Yeni özellikler yaklaşık bir hafta önce. Nadiren bir şeyler bozulabilir' : 'Test edilmiş sürümler. Önerilir',
       excSum: excSum, excCls: ksV === 'off' ? 'dim' : '', openExc: () => this.setState({ sec: 'exc' }), closeExc: () => this.setState({ sec: 'conn' }), excList: excList, excEmpty: excList.length ? 'hide' : '',
-      S: S, B: B, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
+      S: S, B: B, qr: qr, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
       renaming: renaming && !basic && sb !== 'removed', renOpen: () => this.setState({ ren: true }), renClose: () => this.setState({ ren: false }),
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'Yeniden dene' : (syncing ? 'Güncelleniyor' : 'Şimdi güncelle'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },

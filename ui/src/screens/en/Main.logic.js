@@ -233,9 +233,15 @@ class Component extends DCLogic {
     const si = this.st().si !== undefined ? this.st().si : (SUBIX[this.props.sub] || 0);
     const subsOpen = this.st().subsPop !== undefined ? this.st().subsPop : this.props.subs === 'open';
     const gone = this.st().gone || [];
+    // ---- the subscription's link as a QR code (a sample; in the app live-qr.ts draws the real one)
+    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21;
+    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
+      + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
+    const qr = { name: SUBS[this.st().qrI || 0].name, on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Copied' : 'Copy link', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
     const mFor = this.st().mFor;
     const subs = SUBS.slice(0, 4).map((u, i) => Object.assign({}, u, { i: i, cls: i === si ? 'on' : '', on: i === si ? 'true' : 'false', pick: () => this.setState({ si: i, subsPop: false, mFor: undefined }),
-      mOpen: mFor === i, menu: () => this.setState({ mFor: mFor === i ? undefined : i }),
+      mOpen: mFor === i || (qrK === 'menu' && i === 0 && mFor === undefined), menu: () => this.setState({ mFor: mFor === i ? undefined : i }),
+      qrCan: u.src !== 'file', qrGo: () => this.setState({ qr: 'ok', qrI: i, subsPop: false, mFor: undefined }),
       ask: () => this.setState({ rmAsk: i, mFor: undefined }), rmT: u.src === 'mg' ? 'Sign out of this PC' : 'Remove',
       rm: () => { const g = gone.concat([i]); const left = [0, 1, 2, 3].filter((k) => g.indexOf(k) < 0); this.setState({ gone: g, mFor: undefined, si: i === si ? (left.length ? left[0] : 5) : si }); } })).filter((u) => gone.indexOf(u.i) < 0);
     const s = this.secs();
@@ -404,7 +410,7 @@ class Component extends DCLogic {
       tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok ? 'hide' : '',
       tgOpen: () => { if (tgMissing) this.setState({ tgw: true, tgCopied: false }); else { this.setState({ tgok: true }); setTimeout(() => this.setState({ tgok: false }), 2200); } },
       tgCopy: () => this.setState({ tgCopied: true }), tgCopyCls: this.st().tgCopied ? 'done' : '', tgCopyTxt: this.st().tgCopied ? 'Copied' : 'Copy link',
-      sub: subV, subs: subs,
+      sub: subV, subs: subs, qr: qr,
       rmOpen: this.st().rmAsk !== undefined && this.st().rmAsk !== null, rmName: this.st().rmAsk != null ? SUBS[this.st().rmAsk].name : '',
       rmTitle: this.st().rmAsk != null ? (SUBS[this.st().rmAsk].src === 'mg' ? 'Sign out of “%s”?' : 'Remove “%s”?').replace('%s', SUBS[this.st().rmAsk].name) : '',
       rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'This PC leaves the subscription and frees one device slot. Its servers disappear from Mistgate. To come back, you’ll need the link again.' : 'Its servers disappear from Mistgate. Nothing changes for the VPN owner, and you can add the link again later.',
