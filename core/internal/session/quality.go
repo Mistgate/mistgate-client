@@ -384,8 +384,8 @@ func (m *Manager) sampleCounters(state *actorState, now time.Time) {
 func (m *Manager) noteProbe(state *actorState, r probeResult) {
 	if silent := state.trouble.silent; silent != nil && r.generation > state.trouble.asked {
 		state.trouble.silent = nil
-		if silent.live == state.liveID {
-			m.noteRound(state, *silent, r.err == nil)
+		if r.err == nil && silent.live == state.liveID {
+			m.noteRound(state, *silent, true)
 		}
 	}
 	if m.autoOwn(state) {
@@ -473,16 +473,21 @@ func (m *Manager) measureDone(state *actorState, r measureResult) {
 		return
 	}
 	state.measuring = false
-	if len(r.rtts)+len(r.skipped) < len(r.ids) {
-		state.trouble.silent, state.trouble.asked = &r, state.generation
+	silent := r
+	silent.ids = slices.DeleteFunc(slices.Clone(r.ids), func(id string) bool {
+		_, answered := r.rtts[id]
+		return answered || slices.Contains(r.skipped, id)
+	})
+	r.ids = slices.DeleteFunc(slices.Clone(r.ids), func(id string) bool { return slices.Contains(silent.ids, id) })
+	m.noteRound(state, r, true)
+	if len(silent.ids) != 0 {
+		state.trouble.silent, state.trouble.asked = &silent, state.generation
 		if state.probeCancel == nil {
 			m.startProbe(state)
 		} else {
 			state.probePending = true // the one under way may have been answered before the network went
 		}
-		return
 	}
-	m.noteRound(state, r, true)
 }
 
 // noteRound writes what a round found. there: the network is, so a silence is the path's.
@@ -555,7 +560,7 @@ type netTrouble struct {
 	used   bool           // it has explained something, and is in spent
 	spent  []time.Time    // the changes that have explained something
 	died   time.Time      // when shortDeath was set
-	silent *measureResult // a round of background probes with a silent path, until the connection's own probe is back:
+	silent *measureResult // the silent paths of a round of background probes, until the connection's own probe is back:
 	asked  uint64         // one that began after the round, so of a later generation than this
 }
 

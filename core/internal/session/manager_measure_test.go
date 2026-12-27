@@ -87,7 +87,7 @@ func testMeasureWritesMemory(t *testing.T) {
 	r.fake.SetMeasure(map[string]time.Duration{"p3": 90 * time.Millisecond}) // p2 stops answering
 	r.c.advance(2*time.Hour + time.Minute)
 	r.measured(t, 2)
-	waitFor(t, "the round to be written", func() bool { return r.mem.Stats("net")["p2"].Bad != 0 }) // after a probe of the connection
+	waitFor(t, "the round to be written", func() bool { return r.mem.Stats("net")["p2"].Bad != 0 }) // p3 is by then; p2 after a probe of the connection
 	if p2 := r.mem.Stats("net")["p2"]; p2.Bad == 0 || p2.Streak != 1 {
 		t.Fatalf("p2 did not answer: %#v", p2)
 	}

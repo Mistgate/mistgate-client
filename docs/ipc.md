@@ -292,7 +292,7 @@ is no memory.
   in an hour while the connection is well; while it is degraded, and on the path for allowlists (there: the two best
   ordinary paths, set aside or not, since only a probe tells that one answers again), each at most once in 5 minutes and 6 probes in an hour. In the game mode never more than 2 in an
   hour, and in any mode never more than 48 in 24 hours (all counted since the service started, not kept in a file). The
-  log has one line for a round: `auto: probed count=...`.
+  log has `auto: probed count=...` for a round, and once more when its silent paths are marked.
 - Upgrade. A connection that is well (not degraded) moves by choice to a path that has proved much quicker, when all of
   this holds: `auto_switch` is on and the game mode is off; the connection has been on its path for 60 minutes; the line
   has been idle for 60 seconds (rx and tx together under 4 KB/s the whole time; the move is not forced by waiting);

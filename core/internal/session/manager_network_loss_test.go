@@ -237,6 +237,9 @@ func TestBackgroundProbesOfALostNetworkBlameNobody(t *testing.T) {
 		state.status.State = "connected"
 		r.manager.measureDone(state, measureResult{began: r.c.now(), net: "net", ids: []string{"p2", "p3"},
 			rtts: map[string]time.Duration{"p3": time.Millisecond}})
+		if r.mem.Stats("net")["p3"].OK == 0 {
+			t.Fatal("the answer waits for the probe")
+		}
 		r.manager.noteProbe(state, probeResult{generation: 1, err: errors.New("no network")})
 		if stats := r.mem.Stats("net"); stats["p2"].Bad != 0 || stats["p3"].OK == 0 {
 			t.Fatalf("one answered, one did not: %#v", stats)
@@ -275,13 +278,13 @@ func TestAStallOfALostNetworkBlamesNobody(t *testing.T) {
 // Nor is a connection that carried nothing because the network went as it came up.
 func TestAFreezeOfALostNetworkBlamesNobody(t *testing.T) {
 	for _, lost := range []bool{true, false} {
-		r, changed := lossRig(t, func(timing *managerTiming) {
-			timing.probeInterval, timing.proofDelayMin, timing.proofDelayMax = time.Hour, 200*time.Millisecond, 201*time.Millisecond
+		r, _ := lossRig(t, func(timing *managerTiming) {
+			timing.probeInterval, timing.proofDelayMin, timing.proofDelayMax = time.Hour, time.Second, time.Second // time for the change
 		}, "p1", "p2")
 		r.fake.SetProof("", "freeze")
 		first := r.connect(t).ServerID
 		if lost {
-			changed <- struct{}{}
+			r.told(t, "network", 0)
 		}
 		if again := waitForStatus(t, r.events.C, func(s Status) bool { return connected(s) && s.ServerID != first }); again.Reason != "freeze" {
 			t.Fatalf("status = %#v", again)
