@@ -9,10 +9,11 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
-import { knownOpen, withStrip, type Portal } from './live-portal';
+import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 import { disconnectVPN, noteAsk } from './asks';
+import { protocolsOf } from './protocol';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
@@ -266,17 +267,23 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('visibilitychange', this.askStartup);
       void this.loadProxy();
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
-      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs)));
-      rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
+      const lists = order(), first = lists.ask(); // an answer that an event has overtaken is of before
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
+      rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (first()) subs(r.subs); }, () => {});
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
       const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
       this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) settings(); }));
       settings();
       // a link from another screen may name the section it leads to
-      let sec = '';
-      try { sec = sessionStorage.getItem('mg.sec') ?? ''; sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
-      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) });
+      let sec = '', list = '';
+      try { [sec, list = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
+      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) }, () => {
+        // "conn protocol": to the list of protocols, which is below the edge of the window
+        const to = list === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
+        to?.scrollIntoView({ block: 'center' });
+        to?.focus({ preventScroll: true });
+      });
       // the update card follows the app's one updater
       const up = () => this.setState({ up: updates.get().up, upP: updates.get().pct });
       this.off.push(Promise.resolve(updates.on(up)));
@@ -423,11 +430,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       v.tg.min = () => flip('min');
       v.tg.tray = () => flip('tray');
       for (const k of Object.keys(PR)) v.prSet[k] = () => this.save({ protocol: PR[k] });
-      // Only a capable service returns Mist paths. Keep a saved choice visible
-      // when the subscription expires, so the user can switch back to Auto.
-      const mist = this.state?.pr === 'mist';
-      v.mistHide = !(mist || this.subs.some((s) => s.managed && s.servers.some((p) => p.protocol === 'mist')));
+      // The list offers what the subscription has: with any other protocol the VPN would not turn on. The path for
+      // allowlists does not count, Auto never takes it. A saved choice stays on the list, to be seen and changed. While no
+      // servers are known (not read yet, ended) all are offered but Mist: not every service has it, and only one that has
+      // it returns such servers.
+      const mist = this.state?.pr === 'mist', had = (this.sub() as Sub | null)?.servers ?? [];
+      const has = protocolsOf(had);
       v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
+      v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';
       // Privacy. Block reports: the person's switch for the subscription on screen, there only when its panel takes

@@ -244,7 +244,7 @@ class Component extends DCLogic {
     const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
     const CSX = {"rec": ["正在重新连接…", "", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "此网络可能不允许 VPN 通过", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"],
-      "key": ["服务器未接受密钥", "订阅可能已变更，请更新订阅", "warn"], "addr": ["找不到服务器地址", "请尝试其他服务器或其他网络", "warn"], "nodata": ["通过 VPN 无法打开任何内容", "服务器有响应，但网站无法通过它加载", "warn"], "start": ["VPN 未能在这台电脑上启动", "可能受到其他 VPN 或杀毒软件的影响", "warn"], "cert": ["无法验证服务器", "证书不匹配，因此连接不安全", "warn"], "ipv6": ["此服务器需要 IPv6", "您的网络没有 IPv6", "warn"],
+      "key": ["服务器未接受密钥", "订阅可能已变更，请更新订阅", "warn"], "addr": ["找不到服务器地址", "请尝试其他服务器或其他网络", "warn"], "nodata": ["通过 VPN 无法打开任何内容", "服务器有响应，但网站无法通过它加载", "warn"], "start": ["VPN 未能在这台电脑上启动", "可能受到其他 VPN 或杀毒软件的影响", "warn"], "cert": ["无法验证服务器", "证书不匹配，因此连接不安全", "warn"], "ipv6": ["此服务器需要 IPv6", "您的网络没有 IPv6", "warn"], "proto": ["订阅中没有所选协议", "请在设置中选择“自动”或其他协议", "warn"],
       "kskey": ["网络已阻断：服务器未接受密钥", "请更新订阅或解除阻断", ""], "svcask": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "svcdeny": ["服务无响应", "没有管理员权限，无法启动服务", "warn"], "svcfail": ["服务未能启动", "请重新安装 Mistgate，订阅和设置会保留", "warn"]};
     // сеть просит войти: a нашли, b открыта, c вошли, d снова закрыта, e нашли, но браузер и так дойдёт, f открыта и не закрывается
     Object.assign(CSX, { "cpa": ["此网络似乎需要登录", "打开它的登录页面。互联网将在不经过 VPN 的情况下开放 5 分钟", ""], "cpb": ["请登录网络", "当前互联网未经过 VPN", "warn"], "cpc": ["完成，正在连接", "", ""], "cpd": ["网络已重新关闭", "登录未完成，可以再次打开", "warn"], "cpe": ["此网络似乎需要登录", "打开它的登录页面，然后连接 VPN", ""], "cpf": ["请登录网络", "无法关闭网络，正在重试", "warn"] });
@@ -261,7 +261,7 @@ class Component extends DCLogic {
     // открыта и без входа, хотя kill switch должен её держать: полоска над любым состоянием, само состояние прежнее
     const strip = this.st().strip || this.props.net, stuck = (strip === 'stuck' || strip === 'maybe') && csSt.indexOf('svc') !== 0;
     const csRaw = stg && csSt.indexOf('cp') === 0 ? this.st().under || '' : csSt, cs = stg ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'cpd'].indexOf(cs) >= 0 || (cs === 'clock' && phase !== 'ing'), isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp && !stg;
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'proto', 'cpd'].indexOf(cs) >= 0 || (cs === 'clock' && phase !== 'ing'), isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp && !stg;
     // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
     const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
     const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
@@ -269,9 +269,9 @@ class Component extends DCLogic {
     const ACT = { check: ['检查网络'], help: ['向 VPN 所有者求助'], again: ['重试', again], connect: ['连接 VPN', again], unblock: ['解除阻断', open], fix: ['修复', fix], retry: ['再试一次', fix], ask: ['请在 Windows 窗口中确认', () => {}], get: ['下载 Mistgate'],
       other: ['选择其他服务器', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
       refresh: [this.st().ref ? '正在更新…' : '更新订阅', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
-      time: ['设置时间', () => {}],
+      time: ['设置时间', () => {}], settings: ['打开设置', () => {}],
       signin: ['打开登录页面', net], more: ['再开放 5 分钟', net], skip: ['暂不', open], done: ['我已登录', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], on: ["立即开启", again], keep: ["不再开启", open], shut: ['立即关闭', () => this.setState({ cs: 'cpd' })] };
-    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'], clock: ['time', 'again'],
+    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'], proto: ['settings'], clock: ['time', 'again'],
       kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
       cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more', 'skip'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'], pz: this.pause().D.always ? ['on'] : ['on', 'keep'] }[cs] || [];
     const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
@@ -282,7 +282,7 @@ class Component extends DCLogic {
     const M = (pc, l1, sv, l2, web, x) => Object.assign({ pc: pc, l1: l1, sv: sv, l2: l2, web: web }, x);
     const MAP = { error: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: '所有服务器' }), rfsame: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: '所有服务器' }), wlerr: M('ok', 'cut', 'dim', 'dim', 'dim'),
       key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: '地址？' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
-      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }), clock: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'clock' }),
+      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }), proto: M('bad', 'dim', 'dim many', 'dim', 'dim', { pcI: 'settings', svT: '所有服务器' }), clock: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'clock' }),
       ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
       svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
       cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {}, pz: {} }[cs], pzNote = !!pzEnd && cs !== 'offline' && !isSvcX && cs.indexOf('cp') !== 0;

@@ -341,7 +341,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
       assert.deepEqual([pressed().includes(say.unblock), pressed().filter((text) => text !== say.unblock)], [!nb, own], `${where}: the buttons, ${JSON.stringify(field)}`);
       assert.deepEqual([await hint({ ...s, ...field }), await hint(s), before === badHint], [badHint, before, false], `${where}: the hint, ${JSON.stringify(field)}`);
     }
-    const icon = answer; await lift((how) => press(t, TRAY, 'unblock', how), { ...s, ...PERHAPS }, where, 'subs.list', 'routes.get'); answer = icon;
+    const icon = answer; await lift((how) => press(t, TRAY, 'unblock', how), { ...s, ...PERHAPS }, where, 'subs.list', 'settings.get', 'routes.get'); answer = icon;
     assert.deepEqual([t.renderVals().S.nb, t.renderVals().S.off], ['hide', ''], `${where}: the network is let go, and the panel does not show it`);
   }
   delete document.createElement;
