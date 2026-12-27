@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"strconv"
 	"strings"
@@ -18,14 +19,19 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
+// freePort is a port nobody has. Not one from the system (":0"): those come one after another, and a test in another
+// process would get this one next, or have the one above it.
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := 10000 + rand.IntN(50000)
+		if ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+			_ = ln.Close()
+			return port
+		}
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
 
 func proxyServer(t *testing.T, logs *bytes.Buffer) (*Server, func(method, params string, trusted bool) (any, *RPCError)) {
@@ -255,11 +261,14 @@ func TestFreePortGoesOnWhenTheFoundOneIsTaken(t *testing.T) {
 			first := server.Settings.Get().ProxyHTTPPort
 			seen := []int{first}
 			take := func(port int) {
-				ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-				if err != nil {
-					return // a real other program was faster
+				// Windows gives ports out one after another: a test beside this one may have it for a moment
+				for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+					if ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+						t.Cleanup(func() { _ = ln.Close() })
+						return
+					}
 				}
-				t.Cleanup(func() { _ = ln.Close() })
+				t.Errorf("port %d stays taken", port)
 			}
 			take(first)
 			// the proxy asks for its settings after the new port is saved and before it listens there
