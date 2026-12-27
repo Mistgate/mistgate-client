@@ -72,9 +72,8 @@ func (b *gvisorBridge) admitUDP(dns bool) bool {
 		b.startForward(quietest.close) // not run when the bridge is closing: that ends every flow
 	}
 	if tell {
-		b.startForward(func() { // the log may be slow, and the pump must not wait
-			slog.Info("too many UDP flows at once: the longest silent ones are closed, or new ones refused", "limit", limit, "dns", dns)
-		})
+		// The log may be slow: neither the pump nor Close waits for it.
+		go slog.Info("too many UDP flows at once: the longest silent ones are closed, or new ones refused", "limit", limit, "dns", dns)
 	}
 	return admitted
 }
