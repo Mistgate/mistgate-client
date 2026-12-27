@@ -43,6 +43,7 @@ type Config struct {
 type State struct {
 	On         bool   `json:"on"`
 	LAN        bool   `json:"lan"`
+	LocalLogin bool   `json:"local_login"` // this machine needs the login too
 	Host       string `json:"host"`
 	SocksPort  int    `json:"socks_port"`
 	HTTPPort   int    `json:"http_port"`
@@ -69,13 +70,14 @@ type Proxy struct {
 	ctl sync.Mutex // one Reload, NewPassword or Close at a time; the firewall rule is changed under it
 	mu  sync.Mutex // the state below, never held while closing or dialling
 
-	closed   bool
-	password string
-	doors    [2]door // socks, web
-	sessions map[*session]struct{}
-	perAddr  map[netip.Addr]int
-	fwKnown  bool
-	fwPorts  []int // what the firewall rule lets in
+	closed     bool
+	password   string
+	localLogin bool
+	doors      [2]door // socks, web
+	sessions   map[*session]struct{}
+	perAddr    map[netip.Addr]int
+	fwKnown    bool
+	fwPorts    []int // what the firewall rule lets in
 }
 
 const (
@@ -137,6 +139,15 @@ func (p *Proxy) Reload() {
 		return
 	}
 	configured := p.cfg.Settings()
+	p.mu.Lock()
+	asked := configured.ProxyLocalLogin && !p.localLogin
+	p.localLogin = configured.ProxyLocalLogin
+	var out []*session
+	if asked { // what came in without the login goes
+		out = p.pick(func(s *session) bool { return !s.loggedIn })
+	}
+	p.mu.Unlock()
+	kill(out)
 	if configured.Proxy && needPassword {
 		p.createPassword()
 	}
@@ -210,23 +221,28 @@ func (p *Proxy) createPassword() {
 	p.mu.Unlock()
 }
 
-// NewPassword replaces the password and drops the connections that came from elsewhere than this machine.
+// NewPassword replaces the password and drops the connections that needed the old one.
 func (p *Proxy) NewPassword() (State, error) {
 	p.ctl.Lock()
 	password, err := newPassword()
 	if err == nil {
 		err = writePassword(p.cfg.Dir, password)
 	}
+	var out []*session
 	if err == nil {
 		p.mu.Lock()
 		p.password = password
+		for s := range p.sessions {
+			s.loggedIn = false // it was with the old one
+		}
+		out = p.pick(func(s *session) bool { return !s.local || p.localLogin })
 		p.mu.Unlock()
 	}
 	p.ctl.Unlock()
 	if err != nil {
 		return p.State(), errors.New("the new password could not be saved")
 	}
-	p.killSessions(func(s *session) bool { return !s.local })
+	kill(out)
 	return p.State(), nil
 }
 
@@ -254,7 +270,7 @@ func (p *Proxy) State() State {
 		}
 	}
 	state := State{
-		On: configured.Proxy, LAN: configured.Proxy && configured.ProxyLAN,
+		On: configured.Proxy, LAN: configured.Proxy && configured.ProxyLAN, LocalLogin: configured.ProxyLocalLogin,
 		SocksPort: configured.ProxySocksPort, HTTPPort: configured.ProxyHTTPPort, User: User, Password: p.password,
 		SocksError: why[socks], HTTPError: why[web], Clients: len(p.sessions),
 	}
@@ -334,18 +350,33 @@ func (p *Proxy) teardown(i int) {
 	r.cancel() // before the sessions are listed: admit refuses a new one once this is done
 	_ = r.ln.Close()
 	r.stop()
-	p.killSessions(func(s *session) bool { return s.ctx == r.ctx })
+	p.mu.Lock()
+	out := p.pick(func(s *session) bool { return s.ctx == r.ctx })
+	p.mu.Unlock()
+	kill(out)
 }
 
-func (p *Proxy) killSessions(which func(*session) bool) {
+// withoutLogin says whether a connection that sent no login may go on: from the home network never, from this machine
+// unless the person asked for the login there too.
+func (p *Proxy) withoutLogin(s *session) bool {
 	p.mu.Lock()
-	list := make([]*session, 0, len(p.sessions))
+	defer p.mu.Unlock()
+	s.loggedIn = false // an earlier request of the connection may have had one
+	return s.local && !p.localLogin
+}
+
+// pick lists the connections that have to go; the caller holds p.mu, so that the list is of the moment of its change, and
+// kills them after it.
+func (p *Proxy) pick(which func(*session) bool) (list []*session) {
 	for s := range p.sessions {
 		if which(s) {
 			list = append(list, s)
 		}
 	}
-	p.mu.Unlock()
+	return list
+}
+
+func kill(list []*session) {
 	for _, s := range list {
 		s.kill()
 	}
@@ -377,17 +408,15 @@ func (p *Proxy) syncFirewall() {
 	}
 }
 
-func (p *Proxy) credsOK(user, password string) bool {
-	p.mu.Lock()
+func (p *Proxy) credsOK(s *session, user, password string) bool {
+	p.mu.Lock() // the answer and the mark are one step for a new password and for Reload
+	defer p.mu.Unlock()
 	expected := p.password
-	p.mu.Unlock()
-	if expected == "" {
-		return false
-	}
 	// both are compared, always
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(User))
 	passwordOK := subtle.ConstantTimeCompare([]byte(password), []byte(expected))
-	return userOK&passwordOK == 1
+	s.loggedIn = userOK&passwordOK == 1 && expected != ""
+	return s.loggedIn
 }
 
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
@@ -420,14 +449,15 @@ var quietLog = log.New(io.Discard, "", 0)
 // session is an accepted connection, counted and vetted. Close forgets it; kill also closes what it was relaying to.
 type session struct {
 	net.Conn
-	p      *Proxy
-	ctx    context.Context // the run's
-	remote netip.Addr
-	local  bool
-	once   sync.Once
-	mu     sync.Mutex
-	up     net.Conn
-	dead   bool
+	p        *Proxy
+	ctx      context.Context // the run's
+	remote   netip.Addr
+	local    bool
+	once     sync.Once
+	loggedIn bool // with the password of now; under Proxy.mu
+	mu       sync.Mutex
+	up       net.Conn
+	dead     bool
 }
 
 func (s *session) Close() error {

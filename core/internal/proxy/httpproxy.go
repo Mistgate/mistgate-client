@@ -79,15 +79,15 @@ func (p *Proxy) newHTTPServer(ctx context.Context) (*http.Server, *http.Transpor
 	return srv, transport
 }
 
-// httpAuth lets a request through or answers it. This machine needs no login (one that is sent is checked all the
-// same); anyone else must have one, and a missing login costs nothing, a wrong one a delay and a mark against the address.
+// httpAuth lets a request through or answers it. A login that is sent is checked even when none is needed; a missing one
+// costs nothing, a wrong one a delay and a mark against the address.
 func (p *Proxy) httpAuth(w http.ResponseWriter, r *http.Request, s *session) bool {
 	header := r.Header.Get("Proxy-Authorization")
-	if header == "" && s.local {
+	if header == "" && p.withoutLogin(s) {
 		return true
 	}
 	if header != "" {
-		if user, password, ok := parseBasic(header); ok && p.credsOK(user, password) {
+		if user, password := parseBasic(header); p.credsOK(s, user, password) {
 			if !s.local {
 				p.fails.clear(s.remote)
 			}
@@ -104,17 +104,18 @@ func (p *Proxy) httpAuth(w http.ResponseWriter, r *http.Request, s *session) boo
 	return false
 }
 
-func parseBasic(header string) (user, password string, ok bool) {
+// parseBasic gives two empty strings for what is no login at all: credsOK refuses them.
+func parseBasic(header string) (user, password string) {
 	scheme, encoded, found := strings.Cut(strings.TrimSpace(header), " ")
 	if !found || !strings.EqualFold(scheme, "Basic") {
-		return "", "", false
+		return "", ""
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
-		return "", "", false
+		return "", ""
 	}
-	user, password, ok = strings.Cut(string(raw), ":")
-	return user, password, ok
+	user, password, _ = strings.Cut(string(raw), ":")
+	return user, password
 }
 
 func (p *Proxy) httpConnect(w http.ResponseWriter, r *http.Request, s *session) {

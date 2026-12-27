@@ -3760,6 +3760,12 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .ex-ql b{font-size:15px;line-height:20px;font-weight:600}
 .ex-ql span:not(.mono):not(.gl){font-size:13px;line-height:20px;color:var(--muted)}
 .ex-w.done{background:color-mix(in oklab,var(--text) 8%,transparent);color:var(--text)}
+/* предупреждение в строке */
+.sx-row>.tx>span.ex-wn{display:flex;align-items:center;gap:6px;margin-top:2px;color:var(--warning-text);font-weight:500}
+.sx-row>.tx>span.ex-wn.calm{color:var(--muted);font-weight:400}
+.ex-wn .gl{width:14px;height:14px;flex:none}
+/* пароль прокси на этом ПК */
+.ex-pw+.sx-row,sc-if:has(>.ex-pw)+.sx-row{box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 7%,transparent)}
 
 /* ---- the service was started again after a crash: a row of the results that does not open (Diagnostics) ---- */
 .dr.ex-cr .addb{height:34px;padding:0 12px;border-radius:10px;font-size:12.5px;background:color-mix(in oklab,var(--accent) 22%,transparent);color:var(--accent-text)}

@@ -222,25 +222,25 @@ func TestProxyKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := store.Get(); got.Proxy || got.ProxyLAN {
+	if got := store.Get(); got.Proxy || got.ProxyLAN || got.ProxyLocalLogin {
 		t.Fatalf("defaults = %#v, the proxy must be off", got)
 	}
 	for _, bad := range []string{`"true"`, `1`, `null`, `[]`} {
-		for _, key := range []string{"proxy", "proxy_lan"} {
+		for _, key := range []string{"proxy", "proxy_lan", "proxy_local_login"} {
 			if _, err := store.Set(map[string]json.RawMessage{key: json.RawMessage(bad)}); err != ErrBadParams {
 				t.Fatalf("%s=%s: err = %v, want ErrBadParams", key, bad, err)
 			}
 		}
 	}
-	got, err := store.Set(map[string]json.RawMessage{"proxy": json.RawMessage(`true`), "proxy_lan": json.RawMessage(`true`)})
-	if err != nil || !got.Proxy || !got.ProxyLAN {
+	got, err := store.Set(map[string]json.RawMessage{"proxy": json.RawMessage(`true`), "proxy_lan": json.RawMessage(`true`), "proxy_local_login": json.RawMessage(`true`)})
+	if err != nil || !got.Proxy || !got.ProxyLAN || !got.ProxyLocalLogin {
 		t.Fatalf("Set() = %#v, %v", got, err)
 	}
 	reopened, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.Get(); !got.Proxy || !got.ProxyLAN {
+	if got := reopened.Get(); !got.Proxy || !got.ProxyLAN || !got.ProxyLocalLogin {
 		t.Fatalf("reopened = %#v, the keys were not saved", got)
 	}
 	data, _ := json.Marshal(reopened.Get())

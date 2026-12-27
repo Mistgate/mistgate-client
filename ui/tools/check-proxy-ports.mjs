@@ -1,7 +1,8 @@
-// What this checks: the two ports of the local proxy (Settings, Local proxy) in every language. The words; which numbers may
+// What this checks: the local proxy (Settings, Local proxy) in every language: its two ports, and the password for programs on this PC. The words; which numbers may
 // be saved; a port that is taken or reserved, for each of the two on its own; "Find a free one" asks for its own port only;
 // only what was changed is sent; an answer of the service does not wipe what is being typed; a refusal does not look like
-// success, and is told under its own port only while the service says that it is so; both ports that do not work are told at the top; the addresses, and what "Copy" takes, have the saved ports. It runs the app's own code (ui/src/live-settings.ts
+// success, and is told under its own port only while the service says that it is so; both ports that do not work are told at the top; the addresses, and what "Copy" takes, have the saved ports. The password on this PC: the row is there only while the proxy is on and the
+// service knows the setting; quick presses, a refusal and late answers; when the warning is seen; the password itself gets into no log. It runs the app's own code (ui/src/live-settings.ts
 // over the design's logic) against a stand-in of the service. Run: node --experimental-strip-types tools/check-proxy-ports.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,9 @@ registerHooks({
 const none = () => {};
 let answer = {}, calls = [], timers = [], copied = [], focused = [], handlers = [], heard = {};
 const tell = async (event, payload) => { (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload })); await settle(); };
-const store = () => ({ getItem: () => null, setItem: none, removeItem: none });
+let written = []; // what gets into the console, the storage and the shell: the password must not be there
+for (const level of ['log', 'info', 'warn', 'error', 'debug']) { const say = console[level]; console[level] = (...a) => { written.push(a.map((x) => (x instanceof Error ? x.stack : JSON.stringify(x))).join(' ')); say(...a); }; }
+const store = () => ({ getItem: () => null, setItem: (...a) => { written.push(a.join('=')); }, removeItem: none });
 globalThis.document = { documentElement: { lang: 'en' }, hidden: true, activeElement: null, addEventListener: none, removeEventListener: none, querySelector: () => null, querySelectorAll: () => [], getElementById: (id) => ({ focus: () => focused.push(id) }) };
 globalThis.localStorage = store(); globalThis.sessionStorage = store();
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (t) => { copied.push(t); } } } });
@@ -28,6 +31,7 @@ globalThis.window = { addEventListener: (name, f) => { onWindow.add(f); }, remov
   transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
     if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return 0; }
+    written.push(JSON.stringify([cmd, a]));
     if (cmd !== 'rpc') return null;
     calls.push([a.method, a.params]);
     if (answer[a.method] === undefined) throw { code: 'unknown_method' };
@@ -56,6 +60,15 @@ const SAY = {
     port_busy: ['درگاه n را برنامهٔ دیگری گرفته است', 'کار نمی‌کند، درگاه n گرفته شده است'], port_reserved: ['درگاه n را Windows رزرو کرده است', 'کار نمی‌کند، درگاه n رزرو شده است'] },
 };
 
+// the password on this PC, as approved: the title, while it is off, while it is on, the warning
+const LOGIN = {
+  ru: ['Спрашивать пароль и на этом компьютере', 'Сейчас программы этого компьютера входят без пароля', 'Укажите имя и пароль в каждой программе, которая использует прокси', 'Программы без пароля потеряют связь'],
+  en: ['Ask for the password on this PC too', 'Programs on this PC now connect without a password', 'Enter the name and password in every program that uses the proxy', 'Programs without the password will lose connection'],
+  zh: ['这台电脑上也要求密码', '目前这台电脑上的程序无需密码', '请在每个使用代理的程序中填写用户名和密码', '未填写密码的程序将断开连接'],
+  fa: ['در این رایانه هم رمز بخواهد', 'اکنون برنامه‌های این رایانه بدون رمز وارد می‌شوند', 'نام و رمز را در هر برنامه‌ای که از پروکسی استفاده می‌کند وارد کنید', 'برنامه‌های بدون رمز ارتباطشان قطع می‌شود'],
+  tr: ['Bu bilgisayarda da parola sor', 'Şu an bu bilgisayardaki programlar parolasız girer', 'Proxy kullanan her programa adı ve parolayı girin', 'Parolasız programlar bağlantıyı kaybeder'],
+};
+
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const at = (v, path) => path.trim().split('.').reduce((x, key) => x?.[key], v);
 const fill = (html, v) => html.replace(/\{\{([^}]*)\}\}/g, (_, path) => at(v, path) ?? '');
@@ -65,20 +78,21 @@ const drawing = async (lang) => (await import('data:text/javascript;charset=utf-
   .replace(/^import .*$/m, 'class DCLogic { state = {}; constructor(props = {}) { this.props = props; } setState(next, then) { Object.assign(this.state, typeof next === "function" ? next(this.state) : next); then?.(); } forceUpdate() {} }')))).default;
 // the field shows the value it is given (that React knows its handlers is the build's check)
 assert.ok(read('../src/dc.tsx').includes('!props.onChange && !props.onInput'), 'dc.tsx: a field with onInput does not follow its value');
+for (const css of ['app.css', 'app.fa.css', 'app.zh.css']) assert.match(read('../src/design/' + css), /span\.ex-wn\{[^}]*color:var\(--warning-text\)[^}]*\}\n[^\n]*span\.ex-wn\.calm\{color:var\(--muted\)/, `${css}: the two looks of the warning`);
 for (const css of ['app.css', 'app.fa.css', 'app.zh.css']) assert.match(read('../src/design/' + css), /\.sx-row\.ad\.px-dead \.lsb\{display:none\}/, `${css}: "Copy" beside a proxy that does not work`);
 assert.doesNotMatch(read('../src/live-i18n.ts'), /proxyBusy/, 'one line for both proxies is back');
 
 const ID = ['px-s', 'px-h'], NAME = ['socks', 'http'];
 for (const [lang, say] of Object.entries(SAY)) {
   document.documentElement.lang = lang;
-  const PAGE = read(`../src/screens/${lang}/Settings.html`).match(/<sc-if value="\{\{is\.proxy\}\}"[^>]*>([\s\S]*?)<\/sc-if>/)[1];
+  const PAGE = read(`../src/screens/${lang}/Settings.html`).match(/<sc-if value="\{\{is\.proxy\}\}"[^>]*>(.*)<\/sc-if>$/m)[1];
   const Settings = liveSettings(await drawing(lang));
   const px = (more) => ({ on: true, lan: false, host: '', socks_port: 1080, http_port: 8080, user: 'mistgate', password: 'pass-word', socks_error: '', http_error: '', clients: 0, ...more });
   let service;
   const open = async (more, answers = {}) => {
     calls = []; timers = []; handlers = []; heard = {}; copied = []; focused = []; service = px(more);
     answer = { status: () => ({ state: 'off', server: '' }), 'settings.get': () => ({ kill_switch: 'while' }), 'subs.list': () => ({ subs: [] }), 'proxy.get': () => ({ ...service }),
-      'settings.set': (p) => { if ('proxy' in p) service.on = p.proxy; if (p.proxy_socks_port) service.socks_port = p.proxy_socks_port; if (p.proxy_http_port) service.http_port = p.proxy_http_port; return { kill_switch: 'while' }; },
+      'settings.set': (p) => { if ('proxy' in p) service.on = p.proxy; if ('proxy_local_login' in p) service.local_login = p.proxy_local_login; if (p.proxy_socks_port) service.socks_port = p.proxy_socks_port; if (p.proxy_http_port) service.http_port = p.proxy_http_port; return { kill_switch: 'while' }; },
       'proxy.free_port': ({ port }) => { service[port + '_port'] += 7; service[port + '_error'] = ''; return { ...service }; }, ...answers };
     const s = new Settings(); s.componentDidMount(); await settle(); return s;
   };
@@ -254,6 +268,67 @@ for (const [lang, say] of Object.entries(SAY)) {
     for (const { text: shown } of x.rows) { const row = { querySelector: (q) => (q === '.mo' ? { textContent: shown } : null) }, button = { querySelector: (q) => (q === '.g-copy' ? {} : null) }; s.onPage({ target: { closest: (q) => (q === '.sx-row.ad' ? row : q === '.sx-row.ad .lsb' ? button : null) } }); }
     assert.deepEqual(copied, ['192.168.7.7:2081', '192.168.7.7:3081'], `${lang}: "Copy"`); }
 
+  // ---- the password on this PC too. The row as a person sees it: null when it is not there
+  const [title, isOff, isOn, warning] = LOGIN[lang];
+  const login = (s) => {
+    const v = s.renderVals(); let html = PAGE.replace(/ on[A-Z]\w+="[^"]*"/g, '');
+    for (let was = ''; was !== html;) { was = html; html = html.replace(/<sc-if value="\{\{([^}]*)\}\}"[^>]*>((?:(?!<\/?sc-if)[\s\S])*)<\/sc-if>/g, (_, path, inside) => (at(v, path) ? inside : '')); }
+    html = fill(html, v);
+    if (!v.is.proxy || /<div class="sx-stack hide">/.test(html) || !html.includes('ex-pw')) return null;
+    const [, row] = html.match(/<div class="sx-card"><div class="sx-row ex-pw">(.*?<\/button>)<\/div><div class="sx-row ad"><span class="mono neu"><span class="gl g-user"/), sw = row.match(/<button[^>]*>/)[0], [, tx] = row.match(/<span class="tx">(.*)<\/span><button/), warn = tx.match(/<span class="ex-wn ([^"]*)" id="px-pw" role="status">(.*?)<\/span>$/);
+    assert.deepEqual([tx.match(/<b>([^<]*)/)[1], attr(sw, 'aria-label'), attr(sw, 'role'), attr(sw, 'aria-describedby')], [title, title, 'switch', 'px-ps px-pw'], `${lang}: the switch and its name`);
+    const on = attr(sw, 'aria-checked') === 'true'; assert.equal(attr(sw, 'class').trim(), on ? 'sw on' : 'sw', `${lang}: the look of the switch`);
+    assert.equal(tx.match(/<span id="px-ps">([^<]*)/)[1], on ? isOn : isOff, `${lang}: the line under the title`);
+    if (warn) assert.equal(text(warn[2]), warning, `${lang}: the warning`);
+    return [on, warn ? warn[1] || 'loud' : 'none'];
+  };
+  assert.match(PAGE, /<button class="sw \{\{pw\.c\}\}"[^>]* onClick="\{\{pw\.tog\}\}"/, `${lang}: the switch does nothing`);
+  const OFF = [false, 'calm'], NEW = [true, 'loud'], ON = [true, 'none'], tap = (s) => s.renderVals().pw.tog(), go = (s, i) => s.renderVals().nav[i].go(); // 6: the proxy, 7: About
+  const enter = async (more, answers) => { const s = await open({ local_login: false, ...more }, answers); go(s, 6); return s; };
+  written = [];
+  for (const lan of [{}, { lan: true, host: '10.0.0.5' }]) {
+    const it = `${lang}, ${lan.lan ? 'open to the network' : 'this PC only'}`, s = await enter(lan); assert.deepEqual(login(s), OFF, `${it}: off`);
+    type(s, 0, '2080'); tap(s); assert.deepEqual(login(s), NEW, `${it}: just pressed`); await settle(); assert.deepEqual(sent(), [['settings.set', { proxy_local_login: true }]], `${it}: what is sent`);
+    for (const when of ['answered', 'a moment later']) { assert.deepEqual([login(s), values(s)[0]], [NEW, '2080'], `${it}: switched on, ${when}`); await moment(); }
+    go(s, 7); assert.equal(login(s), null); go(s, 6); assert.deepEqual(login(s), ON, `${it}: the section is opened again`); await changed(); await moment(); assert.deepEqual(login(s), ON, `${it}: the warning is back by itself`);
+    tap(s); await settle(); await moment(); assert.deepEqual([login(s), sent().at(-1)], [OFF, ['settings.set', { proxy_local_login: false }]], `${it}: switched off`);
+    tap(s); await settle(); assert.deepEqual(login(s), NEW, `${it}: on for the second time`);
+    s.renderVals().pxTog(); await settle(); assert.equal(login(s), null, `${it}: the proxy is off`);
+    assert.deepEqual(login(await enter({ ...lan, local_login: true })), ON, `${it}: on already`);
+    const by = await open({ ...lan, local_login: true }); by.setState({ sec: 'proxy' }); assert.deepEqual(login(by), ON, `${it}: on already, opened by a link to the section`);
+    const old = await enter({ ...lan, local_login: undefined }); assert.equal(login(old), null, `${it}: a service that does not know the setting`);
+  }
+  assert.equal(login(await enter({ on: false, local_login: true })), null, `${lang}: the row while the proxy is off`);
+  { const [get, waits] = later(), s = await enter({}, { 'proxy.get': get }); assert.equal(login(s), null, `${lang}: the row before the service has answered`); waits[0].yes({ ...service }); await settle(); go(s, 6); assert.deepEqual(login(s), OFF); }
+  { const s = await enter(); service.local_login = true; await changed(); assert.deepEqual(login(s), ON, `${lang}: switched on elsewhere`); }
+  { const s = await enter(); tap(s); await settle(); service.local_login = false; await changed(); assert.deepEqual(login(s), OFF, `${lang}: switched on here, then off elsewhere`); }
+  // refused: the switch goes back, no warning is left that was not there, and the next press works
+  for (const [was, shown] of [[false, OFF], [true, ON]]) for (const silent of [false, true]) {
+    const s = await enter({ local_login: was }); answer['settings.set'] = no; if (silent) answer['proxy.get'] = no; tap(s); assert.equal(login(s)[0], !was); await settle(); const it = `${lang}: refused, on before: ${was}, silent: ${silent}`;
+    for (let i = 0; i < 2; i++) { assert.deepEqual(login(s), shown, it); await moment(); }
+    answer['settings.set'] = (p) => { service.local_login = p.proxy_local_login; return {}; }; answer['proxy.get'] = () => ({ ...service }); tap(s); await settle(); assert.deepEqual(login(s), was ? OFF : NEW, `${it}, the next press`);
+  }
+  { const s = await enter({}, { 'settings.set': no }); tap(s); await settle(); service.local_login = true; await moment(); assert.deepEqual(login(s), NEW, `${lang}: switched on after all, later than we waited`); }
+  // quick presses, before a screen is drawn between them too: one request at a time, in their order, and the last one is what stays
+  for (const [n, end] of [[2, OFF], [3, NEW]]) for (const failed of [-1, 0, n - 1]) {
+    const s = await enter(), [set, waits] = later(), { tog } = s.renderVals().pw, it = `${lang}: ${n} quick presses, refused: ${failed}`; answer['settings.set'] = set;
+    for (let i = 0; i < n; i++) tog(); await settle(); assert.deepEqual([sent().length, login(s)], [1, end], `${it}, at once`);
+    for (let i = 0; i < n; i++) {
+      assert.deepEqual([login(s), sent().at(-1)], [end, ['settings.set', { proxy_local_login: i % 2 === 0 }]], `${it}, before answer ${i + 1}`);
+      if (i === failed) waits[i].no({ code: 'timeout' }); else { service.local_login = i % 2 === 0; waits[i].yes({}); }
+      await settle(); if (i < n - 1) { await moment(); await changed(); }
+    }
+    for (const when of ['at once', 'a moment later']) { assert.deepEqual([login(s), sent().length], [failed === n - 1 ? (n === 2 ? NEW : OFF) : end, n], `${it}, answered, ${when}`); await moment(); }
+  }
+  { // an answer that was asked for before the press comes after it
+    const s = await enter(), [get, waits] = later(), old = { ...service }; answer['proxy.get'] = get; void s.loadProxy(); tap(s); await settle(); waits[1].yes({ ...service }); await settle(); waits[0].yes(old); await settle(); assert.deepEqual(login(s), NEW, `${lang}: an old answer has turned the switch back`); }
+  { // the password: shown and copied when asked for, renewed, refused; and in nothing that is written down
+    const s = await enter({ password: 'SeCrEt-old' }, { 'proxy.password': () => { service.password = 'SeCrEt-new'; return { ...service }; } }), press = (glyph) => s.onPage({ target: { closest: (q) => (q === '.sx-row.ad' ? { querySelector: (x) => (x === '.g-key' ? {} : null) } : q === '.sx-row.ad .lsb' ? { querySelector: (x) => (x === glyph ? {} : null) } : null) } });
+    assert.doesNotMatch(fill(PAGE, s.renderVals()), /SeCrEt/, `${lang}: the password is on the screen unasked`);
+    tap(s); await settle(); press('.g-copy'); press('.g-refresh'); await settle(); press('.g-copy'); assert.deepEqual([copied, login(s)], [['SeCrEt-old', 'SeCrEt-new'], NEW], `${lang}: a new password`);
+    s.renderVals().pwdTog(); assert.ok(fill(PAGE, s.renderVals()).includes('SeCrEt-new')); answer['settings.set'] = answer['proxy.password'] = no; tap(s); press('.g-refresh'); await settle(); await moment();
+    assert.ok(written.some((x) => x.includes('proxy_local_login')) && !written.some((x) => /SeCrEt|pass-word/.test(x)), `${lang}: the password was written down`); }
+
   // ---- the keyboard's place: a button pressed from it goes away, and the port it was about has the focus. A mouse moves nothing
   for (const [detail, to] of [[0, ['px-h']], [1, []]]) {
     let s = await open(); type(s, 1, '3080'); await save(s, { detail }); assert.deepEqual(focused, to, `${lang}: the focus after "${say.labels[4]}"`);
@@ -262,4 +337,4 @@ for (const [lang, say] of Object.entries(SAY)) {
   }
 }
 globalThis.setTimeout = realTimeout;
-console.log('the ports of the local proxy: the words, the numbers, taken and reserved, what is sent, late answers, what was not saved or not found, and the addresses, in', Object.keys(SAY).length, 'languages');
+console.log('the local proxy: the password on this PC; the ports: the words, the numbers, taken and reserved, what is sent, late answers, what was not saved or not found, and the addresses, in', Object.keys(SAY).length, 'languages');

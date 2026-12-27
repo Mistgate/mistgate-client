@@ -99,7 +99,7 @@ at home or on the same PC is a real case.
 | `damaged.seen` | `{"file": "settings" \| "routes" \| "subs"}` | The `damaged.get` object, after; the person has been told of that file |
 | `history.get` | none | the moves between servers of the last 7 days (see "Moves between servers") |
 | `proxy.get` | none | ProxyState (see "The local proxy"); carries the password |
-| `proxy.password` | none | ProxyState, after a new password was made and the connections from other machines were cut |
+| `proxy.password` | none | ProxyState, after a new password was made and the connections that needed the old one were cut |
 | `proxy.free_port` | `{"port": "socks"}` or `{"port": "http"}` | ProxyState, after a proxy that could not have its port was moved to a free one; see "The local proxy" |
 | `routes.get` | none | Route state, rules, and named collection status |
 | `routes.update` | none | The `routes.get` object as it is now; the downloads go on in the background and a `routes` event follows when they end |
@@ -473,6 +473,7 @@ Connection settings added after the first ones (all keys of `settings.get` / `se
 | `mtu` | `0`, or `1280` to `1500` | `0` | The tunnel adapter's MTU. `0` is automatic |
 | `proxy` | `true`, `false` | `false` | The local proxy (SOCKS5 and HTTP, this machine only); see "The local proxy" |
 | `proxy_lan` | `true`, `false` | `false` | Let the devices of the home network use the proxy too; does nothing while `proxy` is off |
+| `proxy_local_login` | `true`, `false` | `false` | Programs on this machine need the proxy's login too; does nothing while `proxy` is off |
 | `proxy_socks_port`, `proxy_http_port` | 1024 to 65535, and the two differ | `1080`, `8080` | Where the local proxy listens. A file of an older version has none and gets the defaults; so does one where both are the same |
 
 `dns` takes one or two valid IPv4 or IPv6 addresses (no port, not unspecified, not loopback); a value is stored
@@ -1491,11 +1492,11 @@ changed, so a `proxy.get` right after it shows the result; the service also foll
 never logged and never in a `settings` event):
 
 ```json
-{"on": true, "lan": false, "host": "192.168.1.5", "socks_port": 1080, "http_port": 8080, "user": "mistgate",
+{"on": true, "lan": false, "local_login": false, "host": "192.168.1.5", "socks_port": 1080, "http_port": 8080, "user": "mistgate",
  "password": "<16 characters>", "socks_error": "", "http_error": "", "clients": 3}
 ```
 
-`on` and `lan` are the settings in force (`lan` is `proxy_lan` and `proxy`). `host` is this machine's IPv4 address on the
+`on` and `lan` are the settings in force (`lan` is `proxy_lan` and `proxy`); `local_login` is `proxy_local_login`. `host` is this machine's IPv4 address on the
 interface the internet is reached through outside the tunnel, when it is a private one (empty otherwise): what to type
 into the TV. `password` is empty until the proxy has been switched on once. `socks_error` and `http_error` say why that
 proxy does not listen though it should: `port_busy`, another program listens on its port, or `port_reserved`, Windows
@@ -1507,12 +1508,14 @@ that is free (its own, if that is free by now), saves that port alone in the set
 one that works stays where it is. If another program takes the port before the proxy listens on it, the search goes on
 from there, five ports in all; after that the answer has the error of the last one.
 `clients` is the number of open connections. `proxy.password` makes a
-new 16-character password (no `0`, `O`, `1`, `l`, `I`) and closes every connection that did not come from this machine.
+new 16-character password (no `0`, `O`, `1`, `l`, `I`) and closes every connection that needed the old one: those from
+other machines, and with `proxy_local_login` all of them.
 
 Who may connect. By default only `127.0.0.1`. With `proxy_lan` the listeners are on every IPv4 address of the machine,
 and a connection is served only from loopback or from a private or link-local address (10/8, 172.16/12, 192.168/16,
 169.254/16); any other source is closed at once, without an answer. From this machine no login is needed, but one that
-is sent is checked and refused if wrong. From any other address a login is required: user `mistgate` and the password,
+is sent is checked and refused if wrong. With `proxy_local_login` it is needed there too, and switching that on closes every
+open connection that has not logged in with the password of now by that moment, one that was about to among them; switching it off closes none. From any other address a login is required: user `mistgate` and the password,
 as SOCKS5 username/password (RFC 1929) or HTTP `Proxy-Authorization: Basic` (answer 407). A wrong login is answered after
 a second; five wrong logins in a minute from one address close its connections without an answer for the rest of
 the minute. The password is kept in `<data directory>\proxy.json` (`{"password": "..."}`), next to the settings and in

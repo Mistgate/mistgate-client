@@ -136,6 +136,9 @@ class Component extends DCLogic {
     const pp = { s: pF[0], h: pF[1], ok: pOk, dis: !pOk, act: pCh ? '' : 'hide', note: pxOn && pNt.some((x, i) => x && !pEr[i]) ? '' : 'hide',
       save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]), pFail: [] }); }, undo: () => this.setState({ pVal: [] }),
       key: (e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') pp.save(); else if (e.key === 'Escape') pp.undo(); } };
+    // пароль и для программ этого ПК. pw: спрашивать ли, pwNew: включили в этом открытии раздела. Предупреждение видно до включения и сразу после него
+    const pwOn = s0.pw ?? (!!pr.pxpw && pr.pxpw !== 'off'), pwNew = s0.pwNew ?? pr.pxpw === 'new';
+    const pw = { row: true, c: pwOn ? 'on' : '', a: pwOn ? 'true' : 'false', s: pwOn ? '请在每个使用代理的程序中填写用户名和密码' : '目前这台电脑上的程序无需密码', w: !pwOn || pwNew, wc: pwOn ? '' : 'calm', tog: () => this.setState({ pw: !pwOn, pwNew: !pwOn }) };
     const langs0 = [['en', 'English', '英语', 'ltr'], ['ru', 'Русский', '俄语', 'ltr'], ['zh', '中文', '中文', 'ltr'], ['fa', 'فارسی', '波斯语', 'rtl'], ['tr', 'Türkçe', '土耳其语', 'ltr']];
     const lg = s0.lg || 'zh';
     const langOpen = s0.lo !== undefined ? s0.lo : pr.lang === 'open';
@@ -149,7 +152,7 @@ class Component extends DCLogic {
       if (n[0] === 'sub' && subBad) { b = ''; bc = 'dot ' + (sb === 'removed' ? 'bad' : 'warn'); }
       if (n[0] === 'upd' && (up === 'available' || up === 'ready')) { b = '新'; bc = 'new'; }
       if (n[0] === 'proxy') { b = pxOn ? '开' : ''; bc = pxOn ? 'onb' : 'hide'; }
-      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false }) };
+      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false, pwNew: false }) };
     });
     const is = {}; ['conn', 'exc', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].forEach((k) => { is[k] = k === sec; });
 
@@ -205,7 +208,7 @@ class Component extends DCLogic {
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
       pxSub: pxOn ? (pEr[0] && pEr[1] ? '无法使用 · 请更改端口' : pxLan ? '开启 · 对您 Wi-Fi 中知道密码的设备开放' : '开启 · 仅这台电脑上的应用可用') : '关闭 · 这台电脑没有监听任何端口',
       pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? '此 Wi-Fi 上知道密码的任何人都可以使用您的订阅' : '关闭 · 仅这台电脑', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
+      lanSub: pxLan ? '此 Wi-Fi 上知道密码的任何人都可以使用您的订阅' : '关闭 · 仅这台电脑', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
       tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? '已复制' : '复制版本信息', copyVer: () => this.setState({ verCopied: true })
     };

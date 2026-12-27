@@ -505,7 +505,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings store is unavailable"}
 		}
 		aboutProxy := false
-		for _, key := range []string{"proxy", "proxy_lan", "proxy_socks_port", "proxy_http_port"} {
+		for _, key := range []string{"proxy", "proxy_lan", "proxy_local_login", "proxy_socks_port", "proxy_http_port"} {
 			_, asked := patch[key]
 			aboutProxy = aboutProxy || asked
 		}
