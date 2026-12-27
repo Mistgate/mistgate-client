@@ -9,7 +9,7 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { diagDot, type Sub } from './live';
 import { words } from './live-i18n';
-import { knownOpen, withStrip, type Portal } from './live-portal';
+import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 import { disconnectVPN, noteAsk } from './asks';
@@ -267,8 +267,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('visibilitychange', this.askStartup);
       void this.loadProxy();
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
-      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs)));
-      rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
+      const lists = order(), first = lists.ask(); // an answer that an event has overtaken is of before
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
+      rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (first()) subs(r.subs); }, () => {});
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
       const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };

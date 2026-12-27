@@ -12,7 +12,7 @@ import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './
 import { damage } from './live-damaged';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
-import { closeNet, netOpen, once, openNet, openPage, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
+import { closeNet, netOpen, once, openNet, openPage, order, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
@@ -303,7 +303,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         listen<Status>('mg://status', (e) => { serviceUp(); this.apply(e.payload); }),
         // a window hidden to the tray draws nothing: the numbers are there when it is shown again
         listen<Traffic>('mg://traffic', (e) => { this.traffic = e.payload; if (!document.hidden) this.forceUpdate(); }),
-        listen<{ subs: Sub[] }>('mg://subs', (e) => this.applySubs(e.payload.subs)),
+        listen<{ subs: Sub[] }>('mg://subs', (e) => { this.lists.heard(); this.applySubs(e.payload.subs); }),
         listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { serviceUp(); this.sync(); } else this.setState({ cs: 'svc', wave: false }); }),
         listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = seen.route = e.payload; this.paint(); }),
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
@@ -453,9 +453,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     sync() {
       this.ask('status');
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = seen.route = r; this.paint(); }, () => {});
-      rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {});
+      this.askSubs();
       this.lost.read();
     }
+    lists = order(); // an answer that an event or a later question has overtaken is of before
+    askSubs() { const newest = this.lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) this.applySubs(r.subs); }, () => {}); }
     lost = damage(() => { if (!this.gone) this.forceUpdate(); });
     ask(method: string, params?: object) {
       const own = method === 'connect';
@@ -738,8 +740,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the chosen channel for allowlists that did not come up has a state of its own (the status names no purpose
       // once the session has ended: the choice says it)
       const wlErr = wlSel && (real?.cs === 'error' || real?.cs === 'rfsame');
-      // asked at each drawing: the card goes by itself once the protocol, or the subscription, is another
-      const noProto = !real?.cs && real?.phase === 'off' && noProtocol(this.live, this.sub()?.servers ?? [], real?.sel || 'auto');
+      // asked at each drawing: the card goes by itself once the protocol, or the subscription, is another, and once a server is
+      // chosen: its advice is about Auto. (The tray says why VPN is off, which is so until the next connect.)
+      const noProto = !real?.cs && real?.phase === 'off' && (real?.sel || 'auto') === 'auto' && noProtocol(this.live, this.sub()?.servers ?? [], 'auto');
       // before the first status the design's own default is "connected". Perhaps closed: the strip says it, not the line about the pause's end
       this.state = { ...real, pz: { ...this.pz(), ...(this.live?.perhaps_closed ? { end: '' } : {}) }, phase: real?.phase ?? 'off', wl: wls.length ? 'yes' : 'none', wlN: wls.length > 1 ? 3 : 1, ...(wlSel ? { sel: 'wl' } : {}), ...(wlErr ? { cs: 'wlerr' } : real?.cs === 'svc' ? { cs: 'svc' + fixStep() } : noProto ? { cs: 'proto' } : {}) };
       try { v = super.renderVals(); } finally { this.state = real; }
@@ -1067,7 +1070,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
                 this.pending = null;
                 this.adding = false;
                 // with the list asked again: this answer can come before the list that has the new subscription
-                this.setState({ add: 'none', liveSub: added.id, sel: 'auto' }, () => rpc<{ subs: Sub[] }>('subs.list').then((r) => this.applySubs(r.subs), () => {}));
+                this.setState({ add: 'none', liveSub: added.id, sel: 'auto' }, () => this.askSubs());
               },
               (err) => this.addFailed(err),
             );

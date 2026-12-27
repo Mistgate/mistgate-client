@@ -83,7 +83,8 @@ const CASES = [
   ['held closed by "always"', status({ state: 'blocked' }), HY, 'awg', {}, false],
   ['it connects', status({ state: 'connecting', error: '' }), HY, 'awg', {}, false],
   ['VPN is off', status({ state: 'off', error: '', server: '' }), HY, 'awg', {}, false],
-  ['the bypass', status({ route: 'bypass' }), HY, 'awg', {}, null], // Home speaks of the VPN only; the tray is not asked
+  ['the bypass', status({ route: 'bypass' }), HY, 'awg', {}, false],
+  ['a server was chosen after Auto had failed', status(), HY, 'awg', { server: 'u1-vless' }, 'tray'], // Home's advice is about Auto; why VPN is off is as it was
   ['the network asks to sign in', status(FOUND), HY, 'awg', {}, false],
 ];
 
@@ -119,11 +120,11 @@ for (const lang of Object.keys(WORDS)) {
   for (const [name, s, subs, saved, chosen, want] of CASES) {
     await put(s, subs, saved, chosen);
     const where = `${lang}, ${name}`;
-    if (want === null) { assert.equal(card()[0], '', `${where}: Home`); continue; }
+    if (want === 'tray') { assert.deepEqual(all(), [false, true, true], where); assert.equal(card()[0], '', where); continue; }
     assert.deepEqual(all(), [want, want, want], `${where}: the card, the panel, the hint`);
     const [cs, v] = card(), box = tray.renderVals();
     if (!want) {
-      if (s.error === 'no_subscription' && s.state === 'error' && !s.portal) assert.deepEqual([cs, box.H.t], ['', new TrayBox().renderVals.call(Object.assign(new TrayBox(), { props: { state: 'error' } })).H.t], `${where}: it is not as it was`);
+      if (s.error === 'no_subscription' && s.state === 'error' && !s.portal && !s.route) assert.deepEqual([cs, box.H.t], ['', new TrayBox().renderVals.call(Object.assign(new TrayBox(), { props: { state: 'error' } })).H.t], `${where}: it is not as it was`);
       continue;
     }
     assert.deepEqual([v.csT, v.csS, v.csTone, v.csB.t, v.csB.t2, v.csB.a2, v.csB.btn, v.csB.c], [title, what, 'warn', button, '', '', true, 'one'], `${where}: the words and the one button`);
@@ -182,9 +183,27 @@ for (const lang of Object.keys(WORDS)) {
   await put(status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), HY, 'awg'); assert.ok(tip.endsWith(title));
   kept.server = 'u1-vless'; heard.storage.forEach((f) => f({ key: 'server', newValue: 'u1-vless' })); await settle();
   assert.deepEqual(all(), [false, false, false], `${lang}: a server was chosen in the panel`);
+  // … and of one chosen on Home, which is its own window: no event tells that
+  delete kept.server; await put(status({ server: 'awg', server_id: 'u1-awg', protocol: 'awg' }), HY, 'awg'); assert.ok(tip.endsWith(title));
+  home.choose('u1-vless'); await settle(); assert.deepEqual(all(), [false, false, false], `${lang}: a server was chosen on Home`);
+  // a late list of the subscriptions is of before the event, on Home, in the panel and for the icon
+  for (const [before, after, want] of [[HY, AWG, false], [AWG, HY, true]]) {
+    await put(status(), before, 'awg');
+    const late = []; answer = { status: status(), 'settings.get': { protocol: 'awg' }, 'subs.list': () => new Promise((yes) => late.push(yes)) };
+    await tell('mg://service', { up: true }); home.sync(); await settle(); assert.ok(late.length >= 3, `${lang}: who asks for the subscriptions: ${late.length}`);
+    await tell('mg://subs', { subs: after }); late.forEach((yes) => yes({ subs: before })); await settle();
+    assert.deepEqual(all(), [want, want, want], `${lang}: a late list of the subscriptions`);
+  }
+  answer = {};
   // Home that is left draws nothing more
   home.componentWillUnmount(); await settle(); home.drawn = 0; await tell('mg://settings', { protocol: 'mist' }); assert.equal(home.drawn, 0, `${lang}: Home was left, and it is drawn`);
   tray.componentWillUnmount(); await settle();
+  // the icon alone, with no panel to ask for it
+  for (const of in events) events[of] = [...(lasting[of] ?? [])];
+  await tell('mg://settings', { protocol: 'hysteria2' }); await tell('mg://subs', { subs: AWG }); await tell('mg://status', status()); assert.ok(!tip.endsWith(title));
+  Object.assign(kept, { server: 'auto' }); answer = { 'settings.get': { protocol: 'awg' }, 'subs.list': { subs: HY }, status: status() };
+  await tell('mg://service', { up: true }); assert.ok(tip.endsWith(title), `${lang}: the service is back, and the icon does not ask`);
+  await tell('mg://status', status({ state: 'off', error: '' })); // the next language draws it anew
 }
 console.log('no such protocol: Home, the panel, the menu and the hint say it in 5 languages, only when that is why, and stop by themselves');
 process.exit(0);

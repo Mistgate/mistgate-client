@@ -11,16 +11,19 @@ const service = () => {
   if (location.protocol !== 'http:') return;
   const kept = () => JSON.parse(localStorage.getItem('service') ?? '{"kill_switch":"off","lan":true,"protocol":"auto","game":false,"autoconnect":false}');
   const subs = () => { const s = JSON.parse(localStorage.getItem('subs')); if (!s) throw { code: 'service_error' }; return { subs: s }; };
-  window.sent = [];
+  window.sent = []; window.late = []; // late: answers that are held back, while localStorage says so
+  const handlers = [], heard = {};
+  window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   const rpc = {
-    'settings.get': kept, 'subs.list': subs, status: () => JSON.parse(localStorage.getItem('status')) ?? { state: 'off', server: 'auto' },
+    'settings.get': kept, 'subs.list': () => (localStorage.getItem('late') ? new Promise((yes) => window.late.push(yes)) : subs()), status: () => JSON.parse(localStorage.getItem('status')) ?? { state: 'off', server: 'auto' },
     'settings.set': (patch) => { window.sent.push(patch); const now = { ...kept(), ...patch }; localStorage.setItem('service', JSON.stringify(now)); return now; },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: () => 0,
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: (f) => handlers.push(f) - 1,
     invoke: async (cmd, a) => {
-      if (cmd !== 'rpc') return cmd === 'plugin:event|listen' ? 0 : null;
+      if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return 0; }
+      if (cmd !== 'rpc') return null;
       if (!rpc[a.method]) throw { code: 'unknown_method' };
       return rpc[a.method](a.params);
     },
@@ -99,6 +102,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       assert.equal(await page(`shown('${saved}')`), saved, `${lang}: ${name}, the saved choice`);
     }
   }
+  // the answer about the subscriptions comes after an event that has told of newer ones
+  await start('en', [], 'a', 'auto');
+  await evaluate("localStorage.setItem('late', '1')");
+  await open('?screen=Settings&lang=en');
+  await page(`options('${ALL}')`);
+  await evaluate(`window.tell('mg://subs', ${JSON.stringify({ subs: [sub('a', ['awg'])] })}); window.late.forEach((yes) => yes(${JSON.stringify({ subs: [sub('a', ['hysteria2'])] })}))`);
+  await page('told()');
+  assert.equal(await page("options('auto awg')"), 'auto awg', 'a late answer has put the old subscriptions back');
   // Home's card: the button leads to the list, which is below the edge of the window otherwise
   await start('en', [sub('a', ['hysteria2'])], 'a', 'awg');
   await evaluate(`localStorage.setItem('status', ${JSON.stringify(JSON.stringify({ state: 'error', error: 'no_subscription', server: 'auto', protocol: 'auto', step: '', since_unix: 1 }))})`);

@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 type Server = { protocol: string; purpose?: string };
-type Status = { state: string; error?: string; server?: string; protocol?: string };
+type Status = { state: string; error?: string; server?: string; protocol?: string; route?: string };
 
 // what Auto can take: never the path for allowlists
 export const protocolsOf = (servers: Server[]) => new Set(servers.filter((x) => x.purpose !== 'whitelist').map((x) => x.protocol));
@@ -30,9 +30,10 @@ export function watchProtocol(draw: () => void) {
 }
 
 // Whether this is why the VPN did not turn on. chosen: the server chosen in the window, or "auto". The status says "auto" too
-// until a path was up; after that it names the path, and Auto's was of the saved protocol.
+// until a path was up; after that it names the path. Whether Auto chose it the status does not say: it is taken for Auto's
+// when it was of the protocol saved now. So one changed during the session is not told of until the next connect.
 export function noProtocol(s: Status | null, servers: Server[], chosen: string) {
-  if (s?.state !== 'error' || s.error !== 'no_subscription' || !saved || saved === 'auto') return false;
+  if (s?.state !== 'error' || s.route === 'bypass' || s.error !== 'no_subscription' || !saved || saved === 'auto') return false;
   if (s.server !== 'auto' && (chosen !== 'auto' || !!s.server && s.protocol !== saved)) return false;
   const has = protocolsOf(servers);
   return has.size > 0 && !has.has(saved);

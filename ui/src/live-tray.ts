@@ -109,6 +109,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     down = false; // the service is not there: the big button opens Home, where "Fix it" is
     traffic: Traffic | null = null;
     subs: Sub[] = [];
+    lists = order();
     clock = 0;
     count = ticker(() => this.setState({ cpLeft: secondsLeft(this.live) })); // while the network is open for a sign-in, and in a pause
     mine = false; // a connect pressed here runs: shown before the sign-in the network asks for
@@ -121,7 +122,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.off = [
         listen<Status>('mg://status', (e) => this.apply(e.payload)),
         listen<Traffic>('mg://traffic', (e) => { this.traffic = e.payload; this.paintSpeed(); }),
-        listen<{ subs: Sub[] }>('mg://subs', (e) => { this.subs = e.payload.subs; this.forceUpdate(); }),
+        listen<{ subs: Sub[] }>('mg://subs', (e) => { this.lists.heard(); this.subs = e.payload.subs; this.forceUpdate(); }),
         listen<{ up: boolean }>('mg://service', () => this.sync()),
         Promise.resolve(watchProtocol(() => this.forceUpdate())),
         listen<{ mode: string; effective: string }>('mg://routes', (e) => { this.route = e.payload; this.paintRoute(); }),
@@ -161,7 +162,8 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     sync = () => {
       const newest = this.seq.ask();
       rpc<Status>('status').then((s) => { if (newest()) this.apply(s); }, (e) => { if (newest()) this.apply({ state: 'off', step: '', since_unix: 0, server: '', protocol: '', error: '' }, downOf(e)); });
-      rpc<{ subs: Sub[] }>('subs.list').then((r) => { this.subs = r.subs; this.forceUpdate(); }, () => {});
+      const last = this.lists.ask();
+      rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (last()) { this.subs = r.subs; this.forceUpdate(); } }, () => {});
       askProtocol();
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = r; this.paintRoute(); }, () => {});
       try { this.pings = JSON.parse(pref.get('pings') || '{}'); } catch { this.pings = {}; }
