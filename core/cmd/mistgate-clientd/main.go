@@ -428,6 +428,10 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	}
 	thisRun, last := beginServiceRun()
 	defer thisRun.stoppedWith(ctx)()
+	crashes := diag.OpenCrashLog(dataDir)
+	if last.crashed { // at once: the next run is not told of it
+		crashes.Add(last.often)
+	}
 	geoStore, err := geo.Open(dataDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot open geo cache:", err)
@@ -593,6 +597,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	reporter := &probereport.Reporter{Subs: store, Log: logger.With("src", "report"), Memory: memory}
 	go everyHour(ctx, func() {
 		history.Moves() // drops what is older than 7 days, also when no window asks
+		crashes.Prune()
 		reportFindings(ctx, func() (session.Status, error) { return manager.Status(ctx) }, func(serverID string) string {
 			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
 		}, func() (string, string) { return diag.NetworkKey(memory.Salt()) }, func(ctx context.Context, sub, key string, mobile bool) {
@@ -608,7 +613,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return status.Server
 		}
 		return ""
-	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Logger: logger.With("src", "diag")}, func(state diag.State) {
+	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Crashes: crashes.Get, Logger: logger.With("src", "diag")}, func(state diag.State) {
 		manager.Events().Publish("diag", state)
 		if state.State == "done" { // a finished check goes to the panel when the person has the switch on
 			go reporter.Auto(context.Background(), state.Result)

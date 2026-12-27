@@ -129,6 +129,7 @@
               </div>
               <p class="sec-h">Network<span class="n {{netCls}}">{{R.netSum}}</span></p>
               <div class="dlist">
+              <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">Ask for help</button></sc-if></div></div></sc-if>
               <sc-for list="{{netRows}}" as="x" hint-placeholder-count="4">
                 <div class="dr {{x.oc}}">
                   <button class="dr-b" onClick="{{x.tog}}" aria-expanded="{{x.ox}}">
@@ -159,6 +160,7 @@
             </div>
           </sc-if>
           <sc-if value="{{noRes}}" hint-placeholder-val="{{false}}">
+            <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dlist"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">Ask for help</button></sc-if></div></div></div></sc-if>
             <div class="empty">
               <span class="e-ic"><span class="gl g-shield-search" aria-hidden="true"></span></span>
               <b>{{emT}}</b>
@@ -254,6 +256,7 @@
     <div class="dg"><span class="dl">Check</span><div class="ds"><button class="{{dv.ck_idle}}" onClick="{{dvSet.ck_idle}}">Not run</button><button class="{{dv.ck_run}}" onClick="{{dvSet.ck_run}}">Running</button><button class="{{dv.ck_issues}}" onClick="{{dvSet.ck_issues}}">Issues</button><button class="{{dv.ck_good}}" onClick="{{dvSet.ck_good}}">All good</button></div></div>
     <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button><button class="{{dv.tb_mv}}" onClick="{{dvSet.tb_mv}}">Changes</button></div></div>
     <div class="dg"><span class="dl">DNS</span><div class="ds"><button class="{{dv.dn_auto}}" onClick="{{dvSet.dn_auto}}">As is</button><button class="{{dv.dn_replaced}}" onClick="{{dvSet.dn_replaced}}">Stubs</button><button class="{{dv.dn_spoof}}" onClick="{{dvSet.dn_spoof}}">Spoofed</button><button class="{{dv.dn_both}}" onClick="{{dvSet.dn_both}}">Both</button></div></div>
+    <div class="dg"><span class="dl">Crashes</span><div class="ds"><button class="{{dv.cr_none}}" onClick="{{dvSet.cr_none}}">None</button><button class="{{dv.cr_one}}" onClick="{{dvSet.cr_one}}">One</button><button class="{{dv.cr_many}}" onClick="{{dvSet.cr_many}}">Several</button><button class="{{dv.cr_often}}" onClick="{{dvSet.cr_often}}">Often</button></div></div>
     <div class="dg"><span class="dl">VPN</span><div class="ds"><button class="{{dv.vp_on}}" onClick="{{dvSet.vp_on}}">On</button><button class="{{dv.vp_off}}" onClick="{{dvSet.vp_off}}">Off</button></div></div>
   </div>
   <div class="dev" role="toolbar" aria-label="Report states">
