@@ -159,10 +159,13 @@ func (c *dnsChain) exchange(ctx context.Context, query []byte) []byte {
 // once (a network that cuts DoH by address must not cost each question every DoH wait before TCP), then the rest in
 // order.
 func (c *dnsChain) lookup(ctx context.Context, query []byte) []byte {
-	if c.slots != nil {
+	c.mu.Lock()
+	slots := c.slots
+	c.mu.Unlock()
+	if slots != nil {
 		select {
-		case c.slots <- struct{}{}:
-			defer func() { <-c.slots }()
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
 		default:
 			return nil
 		}
@@ -248,7 +251,10 @@ func (c *dnsChain) newNetwork() {
 	c.mu.Lock()
 	c.until = time.Time{}
 	c.epoch++
-	c.calls = nil // a question asked now does not wait for one sent on the last network
+	c.calls = nil       // a question asked now does not wait for one sent on the last network
+	if c.slots != nil { // nor for its place: they pile up while a network is gone, and each ends within its own wait
+		c.slots = make(chan struct{}, cap(c.slots))
+	}
 	c.mu.Unlock()
 }
 

@@ -243,7 +243,7 @@ func TestTheSameQuestionOnANewNetworkIsSentAgain(t *testing.T) {
 	started, hold := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(hold) })
 	defer release()
-	chain := &dnsChain{sticky: 1, steps: []dnsStep{funcStep(func(query []byte) []byte {
+	chain := &dnsChain{sticky: 1, slots: make(chan struct{}, 1), steps: []dnsStep{funcStep(func(query []byte) []byte {
 		if asked.Add(1) == 1 {
 			close(started)
 			<-hold
