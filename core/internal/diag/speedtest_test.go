@@ -442,9 +442,9 @@ func TestSpeedTestCancel(t *testing.T) {
 	if events := r.seen(); events[len(events)-1].Error != "cancelled" {
 		t.Errorf("the last event is %+v", events[len(events)-1])
 	}
-	dials := r.vpnDials.Load()
 	eventually(t, "every connection to close", func() bool { return host.open.Load() == 0 })
-	asked := host.downs.Load() // a request on its way at the cancel has arrived by now
+	time.Sleep(20 * time.Millisecond)
+	dials, asked := r.vpnDials.Load(), host.downs.Load() // a dial or a request on its way at the cancel has shown by now
 	time.Sleep(100 * time.Millisecond)
 	if host.downs.Load() != asked || r.vpnDials.Load() != dials || host.ups.Load() != 0 {
 		t.Error("requests after the cancel")

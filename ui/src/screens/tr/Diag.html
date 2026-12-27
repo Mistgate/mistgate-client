@@ -50,7 +50,7 @@
               <div class="radar" aria-hidden="true"><i></i><i></i><i></i><span class="sweep"></span><span class="gl g-activity" aria-hidden="true"></span></div>
               <b>Ağınızı denetleyin</b>
               <p>Her sunucuyu sınar; engelleme, hız sınırı ve değiştirilmiş adres arar. Yaklaşık 2½ dakika — bağlantınız sürer</p>
-              <button class="cta" onClick="{{start}}">Ağı denetle</button>
+              <button class="cta" onClick="{{start}}" aria-disabled="{{sp.busy}}">Ağı denetle</button>
               <p class="ck-last">Bu ağda henüz denetlenmedi</p>
             </div>
           </sc-if>
@@ -74,7 +74,7 @@
               <div class="sum">
                 <sc-for list="{{facts}}" as="f" hint-placeholder-count="4"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for>
               </div>
-              <button class="cta ck-go" onClick="{{start}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span class="cg-t"><b>Sunucuları yeniden sına</b><small>Tam ağ denetimi 48 dk sonra</small></span></button>
+              <button class="cta ck-go" onClick="{{start}}" aria-disabled="{{sp.busy}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span class="cg-t"><b>Sunucuları yeniden sına</b><small>Tam ağ denetimi 48 dk sonra</small></span></button>
               <div class="ck-meta"><span><span class="gl g-clock" aria-hidden="true"></span>2 dk önce denetlendi</span><button class="lnk2 {{sumCls}}" onClick="{{copySum}}"><span class="gl g-copy" aria-hidden="true"></span>{{copyTxt2}}</button></div>
             </div>
           </sc-if>
@@ -102,6 +102,16 @@
           <sc-if value="{{mv.has}}" hint-placeholder-val="{{true}}"><button class="{{tCls.mv}}" role="tab" aria-selected="{{tOn.mv}}" onClick="{{tPick.mv}}"><span class="gl g-data-transfer-both" aria-hidden="true"></span>Sunucu değişimleri</button></sc-if>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
+          <sc-if value="{{sp.on}}" hint-placeholder-val="{{true}}">
+          <section class="ex-sp {{sp.c}}" aria-label="Hız">
+            <div class="ex-g" dir="ltr"><svg viewBox="0 0 360 262" aria-hidden="true"><sc-for list="{{sp.ticks}}" as="l" hint-placeholder-count="72"><line x1="{{l.a}}" y1="{{l.b}}" x2="{{l.c}}" y2="{{l.d}}" class="{{l.k}}"></line></sc-for><sc-for list="{{sp.nums}}" as="m" hint-placeholder-count="5"><text x="{{m.x}}" y="{{m.y}}">{{m.n}}</text></sc-for></svg><div class="ex-v {{sp.bigC}}"><b>{{sp.big}}</b></div><p dir="auto" title="{{sp.unit}}">{{sp.unit}}</p></div>
+            <div class="ex-s">
+              <div class="ex-st" role="status"><div class="ex-h"><b>{{sp.t}}</b><span>{{sp.s}}</span></div><sc-if value="{{sp.hasDuo}}" hint-placeholder-val="{{false}}"><div class="ex-d"><sc-for list="{{sp.duo}}" as="d" hint-placeholder-count="2"><div class="{{d.c}}"><span>{{d.l}}</span><b>{{d.n}}</b></div></sc-for></div></sc-if></div>
+              <div class="ex-b"><sc-if value="{{sp.isGo}}" hint-placeholder-val="{{false}}"><button class="{{sp.goC}}" onClick="{{sp.go}}" aria-disabled="{{sp.wait}}" aria-describedby="sp-mb">Hızı ölç</button></sc-if><sc-if value="{{sp.isRun}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{sp.stop}}">Durdur</button></sc-if><sc-if value="{{sp.isOff}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{sp.connect}}" aria-disabled="{{sp.conn}}">Bağlan</button></sc-if><sc-if value="{{sp.isAsk}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{sp.back}}">İptal</button><button class="addb sm2" onClick="{{sp.direct}}" aria-disabled="{{sp.wait}}" aria-describedby="sp-mb">VPN’siz ölç</button></sc-if><sc-if value="{{sp.isLink}}" hint-placeholder-val="{{false}}"><button class="ex-lk" onClick="{{sp.ask}}" aria-disabled="{{sp.wait}}">VPN’siz karşılaştır</button></sc-if></div>
+              <sc-if value="{{sp.mb}}" hint-placeholder-val="{{false}}"><p class="ex-tf" id="sp-mb">{{sp.mb}}</p></sc-if>
+            </div>
+          </section>
+          </sc-if>
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
             <div class="dres">
               <div class="best {{bestCls}}"><span class="gl g-star" aria-hidden="true"></span><span class="tx"><b>Ağınız için en iyisi</b><span>{{R.best}}</span></span><button class="lsb sm">Kullan</button></div>
@@ -178,7 +188,7 @@
                   <sc-if value="{{m.one}}" hint-placeholder-val="{{true}}"><div class="mv-r" data-n="{{m.n}}"><time>{{m.at}}</time><span class="mv-n {{m.nC}}" aria-hidden="true"><img src="{{m.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{m.t}}"><i>{{m.t0}}</i><bdi>{{m.tn}}</bdi><i>{{m.t1}}</i><em class="mv-now {{m.nowC}}">şu an</em></b><span class="mv-w {{m.wC}}" title="{{m.w}}"><i>{{m.w0}}</i><bdi>{{m.wn}}</bdi><i>{{m.w1}}</i></span></span></div></sc-if>
                   <sc-if value="{{m.many}}" hint-placeholder-val="{{false}}">
                     <div class="mv-r mv-gr" data-n="{{m.n}}"><time></time><span class="mv-n cnt" aria-hidden="true">{{m.k}}</span><div class="mv-g {{m.c}}">
-                      <div class="mv-gh"><button class="mv-gb" onClick="{{m.tog}}" aria-expanded="{{m.x}}"><b>{{m.t}}</b><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><p class="{{m.whyC}}">Bağlantı kararsız olduğunda bu olur. Denetim daha fazlasını gösterir</p><button class="lsb sm" onClick="{{mv.check}}">Ağı denetle</button></div>
+                      <div class="mv-gh"><button class="mv-gb" onClick="{{m.tog}}" aria-expanded="{{m.x}}"><b>{{m.t}}</b><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><p class="{{m.whyC}}">Bağlantı kararsız olduğunda bu olur. Denetim daha fazlasını gösterir</p><button class="lsb sm" onClick="{{mv.check}}" aria-disabled="{{sp.busy}}">Ağı denetle</button></div>
                       <sc-if value="{{m.open}}" hint-placeholder-val="{{false}}"><div class="mv-in"><sc-for list="{{m.sub}}" as="q" hint-placeholder-count="3"><div class="mv-r" data-n="{{q.n}}"><time>{{q.at}}</time><span class="mv-n {{q.nC}}" aria-hidden="true"><img src="{{q.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{q.t}}"><i>{{q.t0}}</i><bdi>{{q.tn}}</bdi><i>{{q.t1}}</i><em class="mv-now {{q.nowC}}">şu an</em></b><span class="mv-w {{q.wC}}" title="{{q.w}}"><i>{{q.w0}}</i><bdi>{{q.wn}}</bdi><i>{{q.w1}}</i></span></span></div></sc-for></div></sc-if>
                     </div></div>
                   </sc-if>
@@ -261,6 +271,7 @@
   </div>
   <div lang="en" class="dev" role="toolbar" aria-label="Report states">
     <div class="dg"><span class="dl">Debug report</span><div class="ds"><button class="{{dv.rp_closed}}" onClick="{{dvSet.rp_closed}}">Closed</button><button class="{{dv.rp_open}}" onClick="{{dvSet.rp_open}}">Open</button><button class="{{dv.rp_sent}}" onClick="{{dvSet.rp_sent}}">Sent</button><button class="{{dv.rp_off}}" onClick="{{dvSet.rp_off}}">Intake off</button><button class="{{dv.rp_asked}}" onClick="{{dvSet.rp_asked}}">Admin asks</button></div></div>
+    <div class="dg"><span class="dl">Speed</span><div class="ds"><button class="{{dv.sp_idle}}" onClick="{{dvSet.sp_idle}}">Not yet</button><button class="{{dv.sp_run}}" onClick="{{dvSet.sp_run}}">Running</button><button class="{{dv.sp_ok}}" onClick="{{dvSet.sp_ok}}">Steady</button><button class="{{dv.sp_fast}}" onClick="{{dvSet.sp_fast}}">Fast</button><button class="{{dv.sp_drop}}" onClick="{{dvSet.sp_drop}}">Dropped</button><button class="{{dv.sp_err}}" onClick="{{dvSet.sp_err}}">No answer</button><button class="{{dv.sp_off}}" onClick="{{dvSet.sp_off}}">VPN off</button><button class="{{dv.sp_ask}}" onClick="{{dvSet.sp_ask}}">Question</button><button class="{{dv.sp_cmp}}" onClick="{{dvSet.sp_cmp}}">Compared</button></div></div>
     <div class="dg"><span class="dl">Mode</span><div class="ds"><button class="{{dv.md_mg}}" onClick="{{dvSet.md_mg}}">Mistgate</button><button class="{{dv.md_basic}}" onClick="{{dvSet.md_basic}}">Basic</button></div></div>
     <div class="dg"><span class="dl">Theme</span><div class="ds"><button class="{{dv.th_dark}}" onClick="{{dvSet.th_dark}}">Dark</button><button class="{{dv.th_light}}" onClick="{{dvSet.th_light}}">Light</button></div></div>
   </div>

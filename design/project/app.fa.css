@@ -3835,3 +3835,45 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .ex-cf .cf-ic .gl{width:22px;height:22px;color:inherit}
 .cf-n.ex-kn{margin-top:-4px}
 @media (prefers-reduced-motion:reduce){.ex-ok{animation:none}}
+
+/* ---- the speed card (Diagnostics): the scale on the left, what it says and the buttons on the right ---- */
+.ex-sp{display:grid;grid-template-columns:180px minmax(0,1fr);gap:16px;align-items:center;flex:none;margin:4px 0 4px;padding:16px 16px 14px;border-radius:16px;background:color-mix(in oklab,var(--text) 4%,transparent)}
+.t-light .ex-sp{background:none;box-shadow:inset 0 0 0 1px var(--border)}
+.ex-g{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center}
+.ex-g svg{display:block;width:180px;height:131px}
+.ex-g line{stroke:color-mix(in oklab,var(--text) 15%,var(--surface));stroke-width:4;stroke-linecap:round;transition:stroke .2s ease}
+.ex-g line.v{stroke:var(--accent)}
+.ex-g line.d{stroke:var(--sky)}
+.ex-g line.g{stroke:color-mix(in oklab,var(--accent) 48%,var(--surface))}
+.s-off .ex-g line,.s-err .ex-g line{stroke:color-mix(in oklab,var(--text) 10%,var(--surface))}
+.ex-g text{font:500 20px var(--mono);fill:var(--muted);text-anchor:middle}
+.ex-v{position:absolute;top:58px;left:0;right:0;text-align:center}
+.ex-v b{font:500 40px/44px var(--mono);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.ex-v.n4 b{font-size:32px}
+.ex-v.n5 b{font-size:26px}
+.s-idle .ex-v b,.s-err .ex-v b,.s-off .ex-v b{color:var(--muted)}
+/* the name of a server may be long: two lines, then it is cut */
+.ex-g p{max-width:100%;margin-top:2px;font-size:12.5px;line-height:16px;color:var(--muted);text-align:center;text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ex-s,.ex-st{min-width:0;display:flex;flex-direction:column;gap:12px}
+.ex-h{display:flex;flex-direction:column;gap:3px}
+.ex-h b{font-size:14px;line-height:20px;font-weight:600;text-wrap:balance}
+.ex-h span{font-size:12.5px;line-height:17px;color:var(--muted);text-wrap:pretty}
+.ex-h span:empty{display:none}
+.ex-d{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ex-d>div{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0;padding:8px 10px;border-radius:10px;background:color-mix(in oklab,var(--text) 5%,transparent)}
+.t-light .ex-d>div{background:var(--surface-2)}
+.ex-d span{font-size:12.5px;line-height:18px;color:var(--muted);white-space:nowrap}
+.ex-d .ex-now span{color:var(--text)}
+.ex-d b{font:500 18px/22px var(--mono);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ex-d .v b{color:var(--accent-text)}
+.ex-d .d b{color:var(--sky)}
+.t-light .ex-d .d b{color:#174e6a}
+.ex-b{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.ex-b .lsb,.ex-b .addb{height:34px;padding:0 10px;border-radius:10px;font-size:12.5px}
+.ex-b .addb.sm{background:color-mix(in oklab,var(--accent) 22%,transparent);color:var(--accent-text)}
+.ex-lk{height:34px;margin-inline-end:-6px;padding:0 6px;border:0;border-radius:10px;background:none;color:var(--accent-text);font:600 12.5px/1 var(--sans);cursor:pointer;white-space:nowrap}
+.ex-lk:hover{background:color-mix(in oklab,var(--text) 6%,transparent)}
+.ex-tf{margin-top:-4px;font-size:12.5px;line-height:17px;color:var(--muted);text-wrap:pretty}
+/* the check and the measurement wait for each other */
+.ex-b [aria-disabled=true],.ck [aria-disabled=true],.mv-gh [aria-disabled=true]{opacity:.35;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.ex-g line{transition:none}}

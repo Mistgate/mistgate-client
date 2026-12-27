@@ -16,10 +16,10 @@ const ASK_WIN = '<sc-if value="{{askFor}}"><dc-import name="AskWin" a="{{askFor}
 const WHAT = `<sc-if value="{{W.on}}"><div class="ck-done wd rise">
 <sc-if value="{{W.note}}"><p class="wd-n" role="status"><span class="gl g-xmark-circle" aria-hidden="true"></span><span>{{W.note}}</span></p></sc-if>
 <div class="wd-h {{W.tone}}" role="status"><span class="wd-ic"><span class="gl g-{{W.i}}" aria-hidden="true"></span></span><span class="tx"><b title="{{W.t}}">{{W.t}}</b><span>{{W.s}}</span></span></div>
-<sc-if value="{{W.b}}"><button class="cta wd-go {{W.bC}}" onClick="{{W.go}}" title="{{W.bT}}" aria-label="{{W.bT}}"><span>{{W.b0}}<bdi>{{W.bn}}</bdi>{{W.b1}}</span></button></sc-if>
+<sc-if value="{{W.b}}"><button class="cta wd-go {{W.bC}}" onClick="{{W.go}}" aria-disabled="{{W.dis}}" title="{{W.bT}}" aria-label="{{W.bT}}"><span>{{W.b0}}<bdi>{{W.bn}}</bdi>{{W.b1}}</span></button></sc-if>
 <sc-if value="{{W.tip}}"><p class="wd-tip"><span class="gl g-smartphone-device" aria-hidden="true"></span><span>{{W.tip}}</span></p></sc-if>
 <div class="sum {{W.sumC}}"><sc-for list="{{facts}}" as="f"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for></div>
-<div class="wd-f {{W.ftC}}"><span>{{W.when}}</span><button class="{{W.reC}}" onClick="{{start}}" aria-label="{{W.re}}" title="{{W.re}}"><span class="gl g-refresh" aria-hidden="true"></span></button><button class="{{sumCls}}" onClick="{{copySum}}" aria-label="{{copyTxt2}}" title="{{copyTxt2}}"><span class="gl g-copy" aria-hidden="true"></span></button><sc-if value="{{W.more}}"><button class="wd-m" onClick="{{W.moreGo}}">{{W.more}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></sc-if></div>
+<div class="wd-f {{W.ftC}}"><span>{{W.when}}</span><button class="{{W.reC}}" onClick="{{start}}" aria-disabled="{{sp.busy}}" aria-label="{{W.re}}" title="{{W.re}}"><span class="gl g-refresh" aria-hidden="true"></span></button><button class="{{sumCls}}" onClick="{{copySum}}" aria-label="{{copyTxt2}}" title="{{copyTxt2}}"><span class="gl g-copy" aria-hidden="true"></span></button><sc-if value="{{W.more}}"><button class="wd-m" onClick="{{W.moreGo}}">{{W.more}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></sc-if></div>
 </div></sc-if>`.replace(/\n/g, '');
 const before = (markup: string, tag: string, add: string) => markup.replace(tag, () => add + tag);
 
