@@ -562,12 +562,15 @@ type movement struct {
 
 // quiet is how long nothing has moved; the first slowWrite of a write that waits does not count.
 func (m *movement) quiet() time.Duration {
+	waits := m.writing.Load() > 0 // first: a write that ends between the two has set last already
 	quiet := time.Since(m.start) - time.Duration(m.last.Load())
-	if m.writing.Load() > 0 {
+	if waits {
 		quiet -= slowWrite
 	}
 	return quiet
 }
+
+func (m *movement) note() { m.last.Store(int64(time.Since(m.start))) }
 
 type movedWriter struct {
 	io.Writer
@@ -575,9 +578,10 @@ type movedWriter struct {
 }
 
 func (w movedWriter) Write(p []byte) (int, error) {
+	w.moved.note() // its five minutes begin here, however long the flow was idle
 	w.moved.writing.Add(1)
 	n, err := w.Writer.Write(p)
-	w.moved.last.Store(int64(time.Since(w.moved.start)))
+	w.moved.note()
 	w.moved.writing.Add(-1)
 	return n, err
 }

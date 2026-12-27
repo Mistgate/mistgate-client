@@ -346,20 +346,23 @@ func TestASlowReaderGetsTheWholeAnswer(t *testing.T) {
 	<-done
 }
 
-// An app that has closed its side and reads nothing does not hold the flow for ever.
+// An app that has closed its side and reads nothing does not hold the flow for ever. That the flow was idle before does
+// not shorten its time.
 func TestAnAppThatReadsNothingLosesTheFlow(t *testing.T) {
 	oldQuiet, oldSlow := quietAfterApp, slowWrite
 	quietAfterApp, slowWrite = 200*time.Millisecond, time.Second
 	t.Cleanup(func() { quietAfterApp, slowWrite = oldQuiet, oldSlow })
 	remote, site := tcpPair(t)
 	local, app := tcpPair(t)
+	stuck := &halfStuckConn{TCPConn: local, closed: make(chan struct{})}
+	done := make(chan struct{})
+	go func() { proxyTCP(context.Background(), stuck, remote, nil); close(done) }()
+	time.Sleep(1500 * time.Millisecond) // idle for longer than slowWrite
+	start := time.Now()
 	if _, err := site.Write([]byte("answer")); err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
 	_ = app.CloseWrite()
-	stuck := &halfStuckConn{TCPConn: local, closed: make(chan struct{})}
-	done, start := make(chan struct{}), time.Now()
-	go func() { proxyTCP(context.Background(), stuck, remote, nil); close(done) }()
 	select {
 	case <-done:
 		if took := time.Since(start); took < time.Second {
