@@ -13,6 +13,7 @@ import { damage } from './live-damaged';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, order, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
+import { withQr } from './live-qr';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
@@ -256,7 +257,7 @@ const seen: { status?: Status; subs?: Sub[]; route?: { mode: string; effective: 
 let pingedAtStart = false; // the first list of the session is measured without being asked
 
 export function liveHome(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveHome extends (withPause(Base) as any) {
+  return class LiveHome extends (withPause(withQr(Base)) as any) {
     off: Promise<UnlistenFn>[] = [];
     live: Status | null = null;
     traffic: Traffic | null = null;
@@ -327,6 +328,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // the choice made before the window went to another screen, or was closed
       this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => { this.recall(); this.sync(); });
     }
+    qrOpens = { subsPop: false, mFor: undefined };
+    // the answer opens it only while the menu it was asked from is still there
+    qrMay(id: string, open: boolean) {
+      const { subsPop, mFor } = this.st(), list: Sub[] = this.subsList ?? [];
+      return list.some((u) => u.id === id && u.kind === 'url') && (open || !!subsPop && list[mFor]?.id === id);
+    }
+    qrName(id: string) { return (this.subsList as Sub[] | null)?.find((u) => u.id === id)?.name ?? ''; }
     recall() {
       // only while it has what is chosen now: applySubs drops a choice that its list does not know (made on another screen)
       const { liveSub, sel } = this.st();
@@ -601,6 +609,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     takeLink() {
       void invoke<string>('take_link').then(async (url) => {
         if (!url) return;
+        this.qrShut(); // the form for the link comes in its place
         // on a cold start the list may not be here yet
         const list = this.subsList ?? (await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]));
         let known = '';
@@ -910,6 +919,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         mOpen: mFor === i, menu: () => this.setState({ mFor: mFor === i ? undefined : i }),
         // the design words the dialog from its own sample at this index: 1 is its "link" sample ("Remove", not "Sign out")
         ask: () => { this.rmId = u.id; this.setState({ rmAsk: 1, mFor: undefined }); }, rmT,
+        qrCan: u.kind === 'url', qrGo: (e?: { currentTarget: HTMLElement }) => this.qrGo(u.id, e?.currentTarget ?? null),
       }));
       if (v.rmOpen) {
         const name = list.find((u) => u.id === this.rmId)?.name ?? '';

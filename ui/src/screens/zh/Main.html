@@ -269,6 +269,7 @@
                       <button role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>立即更新</button>
                       <button role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>重命名</button>
                       <button role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg>复制链接</button>
+                      <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button role="menuitem" onClick="{{u.qrGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.6"/><rect x="14" y="4" width="6" height="6" rx="1.6"/><rect x="4" y="14" width="6" height="6" rx="1.6"/><path d="M14 14h2v2h-2zM20 14v.01M20 20v-2.5M17 20h-.01"/></svg>显示二维码</button></sc-if>
                       <span class="sm-sep" role="separator"></span>
                       <button class="danger" role="menuitem" onClick="{{u.ask}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg>{{u.rmT}}</button>
                     </div>
@@ -474,6 +475,15 @@
     <div class="wave" aria-hidden="true"><canvas class="wvc"></canvas><i></i></div>
   </sc-if>
 
+  <sc-if value="{{qr.on}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{qr.shut}}"></div>
+    <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="在其他设备上使用订阅" aria-describedby="qr-n" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>在其他设备上使用订阅</b><sc-if value="{{qr.name}}" hint-placeholder-val="{{true}}"><span class="ex-qn" id="qr-n" dir="auto" title="{{qr.name}}">{{qr.name}}</span></sc-if><span>此码仅供您本人使用：扫描后即可连接到您的订阅</span></div><button class="back" onClick="{{qr.shut}}" aria-label="关闭"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+      <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="二维码"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/blob/6ef4c77f36aa9977e02df940710cd927.svg" alt=""></div><p class="ex-qp">用手机相机对准，或在 VPN 应用中扫描</p></sc-if>
+      <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>链接太长，无法生成二维码</b><span>请复制链接</span></div></sc-if>
+      <button class="addb ex-w {{qr.cpC}}" onClick="{{qr.copy}}"><span class="gl g-copy" aria-hidden="true"></span><span aria-live="polite">{{qr.cpT}}</span></button>
+    </div>
+  </sc-if>
 </div>
   <div lang="en" class="dev dtop" role="toolbar" aria-label="Prototype states">
     <div class="dg"><span class="dl">Connection</span><div class="ds"><button class="{{dv.ph_off}}" onClick="{{dvSet.ph_off}}">Off</button><button class="{{dv.ph_ing}}" onClick="{{dvSet.ph_ing}}">Connecting</button><button class="{{dv.ph_on}}" onClick="{{dvSet.ph_on}}">On</button><button class="{{dv.cs_rec}}" onClick="{{dvSet.cs_rec}}">Reconnect</button><button class="{{dv.cs_offline}}" onClick="{{dvSet.cs_offline}}">Offline</button><button class="{{dv.cs_error}}" onClick="{{dvSet.cs_error}}">Error</button><button class="{{dv.cs_ks}}" onClick="{{dvSet.cs_ks}}">Kill switch</button><button class="{{dv.cs_svc}}" onClick="{{dvSet.cs_svc}}">Service</button></div></div>

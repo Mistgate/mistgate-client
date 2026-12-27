@@ -14,6 +14,7 @@ import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
+import { withQr } from './live-qr';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
@@ -198,7 +199,7 @@ function upText(Base: typeof DCLogic, up: string) {
 const mb = (bytes: number) => (bytes / 2 ** 20).toFixed(1);
 
 export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveSettings extends (liveChip(Base) as any) {
+  return class LiveSettings extends (liveChip(withQr(Base)) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
@@ -423,6 +424,11 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         },
       });
     }
+    qrMay(id: string) {
+      const u: Sub | null = this.sub();
+      return u?.id === id && u.kind === 'url' && (this.state?.sec || this.props.section) === 'sub';
+    }
+    qrName(id: string) { return this.subs.find((u) => u.id === id)?.name ?? ''; }
     // into the design's own switches, so its notes and summaries follow
     said = 0; // how many times the service has told its settings: a slow answer to settings.get is older than what came meanwhile
     apply(s: Settings) {
@@ -512,6 +518,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // Sections drawn for the finished product and not in this build (Updates; Local proxy on an older service;
       // Subscription while there is none): shown dimmed and closed, so that the design's samples are not taken for the real state.
       if (u) this.subVals(v, u);
+      Object.assign(v.qr, { row: u?.kind === 'url', go: (e?: { currentTarget: HTMLElement }) => { if (u) this.qrGo(u.id, e?.currentTarget ?? null); } });
       const p = this.proxy;
       v.pw.row = p?.local_login !== undefined;
       v.pw.tog = () => this.askLogin();
