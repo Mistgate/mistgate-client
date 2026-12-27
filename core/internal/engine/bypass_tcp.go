@@ -132,7 +132,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 			return true
 		}
 	}
-	if !b.startForward(func() { proxyTCP(local, remote, watch) }) {
+	if !b.startForward(func() { proxyTCP(b.ctx, local, remote, watch) }) {
 		_ = local.Close()
 		_ = remote.Close()
 	}
