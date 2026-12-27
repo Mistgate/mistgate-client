@@ -456,7 +456,7 @@ func (m *Manager) loginSettings(state *actorState) {
 // dropLogin forgets all of it: the person has disconnected, or the VPN is up.
 func (l *login) dropLogin() {
 	l.end()
-	l.phase, l.key, l.found, l.off = "", "", 0, 0
+	l.phase, l.key, l.found = "", "", 0 // not the clock: it is as wrong as before
 }
 
 // loginMoved: the network has changed, maybe to one that has let no look through yet.

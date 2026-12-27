@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/diag"
+	"github.com/mistgate/mistgate-client/core/internal/engine"
 )
 
 func (r *loginRig) clock(off time.Duration) {
@@ -31,6 +32,9 @@ func TestAFailureNamesTheWrongClock(t *testing.T) {
 		status := waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.State == "reconnecting" && s.ClockOff != 0 })
 		if status.ClockOff != int64(off/time.Second) || status.Error == "" || status.Portal != nil {
 			t.Errorf("%v: %+v", off, status)
+		}
+		if answer, err := r.Connect(context.Background(), engine.Target{Server: "p1", Protocol: "auto"}); err != nil || answer.State != "reconnecting" || answer.ClockOff != status.ClockOff {
+			t.Errorf("%v: a connect answers %+v, %v", off, answer, err)
 		}
 	}
 	r := wrongClock(t, "while", 0, still)
@@ -61,6 +65,34 @@ func TestTheWrongClockIsNotSaidForLonger(t *testing.T) {
 		waitForManagerStatus(t, r.Manager, func(s Status) bool {
 			return s.State == act.state && s.ClockOff == 0 && (name != "offline" || s.Error == "offline")
 		})
+	}
+}
+
+// The next failure may come before another look is due: after a disconnect the clock is as wrong as before. The window
+// hears of it by an event.
+func TestTheWrongClockOutlivesADisconnect(t *testing.T) {
+	r := wrongClock(t, "while", 3*time.Hour, still)
+	waitForManagerStatus(t, r.Manager, func(s Status) bool { return s.ClockOff != 0 })
+	if _, err := r.Disconnect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events, err := r.Events().Subscribe([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	connectTo(t, r.Manager, "p1")
+	for {
+		s := waitForStatus(t, events.C, func(Status) bool { return true })
+		if s.State == "connecting" && s.ClockOff != 0 {
+			t.Fatalf("before the attempt has failed: %+v", s)
+		}
+		if s.State == "error" && s.ClockOff != 0 {
+			break
+		}
+	}
+	if n := r.asked.Load(); n != 1 {
+		t.Errorf("looked %d times", n)
 	}
 }
 
@@ -97,6 +129,9 @@ func TestTheClockIsSet(t *testing.T) {
 		r.time.set(test.wall, test.boot)
 		if status, _ := r.Status(context.Background()); (time.Duration(status.ClockOff)*time.Second-test.want).Abs() > time.Minute || test.want == 0 && status.ClockOff != 0 {
 			t.Errorf("%s: %d s, want %v", name, status.ClockOff, test.want)
+		}
+		if status, _ := r.Status(context.Background()); test.want == 3*hour && status.ClockOff != int64(3*hour/time.Second) {
+			t.Errorf("%s: told anew, %d s", name, status.ClockOff)
 		}
 		if n := r.asked.Load(); n != 1 {
 			t.Errorf("%s: looked %d times", name, n)
