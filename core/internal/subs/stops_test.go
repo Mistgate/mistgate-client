@@ -78,19 +78,79 @@ func TestAStopSurvivesADeadLink(t *testing.T) {
 	}
 }
 
-// The others wait for a person, dead link or not.
-func TestAStopForAPersonStaysOne(t *testing.T) {
+// The others wait for a person: the timer does not ask, but a session without a server does, and is given the new paths.
+// Once the link is dead it is asked once a day, by whoever comes first.
+func TestAStopForAPersonHoldsTheTimer(t *testing.T) {
 	for _, code := range []string{"device_limit", "device_exists"} {
 		panel, store, id, now := refusedStore(t, code)
-		panel.plainAnswers(404)
-		_, _ = store.Refresh(context.Background(), id)
 		before := panel.asked()
-		for range 144 {
-			asks(store, now, 1.0/6)
+		for range 72 {
+			if asks(store, now, 1) {
+				t.Fatalf("%s: the timer asks", code)
+			}
+		}
+		if n := panel.asked() - before; n != 0 || store.LeftAlone(id) {
+			t.Errorf("%s: %d requests of the timer", code, n)
+		}
+		panel.set(func() { panel.plain = "hy2://auth@moved.example:443#Moved" })
+		if how := store.Resync(context.Background(), id); how != "changed" || store.List()[0].Servers[0].Name != "Moved" {
+			t.Errorf("%s: %s, %+v", code, how, store.List()[0])
+		}
+		panel.set(func() { panel.plain = "hy2://auth@window.example:443#Window" })
+		if sub, err := store.RefreshInBackground(context.Background(), id); err != nil || sub.Servers[0].Name != "Window" {
+			t.Errorf("%s: the window: %+v, %v", code, sub, err)
+		}
+		if sub := store.List()[0]; sub.Error != code || sub.Removed {
+			t.Errorf("%+v", sub)
+		}
+		panel.plainAnswers(404)
+		store.Resync(context.Background(), id)
+		before = panel.asked()
+		for range 71 {
+			asks(store, now, 1)
 			allOfTheServices(store, id)
 		}
-		if n := panel.asked() - before; n != 0 || !store.LeftAlone(id) {
-			t.Errorf("%s: %d requests a day", code, n)
+		if n := panel.asked() - before; n != 2 {
+			t.Errorf("%s: %d requests for a dead link in 71 hours", code, n)
+		}
+		panel.set(func() { panel.plainOut, panel.enrolCode = 0, "" })
+		if ticks(panel, store, now, 25*time.Hour); !store.List()[0].Managed {
+			t.Errorf("%s: the link is alive again: %+v", code, store.List()[0])
+		}
+	}
+}
+
+// Servers that are gone are no new paths: a session has nothing to try again with.
+func TestAStopWithoutServersIsNoChange(t *testing.T) {
+	for _, code := range []string{"device_blocked", "device_removed"} {
+		panel, store, sub := managedStore(t)
+		panel.set(func() { panel.keyCodes = map[string]string{keyOf(store): code} })
+		if how := store.Resync(context.Background(), sub.ID); how == "changed" || len(store.List()[0].Servers) != 0 {
+			t.Errorf("%s: %s, %+v", code, how, store.List()[0])
+		}
+	}
+}
+
+// A panel without the Client API took the device by giving servers to a person's refresh: they are kept fresh as before.
+func TestARemovedDeviceThatIsGivenServersIsKeptFresh(t *testing.T) {
+	for _, again := range []string{"refresh", "add"} {
+		panel, store, id, now := removedStore(t)
+		panel.set(func() { panel.discover = false })
+		if again == "add" {
+			_, _ = store.Add(context.Background(), panel.link("tok"))
+		} else {
+			_, _ = store.Refresh(context.Background(), id)
+		}
+		if sub := store.List()[0]; sub.Removed || sub.Error != "" || len(sub.Servers) == 0 {
+			t.Fatalf("%s: %+v", again, sub)
+		}
+		panel.set(func() { panel.plain = "hy2://auth@moved.example:443#Moved" })
+		if asks(store, now, 25); store.List()[0].Servers[0].Name != "Moved" {
+			t.Errorf("%s: the timer: %+v", again, store.List()[0])
+		}
+		panel.set(func() { panel.plain = "hy2://auth@again.example:443#Again" })
+		if how := store.Resync(context.Background(), id); how != "changed" {
+			t.Errorf("%s: a session: %s", again, how)
 		}
 	}
 }
@@ -145,13 +205,13 @@ func TestNoRequestOfTheServiceEnrolsARemovedDevice(t *testing.T) {
 		"session": func(store *Store, id string) { store.Resync(ctx, id) },
 		"connect": func(store *Store, id string) { store.RefreshBeforeConnect(ctx, id) },
 	} {
-		for _, code := range []string{"", "device_blocked"} { // what a person's refresh got; at a connect a block is asked about
+		for _, code := range []string{"user_inactive", "device_blocked"} { // what a person's refresh got; at a connect a block is asked about
 			panel, store, id, now := removedStore(t)
-			panel.set(func() { panel.discover, panel.enrolCode = code != "", code })
+			panel.set(func() { panel.enrolCode = code })
 			if sub, err := store.Refresh(ctx, id); err != nil || sub.Error != code || !sub.Removed {
 				t.Fatalf("%+v, %v", sub, err)
 			}
-			panel.set(func() { panel.discover, panel.enrolCode = true, "" })
+			panel.set(func() { panel.enrolCode = "" })
 			_, enrols, plains := panel.counts()
 			*now = now.Add(30 * time.Hour)
 			ask(store, id)
@@ -293,7 +353,7 @@ func TestADeviceRemovedBeforeItsFirstSync(t *testing.T) {
 	panel.set(func() { panel.syncStatus, panel.errBody = 502, "<html>" })
 	_, _ = store.Refresh(context.Background(), id)
 	panel.set(func() { panel.syncStatus, panel.enrolCode = 0, "device_exists" })
-	if ticks(panel, store, now, 25*time.Hour); store.List()[0].Error != "device_exists" {
+	if ticks(panel, store, now, 25*time.Hour); store.List()[0].Error != "device_exists" || !store.List()[0].Removed {
 		t.Fatalf("%+v", store.List()[0])
 	}
 	panel.set(func() { panel.enrolCode = "" })
@@ -304,6 +364,117 @@ func TestADeviceRemovedBeforeItsFirstSync(t *testing.T) {
 	}
 	if _, n, _ := panel.counts(); n != enrols {
 		t.Errorf("enrolled %d times by itself", n-enrols)
+	}
+}
+
+// The same with another refusal in between: the panel gives it before it looks at the key, which stays the only sign.
+func TestARefusalDoesNotHideARemoval(t *testing.T) {
+	for _, code := range []string{"user_inactive", "app_disabled", "client_api_off", "device_limit"} {
+		panel, store, id, now := removedStore(t)
+		panel.set(func() { panel.syncStatus, panel.errBody = 502, "<html>" })
+		_, _ = store.Refresh(context.Background(), id) // taken again, and its first sync is lost
+		panel.set(func() { panel.syncStatus, panel.enrolCode = 0, code })
+		ticks(panel, store, now, 25*time.Hour)
+		panel.set(func() { panel.enrolCode = "device_exists" }) // the refusal is over, and the device was removed meanwhile
+		ticks(panel, store, now, 25*time.Hour)
+		store.Resync(context.Background(), id) // device_limit holds the timer
+		if sub := store.List()[0]; !sub.Removed {
+			t.Errorf("%s: %+v", code, sub)
+		}
+		panel.mu.Lock()
+		if keys := panel.enrolKeys; keys[len(keys)-1] != keys[1] {
+			t.Errorf("%s: another key was sent", code)
+		}
+		panel.mu.Unlock()
+	}
+}
+
+// A block is no removal: the panel revoked the key, whose first sync was lost, and an unblocked device comes with a new one.
+func TestADeviceBlockedBeforeItsFirstSyncComesBack(t *testing.T) {
+	panel, store, _, now := refusedStore(t, "user_inactive")
+	panel.set(func() { panel.enrolCode, panel.syncStatus, panel.errBody = "", 502, "<html>" })
+	ticks(panel, store, now, 25*time.Hour) // taken, and its first sync is lost
+	panel.mu.Lock()
+	old := panel.enrolKeys[len(panel.enrolKeys)-1]
+	panel.mu.Unlock()
+	panel.set(func() { panel.syncStatus, panel.errBody, panel.enrolCode = 0, "", "device_blocked" })
+	if ticks(panel, store, now, 25*time.Hour); store.List()[0].Error != "device_blocked" || store.List()[0].Removed {
+		t.Fatalf("%+v", store.List()[0])
+	}
+	panel.set(func() { panel.enrolCode = "" })
+	ticks(panel, store, now, 25*time.Hour)
+	panel.mu.Lock()
+	key := panel.enrolKeys[len(panel.enrolKeys)-1]
+	panel.mu.Unlock()
+	if sub := store.List()[0]; !sub.Managed || sub.Removed || key == old { // the panel answers the old one with device_exists
+		t.Errorf("%+v, the old key again: %v", sub, key == old)
+	}
+}
+
+// An ordinary request of the service finds it, and the link gives a placeholder that nobody can read.
+func TestARemovalFoundWithAPlaceholderIsKept(t *testing.T) {
+	panel, store, id, now := removedStore(t)
+	panel.set(func() { panel.syncStatus, panel.errBody, panel.plain = 502, "<html>", "" })
+	_, _ = store.Refresh(context.Background(), id)
+	panel.set(func() { panel.syncStatus, panel.enrolCode = 0, "device_exists" })
+	*now = now.Add(25 * time.Hour)
+	_, _ = store.RefreshInBackground(context.Background(), id)
+	if sub := store.List()[0]; !sub.Removed || sub.Error != "device_exists" {
+		t.Errorf("%+v", sub)
+	}
+}
+
+// The new key of an unblocked device was taken, its first sync was lost, and the owner removed the device.
+func TestAnUnblockedDeviceRemovedBeforeItsFirstSync(t *testing.T) {
+	for _, plain := range []string{"hy2://auth@plain.example:443#Plain", ""} { // servers, or a placeholder nobody can read
+		panel, store, sub, now := blockedStore(t)
+		panel.set(func() {
+			panel.keyCodes[keyOf(store)], panel.syncStatus, panel.errBody, panel.plain = "device_removed", 502, "<html>", plain
+		})
+		asks(store, now, 8)
+		panel.set(func() { panel.syncStatus, panel.errBody, panel.enrolCode = 0, "", "device_exists" })
+		for range 3 {
+			asks(store, now, 8)
+		}
+		if got := store.List()[0]; !got.Removed {
+			t.Errorf("%q: %+v", plain, got)
+		}
+		panel.set(func() { panel.enrolCode = "" })
+		_, enrols, _ := panel.counts()
+		for range 3 {
+			asks(store, now, 30)
+			allOfTheServices(store, sub.ID)
+		}
+		if _, n, _ := panel.counts(); n != enrols {
+			t.Errorf("%q: enrolled %d times by itself", plain, n-enrols)
+		}
+		refreshReturns(t, panel, store, sub.ID)
+	}
+}
+
+// The same, found by a request that keeps nothing of a failure: the mark is kept with the key's end, or the next request
+// would enrol the device with a new one.
+func TestARemovalFoundQuietlyIsKept(t *testing.T) {
+	panel, store, id, now := refusedStore(t, "user_inactive")
+	panel.set(func() { panel.plain, panel.enrolCode, panel.syncStatus, panel.errBody = "", "", 502, "<html>" })
+	*now = now.Add(25 * time.Hour)
+	_ = store.RefreshQuietly(context.Background(), id) // the panel took the device, and nothing here says so but the key
+	panel.set(func() { panel.syncStatus, panel.enrolCode = 0, "device_exists" })
+	_ = store.RefreshQuietly(context.Background(), id)
+	if !store.List()[0].Removed {
+		t.Errorf("%+v", store.List()[0])
+	}
+	panel.set(func() { panel.enrolCode = "" })
+	_, enrols, _ := panel.counts()
+	for range 3 {
+		asks(store, now, 13)
+		allOfTheServices(store, id)
+	}
+	if _, n, _ := panel.counts(); n != enrols {
+		t.Errorf("enrolled %d times by itself", n-enrols)
+	}
+	if sub, err := store.Refresh(context.Background(), id); err != nil || !sub.Managed || sub.Removed {
+		t.Errorf("a person's refresh: %+v, %v", sub, err)
 	}
 }
 
@@ -375,7 +546,6 @@ func TestARemovedDeviceIsEnrolledByAPersonOnly(t *testing.T) {
 		"no answer":      func(panel *fakePanel) { panel.plainOut = 502 },
 		"a page":         func(panel *fakePanel) { panel.discover, panel.plain = false, "<html></html>" },
 		"JSON":           func(panel *fakePanel) { panel.discover, panel.plain = false, "{}" },
-		"no Client API":  func(panel *fakePanel) { panel.discover = false },
 		"no enrolment":   func(panel *fakePanel) { panel.enrolFail = 9 },
 		"over the limit": func(panel *fakePanel) { panel.enrolCode = "device_limit" },
 		"switched off":   func(panel *fakePanel) { panel.enrolCode = "user_inactive" },

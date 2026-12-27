@@ -542,8 +542,9 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 	link := plain.URL
 	hwid, err := s.enrolHwid(originOf(link))
 	var key string
+	var sent bool
 	if err == nil {
-		key, err = s.pendingKey(link)
+		key, sent, err = s.pendingKey(link)
 	}
 	if err != nil {
 		plain.Error = "service_error"
@@ -557,7 +558,14 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 			if retryCodes[plain.Error] {
 				plain.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
 			}
-			_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
+			// With a new key another one's device has the place. A key that was sent before had taken it, its answer or its first
+			// sync was lost, and the owner has removed the device since: the panel keeps the keys of removed devices.
+			// It stays through the other refusals, which say nothing of it: the panel gives them before it looks at the key.
+			if plain.Removed = plain.Error == "device_exists" && sent; plain.Removed {
+				s.dropPending(link)
+			} else if !sent || plain.Error == "device_blocked" { // an unblocked device is to come with a new key
+				_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
+			}
 		}
 		return plain
 	}
@@ -576,7 +584,7 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 	hwid, err := s.enrolHwid(originOf(link))
 	var key string
 	if err == nil {
-		key, err = s.pendingKey(link)
+		key, _, err = s.pendingKey(link)
 	}
 	if err != nil {
 		return st, &Error{Code: "service_error"}
@@ -640,7 +648,7 @@ func (s *Store) afterBlock(ctx context.Context, blocked, next storedSubscription
 		case joinErr == nil:
 			return joined, nil
 		case noRetryCodes[code]: // refused anew; without a key the next request is by the link
-			next.Error, next.RetryUnix, next.Removed = code, joined.RetryUnix, false
+			next.Error, next.RetryUnix, next.Removed = code, joined.RetryUnix, joined.Removed
 			return next, joinErr
 		default: // the link is no good any more: for a person
 			return next, err
@@ -668,8 +676,16 @@ func (s *Store) loadAgain(ctx context.Context, current storedSubscription) (stor
 
 // dropPending forgets the key of a device that is removed already: the panel would answer it with device_exists, and the
 // person's refresh is to enrol a new one. Only for a subscription that is stopped (Halt), or a connect would do that too.
+// The mark is kept with the same write: the key was a sign of the removal, and what asked may be called off or keep nothing.
 func (s *Store) dropPending(link string) {
-	_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
+	_ = s.remember(func(d *diskState) {
+		delete(d.Pending, link)
+		for i := range d.Subscriptions {
+			if d.Subscriptions[i].URL == link {
+				d.Subscriptions[i].Removed = true
+			}
+		}
+	})
 }
 
 // unanswered says whether a code means that the panel has said nothing of the subscription.
@@ -679,9 +695,11 @@ func unanswered(code string) bool {
 
 func (sub *storedSubscription) removed() bool { return sub.Removed || sub.Error == "device_removed" } // the latter alone: of an older build
 
-// keepRemoved carries the mark over to what a person's request made of the subscription, unless the panel took the device.
+// keepRemoved carries the mark over to what a person's request made of the subscription, unless the panel took the device:
+// with a key, or, where it has no Client API, by giving servers and no refusal to a request that names the device.
 func (sub *storedSubscription) keepRemoved(was storedSubscription) {
-	sub.Removed = sub.Key == "" && !sub.taken && (sub.Removed || was.removed() || sub.Error == "device_removed")
+	took := sub.Key != "" || sub.taken || sub.Error == "" && len(sub.Servers) > 0
+	sub.Removed = !took && (sub.Removed || was.removed() || sub.Error == "device_removed")
 }
 
 // askedInEarnest says whether a request that got no answer counts as the one that was due: not the short one of a connect,
@@ -965,20 +983,20 @@ func (s *Store) enrolHwid(origin string) (string, error) {
 }
 
 // pendingKey is the device key to send for a link: made and saved before the first request, so that a lost answer is
-// repaired by repeating the same request.
-func (s *Store) pendingKey(link string) (string, error) {
+// repaired by repeating the same request. sent: it was made for an earlier one.
+func (s *Store) pendingKey(link string) (key string, sent bool, err error) {
 	s.mu.RLock()
-	key := s.state.Pending[link]
+	key = s.state.Pending[link]
 	s.mu.RUnlock()
 	if key != "" {
-		return key, nil
+		return key, true, nil
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", false, err
 	}
 	key = base64.RawURLEncoding.EncodeToString(raw)
-	return key, s.remember(func(d *diskState) { d.Pending[link] = key })
+	return key, false, s.remember(func(d *diskState) { d.Pending[link] = key })
 }
 
 // pathProfile turns stored panel JSON into a protocol profile using that protocol's settings parser.

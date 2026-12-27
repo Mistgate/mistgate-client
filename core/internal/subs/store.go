@@ -570,7 +570,8 @@ func (s *Store) LeftAlone(id string) bool {
 func (s *Store) Resync(ctx context.Context, id string) string {
 	raws := s.pathRaws(id) // before the wait for the lock: what a person's refresh brings meanwhile is new to the session too
 	_, err := s.inBackground(ctx, id, true)
-	if now, ok := s.stored(id); ok && !now.Halt && !slices.Equal(s.pathRaws(id), raws) {
+	// a stop that keeps the plain servers brings new ones too; none at all, of a blocked or a removed device, are no paths
+	if now, ok := s.stored(id); ok && len(now.Entries) > 0 && !slices.Equal(s.pathRaws(id), raws) {
 		return "changed"
 	} else if err != nil {
 		return "failed"
@@ -634,7 +635,7 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			return publicCopy(current.Subscription), err
 		}
 		code := errorCode(err)
-		removed := !next.taken && (current.removed() || next.Error == "device_removed")
+		removed := !next.taken && (next.Removed || current.removed() || next.Error == "device_removed")
 		dies := code == "bad_link" && !unanswered(next.Error) && !current.Halt && current.Error != "device_blocked" // an answer, and its wait begins
 		if !noteFailure && !dies && next.Halt == current.Halt {
 			return publicCopy(current.Subscription), err
@@ -646,12 +647,10 @@ func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subsc
 			code = next.Error
 		case silent && (current.Halt && current.Error != "device_blocked" || current.Dead > 0): // what it said last stands, and so does the wait
 			code, next.Halt, next.RetryUnix, next.Dead, next.NextUnix = current.Error, current.Halt, current.RetryUnix, current.Dead, current.NextUnix
-		case !silent && code == "bad_link" && (current.Halt || current.Error == "device_blocked"): // for a person, as it is with a key
+		case !silent && code == "bad_link" && (current.Halt || current.Error == "device_blocked"): // it is asked about once a day
 			next.Halt = true
-			if now := s.now(); current.RetryUnix != 0 || current.Error == "device_blocked" { // or for its owner, who is asked about once a day
-				if next.RetryUnix = current.RetryUnix; !retryWaits(current, now.Unix()) {
-					next.RetryUnix = now.Add(retryAfterRefusal).Unix()
-				}
+			if next.RetryUnix = current.RetryUnix; !retryWaits(current, s.now().Unix()) {
+				next.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
 			}
 		case !silent && code == "bad_link":
 			next.Dead, next.NextUnix = current.Dead, current.NextUnix
@@ -992,10 +991,10 @@ func waits(until, now int64, longest time.Duration) bool {
 func within(a, b, seconds int64) bool { return max(a-b, b-a) < seconds }
 
 // leftAlone says whether nothing that the app does by itself may ask the link now. The owner removed the device: the panel
-// makes it anew at any request that names it, an enrolment or not, and that is for a person. Or the panel stopped it for a
-// person. Or the link is dead, and its wait is not over.
+// makes it anew at any request that names it, an enrolment or not, and that is for a person. Or the link is dead, and its
+// wait is not over. A stop on a live link holds the timer alone (due): a session without a server may ask for other paths.
 func leftAlone(sub storedSubscription, now int64) bool {
-	stopped := sub.Key == "" && sub.Halt && (sub.RetryUnix == 0 && sub.Error != "device_blocked" || sub.Error == "bad_link" && retryWaits(sub, now))
+	stopped := sub.Key == "" && sub.Halt && sub.Error == "bad_link" && retryWaits(sub, now)
 	return sub.removed() || stopped || deadLinkWaits(sub, now)
 }
 
@@ -1126,7 +1125,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if managed.Key != "" || err == nil {
 			return managed, nil
 		}
-		plain.Error, plain.Halt, plain.RetryUnix, plain.taken = managed.Error, managed.Halt, managed.RetryUnix, managed.taken // the plain answer is a placeholder; enrol said not to try again
+		plain.Error, plain.Halt, plain.RetryUnix, plain.taken, plain.Removed = managed.Error, managed.Halt, managed.RetryUnix, managed.taken, managed.Removed // the plain answer is a placeholder; enrol said not to try again
 		if noRetryCodes[managed.Error] {
 			err = &Error{Code: managed.Error} // what the person needs to hear is the refusal, not how the placeholder reads
 		}

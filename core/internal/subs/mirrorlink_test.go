@@ -295,7 +295,7 @@ func TestConnectDuringBackgroundEnrolment(t *testing.T) {
 // A halt that is not due is not asked about again after a person's refresh has got the same answer.
 func TestInterruptedLastingHaltIsNotRepeated(t *testing.T) {
 	p := newPanel(t, true)
-	p.enrolCode = "user_inactive"
+	p.enrolCode = "device_limit"
 	entered, first := make(chan struct{}), true // the background's request is over before the person's begins
 	p.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if first {
@@ -307,7 +307,7 @@ func TestInterruptedLastingHaltIsNotRepeated(t *testing.T) {
 		p.ServeHTTP(w, r)
 	})
 	s := p.openStore(t)
-	s.state.Subscriptions = []storedSubscription{{Subscription: Subscription{ID: "plain", Kind: "url", Error: "user_inactive"}, URL: p.link("token"), apiState: apiState{Halt: true, RetryUnix: 1}}}
+	s.state.Subscriptions = []storedSubscription{{Subscription: Subscription{ID: "plain", Kind: "url", Error: "device_limit"}, URL: p.link("token"), apiState: apiState{Halt: true}}}
 	done := make(chan error, 1)
 	go func() { _, err := s.RefreshInBackground(context.Background(), "plain"); done <- err }()
 	<-entered
