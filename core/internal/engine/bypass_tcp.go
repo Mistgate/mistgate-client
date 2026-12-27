@@ -90,7 +90,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 	case err == nil:
 		remote = result.Conn
 		if watching && result.Silent {
-			watch = &flowWatch{track: b.track, route: geo.ViaDirect, name: name}
+			watch = &flowWatch{ctx: b.ctx, track: b.track, route: geo.ViaDirect, name: name}
 		} else if watching {
 			b.track.OK(geo.ViaDirect, name, now)
 		}
@@ -114,7 +114,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 			return true
 		}
 		if watching {
-			watch = &flowWatch{track: b.track, route: geo.ViaVPN, name: name}
+			watch = &flowWatch{ctx: b.ctx, track: b.track, route: geo.ViaVPN, name: name}
 		}
 	default:
 		if watching && b.ctx.Err() == nil {

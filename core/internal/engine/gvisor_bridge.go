@@ -381,7 +381,7 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 			}
 		}
 		if watching {
-			watch = &flowWatch{track: b.track, route: route, name: name}
+			watch = &flowWatch{ctx: b.ctx, track: b.track, route: route, name: name}
 		}
 	} else {
 		var err error
@@ -435,6 +435,7 @@ var noAnswerAfter = 10 * time.Second // a variable for the test
 // flowWatch reads the answers of one TLS flow for the tracker: the first byte is a success; a close, a reset or
 // 10 s of silence before it is a failure. Read runs on the one goroutine that copies remote -> local.
 type flowWatch struct {
+	ctx     context.Context // the bridge's: once it has ended, the path is being closed and an error says nothing of the site
 	track   *geo.Tracker
 	route   geo.Route
 	name    string
@@ -461,6 +462,9 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 				_ = w.remote.SetReadDeadline(time.Time{})
 			}
 			w.track.OK(w.route, w.name, time.Now())
+			return n, err
+		}
+		if w.ctx.Err() != nil {
 			return n, err
 		}
 		var timeout net.Error
