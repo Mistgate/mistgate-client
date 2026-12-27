@@ -120,12 +120,15 @@ func TestDoHLeavesADeadConnection(t *testing.T) {
 	}
 }
 
-// slowOutbound opens a connection in longer than a question waits.
-type slowOutbound struct{ *serverOutbound }
+// slowOutbound opens a connection after delay.
+type slowOutbound struct {
+	*serverOutbound
+	delay time.Duration // not dohWait itself: an opening may outlive the test, which puts that back
+}
 
 func (o slowOutbound) DialTCP(ctx context.Context, target netip.AddrPort) (net.Conn, error) {
 	select {
-	case <-time.After(dohWait * 5 / 4):
+	case <-time.After(o.delay):
 		return o.serverOutbound.DialTCP(ctx, target)
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -139,7 +142,7 @@ func TestDoHWorksOnASlowPath(t *testing.T) {
 	dohWait = time.Second
 	defer func() { dohWait = wait }()
 	rig := newDoHRig(t, answerWith(t))
-	rig.doh.client.Load().Transport.(*http.Transport).DialContext = rig.doh.dial(slowOutbound{rig.out})
+	rig.doh.client.Load().Transport.(*http.Transport).DialContext = rig.doh.dial(slowOutbound{rig.out, dohWait * 5 / 4})
 	query := dnsQuery(t, 1, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 	if rig.doh.ask(context.Background(), query) != nil {
 		t.Fatal("an answer before the connection could open")
