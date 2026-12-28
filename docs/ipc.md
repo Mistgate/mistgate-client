@@ -1503,8 +1503,10 @@ piece had gone out, so a line that fell or stalled is not told at its speed from
 ran out before anything was confirmed. All numbers are rounded to one decimal.
 
 `up_mbps` reads low for a fast or far line, because the wait for each answer is lost and the 60 MB are gone while the
-pieces still grow. Measured: 100 Mbit/s at 200 ms reads 94; 300 Mbit/s reads 269 at 100 ms and 208 at 200 ms; 1000 Mbit/s
-reads 781 at 20 ms, 399 at 100 ms and 215 at 200 ms.
+pieces still grow. Measured, and it differs by a tenth from run to run, more on a busy computer: 100 Mbit/s at 200 ms reads
+about 90 to 95; 300 Mbit/s about 270 at 100 ms and 200 to 220 at 200 ms; 1000 Mbit/s about 780 at 20 ms, 400 at 100 ms and
+215 at 200 ms. After a line fell in the middle the number is rough and may also be well below the real average: in one run
+at 200 ms it read 11 for 29.
 
 The host is `speed.cloudflare.com` (`/__down`, `/__up`), over HTTPS with HTTP/1.1, four connections side by side that
 are kept and used again. The download takes 8 s and 200 MB at most, the upload 4 s and 60 MB, in pieces of 8 MiB
