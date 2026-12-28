@@ -453,16 +453,14 @@ func (p *Proxy) credsOK(s *session, user, password string) bool {
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(User))
 	passwordOK := subtle.ConstantTimeCompare([]byte(password), []byte(expected))
 	s.loggedIn = userOK&passwordOK == 1 && expected != ""
+	s.unasked = expected == ""
 	return s.loggedIn
 }
 
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
 // a minute, this machine is not locked out of its own proxy) and it is made to wait.
 func (p *Proxy) authFailed(s *session) {
-	p.mu.Lock()
-	none := p.password == "" // nothing can be guessed, and the right one must work as soon as it is there
-	p.mu.Unlock()
-	if !s.local && !none {
+	if !s.local && !s.unasked {
 		p.fails.add(s.remote, time.Now())
 	}
 	timer := time.NewTimer(p.failDelay)
@@ -495,6 +493,7 @@ type session struct {
 	local    bool
 	once     sync.Once
 	loggedIn bool // with the password of now; under Proxy.mu
+	unasked  bool // the last login met no password: no guess, so it is not counted. The connection's goroutine only
 	mu       sync.Mutex
 	up       net.Conn
 	dead     bool
