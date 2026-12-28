@@ -23,7 +23,7 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause |
 | github.com/juju/ratelimit | v1.0.2 | LGPL-3.0 with a linking exception |
-| github.com/klauspost/compress | v1.20.1 | Apache-2.0 |
+| github.com/klauspost/compress | v1.20.4 | Apache-2.0 |
 | github.com/klauspost/cpuid/v2 | v2.4.2 | MIT |
 | github.com/Microsoft/go-winio | v0.6.2 | MIT |
 | github.com/miekg/dns | v1.1.73 | BSD-3-Clause |
@@ -40,13 +40,13 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | github.com/yuin/gopher-lua | v1.1.2 | MIT |
 | go.yaml.in/yaml/v3 | v3.0.5 | Apache-2.0 |
 | go4.org/netipx | v0.0.0-20231129151722-fdeea329fbba | BSD-3-Clause |
-| golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
 | golang.org/x/crypto/x509roots/fallback | v0.0.0-20261020153306-9f2b28d4331a | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20240506185415-9bf2ced13842 | BSD-3-Clause |
-| golang.org/x/net | v0.62.0 | BSD-3-Clause |
-| golang.org/x/sync | v0.24.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/sync | v0.25.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | golang.org/x/time | v0.15.0 | BSD-3-Clause |
 | golang.zx2c4.com/wintun | v0.0.0-20230126152724-0fa3db229ce2 | MIT |
 | golang.zx2c4.com/wireguard/windows | v1.1.1 | MIT |
