@@ -86,6 +86,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 	}
 	var remote net.Conn
 	var watch *flowWatch
+	way := liveBypass // through the ladder, unless it gives the flow up below
 	switch {
 	case err == nil:
 		remote = result.Conn
@@ -106,6 +107,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 		if watching {
 			b.track.Fail(geo.ViaDirect, name, now)
 		}
+		way = b.liveRoute(geo.ViaVPN)
 		if remote, err = b.openVia(b.ctx, b.vpn, target); err != nil {
 			if watching && b.ctx.Err() == nil {
 				b.track.Fail(geo.ViaVPN, name, now)
@@ -132,10 +134,7 @@ func (b *gvisorBridge) openTCP(local net.Conn, target netip.AddrPort, name strin
 			return true
 		}
 	}
-	if !b.startForward(func() { proxyTCP(b.ctx, local, remote, watch) }) {
-		_ = local.Close()
-		_ = remote.Close()
-	}
+	b.forward(local, remote, target, way, watch)
 	return true
 }
 

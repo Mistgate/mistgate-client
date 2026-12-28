@@ -70,6 +70,7 @@ type Words = {
   };
   // Diagnostics, the row about crashes of the service: how many in 7 days and when the last one was (`when`); today: `mv.when` has no such word
   crash: { today: string; line: (n: number, when: string) => string };
+  conns: (vpn: number, direct: number, bypass: number) => string; // "Active now" on Routes: a program's open connections, by their way
   tgAdd: (place: string) => string; // the label of a Telegram proxy's button; the place may be unknown
   // Diagnostics, the "ask for help" sheet: why the diagnostics were not sent
   // support asks for diagnostics: the message on Home and Diagnostics, the notification and the window (its parts in the order of live-ask)
@@ -93,9 +94,13 @@ type Words = {
 const ruForm = (n: number, one: string, few: string, many: string) =>
   ({ one, few, many, other: many } as Record<string, string>)[new Intl.PluralRules('ru').select(n)];
 const enForm = (n: number, one: string, other: string) => (n === 1 ? one : other);
+// only the ways there are; what is counted is named once, at the first (in Farsi at each). A number stays on the line of its word
+const byWay = (names: [vpn: string, direct: string, bypass: string], first: (n: number, way: string) => string, more: (n: number, way: string) => string, comma = ', ') =>
+  (...n: [vpn: number, direct: number, bypass: number]) => names.flatMap((way, i) => (n[i] ? [[n[i], way] as const] : [])).map(([k, way], i) => (i ? more : first)(k, way).replace(' ', '\u00a0')).join(comma);
 
 const WORDS: Record<string, Words> = {
   en: {
+    conns: byWay(['through VPN', 'direct', 'through bypass'], (n, w) => `${n} ${enForm(n, 'connection', 'connections')} ${w}`, (n, w) => `${n} ${w}`),
     locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', stalls: ["downloads freeze", "opens, but downloads freeze", "Your internet provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN"], wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
     lifetime: 'Lifetime', noEnd: 'no end date', noEndCap: 'No end date', expired: 'Expired', expiredOn: (d) => `on ${d}`,
     expiredMeta: (d) => `expired ${d}`, servers: (n) => `${n} ${enForm(n, 'server', 'servers')}`, gb: 'GB',
@@ -157,6 +162,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   ru: {
+    conns: byWay(['через VPN', 'напрямую', 'через обход'], (n, w) => `${n} ${ruForm(n, 'соединение', 'соединения', 'соединений')} ${w}`, (n, w) => `${n} ${w}`),
     locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
     lifetime: 'Бессрочно', noEnd: 'бессрочно', noEndCap: 'Бессрочно', expired: 'Истекла', expiredOn: (d) => d,
     expiredMeta: (d) => `истекла ${d}`, servers: (n) => `${n} ${ruForm(n, 'сервер', 'сервера', 'серверов')}`, gb: 'ГБ',
@@ -218,6 +224,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   tr: {
+    conns: byWay(['VPN ile', 'doğrudan', 'atlatma ile'], (n, w) => `${n} bağlantı ${w}`, (n, w) => `${n} ${w}`),
     locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "İnternet sağlayıcısı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
     lifetime: 'Süresiz', noEnd: 'süresiz', noEndCap: 'Süresiz', expired: 'Süresi doldu', expiredOn: (d) => d,
     expiredMeta: (d) => `${d} tarihinde bitti`, servers: (n) => `${n} sunucu`, gb: 'GB',
@@ -279,6 +286,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   zh: {
+    conns: byWay(['经过 VPN', '直连', '走绕过'], (n, w) => `${n} 个连接${w}`, (n, w) => `${n} 个${w}`, '，'),
     locale: 'zh-CN', bypass: '绕过', ethernet: '以太网', stalls: ["下载中断", "能打开，但下载中断", "运营商在传输最初几 KB 后中断下载。绕过没有帮助，请尝试 VPN"], wl: ["白名单专用","有响应","无响应"], trayMenu: ["打开 Mistgate", "退出"], noCert: '未验证', noCertFull: '不验证证书', days: (n) => `${n} 天`, left: (d) => `剩余 ${d}`, until: (d) => `至 ${d}`,
     lifetime: '永久', noEnd: '无到期日', noEndCap: '无到期日', expired: '已到期', expiredOn: (d) => d,
     expiredMeta: (d) => `已于 ${d}到期`, servers: (n) => `${n} 个服务器`, gb: 'GB',
@@ -332,6 +340,7 @@ const WORDS: Record<string, Words> = {
     },
   },
   fa: {
+    conns: byWay(['از VPN\u200f', 'مستقیم', 'از مسیر دور زدن'], (n, w) => `${n} اتصال ${w}`, (n, w) => `${n} اتصال ${w}`, '، '),
     locale: 'fa-IR-u-ca-gregory-nu-latn', bypass: 'دور زدن', ethernet: 'اترنت', stalls: ["دانلود قطع می‌شود", "باز می‌شود، اما دانلود قطع می‌شود", "اپراتور دانلود را پس از چند کیلوبایت اول قطع می‌کند. دور زدن کمکی نکرد، VPN را امتحان کنید"], wl: ["برای لیست‌های سفید","پاسخ می‌دهد","پاسخ نمی‌دهد"], trayMenu: ["بازکردن Mistgate", "خروج"], noCert: 'بدون بررسی', noCertFull: 'بدون بررسی گواهی', days: (n) => `${n} روز`, left: (d) => `${d} مانده`, until: (d) => `تا ${d}`,
     lifetime: 'مادام‌العمر', noEnd: 'بدون تاریخ پایان', noEndCap: 'بدون تاریخ پایان', expired: 'منقضی‌شده', expiredOn: (d) => d,
     expiredMeta: (d) => `انقضا در ${d}`, servers: (n) => `${n} سرور`, gb: 'گیگابایت',

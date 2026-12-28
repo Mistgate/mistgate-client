@@ -122,6 +122,7 @@ type realTunnel struct {
 	dnst    *dnstOutbound
 	bridge  *gvisorBridge
 	awg     *device.Device
+	native  []netip.Prefix // the adapter's addresses once the PC's traffic goes into it with no bridge (AmneziaWG)
 }
 
 func NewReal(load func() ([]profile.Profile, error), getSettings func() settings.Settings, geoStore *geo.Store, verifyOverride ...string) *Real {
@@ -1101,6 +1102,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 				}
 				return Info{}, failure("tunnel_failed", "AmneziaWG tunnel bridge")
 			}
+		} else {
+			run.tunnel.setNative(selected.AWG.Addresses)
 		}
 	}
 
@@ -1943,6 +1946,15 @@ func (t *realTunnel) setAWG(awg *device.Device) bool {
 	return false
 }
 
+// setNative is createBridge for a tunnel without one: from here on the adapter takes the traffic.
+func (t *realTunnel) setNative(addresses []netip.Prefix) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.closed {
+		t.native = addresses
+	}
+}
+
 // forwardedCounters: with the forwarder, the bytes that came from the VPN side and went to it (the adapter also carries
 // direct traffic).
 func (t *realTunnel) forwardedCounters() (rx, tx uint64, forwarded bool) {
@@ -1970,7 +1982,7 @@ func (t *realTunnel) Close() {
 	mist := t.mist
 	t.mist = nil
 	bridge, awg, hclient, adapter, vless, tt, dnst := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst
-	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst = nil, nil, nil, nil, nil, nil, nil
+	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst, t.native = nil, nil, nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
 	if hclient != nil {
 		// Beside, not in line: while the client reconnects it holds its lock through the whole handshake, and a

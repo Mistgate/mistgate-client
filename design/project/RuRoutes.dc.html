@@ -101,6 +101,7 @@
           </div>
         </div>
 
+        <div class="ex-lbw"><button class="ex-lb" onClick="{{fl.go}}" aria-haspopup="dialog"><span class="mono sky"><span class="gl g-activity" aria-hidden="true"></span></span><span class="tx"><b>Что идёт сейчас</b><span>Программы в сети и их путь</span></span><svg class="i ex-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
         <div class="chk2">
           <label class="search chk-in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" value="{{chk}}" placeholder="Проверить, куда идёт сайт" aria-label="Проверить, куда идёт сайт" spellcheck="false"><button class="cres {{res.cls}}" onClick="{{nextChk}}" title="{{res.why}}"><i aria-hidden="true"></i>{{res.short}}</button></label>
           <p class="cwhy">{{res.why}}</p>
@@ -267,6 +268,27 @@
       </section>
     </main>
   </div>
+  <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{fl.shut}}"></div>
+    <div class="sheet ex-lv" role="dialog" aria-modal="true" aria-label="Что идёт сейчас" aria-busy="{{fl.wait}}" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>Что идёт сейчас</b></div><button class="back" onClick="{{fl.shut}}" aria-label="Закрыть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+      <sc-if value="{{fl.off}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>VPN выключен, всё идёт напрямую</span></p></sc-if>
+      <sc-if value="{{fl.all}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>В режиме «Всё» правила программ не действуют: всё идёт через VPN</span></p></sc-if>
+      <sc-if value="{{fl.wait}}" hint-placeholder-val="{{false}}"><div class="ex-em"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span></div></sc-if>
+      <sc-if value="{{fl.none}}" hint-placeholder-val="{{false}}"><div class="ex-em" role="status"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span><b>Сейчас ничего не идёт</b></div></sc-if>
+      <sc-if value="{{fl.list}}" hint-placeholder-val="{{true}}">
+      <div class="ex-l ex-ls">
+        <sc-for list="{{fl.rows}}" as="a" hint-placeholder-count="6">
+          <div class="ex-ap {{a.oc}}">
+            <button class="ex-r" onClick="{{a.tog}}" aria-expanded="{{a.ox}}"><span class="mono {{a.tone}}"><span class="gl g-{{a.g}}" aria-hidden="true"></span></span><span class="tx"><b title="{{a.name}}" dir="auto">{{a.name}}</b></span><span class="ex-rl {{a.rc}}">Правило</span><span class="ex-wy {{a.wc}}"><i aria-hidden="true"></i>{{a.way}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <sc-if value="{{a.open}}" hint-placeholder-val="{{false}}"><div class="ex-ad"><span>{{a.cnt}}<em class="{{a.nc}}">{{a.note}}</em></span><sc-if value="{{a.can}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{a.rule}}">{{a.ruT}}</button></sc-if><sc-if value="{{a.did}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{a.drop}}">Убрать правило</button></sc-if></div></sc-if>
+          </div>
+        </sc-for>
+      </div>
+      </sc-if>
+      <p class="ex-n"><span class="gl g-lock" aria-hidden="true"></span><span>Список живёт, пока открыто это окно. Никуда не записывается и не отправляется</span></p>
+    </div>
+  </sc-if>
 
 </div>
   <div lang="en" class="dev" role="toolbar" aria-label="Prototype states">
@@ -277,7 +299,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"live":{"editor":"enum","options":["closed","list","row","rule","system","empty"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   st() { return this.state || {}; }
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
@@ -305,6 +327,18 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "Через VPN", D: "Напрямую", B: "Обход", M: "По-разному" }, C = { V: "7 соединений через VPN", D: "4 соединения напрямую", B: "2 соединения через обход", M: "5 соединений через VPN, 2 напрямую" };
+    const N = { V: "Правило: всегда через VPN", D: "Правило: всегда напрямую", no: "Программа не определена, правило для неё не задать" }, A = { V: "Всегда через VPN", D: "Всегда напрямую" }, SYS = "Системная служба";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
@@ -457,6 +491,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, 'Добавлено только что', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

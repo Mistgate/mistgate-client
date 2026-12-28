@@ -446,6 +446,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	var dialVPN func(context.Context, string, uint16) (net.Conn, error)
 	var homeAddr func() string
 	var bypass ipc.BypassFuncs
+	var flows func(state string) engine.LiveResult
 	// the list's numbers: a round trip, not a session (VLESS and TrustTunnel: one TCP connect)
 	ping := ipc.PingFunc(diag.Latency)
 	if useFake {
@@ -458,6 +459,10 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			Bypass:    os.Getenv("MG_FAKE_BYPASS"),
 		})
 		eng = fake
+		flows = func(state string) engine.LiveResult { // the fake engine carries nothing: the source only
+			source := engine.LiveSource(state, state == "connected", state == "blocked")
+			return engine.LiveResult{Source: source, Apps: []engine.LiveApp{}}
+		}
 		dialVPN = fake.DialVPN
 		homeAddr = func() string { return "" }
 		routeState.Effective = func(configured settings.Settings) string {
@@ -485,6 +490,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	} else {
 		real := engine.NewReal(store.Profiles, settingsStore.Get, geoStore, verify)
 		eng = real
+		flows = real.LiveFlows
 		real.AllowDest = proxy.AllowedAddr
 		real.BypassMemory = filepath.Join(dataDir, "bypass-memory.json")
 		real.OnBypass = publishBypass
@@ -625,7 +631,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	})
 	defer localProxy.Close()
 	localProxy.Reload()
-	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, logs, geoStore, routes, check, apps, ping, localProxy, callerAccess, bypass); err != nil {
+	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, logs, geoStore, routes, check, apps, flows, ping, localProxy, callerAccess, bypass); err != nil {
 		logger.With("src", "ipc").Error("service stopped", "error", err)
 		return err
 	}
