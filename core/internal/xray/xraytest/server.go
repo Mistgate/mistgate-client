@@ -72,9 +72,9 @@ func MaskSite(t testing.TB) string {
 			if err != nil {
 				return
 			}
-			// REALITY's start-up probe cannot finish this handshake (it does not trust the certificate) and
-			// reads until the site hangs up; hanging up soon keeps that short.
-			time.AfterFunc(300*time.Millisecond, func() { c.Close() })
+			// REALITY's server needs the site's part of the handshake for each client: with many of them at once a short
+			// time cuts some off. A client that it turns away is left with the site until the site hangs up.
+			time.AfterFunc(3*time.Second, func() { c.Close() })
 			go func() { _ = c.(*tls.Conn).Handshake() }()
 		}
 	}()

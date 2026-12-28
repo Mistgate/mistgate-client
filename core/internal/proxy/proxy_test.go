@@ -548,7 +548,7 @@ func TestNewPasswordCutsConnectionsFromElsewhere(t *testing.T) {
 	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, state.Password); !ok {
 		t.Fatal("the new password does not work")
 	}
-	if readPassword(h.dir) != state.Password {
+	if saved, _ := readPassword(os.ReadFile, h.dir); saved != state.Password {
 		t.Fatal("the new password was not saved")
 	}
 }
@@ -1099,6 +1099,56 @@ func TestDestinationPolicy(t *testing.T) {
 		"8.8.8.8": false, "172.32.0.1": false, "100.64.0.1": false} {
 		if got := lanAddr(netip.MustParseAddr(text)); got != want {
 			t.Errorf("lanAddr(%s) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// A password that cannot be read at the start is not made anew, which would shut out the devices that have it: nobody can
+// log in until it can be read, and then the old one works, without a press.
+func TestAPasswordThatIsHeldAtTheStart(t *testing.T) {
+	h := newHarness(t).start()
+	old, cfg := h.p.State().Password, h.p.cfg
+	h.p.Close()
+	path := filepath.Join(h.dir, passwordFile)
+	if err := errors.Join(os.Rename(path, path+"-away"), os.Mkdir(path, 0700)); err != nil { // nobody can read a directory
+		t.Fatal(err)
+	}
+	h.p = New(cfg)
+	h.p.failDelay = 20 * time.Millisecond
+	h.p.isLocal = func(netip.Addr) bool { return false } // a TV, which is shut out for a minute after five wrong logins
+	t.Cleanup(h.p.Close)
+	h.start()
+	if state := h.p.State(); state.Password != "" {
+		t.Fatal("a new password was made")
+	}
+	for _, password := range []string{old, "", old, old, old, old} {
+		if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, password); ok {
+			t.Fatalf("a login without a password in force (%d signs)", len(password))
+		}
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(path+"-away", path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, old); !ok {
+		t.Fatal("the old password does not work")
+	}
+	if h.p.State().Password != old {
+		t.Fatal("another password is shown")
+	}
+}
+
+// Damaged after all, when it can be read: a new one is made then, not at the next change of a setting.
+func TestAPasswordThatWasHeldAndIsDamaged(t *testing.T) {
+	h := newHarness(t)
+	h.p.mu.Lock()
+	h.p.heldFile = true
+	h.p.mu.Unlock()
+	if err := os.WriteFile(filepath.Join(h.dir, passwordFile), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(10 * time.Second); h.p.State().Password == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("no password")
 		}
 	}
 }
