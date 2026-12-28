@@ -111,6 +111,7 @@ at home or on the same PC is a real case.
 | `bypass.get` | none | BypassState (see "Bypass state"), with the catalogue |
 | `bypass.check` | none | BypassState with `check.running` true, or the error `bypass_off` or `offline`; starts a check unless one is under way |
 | `apps.list` | none; a trusted caller only | `{"apps": [{"path": "c:\\tools\\app.exe", "name": "App", "running": true}]}`: the programs for the "Programs" tab (see "Rules by program") |
+| `flows.now` | none; a trusted caller only | `{"source": "tunnel", "apps": [{"path": "c:\\tools\\app.exe", "name": "App", "vpn": 5, "direct": 2, "bypass": 0}]}`: the programs with open connections (see "What is going on now") |
 | `diag.run` | `{"sub": "<subscription id>"}` (optional; empty selects the first subscription) | Diagnostic State |
 | `diag.get` | none | Diagnostic State |
 | `diag.cancel` | none | Diagnostic State |
@@ -771,6 +772,53 @@ there now. Several versions that run at once are one row. `name` is the file des
 programs come first, then by name; past 300 the unchosen ones are dropped first. A scan is reused for 2 seconds. The
 answer is not logged. Programs that are installed but not running are not listed: the window adds one by its path in
 `routes.set`.
+
+### What is going on now
+
+`flows.now` answers which programs have connections open and which way those go. One entry per program; `path` is its
+full path in lower case, `name` as in `apps.list`. `path` and `name` `""` stand for every connection whose program is not
+known (the process is gone, a process closed to the service, a TCP connection of another machine routed through this one):
+they are one entry, the last one. `vpn`, `direct` and `bypass` are the connections open now that way, TCP and UDP. DNS
+(port 53) is not counted; destination addresses and site names are never given. A program with no open connection is not
+in the answer. The entries go by the number of connections, then by name; at most 100, of which the unknown one is never
+the one left out. Nothing is written to disk or to the log, and nothing is worked out until somebody asks: the window asks
+every 2 seconds while the list is open and in sight.
+
+`source` says what was counted, by what protects the internet now:
+
+| `source` | When | What is counted |
+|---|---|---|
+| `tunnel` | There is a tunnel, of the VPN or the bypass: also while it is being checked, and after it is lost until it is taken down | the connections of the tunnel |
+| `system` | No tunnel and the internet is open: the VPN is off or has failed, a pause, a sign-in to a network, an attempt to connect with no kill switch | Windows' table of TCP connections, all in `direct` |
+| `none` | The kill switch keeps the internet closed and there is no tunnel (yet) | nothing, `apps` is empty |
+
+In `tunnel` the service counts the flows its forwarder has open. A TCP flow counts from when its way out is open until
+both directions have ended (a connection that one side has closed may stay a while longer, as it does on the wire); a UDP
+flow until its program closes the socket, or until it has been silent for its idle time (2 minutes). Whether the socket is
+still open is seen by its port in Windows' table: a UDP flow whose port nobody has is left out, one of another machine
+too; if another program has taken the port within those 2 minutes, the flow is counted as its own; if the table cannot be
+read, the flow is of an unknown program. The ways:
+
+- `vpn`: through the server, the fallback to it from the bypass ladder included.
+- `direct`: beside the tunnel. In the bypass mode, which has no server, everything that the ladder did not open.
+- `bypass`: a TCP flow that was opened direct through the bypass ladder. The ladder works on TCP only: a UDP flow is never
+  `bypass`, and the QUIC that the bypass refuses is no connection.
+
+A UDP flow here is one source port to one destination: a program that talks to many peers from one socket is counted once
+for each. What Windows sends to the whole network (multicast and 255.255.255.255) is not counted.
+
+In `system`, and for native AmneziaWG below, a connection is an `ESTABLISHED` one to a public address (not private,
+loopback, link-local or multicast), the service's own left out. UDP is not counted there: Windows' table of UDP sockets
+has no remote address.
+
+AmneziaWG in `all` runs directly on the adapter, without the forwarder, when the profile has no IPv6 address and neither
+blocks ads nor marks the path as without IPv6. `source` is `tunnel` then, the connections are counted by Windows' TCP
+table as in `system`, but in `vpn`, and only those made from the adapter's own address: one that was open before the
+tunnel came up is not counted. UDP is not counted.
+
+Not counted: connections made before the tunnel came up (they stay on the network they were made on); connections of the local network (they do not go through the adapter, and from Windows' table only public
+addresses are taken), and what goes through the service's local proxy (the program's connection is to this machine or
+comes from another one, and the connection that leaves is the service's own).
 
 ### Where a site goes
 
@@ -1636,7 +1684,9 @@ and selected modes and the blocked names do not apply to the proxy, everything g
 The Windows Firewall blocks inbound connections by default, so while `proxy` and `proxy_lan` are both on the service adds
 the rule `MistgateLocalProxy` (inbound TCP at the ports where the proxy listens and no others, this program only, private
 and domain profiles, local subnet only; `netsh advfirewall firewall`). The rule follows a change of the ports, and is
-removed when either is switched off, when the service stops and in `uninstall`. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
+removed when either is switched off, when the service stops and in `uninstall`. When Windows does not answer in 8 s the
+service tries again after 1 minute, then 2, 4, up to 32 minutes apart; `uninstall` tries twice and then says that the rule may
+still be there. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
 false` and the kill switch active the devices of the home network cannot reach the proxy.
 
 ## The path MTU step of the network check

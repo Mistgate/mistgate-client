@@ -3834,6 +3834,45 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .cf-ic.ex-ne{background:color-mix(in oklab,var(--text) 8%,transparent);color:var(--text)}
 .ex-cf .cf-ic .gl{width:22px;height:22px;color:inherit}
 .cf-n.ex-kn{margin-top:-4px}
+/* «Что идёт сейчас»: кнопка на «Маршрутах» и лист */
+.ex-lbw{margin-top:auto;margin-bottom:12px}
+.ex-lbw+.chk2{margin-top:0}
+.ex-lb{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 12px;border:0;border-radius:16px;background:var(--surface);color:inherit;text-align:start;cursor:pointer;transition:background .2s ease}
+.ex-lb:hover{background:color-mix(in oklab,var(--text) 5%,var(--surface))}
+.t-light .ex-lb{box-shadow:inset 0 0 0 1px var(--border)}
+.ex-lb .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ex-lb b{font-size:14px;line-height:20px;font-weight:600}
+.ex-lb .tx span{font-size:12.5px;line-height:16px;color:var(--muted)}
+.ex-go{width:16px;height:16px;color:var(--muted);flex:none}
+[dir=rtl] .ex-go{transform:scaleX(-1)}
+.sheet.ex-lv{width:470px;gap:10px;padding:20px;outline:none}
+.ex-of{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:12px;background:color-mix(in oklab,var(--text) 6%,transparent);font-size:13px;line-height:20px;text-wrap:pretty}
+.ex-of .gl{width:16px;height:16px;margin-top:2px;flex:none;color:var(--muted)}
+.ex-ls{margin:0 -8px;max-height:400px;overflow-y:auto;scrollbar-width:none}
+.ex-ap+.ex-ap{box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 7%,transparent)}
+.ex-ap .ex-r{padding:8px;border:0;border-radius:12px;background:none;color:inherit;text-align:start;cursor:pointer}
+.ex-ap .ex-r:hover{background:color-mix(in oklab,var(--text) 4%,transparent)}
+.ex-ap .ex-r:focus-visible{outline-offset:-2px}
+.ex-ap .ex-r>.tx b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ex-ap .chev{width:15px;height:15px;color:var(--muted);flex:none;transition:transform .2s ease}
+.ex-ap.open .chev{transform:rotate(180deg)}
+.ex-wy{display:flex;align-items:center;gap:7px;font-size:13px;line-height:1;font-weight:500;color:color-mix(in oklab,var(--text) 82%,transparent);white-space:nowrap}
+.ex-wy i{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.ex-wy.wD i{background:var(--sky)}
+.ex-wy.wB i{background:none;box-shadow:inset 0 0 0 1.5px var(--sky)}
+.ex-wy.wM i{background:linear-gradient(90deg,var(--accent) 50%,var(--sky) 50%)}
+.ex-ad{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 8px 12px 54px}
+[dir=rtl] .ex-ad{padding:0 54px 12px 8px}
+.ex-ad>span:first-child{font-size:13px;line-height:18px;color:var(--muted);text-wrap:pretty}
+.ex-ad em{display:block;margin-top:2px;font-style:normal;color:var(--muted)}
+.ex-ad em.on{color:var(--text);font-weight:500}
+.ex-ad em.hide,.ex-rl.hide{display:none}
+.ex-ad .lsb{flex:none}
+.ex-rl{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:color-mix(in oklab,var(--text) 9%,transparent);color:color-mix(in oklab,var(--text) 78%,transparent);font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap}
+.ex-em{display:flex;flex-direction:column;align-items:center;gap:14px;padding:56px 24px 60px}
+.ex-em .mono{width:48px;height:48px;border-radius:16px}
+.ex-em .mono .gl{width:22px;height:22px}
+.ex-em b{font-size:15px;font-weight:600}
 @media (prefers-reduced-motion:reduce){.ex-ok{animation:none}}
 
 /* ---- the speed card (Diagnostics): the scale on the left, what it says and the buttons on the right ---- */

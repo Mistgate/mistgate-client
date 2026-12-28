@@ -57,10 +57,11 @@ type Server struct {
 	Settings     *settings.Store
 	Geo          *geo.Store
 	Routes       func() geo.Routes
-	Check        func(name string) geo.Check // routes.check
-	Apps         func() []engine.AppInfo     // apps.list
-	Bypass       BypassFuncs                 // bypass.get, bypass.check
-	Ping         PingFunc                    // servers.ping
+	Check        func(name string) geo.Check          // routes.check
+	Apps         func() []engine.AppInfo              // apps.list
+	Flows        func(state string) engine.LiveResult // flows.now; state is the session's
+	Bypass       BypassFuncs                          // bypass.get, bypass.check
+	Ping         PingFunc                             // servers.ping
 	Logs         *LogStore
 	Proxy        *proxy.Proxy
 	Report       *probereport.Reporter // report.*
@@ -196,7 +197,7 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 
 // slowMethods wait on the network for seconds.
 var slowMethods = map[string]bool{
-	"servers.ping": true, "servers.hosts": true, "subs.preview": true, "subs.add": true, "subs.refresh": true, "subs.remove": true, "apps.list": true, "debug.send": true, "debug.decline": true, "report.send": true,
+	"servers.ping": true, "servers.hosts": true, "subs.preview": true, "subs.add": true, "subs.refresh": true, "subs.remove": true, "apps.list": true, "flows.now": true, "debug.send": true, "debug.decline": true, "report.send": true,
 }
 
 // sessionError is the session's own code, where it has one.
@@ -451,6 +452,18 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			apps = []engine.AppInfo{}
 		}
 		return map[string]any{"apps": apps}, nil, nil // not logged: the paths show what the user runs
+	case "flows.now":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		if s.Flows == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the list of connections is unavailable"}
+		}
+		status, err := s.Manager.Status(ctx)
+		if err != nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "could not read connection status"}
+		}
+		return s.Flows(status.State), nil, nil // not logged: the paths show what the user runs
 	case "routes.check":
 		var params struct {
 			Site string `json:"site"`
@@ -1104,13 +1117,13 @@ func (c *clientConn) closeLocked() {
 	})
 }
 
-func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, speed *diag.SpeedTest, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
+func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, speed *diag.SpeedTest, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, flows func(string) engine.LiveResult, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if logger == nil {
 		logger = slog.Default()
 	}
-	server := &Server{Manager: manager, Diag: diagnostics, Speed: speed, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
+	server := &Server{Manager: manager, Diag: diagnostics, Speed: speed, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Flows: flows, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
 	if store != nil {
 		server.Report = &probereport.Reporter{Subs: store, Log: logger.With("src", "report")}
 	}

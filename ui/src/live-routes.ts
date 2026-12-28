@@ -6,10 +6,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import BRANDS from '../tools/brands.json';
-const ICONS = new Map<string, string>(); // a program's icon as a picture address, by its path; '' while asked or when it has none
 import './brands.css';
+import { paintIcon } from './app-icon';
 import type { DCLogic } from './dc';
 import { flagOf, PROTO, type Sub } from './live';
+import { appKey, withFlows } from './live-flows';
 import { words } from './live-i18n';
 import { liveChip } from './live-settings';
 
@@ -84,7 +85,7 @@ export const siteNames = (text: string) => text.split(/[\s,;]+/)
   .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
 
 export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveRoutes extends (liveChip(Base) as any) {
+  return class LiveRoutes extends (withFlows(liveChip(Base)) as any) {
     routes: Routes | null = null;
     sent = ''; // the rules as last heard from or sent to the service
     lists: Lists | null = null;
@@ -129,12 +130,17 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       rpc<Verdict>('routes.check', { site }).then(done, () => done(null));
     }
     loadApps = () => rpc<{ apps: App[] }>('apps.list').then((x) => { this.apps = x.apps; this.forceUpdate(); }, () => {});
-    // a program goes on or off for the mode on screen
-    flipApp(path: string, on: boolean) {
-      const m = this.state?.mode === 'only' ? 'only' : 'except';
+    // a program goes on or off for the mode on screen, or in the list named (the "Active now" sheet: live-flows.ts)
+    flipApp(path: string, on: boolean, m = this.state?.mode === 'only' ? 'only' : 'except') {
       const cur: string[] = this.state?.xapps?.[m] ?? [];
-      this.setState({ xapps: { ...this.state?.xapps, [m]: on ? [...new Set([...cur, path])] : cur.filter((x) => x !== path) } });
+      this.setState({ xapps: { ...this.state?.xapps, [m]: on ? [...new Set([...cur, path])] : cur.filter((x) => appKey(x) !== appKey(path)) } });
     }
+    fwRules() {
+      const r = this.routes;
+      return r && { mode: r.mode as string, direct: r.rules?.direct.apps ?? [], vpn: r.rules?.vpn.apps ?? [] };
+    }
+    fwFlip(path: string, on: boolean, list: 'except' | 'only') { this.flipApp(path, on, list); }
+    fwFile(path: string) { return this.apps.find((a) => a.path === path)?.file ?? path; }
     // "Add .exe": Windows' own file dialog; the program is switched on and stays in the list
     picking = false; // one file dialog at a time
     pickApp() {
@@ -268,34 +274,13 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       img.style.display = this.server && !flag ? 'none' : '';
       glyph.style.display = this.server && !flag ? 'block' : '';
     }
-    // The programs' own icons on their tiles, in place of the design's one symbol for all. Asked for one by one, the
-    // first time a tile is on screen, and kept for the session.
+    // The programs' own icons on their tiles, in place of the design's one symbol for all.
     shown: string[] = [];
     paintIcons() {
       document.querySelectorAll('.grid.apps > .tile').forEach((tile, i) => {
         const path = this.shown[i], mono = tile.querySelector('.mono');
         if (!path || !mono) return;
-        const url = ICONS.get(path);
-        let img = mono.querySelector<HTMLImageElement>('img.mg-appic');
-        if (url) {
-          if (!img) { img = document.createElement('img'); img.className = 'mg-appic'; img.alt = ''; mono.prepend(img); }
-          if (img.src !== url) img.src = url;
-        } else img?.remove();
-        mono.classList.toggle('mg-has-ic', !!url);
-        if (url === undefined) {
-          ICONS.set(path, ''); // asked: not again
-          void invoke<ArrayBuffer>('app_icon', { path }).then((raw) => {
-            const b = new Uint8Array(raw);
-            if (b.length < 8) return;
-            const w = b[0] | (b[1] << 8), h = b[2] | (b[3] << 8);
-            if (!w || !h || b.length !== 4 + w * h * 4) return;
-            const c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(b.buffer, b.byteOffset + 4, w * h * 4), w, h), 0, 0);
-            ICONS.set(path, c.toDataURL());
-            this.paintIcons();
-          }, () => {});
-        }
+        paintIcon(mono, path, () => this.paintIcons());
       });
     }
     componentDidUpdate() {
