@@ -81,6 +81,7 @@ type gvisorBridge struct {
 	mu     sync.Mutex
 	closed bool
 	flows  map[*udpFlow]struct{}
+	live   liveSet // the open TCP flows, for flows.now
 	// openingUDP: flows let in and not in flows yet, and whether each is DNS (see admitUDP)
 	openingUDP  map[net.Conn]bool
 	udpFullTold time.Time // when the log was last told that a limit is reached
@@ -338,6 +339,7 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 	var local *gonet.TCPConn
 	var sniffed []byte
 	var watch *flowWatch
+	var route geo.Route
 	if needsName {
 		var queue waiter.Queue
 		endpoint, endpointErr := req.CreateEndpoint(&queue)
@@ -365,7 +367,6 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 			name = "" // preserve routing rules for other ports
 		}
 		var err error
-		var route geo.Route
 		remote, route, err = b.dialTCPName(b.ctx, target, name, app)
 		if err != nil {
 			// A cancelled context is the app closing, not the site failing.
@@ -395,7 +396,7 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		}
 	} else {
 		var err error
-		remote, _, err = b.dialTCPName(b.ctx, target, "", app)
+		remote, route, err = b.dialTCPName(b.ctx, target, "", app)
 		if err != nil {
 			req.Complete(true)
 			return
@@ -412,10 +413,53 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		req.Complete(false)
 		local = gonet.NewTCPConn(&queue, endpoint)
 	}
-	if !b.startForward(func() { proxyTCP(b.ctx, local, remote, watch) }) {
+	b.forward(local, remote, target, b.liveRoute(route), watch)
+}
+
+// forward copies an application's TCP flow to its end, beside the caller; for that long flows.now counts it.
+func (b *gvisorBridge) forward(local, remote net.Conn, target netip.AddrPort, way string, watch *flowWatch) {
+	end := func() {}
+	if target.Port() != 53 {
+		var source netip.AddrPort
+		if address, ok := local.RemoteAddr().(*net.TCPAddr); ok {
+			source = netip.AddrPortFrom(address.AddrPort().Addr().Unmap(), address.AddrPort().Port())
+		}
+		end = b.live.add(liveFlow{source: source, route: way})
+	}
+	if !b.startForward(func() {
+		defer end()
+		proxyTCP(b.ctx, local, remote, watch)
+	}) {
+		end()
 		_ = local.Close()
 		_ = remote.Close()
 	}
+}
+
+// liveRoute is the way flows.now names for a flow given route. With no server the VPN's side goes direct too.
+func (b *gvisorBridge) liveRoute(route geo.Route) string {
+	vpn := b.vpn
+	if counted, ok := vpn.(countedOutbound); ok {
+		vpn = counted.outbound
+	}
+	if _, noServer := vpn.(noTunnelOutbound); noServer || route == geo.ViaDirect {
+		return liveDirect
+	}
+	return liveVPN
+}
+
+// liveFlows are the flows open now: a copy, so that no lock is held while their programs are looked for.
+func (b *gvisorBridge) liveFlows() []liveFlow {
+	flows := b.live.list()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for flow := range b.flows {
+		// what Windows calls out to the whole network is no connection
+		if to := flow.target.Addr(); flow.target.Port() != 53 && !to.IsMulticast() && to != netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			flows = append(flows, flow.live)
+		}
+	}
+	return flows
 }
 
 func (b *gvisorBridge) bypassDNSName(addr netip.Addr) bool {
@@ -660,7 +704,7 @@ func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app ap
 		}
 	}
 	flowCtx, cancel := context.WithCancel(b.ctx)
-	remote, err := b.listenUDPName(flowCtx, target, app, start.quicPast)
+	remote, route, err := b.listenUDPName(flowCtx, target, app, start.quicPast)
 	if errors.Is(err, errDNSTNoUDP) && target.Port() == 53 && b.doh != nil {
 		// The path carries no UDP, but a DNS flow needs none: its questions are answered by b.doh (see dnsPacket).
 		remote, err = noUDPFlow{flowCtx}, nil
@@ -673,11 +717,12 @@ func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app ap
 		_ = local.Close()
 		return
 	}
-	b.serveUDP(local, remote, target, flowCtx, cancel, start)
+	b.serveUDP(local, remote, target, flowCtx, cancel, start, liveFlow{source: src, udp: true, route: b.liveRoute(route)})
 }
 
-func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.AddrPort, flowCtx context.Context, cancel context.CancelFunc, start quicStart) {
+func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.AddrPort, flowCtx context.Context, cancel context.CancelFunc, start quicStart, live liveFlow) {
 	flow := &udpFlow{
+		live:   live,
 		start:  start,
 		quic:   b.quic,
 		local:  local,
@@ -736,6 +781,7 @@ type udpFlow struct {
 	once         sync.Once
 	start        quicStart // the datagrams read for the site's name; empty for most flows
 	quic         *quicMemory
+	live         liveFlow // what flows.now counts it by
 
 	// Set for port 53 only; names == nil leaves every packet alone.
 	names  func(string) (bool, dnsTarget)
@@ -1173,13 +1219,15 @@ func (b *gvisorBridge) dialTCPName(ctx context.Context, target netip.AddrPort, n
 }
 
 func (b *gvisorBridge) listenUDP(ctx context.Context, target netip.AddrPort, app appVerdict) (packetFlow, error) {
-	return b.listenUDPName(ctx, target, app, quicPast{})
+	flow, _, err := b.listenUDPName(ctx, target, app, quicPast{})
+	return flow, err
 }
 
-// listenUDPName is listenUDP with what the flow's first packets told.
-func (b *gvisorBridge) listenUDPName(ctx context.Context, target netip.AddrPort, app appVerdict, known quicPast) (packetFlow, error) {
-	out, _ := b.routeUDP(target, app, known)
-	return out.ListenUDP(ctx)
+// listenUDPName is listenUDP with what the flow's first packets told; it also says which route the flow was given.
+func (b *gvisorBridge) listenUDPName(ctx context.Context, target netip.AddrPort, app appVerdict, known quicPast) (packetFlow, geo.Route, error) {
+	out, route := b.routeUDP(target, app, known)
+	flow, err := out.ListenUDP(ctx)
+	return flow, route, err
 }
 
 func (b *gvisorBridge) routeUDP(target netip.AddrPort, app appVerdict, known quicPast) (outbound, geo.Route) {

@@ -72,5 +72,8 @@ func (*Real) Fastest(context.Context, Target, string) (string, bool) { return ""
 
 func (*Real) Measure(context.Context, []string) (map[string]time.Duration, []string) { return nil, nil }
 
+// LiveFlows: off Windows nothing is counted.
+func (*Real) LiveFlows(string) LiveResult { return LiveResult{Source: "none", Apps: []LiveApp{}} }
+
 func (*Real) DialVPN(context.Context, string, uint16) (net.Conn, error) { return nil, ErrNoTunnel }
 func (*Real) HomeAddr() string                                          { return "" }

@@ -27,6 +27,18 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "经过 VPN", D: "直连", B: "绕过", M: "混合" }, C = { V: "7 个连接经过 VPN", D: "4 个连接直连", B: "2 个连接走绕过", M: "5 个连接经过 VPN，2 个直连" };
+    const N = { V: "规则：始终经过 VPN", D: "规则：始终直连", no: "无法识别具体程序，因此不能设置规则" }, A = { V: "始终经过 VPN", D: "始终直连" }, SYS = "系统服务";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
@@ -179,6 +191,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, '刚刚添加', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

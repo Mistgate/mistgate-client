@@ -87,6 +87,7 @@
           </div>
         </div>
 
+        <div class="ex-lbw"><button class="ex-lb" onClick="{{fl.go}}" aria-haspopup="dialog"><span class="mono sky"><span class="gl g-activity" aria-hidden="true"></span></span><span class="tx"><b>Şu an ne çalışıyor</b><span>Çevrim içi programlar ve yolları</span></span><svg class="i ex-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
         <div class="chk2">
           <label class="search chk-in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" value="{{chk}}" placeholder="Sitenin nereden gittiğini denetle" aria-label="Sitenin nereden gittiğini denetle" spellcheck="false"><button class="cres {{res.cls}}" onClick="{{nextChk}}" title="{{res.why}}"><i aria-hidden="true"></i>{{res.short}}</button></label>
           <p class="cwhy">{{res.why}}</p>
@@ -253,6 +254,27 @@
       </section>
     </main>
   </div>
+  <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{fl.shut}}"></div>
+    <div class="sheet ex-lv" role="dialog" aria-modal="true" aria-label="Şu an ne çalışıyor" aria-busy="{{fl.wait}}" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>Şu an ne çalışıyor</b></div><button class="back" onClick="{{fl.shut}}" aria-label="Kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+      <sc-if value="{{fl.off}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>VPN kapalı, her şey doğrudan gidiyor</span></p></sc-if>
+      <sc-if value="{{fl.all}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>“Her şey” modunda program kuralları geçerli değil: her şey VPN üzerinden gider</span></p></sc-if>
+      <sc-if value="{{fl.wait}}" hint-placeholder-val="{{false}}"><div class="ex-em"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span></div></sc-if>
+      <sc-if value="{{fl.none}}" hint-placeholder-val="{{false}}"><div class="ex-em" role="status"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span><b>Şu an bir şey çalışmıyor</b></div></sc-if>
+      <sc-if value="{{fl.list}}" hint-placeholder-val="{{true}}">
+      <div class="ex-l ex-ls">
+        <sc-for list="{{fl.rows}}" as="a" hint-placeholder-count="6">
+          <div class="ex-ap {{a.oc}}">
+            <button class="ex-r" onClick="{{a.tog}}" aria-expanded="{{a.ox}}"><span class="mono {{a.tone}}"><span class="gl g-{{a.g}}" aria-hidden="true"></span></span><span class="tx"><b title="{{a.name}}" dir="auto">{{a.name}}</b></span><span class="ex-rl {{a.rc}}">Kural</span><span class="ex-wy {{a.wc}}"><i aria-hidden="true"></i>{{a.way}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <sc-if value="{{a.open}}" hint-placeholder-val="{{false}}"><div class="ex-ad"><span>{{a.cnt}}<em class="{{a.nc}}">{{a.note}}</em></span><sc-if value="{{a.can}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{a.rule}}">{{a.ruT}}</button></sc-if><sc-if value="{{a.did}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{a.drop}}">Kuralı kaldır</button></sc-if></div></sc-if>
+          </div>
+        </sc-for>
+      </div>
+      </sc-if>
+      <p class="ex-n"><span class="gl g-lock" aria-hidden="true"></span><span>Liste bu pencere açıkken yaşar. Hiçbir yere kaydedilmez ya da gönderilmez</span></p>
+    </div>
+  </sc-if>
 
 </div>
   <div lang="en" class="dev" role="toolbar" aria-label="Prototype states">
