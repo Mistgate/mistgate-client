@@ -177,7 +177,7 @@ func (h *History) Flush() {
 	h.dirty = false
 	h.mu.Unlock()
 	if err == nil {
-		err = writeWhole(h.path, data)
+		err = writeWhole(h.path, data, aside.Replace)
 	}
 	if err != nil {
 		h.mu.Lock()
@@ -186,8 +186,9 @@ func (h *History) Flush() {
 	}
 }
 
-// writeWhole replaces the file: a crash leaves the old one or the new one.
-func writeWhole(path string, data []byte) error {
+// writeWhole replaces the file: a crash leaves the old one or the new one. replace is os.Rename, or aside.Replace that waits
+// for a program which holds the old one.
+func writeWhole(path string, data []byte, replace func(from, to string) error) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".session-*.tmp")
 	if err != nil {
 		return err
@@ -202,5 +203,5 @@ func writeWhole(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return aside.Replace(temp.Name(), path)
+	return replace(temp.Name(), path)
 }

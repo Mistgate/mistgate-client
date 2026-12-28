@@ -1529,7 +1529,7 @@ as SOCKS5 username/password (RFC 1929) or HTTP `Proxy-Authorization: Basic` (ans
 a second; five wrong logins in a minute from one address close its connections without an answer for the rest of
 the minute. The password is kept in `<data directory>\proxy.json` (`{"password": "..."}`), next to the settings and in
 the directory that only SYSTEM and administrators may open; it is not in `settings.json`. While another
-program holds that file at the start, `password` is empty and nobody can log in; no other password is made, and it is
+program holds that file at the start, `password` is empty and nobody can log in (what needs no login goes on); no other password is made, and it is
 read again at every change, question and login. At most 512 connections in all,
 64 from one address (256 from this machine), 10 s for the handshake, 15 s to reach the target, and a tunnel with no
 data in either direction for 5 minutes is closed; for 15 seconds, once the target has ended its side, or once the client has and

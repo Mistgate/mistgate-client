@@ -1123,12 +1123,26 @@ func TestAPasswordThatIsHeldAtTheStart(t *testing.T) {
 	if err := errors.Join(os.Remove(path), os.Rename(path+"-away", path)); err != nil {
 		t.Fatal(err)
 	}
-	// the first try finds the file readable, the next one gets in
-	_, _, _ = socksOpen(t, h.socksAddr(), []byte{2}, User, old)
 	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, old); !ok {
 		t.Fatal("the old password does not work")
 	}
 	if h.p.State().Password != old {
 		t.Fatal("another password is shown")
+	}
+}
+
+// Damaged after all, when it can be read: a new one is made then, not at the next change of a setting.
+func TestAPasswordThatWasHeldAndIsDamaged(t *testing.T) {
+	h := newHarness(t)
+	h.p.mu.Lock()
+	h.p.heldFile = true
+	h.p.mu.Unlock()
+	if err := os.WriteFile(filepath.Join(h.dir, passwordFile), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(10 * time.Second); h.p.State().Password == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("no password")
+		}
 	}
 }

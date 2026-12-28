@@ -152,7 +152,7 @@ func (p Pauses) load() (mark pauseMark, ok bool) {
 	return mark, true
 }
 
-func (p Pauses) save(mark pauseMark) error {
+func (p Pauses) save(mark pauseMark, replace func(from, to string) error) error {
 	if p.Dir == "" {
 		return nil
 	}
@@ -160,7 +160,7 @@ func (p Pauses) save(mark pauseMark) error {
 	if err != nil {
 		return err
 	}
-	return writeWhole(p.path(), data)
+	return writeWhole(p.path(), data, replace)
 }
 
 // pauseNone in the file is no pause either: for one that cannot be removed. An empty file is one that cannot be read.
@@ -238,7 +238,7 @@ func (m *Manager) pause(state *actorState, length string, confirmed bool) error 
 		return &CodeError{Code: "bad_params"}
 	}
 	// first the promise, then the VPN: a service that dies in between comes back to a pause, not to a VPN that is off
-	if err := m.pauses.save(mark); err != nil {
+	if err := m.pauses.save(mark, aside.Replace); err != nil { // the person is told, so it is worth a wait
 		return &CodeError{Code: "pause_not_saved"}
 	}
 	target := state.target
@@ -314,7 +314,7 @@ func (m *Manager) pauseOver(state *actorState) {
 	}
 	state.pausing.state, state.pausing.tick, state.pausing.seen = "ended", nil, m.pauses.boot()
 	state.pausing.mark.Ended = true
-	state.pausing.unsaved = m.pauses.save(state.pausing.mark) != nil // the older one may go on after a crash
+	state.pausing.unsaved = m.pauses.save(state.pausing.mark, os.Rename) != nil // the older one may go on after a crash
 	_, _ = m.connect(state, state.target, true)
 }
 
@@ -354,14 +354,14 @@ func (m *Manager) pauseAtStart(state *actorState, target engine.Target, mark pau
 	}
 	mark = m.pauses.anew(mark, left)
 	m.standStill(state, target, mark)
-	state.pausing.unsaved = m.pauses.save(mark) != nil
+	state.pausing.unsaved = m.pauses.save(mark, os.Rename) != nil
 	return nil
 }
 
 // syncPause keeps Status.Pause true after every command, as syncLogin does with its own.
 func (m *Manager) syncPause(state *actorState) {
-	if state.pausing.unsaved {
-		state.pausing.unsaved = m.pauses.save(state.pausing.mark) != nil
+	if state.pausing.unsaved { // tried again after every command, so none of them waits for the file
+		state.pausing.unsaved = m.pauses.save(state.pausing.mark, os.Rename) != nil
 	}
 	if state.pausing.undropped {
 		state.pausing.undropped = !m.pauses.drop()

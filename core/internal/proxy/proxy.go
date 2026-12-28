@@ -232,6 +232,9 @@ func (p *Proxy) readAgain() {
 		p.password, p.heldFile = password, false
 	}
 	p.mu.Unlock()
+	if password == "" { // it is gone or damaged after all
+		go p.Reload() // makes a new one if the proxy is on
+	}
 }
 
 // createPassword makes the first password. A disk that will not take it still gives a working proxy until the
@@ -438,6 +441,7 @@ func (p *Proxy) syncFirewall() {
 }
 
 func (p *Proxy) credsOK(s *session, user, password string) bool {
+	p.readAgain()
 	p.mu.Lock() // the answer and the mark are one step for a new password and for Reload
 	defer p.mu.Unlock()
 	expected := p.password
@@ -451,7 +455,6 @@ func (p *Proxy) credsOK(s *session, user, password string) bool {
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
 // a minute, this machine is not locked out of its own proxy) and it is made to wait.
 func (p *Proxy) authFailed(s *session) {
-	p.readAgain() // for the next try
 	if !s.local {
 		p.fails.add(s.remote, time.Now())
 	}
