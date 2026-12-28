@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -261,10 +262,14 @@ func TestLiveFlowsNameTheWay(t *testing.T) {
 	})
 	t.Run("no server", func(t *testing.T) {
 		server := newPortsServer(t, 0, "")
-		rig := newPortsRig(t, portsTo(server.addr), portsTo(server.addr), onlyDirect)
-		rig.b.vpn = countedOutbound{noTunnelOutbound{direct: portsTo(server.addr)}, &rig.b.vpnRx, &rig.b.vpnTx}
-		rig.mustConnect(t, netip.AddrPortFrom(portsAddr2, 8443))
-		if got := way(t, rig.b); got != "direct" {
+		direct, tun := portsTo(server.addr), newAppTun(t)
+		b, err := newGvisorBridge(context.Background(), tun, 1500, noTunnelOutbound{direct: direct}, direct, onlyDirect.shouldDirect, nil, nil, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(b.Close)
+		(&portsRig{b: b, tun: tun}).mustConnect(t, netip.AddrPortFrom(portsAddr2, 8443))
+		if got := way(t, b); got != "direct" {
 			t.Errorf("way = %q", got)
 		}
 	})
