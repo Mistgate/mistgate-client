@@ -156,6 +156,7 @@ salt of the install; the file `<data directory>\auto.json` holds the salt, those
 times (also of the last data seen to go through the path and of the last freeze), a failure share, a round trip and a
 quarantine end for each, for at most 16 networks and 128 paths each. It has
 no addresses, no names of networks, hosts or paths, and no account names; a missing or broken file is an empty memory,
+and one that another program held when the service started is left as it is and not written in that run,
 and a path that is gone from the subscriptions is dropped from it.
 
 `auto: true` in the status says that Auto picked the path in use (a server the person named leaves it out), and `reason`
@@ -208,7 +209,8 @@ The same path again is none, nor is a `connect` after `disconnect`, nor anything
   A clock that is more than 7 days ahead for a while takes the older moves with it; `since_unix` says so (it is the
   time of the answer, until the clock has caught up). Moves noted while it was more than 7 days behind go when it is right.
 - `since_unix` is always there, with no moves too: from then on nothing is missing (when the history began, 7 days ago, or the oldest of the 100).
-- `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router).
+- `kept`: `disk` (`server-history.json` in the data directory) or `memory`: until the service ends (a router, or a file
+  that another program held when the service started: it is left as it is, for the next start).
 
 The moves of a subscription go when it is removed. The history is in no report, no debug log and no event.
 
@@ -1526,7 +1528,9 @@ open connection that has not logged in with the password of now by that moment, 
 as SOCKS5 username/password (RFC 1929) or HTTP `Proxy-Authorization: Basic` (answer 407). A wrong login is answered after
 a second; five wrong logins in a minute from one address close its connections without an answer for the rest of
 the minute. The password is kept in `<data directory>\proxy.json` (`{"password": "..."}`), next to the settings and in
-the directory that only SYSTEM and administrators may open; it is not in `settings.json`. At most 512 connections in all,
+the directory that only SYSTEM and administrators may open; it is not in `settings.json`. While another
+program holds that file at the start, `password` is empty and nobody can log in (what needs no login goes on); no other password is made, and it is
+read again at every change, question and login. At most 512 connections in all,
 64 from one address (256 from this machine), 10 s for the handshake, 15 s to reach the target, and a tunnel with no
 data in either direction for 5 minutes is closed; for 15 seconds, once the target has ended its side, or once the client has and
 the path closes only both ways (Hysteria2, VLESS). Data that waits for a slow reader is not silence for up to 5 minutes.

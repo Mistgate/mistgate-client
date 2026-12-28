@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -523,5 +524,29 @@ func TestHistoryJSON(t *testing.T) {
 	want := fmt.Sprintf(`[{"n":1,"unix":%d,"from":{"id":"a","name":"A","protocol":"vless","sub":"s"},"to":{"id":"b","name":"B","protocol":"awg","sub":"s"},"reason":"degraded","by":"service","auto":true}]`, h.now().Unix())
 	if data, _ := json.Marshal(h.Moves().Moves); string(data) != want {
 		t.Fatalf("%s, want %s", data, want)
+	}
+}
+
+// A file that cannot be read at the start may be whole: it is not written over, and is there again at the next start.
+func TestAHistoryThatIsHeldAtTheStart(t *testing.T) {
+	dir, c := t.TempDir(), newClock()
+	h := testHistory(t, dir, c)
+	h.add(MovePath{ID: "a"}, MovePath{ID: "b"}, "", "person", false)
+	h.Flush()
+	path := filepath.Join(dir, historyFile)
+	if err := errors.Join(os.Rename(path, path+"-away"), os.Mkdir(path, 0700)); err != nil { // nobody can read a directory
+		t.Fatal(err)
+	}
+	h = testHistory(t, dir, c)
+	if err := errors.Join(os.Remove(path), os.Rename(path+"-away", path)); err != nil {
+		t.Fatal(err)
+	}
+	h.add(MovePath{ID: "b"}, MovePath{ID: "c"}, "", "person", false)
+	h.Flush()
+	if got := h.Moves(); len(got.Moves) != 1 || got.Moves[0].To.ID != "c" || got.Kept != "memory" {
+		t.Fatalf("this run: %+v", got)
+	}
+	if got := testHistory(t, dir, c).Moves(); len(got.Moves) != 1 || got.Moves[0].To.ID != "b" || got.Kept != "disk" {
+		t.Fatalf("at the next start: %+v", got)
 	}
 }

@@ -254,7 +254,7 @@ func TestPauseEndsByItsOwnTimer(t *testing.T) {
 	r := newPauseRig(t, "while")
 	r.connected("p1")
 	mark := pauseMark{Start: r.time.at.Unix(), Until: r.time.at.Unix() + 1, BootMS: r.time.boot.Milliseconds()}
-	if err := r.manager.pauses.save(mark); err != nil {
+	if err := r.manager.pauses.save(mark, os.Rename); err != nil {
 		t.Fatal(err)
 	}
 	r.boot()
