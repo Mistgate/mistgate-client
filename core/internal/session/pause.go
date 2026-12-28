@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 )
 
@@ -140,7 +141,7 @@ func (p Pauses) load() (mark pauseMark, ok bool) {
 	if p.Dir == "" {
 		return mark, false
 	}
-	data, err := os.ReadFile(p.path())
+	data, err := aside.Read(p.path())
 	if errors.Is(err, os.ErrNotExist) || err == nil && string(data) == pauseNone {
 		return mark, false
 	}

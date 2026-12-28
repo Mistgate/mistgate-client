@@ -543,7 +543,7 @@ func TestNewPasswordCutsConnectionsFromElsewhere(t *testing.T) {
 	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, state.Password); !ok {
 		t.Fatal("the new password does not work")
 	}
-	if readPassword(h.dir) != state.Password {
+	if saved, _ := readPassword(os.ReadFile, h.dir); saved != state.Password {
 		t.Fatal("the new password was not saved")
 	}
 }
@@ -1095,5 +1095,40 @@ func TestDestinationPolicy(t *testing.T) {
 		if got := lanAddr(netip.MustParseAddr(text)); got != want {
 			t.Errorf("lanAddr(%s) = %v, want %v", text, got, want)
 		}
+	}
+}
+
+// A password that cannot be read at the start is not made anew, which would shut out the devices that have it: nobody can
+// log in until it can be read, and then the old one works, without a press.
+func TestAPasswordThatIsHeldAtTheStart(t *testing.T) {
+	h := newHarness(t).start()
+	old, cfg := h.p.State().Password, h.p.cfg
+	h.p.Close()
+	path := filepath.Join(h.dir, passwordFile)
+	if err := errors.Join(os.Rename(path, path+"-away"), os.Mkdir(path, 0700)); err != nil { // nobody can read a directory
+		t.Fatal(err)
+	}
+	h.p = New(cfg)
+	h.p.failDelay = 20 * time.Millisecond
+	t.Cleanup(h.p.Close)
+	h.start()
+	if state := h.p.State(); state.Password != "" {
+		t.Fatal("a new password was made")
+	}
+	for _, password := range []string{old, ""} {
+		if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, password); ok {
+			t.Fatalf("a login without a password in force (%d signs)", len(password))
+		}
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(path+"-away", path)); err != nil {
+		t.Fatal(err)
+	}
+	// the first try finds the file readable, the next one gets in
+	_, _, _ = socksOpen(t, h.socksAddr(), []byte{2}, User, old)
+	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, old); !ok {
+		t.Fatal("the old password does not work")
+	}
+	if h.p.State().Password != old {
+		t.Fatal("another password is shown")
 	}
 }
