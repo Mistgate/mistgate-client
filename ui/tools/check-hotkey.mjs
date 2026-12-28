@@ -334,6 +334,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await page(`now(${JSON.stringify(ON)})`);
   assert.deepEqual((await take()).notes, [], 'on, before the press asked');
   await page('answer()');
+  await home(); // a late word of an earlier session, before the service has begun on this press
+  await set({ hold: 'connect' });
+  await page('press()');
+  await page(`now(${JSON.stringify(ON)})`);
+  assert.deepEqual((await take()).notes, [], 'on, before the attempt began');
+  await page('answer()');
   await home(); // the bypass is no VPN
   await page('press()'); await take();
   await page(`now(${JSON.stringify({ ...ON, server: '', server_id: '', route: 'bypass' })})`);

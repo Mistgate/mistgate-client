@@ -77,9 +77,9 @@ function failed(s: Status | null) {
 function cameOn(s: Status) {
   if (press?.sent !== 'on') return false;
   if (!ours()) press = null;
-  else if (s.state === 'connecting') press.runs = true;
+  else if (alive(s) && s.state !== 'connected') press.runs = true;
   else if (press.runs && !alive(s)) failed(s);
-  if (!press || s.state !== 'connected' || s.route === 'bypass') return false;
+  if (!press?.runs || s.state !== 'connected' || s.route === 'bypass') return false;
   press = null;
   return true;
 }
