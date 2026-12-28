@@ -14,17 +14,18 @@ let turn: Promise<unknown> = Promise.resolve(); // the shell is asked one thing 
 
 // fails when the shell or its thread does: that says nothing of the keys
 const ask = (keys: string) => invoke<Held>('set_hotkey', { keys });
-// Windows is to hold the remembered one, or none. Asked again when the shell fails: at the start the window may be ahead of it
-async function restore() {
+// Windows is to hold the remembered one, or none. Asked again when the shell fails: at the start the window may be ahead of it.
+// free: others are held, which go whatever comes of the remembered one
+async function restore(free = false) {
   for (let tries = 0; tries < 20; tries++) {
-    try { kept = await ask(pref.get('hotkey')); return row?.forceUpdate(); } catch { await new Promise((r) => setTimeout(r, 250)); }
+    try { if (free) await ask(''); kept = await ask(pref.get('hotkey')); return row?.forceUpdate(); } catch { await new Promise((r) => setTimeout(r, 250)); }
   }
 }
 // The chosen keys are remembered once Windows has given them. Called off meanwhile, they are given back, and the ones of before return.
 function take(keys: string, wanted: () => boolean): Promise<Held | 'failed'> {
   const done = turn.then(async () => {
     const is = await ask(keys);
-    if (is === 'set' && wanted()) { pref.set('hotkey', keys); kept = is; } else if (is === 'set') { await ask('').catch(() => {}); await restore(); }
+    if (is === 'set' && wanted()) { pref.set('hotkey', keys); kept = is; } else if (is === 'set') await restore(true);
     return is;
   }).catch(() => 'failed' as const);
   turn = done;
@@ -36,7 +37,7 @@ export function startHotkey(press: () => void) {
   void listen('mg://hotkey', () => {
     if (!row?.hkAt) { if (pref.get('hotkey')) press(); } else if (!row.hkAsked) row.hkStop(); // there it is the keys pressed: the same ones again
   });
-  if (pref.get('hotkey')) turn = turn.then(restore);
+  if (pref.get('hotkey')) turn = turn.then(() => restore());
 }
 
 export function withHotkey(Base: any): any {
@@ -98,7 +99,7 @@ export function withHotkey(Base: any): any {
       if (this.hkAt) return this.hkStop();
       pref.set('hotkey', '');
       kept = 'set';
-      turn = turn.then(restore);
+      turn = turn.then(() => restore());
       this.hkShow('');
     }
     renderVals() {

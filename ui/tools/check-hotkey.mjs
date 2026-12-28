@@ -54,6 +54,7 @@ const service = () => {
       const key = cmd === 'rpc' ? a.method : cmd, does = cmd === 'rpc' ? rpc[a.method] : shell[cmd], x = cmd === 'rpc' ? a.params : a;
       if (['connect', 'disconnect', 'pause.end'].includes(key)) S.sent.push(key === 'connect' ? `connect ${x.server} ${x.sub}` : key);
       if (S.refuse === key) throw { code: S.code };
+      if (S.once === key) { S.once = ''; throw 'once'; }
       if (!does) { if (cmd === 'rpc') throw { code: 'unknown_method' }; return null; }
       return S.hold === key ? new Promise((yes) => S.late.push(() => yes(does(x)))) : does(x);
     },
@@ -266,6 +267,18 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await click('.ex-hk .lsb.ico'); await take();
   await page('press()');
   assert.deepEqual([await kept(), await take()], ['', { sent: [], notes: [] }], 'removed, though the shell failed');
+  // called off, the shell fails once and the ones of before are taken meanwhile: the new ones are given back all the same
+  await start('en', { hotkey: 'Ctrl+Alt+M' });
+  await click('.ex-hk .ex-f.ks');
+  await set({ hold: 'set_hotkey' });
+  await type('KeyK', ['Ctrl', 'Alt']);
+  await type('Escape');
+  await evaluate(`localStorage.setItem('taken', '["Ctrl+Alt+M"]')`);
+  await evaluate(`S.once = 'set_hotkey'`);
+  await page('answer()');
+  for (let i = 0; await held() !== ''; i++) { assert.ok(i < 100, 'the new ones are given back'); await new Promise((r) => setTimeout(r, 50)); }
+  await page('rest()');
+  assert.deepEqual(await field(), ['Ctrl+Alt+M', w.busy]);
   // the window is ahead of the shell
   await start('en', { hotkey: 'Ctrl+Alt+M', more: { unready: 2 } });
   for (let i = 0; await held() !== 'Ctrl+Alt+M'; i++) { assert.ok(i < 200, 'asked again until the shell answers'); await new Promise((r) => setTimeout(r, 50)); }
