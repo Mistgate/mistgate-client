@@ -465,7 +465,10 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 		refused := func(packets ...[]byte) {
 			t.Helper()
 			for _, p := range packets {
-				_, _ = conn.Write(p) // an error is the refusal of the one before
+				// A write that fails tells of an earlier refusal and sends nothing. The refusals reach the socket a little
+				// later than r.tun.refused, so there may be more than one to hear of first.
+				for _, err := conn.Write(p); err != nil; _, err = conn.Write(p) {
+				}
 			}
 			select {
 			case <-r.tun.refused:
@@ -475,8 +478,8 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 		}
 		flight := quicFlight(t, "blocked.example")
 		refused(flight...)
-		refused(flight[0], flight[0]) // by its id, not read again: half a hello tells no name
-		refused(laterPacket, laterPacket)
+		refused(flight[0]) // by its id, not read again: half a hello tells no name
+		refused(laterPacket)
 		if len(r.vpn.sent)+len(r.direct.sent) != 0 {
 			t.Fatal("a datagram to a blocked site went out")
 		}
