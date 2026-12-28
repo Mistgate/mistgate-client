@@ -465,9 +465,15 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 		refused := func(packets ...[]byte) {
 			t.Helper()
 			for _, p := range packets {
-				// A write that fails tells of an earlier refusal and sends nothing. The refusals reach the socket a little
-				// later than r.tun.refused, so there may be more than one to hear of first.
-				for _, err := conn.Write(p); err != nil; _, err = conn.Write(p) {
+				// a write that fails tells of an earlier refusal and sends nothing
+				var err error
+				for range 5 {
+					if _, err = conn.Write(p); err == nil {
+						break
+					}
+				}
+				if err != nil {
+					t.Fatal(err)
 				}
 			}
 			select {
@@ -475,6 +481,7 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("no refusal")
 			}
+			r.idle() // a second refusal of these is not one of the next
 		}
 		flight := quicFlight(t, "blocked.example")
 		refused(flight...)
@@ -483,7 +490,6 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 		if len(r.vpn.sent)+len(r.direct.sent) != 0 {
 			t.Fatal("a datagram to a blocked site went out")
 		}
-		r.idle()
 
 		// another program gets the port at once
 		_ = conn.Close()
@@ -492,7 +498,6 @@ func TestQUICToABlockedSiteIsClosed(t *testing.T) {
 		r.want(conn, way, quicFlight(t, "other.example")...)
 		r.silence()
 		refused(flight...)
-		r.idle()
 
 		// the block is lifted
 		r.rules(geo.Rules{VPN: sites("listed.example"), Block: sites("third.example")})
