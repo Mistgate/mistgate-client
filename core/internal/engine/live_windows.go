@@ -25,20 +25,14 @@ var (
 func (r *Real) LiveFlows(state string) LiveResult {
 	r.mu.Lock()
 	var bridge *gvisorBridge
-	var adapter []netip.Addr // AmneziaWG's addresses, for a run on the adapter itself
-	up := false
+	var native []netip.Prefix // AmneziaWG on the adapter itself: its addresses
 	if run := r.current; run != nil && run.tunnel != nil {
 		run.tunnel.mu.Lock()
-		bridge = run.tunnel.bridge
-		up = bridge != nil || run.tunnel.awg != nil
+		bridge, native = run.tunnel.bridge, run.tunnel.native
 		run.tunnel.mu.Unlock()
-		if awg := run.profile.AWG; awg != nil {
-			for _, address := range awg.Addresses {
-				adapter = append(adapter, address.Addr())
-			}
-		}
 	}
 	r.mu.Unlock()
+	up := bridge != nil || native != nil
 	closed := false
 	if !up {
 		closed, _ = firewallCloses()
@@ -52,7 +46,9 @@ func (r *Real) LiveFlows(state string) LiveResult {
 		} else {
 			// Native AmneziaWG: what goes from the adapter's address is in the tunnel. A connection made before it, from
 			// another adapter's address, is not.
-			countConnections(count, liveVPN, func(local netip.Addr) bool { return slices.Contains(adapter, local) })
+			countConnections(count, liveVPN, func(local netip.Addr) bool {
+				return slices.ContainsFunc(native, func(own netip.Prefix) bool { return own.Addr() == local })
+			})
 		}
 	case "system":
 		countConnections(count, liveDirect, func(netip.Addr) bool { return true })
@@ -92,7 +88,10 @@ func countFlows(count liveCount, flows []liveFlow) {
 			}
 		}
 		if flow.udp && !unread[i] && len(tables[i][flow.source.Port()]) == 0 {
-			continue // the program has closed its socket: the bridge keeps the flow until its idle time
+			// The program has closed its socket: the bridge keeps the flow until its idle time.
+			// ponytail: a port that another program took meanwhile gives it the flow; upgrade = the socket's creation
+			// time (MIB_UDPROW_OWNER_MODULE) against the flow's start.
+			continue
 		}
 		path := ""
 		if pid, ok := (&snapshot{rows: tables[i][flow.source.Port()]}).find(flow.source); ok {

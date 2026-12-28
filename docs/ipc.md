@@ -774,7 +774,7 @@ answer is not logged. Programs that are installed but not running are not listed
 
 `flows.now` answers which programs have connections open and which way those go. One entry per program; `path` is its
 full path in lower case, `name` as in `apps.list`. `path` and `name` `""` stand for every connection whose program is not
-known (the process is gone, a process closed to the service, a connection of another machine routed through this one):
+known (the process is gone, a process closed to the service, a TCP connection of another machine routed through this one):
 they are one entry, the last one. `vpn`, `direct` and `bypass` are the connections open now that way, TCP and UDP. DNS
 (port 53) is not counted; destination addresses and site names are never given. A program with no open connection is not
 in the answer. The entries go by the number of connections, then by name; at most 100, of which the unknown one is never
@@ -787,11 +787,14 @@ every 2 seconds while the list is open and in sight.
 |---|---|---|
 | `tunnel` | There is a tunnel, of the VPN or the bypass: also while it is being checked, and after it is lost until it is taken down | the connections of the tunnel |
 | `system` | No tunnel and the internet is open: the VPN is off or has failed, a pause, a sign-in to a network, an attempt to connect with no kill switch | Windows' table of TCP connections, all in `direct` |
-| `none` | The kill switch keeps the internet closed, also while the VPN connects | nothing, `apps` is empty |
+| `none` | The kill switch keeps the internet closed and there is no tunnel (yet) | nothing, `apps` is empty |
 
 In `tunnel` the service counts the flows its forwarder has open. A TCP flow counts from when its way out is open until
 both directions have ended (a connection that one side has closed may stay a while longer, as it does on the wire); a UDP
-flow until its program closes the socket, or until it has been silent for its idle time (2 minutes). The ways:
+flow until its program closes the socket, or until it has been silent for its idle time (2 minutes). Whether the socket is
+still open is seen by its port in Windows' table: a UDP flow whose port nobody has is left out, one of another machine
+too; if another program has taken the port within those 2 minutes, the flow is counted as its own; if the table cannot be
+read, the flow is of an unknown program. The ways:
 
 - `vpn`: through the server, the fallback to it from the bypass ladder included.
 - `direct`: beside the tunnel. In the bypass mode, which has no server, everything that the ladder did not open.

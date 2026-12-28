@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
-	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"golang.org/x/sys/windows"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -326,11 +325,18 @@ func TestLiveFlowsNone(t *testing.T) {
 func TestLiveFlowsNativeAmneziaWG(t *testing.T) {
 	system := useFakeWindows(t)
 	liveConnectionsFor(system)
-	r := &Real{current: &realRun{
-		tunnel:  &realTunnel{awg: new(device.Device)},
-		profile: profile.Profile{AWG: &profile.AWG{Addresses: []netip.Prefix{netip.MustParsePrefix("10.8.0.2/32")}}},
-	}}
-	result := r.LiveFlows("connected")
+	tunnel := &realTunnel{awg: new(device.Device)}
+	r := liveRun(tunnel)
+	// the handshake goes on, the adapter takes nothing yet
+	if result := r.LiveFlows("connecting"); result.Source != "system" || len(result.Apps) != 2 {
+		t.Fatalf("handshake: %+v", result)
+	}
+	system.closed = true
+	if result := r.LiveFlows("connecting"); result.Source != "none" {
+		t.Fatalf("handshake, the internet is closed: %+v", result)
+	}
+	tunnel.setNative([]netip.Prefix{netip.MustParsePrefix("10.8.0.2/32")})
+	result := r.LiveFlows("connecting") // it is being checked: no profile in the run yet
 	want := LiveApp{Path: `c:\b.exe`, Name: `name of c:\b.exe`, VPN: 2}
 	if result.Source != "tunnel" || len(result.Apps) != 1 || result.Apps[0] != want {
 		t.Fatalf("result = %+v", result)
