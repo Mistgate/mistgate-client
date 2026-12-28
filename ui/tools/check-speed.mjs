@@ -1,6 +1,6 @@
 // What this checks: the speed card of Diagnostics, in five languages: every state in the board's words and with whole numbers from the
 // service, the scale that grows, and what one measurement may use, before the press. A measurement begins at a press and at
-// nothing else; leaving the screen or hiding the window ends it; a stopped one gives no number and leaves what was there. The
+// nothing else; leaving the screen or its results, minimizing or hiding the window ends it; a stopped one gives no number and leaves what was there. The
 // one without VPN is asked about once, and is not offered when the kill switch is "Always" or the service refuses it. The check of the
 // network and the measurement are never made at one time. A screen reader is not told the number twice a second, the focus is
 // not lost, and no answer of the service, however broken, breaks the screen.
@@ -30,10 +30,9 @@ const done = (via, more) => ({ state: 'done', via, ...more });
 const service = () => {
   if (location.protocol !== 'http:') return;
   const handlers = [], heard = {}, kept = JSON.parse(sessionStorage.getItem('mock') ?? '{}');
-  // hold: speed.run is answered by answer(); refuse: method -> code; hides: what document.hidden says
-  Object.assign(window, { calls: [], said: [], late: [], hold: false, refuse: {}, hides: false, now: kept.status ?? { state: 'off', server: 'auto', server_id: '', protocol: 'auto', error: '', step: '', since_unix: 1 }, settings: { kill_switch: 'while', lan: true, protocol: 'auto', game: false, autoconnect: false, ...kept.settings },
+  // hold: speed.run is answered by answer(); refuse: method -> code
+  Object.assign(window, { calls: [], said: [], late: [], hold: false, refuse: {}, now: kept.status ?? { state: 'off', server: 'auto', server_id: '', protocol: 'auto', error: '', step: '', since_unix: 1 }, settings: { kill_switch: 'while', lan: true, protocol: 'auto', game: false, autoconnect: false, ...kept.settings },
     speed: { state: 'idle', error: '', direct: false, stage: '', now_mbps: 0, via: null, direct_result: null, limit_mb: 260, ...kept.speed }, diag: { state: 'idle', step: 0, pct: 0, error: '', result: null, ...kept.diag }, ...kept.window });
-  Object.defineProperty(document, 'hidden', { get: () => window.hides });
   window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   // the service's own change: what it has now, and the event about it
   window.push = (more) => { window.speed = { ...window.speed, error: '', ...more }; window.tell('mg://speed', window.speed); };
@@ -42,19 +41,20 @@ const service = () => {
   addEventListener('error', (e) => window.said.push('thrown ' + e.message));
   addEventListener('unhandledrejection', (e) => window.said.push('unhandled ' + JSON.stringify(e.reason)));
   const rpc = {
-    'settings.get': () => window.settings, status: () => window.now, 'log.get': () => ({ entries: [] }), 'history.get': () => ({ moves: kept.moves ?? [], since_unix: 1, kept: 'disk' }),
+    'settings.get': () => window.settings, status: () => window.now, 'log.get': () => ({ entries: [] }), 'history.get': () => ({ moves: [], since_unix: 1, kept: 'disk' }),
     'subs.list': () => ({ subs: [{ id: 'u1', kind: 'url', managed: false, name: 'Example VPN', host: 'vpn.example.com', updated_unix: 1700000000, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers: kept.servers ?? [] }] }),
     'diag.get': () => window.diag, 'diag.run': () => { window.diag = { ...window.diag, state: 'running', error: '' }; window.tell('mg://diag', window.diag); return window.diag; }, 'diag.cancel': () => window.diag,
     disconnect: () => window.now, connect: () => { window.vpn({ ...window.now, state: 'connecting', step: 'resolve' }); return window.now; },
     'speed.get': () => window.speed,
     'speed.run': ({ direct }) => { window.push({ state: 'running', direct, stage: 'down', now_mbps: 0 }); return window.speed; },
-    'speed.cancel': () => { if (window.speed.state === 'running') window.push({ state: 'failed', error: 'cancelled', now_mbps: 0 }); return window.speed; },
+    'speed.cancel': () => { if (window.speed.state === 'running' && !window.slow) window.push({ state: 'failed', error: 'cancelled', now_mbps: 0 }); return window.speed; },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: (f) => handlers.push(f) - 1,
     invoke: async (cmd, a) => {
-      if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return 0; }
+      // the shell tells of the window's own events to those who listen to this window, not to all
+      if (cmd === 'plugin:event|listen') { if (!a.event.startsWith('tauri://') || a.target?.kind === 'Window' && a.target.label === 'main') (heard[a.event] ??= []).push(a.handler); return 0; }
       if (cmd !== 'rpc') return null;
       const { method, params } = a;
       if (/^(speed\.(run|cancel)|diag\.run|connect|disconnect)$/.test(method)) window.calls.push(method === 'speed.run' ? `${method} ${params.direct}` : method);
@@ -72,18 +72,19 @@ const tools = () => {
   const buttons = () => $$('.ex-b button');
   window.t = {
     rest,
-    ready: async () => { for (let i = 0; i < 100 && !$('.lcard.dg-r'); i++) await rest(30); await rest(150); },
+    ready: async () => { for (let i = 0; i < 100 && !$('.lcard.dg-r'); i++) await rest(30); await rest(150); for (const a of document.getAnimations()) if (a.effect.getComputedTiming().endTime < Infinity) a.finish(); },
     card: () => {
       const box = $('.ex-sp'); if (!box) return null;
       const lines = $$('.ex-g line'), lit = (k) => lines.filter((l) => l.getAttribute('class') === k).length;
-      return { is: box.className.replace('ex-sp s-', ''), big: text($('.ex-v b')), unit: text($('.ex-g p')), t: text($('.ex-h b')), s: text($('.ex-h span')), duo: $$('.ex-d > div').map((d) => [...d.children].map(text)), now: $$('.ex-d > div').findIndex((d) => d.className === 'ex-now'),
+      return { is: box.className.replace('ex-sp s-', ''), big: text($('.ex-v b')), unit: text($('.ex-g p')), t: text($('.ex-h b')), s: text($('.ex-h span')), duo: $$('.ex-d > div').map((d) => [text(d.children[0]), text(d.children[1].firstChild)]), now: $$('.ex-d > div').findIndex((d) => d.className === 'ex-now'),
         buttons: buttons().map(text), dead: buttons().filter(off).map(text), traffic: text($('.ex-tf')), lit: [lit('v'), lit('d'), lit('g'), lines.length], scale: $$('.ex-g text').map(text) };
     },
     focus: () => { const a = document.activeElement; return a?.closest('.ex-b') ? text(a) : a?.tagName; },
     said: () => text($('.ex-st')), // what a screen reader is told of by itself
     press: async (word) => { const b = buttons().find((x) => text(x) === word); if (!b) throw new Error('no button: ' + word); b.focus(); b.click(); await rest(); },
     // nothing is cut, laid over another or out of the card; the scale is not mirrored
-    layout: () => {
+    layout: async () => {
+      $('.ex-sp').getBoundingClientRect(); await document.fonts.ready; // asked for by the text that is there now
       const bad = [], c = $('.ex-sp').getBoundingClientRect(), r = (s) => $(s).getBoundingClientRect(), g = r('.ex-g'), s = r('.ex-s');
       for (const e of $$('.ex-sp :is(b,p,span,button)')) { const q = e.getBoundingClientRect(); if (q.width && (q.left < c.left + 8 || q.right > c.right - 8 || q.top < c.top + 8 || q.bottom > c.bottom - 8)) bad.push('out: ' + text(e)); if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('cut: ' + text(e)); }
       if (g.right > s.left && s.right > g.left) bad.push('over'); if ($('.dg-r').scrollWidth > $('.dg-r').clientWidth) bad.push('wide');
@@ -97,7 +98,7 @@ const tools = () => {
     checks: () => $$('.ck .cta, .ck .wd-f button[aria-disabled], .mv-gh button[aria-disabled]').filter((b) => !b.classList.contains('hide')).map((b) => [text(b) || b.getAttribute('aria-label'), off(b)]),
     checkNow: async () => { const b = $('.ck .cta'); b.focus(); b.click(); await rest(); },
     go: async (screen) => { dispatchEvent(new CustomEvent('mg-nav', { detail: screen })); await rest(150); },
-    hide: async (hides) => { window.hides = hides; document.dispatchEvent(new Event('visibilitychange')); await rest(); },
+    tab: async (i) => { $$('[role=tab]').at(i).click(); await rest(); },
     still: () => { const l = $('.ex-g line'); return getComputedStyle(l).transitionDuration; },
   };
 };
@@ -111,7 +112,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const push = (more) => evaluate(`(window.push(${JSON.stringify(more)}), window.t.rest())`), vpn = (s) => evaluate(`(window.vpn(${JSON.stringify(s)}), window.t.rest())`);
   const calls = () => evaluate('window.calls.splice(0)'), set = (what) => evaluate(`void Object.assign(window, ${JSON.stringify(what)})`);
   const quiet = async (when) => assert.deepEqual(await evaluate('window.said.filter((x) => /thrown|unhandled|Warning|Error|React/.test(x))'), [], `${when}: said to the console`);
-  await open('');
+  // the machine may have its animations switched off: then the browser asks for less motion by itself
+  const motion = (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+  await motion('no-preference'); await open('');
 
   // ---- every state, in five languages
   for (const [lang, w] of Object.entries(WORDS)) {
@@ -131,11 +134,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await push(done({ ...EVEN, down_mbps: 9.96, up_mbps: 3 })); await see('slow', { ...ok, big: '10', duo: [[w.down, '10'], [w.up, `3${dot}0`]] });
     await push(done(FELL)); await see('dropped', { ...ok, is: 'drop', s: w.drop, big: '12', duo: [[w.down, '12'], [w.up, '38']], lit: [9, 0, 56, 73] });
     await push(done(EVEN)); await press(w.compare);
-    await see('the question', { ...ok, is: 'ask', t: w.ask, s: w.askS, duo: [], buttons: [w.cancel, w.direct], traffic: mb(520) });
+    await see('the question', { ...ok, is: 'ask', t: w.ask, s: w.askS, duo: [], buttons: [w.cancel, w.direct], traffic: mb(260) });
     assert.deepEqual([await calls(), await page('focus()')], [[], w.cancel], `${lang}: the question`);
     await press(w.direct); assert.deepEqual(await calls(), ['speed.run true'], lang); await push({ now_mbps: 50 });
     await see('without VPN', { ...run, unit: w.beside, big: '50', lit: [0, 37, 0, 73] });
     await push(done(EVEN, { direct_result: BESIDE })); await see('compared', { ...ok, is: 'cmp', t: w.cmp, s: '', duo: [[w.via, '86'], [w.wo, '94']], buttons: [w.go], lit: [63, 5, 0, 73] });
+    await push(done({ ...EVEN, verdict: 'short', down_mbps: 640 }, { direct_result: null })); await see('a fast line, measured for a short time', { ...ok, s: '', big: '640', duo: [[w.down, '640'], [w.up, '41']] });
+    await push(done({ ...EVEN, up_mbps: 0 })); await see('nothing went up', { ...ok, duo: [[w.down, '86'], [w.up, '–']] });
+    await push(done({ ...FELL, last_mbps: 0 })); await see('dropped to nothing', { ...ok, is: 'drop', s: w.drop.replace('12', '0'), big: '0', duo: [[w.down, '0'], [w.up, '38']], lit: [0, 0, 65, 73] });
     await push({ state: 'failed', error: 'no_answer', direct: false, via: null, direct_result: null }); await see('no answer', { is: 'err', t: w.err, s: w.errS, unit: at, big: '–', duo: [], buttons: [w.go], traffic: mb(260) });
     await push({ state: 'failed', error: 'offline', direct: false }); await see('no internet', { is: 'err', t: w.net, s: '', buttons: [w.go] });
     await push({ state: 'idle' }); await vpn(OFF); await see('VPN is off', { is: 'off', t: w.off, s: '', unit: w.at.split(/[,，،]/)[0], big: '–', duo: [], buttons: [w.connect], dead: [], traffic: null });
@@ -162,27 +168,40 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await start({ speed: done(EVEN) }); await press(w.go);
   await evaluate(`(window.vpn(${JSON.stringify(OFF)}), window.push({ state: 'failed', error: 'vpn_down', via: null }), window.t.rest())`); assert.deepEqual([(await card()).is, await page('focus()')], ['off', w.connect], 'VPN went off');
   await set({ speed: { state: 'failed', error: 'vpn_down', direct: false, via: EVEN, limit_mb: 260 } }); await vpn(on()); assert.deepEqual([(await card()).is, (await card()).big], ['ok', '86'], 'VPN is back on that server: asked for anew');
+  // the result is of one way to a place, also when another has the same name: the old one is not there even before the service answers
+  await set({ refuse: { 'speed.get': 'timeout' } }); await vpn(on('g2')); assert.deepEqual([(await card()).is, (await card()).t], ['idle', w.idle], 'another way to the same place');
+  await set({ refuse: {} }); await vpn(on('g2')); assert.deepEqual([(await card()).is, (await card()).t], ['ok', 'Down through VPN, Hysteria2'], 'its own result');
   await set({ speed: { state: 'failed', error: 'vpn_down', direct: false, via: null, limit_mb: 260 } }); await vpn(on('n1')); assert.deepEqual([(await card()).is, (await card()).unit], ['idle', 'Mbps, server: Netherlands'], 'another server: its own result, none');
 
-  // ---- it ends when nobody looks at it: another screen, a hidden window, also when the press is not answered yet
-  await start({ speed: done(EVEN) }); await page(`go('Main')`); await page(`go('Diag')`); await page('hide(true)'); await page('hide(false)'); assert.deepEqual(await calls(), [], 'nothing runs: nothing to end');
-  await press(w.go); await calls(); await page(`go('Main')`); assert.deepEqual(await calls(), ['speed.cancel'], 'another screen');
-  await page(`go('Diag')`); assert.equal((await card()).is, 'ok');
-  await press(w.go); await calls(); await page('hide(true)'); assert.deepEqual(await calls(), ['speed.cancel'], 'a hidden window'); await page('hide(false)'); assert.deepEqual([(await card()).is, await calls()], ['ok', []], 'it does not begin again by itself');
-  await set({ hold: true }); await press(w.go); assert.deepEqual(await calls(), ['speed.run false']); await press(w.go); assert.deepEqual([await calls(), (await card()).dead], [[], [w.go, w.compare]], 'a second press before the answer');
-  await page(`go('Main')`); await evaluate(`(window.late.splice(0).forEach((f) => f()), window.t.rest())`); assert.deepEqual([(await calls()).at(-1), await evaluate('window.speed.state')], ['speed.cancel', 'failed'], 'left before the answer');
+  // ---- it ends when nobody looks at it: minimized, hidden in the tray, another tab, another screen; also when the press is not answered yet
+  const AWAY = { minimized: `window.tell('tauri://resize', { width: 0, height: 0 })`, 'hidden in the tray': `window.tell('tauri://close-requested', null)`, 'the log': 'window.t.tab(1)', 'the moves': 'window.t.tab(2)', 'another screen': `window.t.go('Main')` };
+  const away = (act) => evaluate(`Promise.resolve(${act}).then(() => window.t.rest())`), back = async () => { if (!(await card())) await evaluate(`document.querySelector('.dg-r') ? window.t.tab(0) : window.t.go('Diag')`); };
+  for (const [why, act] of Object.entries(AWAY)) {
+    await start({ speed: done(EVEN) }); await away(act); assert.deepEqual(await calls(), [], `${why}: nothing runs, nothing to end`); await back();
+    await press(w.go); await push({ now_mbps: 20 }); await calls(); await away(act); assert.deepEqual([await calls(), await evaluate('window.speed.state')], [['speed.cancel'], 'failed'], why);
+    await back(); assert.deepEqual([(await card()).is, (await card()).big, await calls()], ['ok', '86', []], `${why}: it does not begin again by itself`);
+    await set({ hold: true }); await press(w.go); assert.deepEqual(await calls(), ['speed.run false']); await away(act); await evaluate(`(window.late.splice(0).forEach((f) => f()), window.t.rest())`);
+    assert.deepEqual([(await calls()).at(-1), await evaluate('window.speed.state')], ['speed.cancel', 'failed'], `${why}, before the answer`);
+    await set({ hold: false }); await back(); await press(w.go); assert.deepEqual([await calls(), (await card()).is], [['speed.run false'], 'run'], `${why}: the next one runs`);
+  }
+  await start({ window: { slow: true } }); await press(w.go); await calls(); await page('tab(1)'); await push({ now_mbps: 5 }); await push({ now_mbps: 6 }); assert.deepEqual(await calls(), ['speed.cancel'], 'the service stops it a little later: asked once');
+  await start({ speed: done(EVEN) }); await set({ hold: true }); await press(w.go); await calls(); await press(w.go); assert.deepEqual([await calls(), (await card()).dead], [[], [w.go, w.compare]], 'a second press before the answer');
 
   // ---- without VPN: asked about once, not offered where it cannot be
   await start({ speed: done(EVEN) }); await press(w.compare); await press(w.cancel); assert.deepEqual([(await card()).is, await calls(), await page('focus()')], ['ok', [], w.go]);
   await press(w.compare); assert.equal((await card()).is, 'ask', 'cancelled: it is asked again'); await press(w.direct); await push(done(EVEN)); await calls();
   await press(w.compare); assert.deepEqual([(await card()).is, await calls()], ['run', ['speed.run true']], 'once');
-  await push({ state: 'failed', error: 'blocked' }); let c = await card(); assert.deepEqual([c.is, c.big, c.buttons], ['ok', '86', [w.go]], 'the service refused: the result, and no link');
+  // the protection closes the internet: no link at once, and the result; the link is back with the internet
+  const CLOSED = { ...on(), perhaps_closed: true };
+  await vpn(CLOSED); await push({ state: 'failed', error: 'blocked' }); let c = await card(); assert.deepEqual([c.is, c.big, c.buttons], ['ok', '86', [w.go]], 'the service refused');
+  await vpn(on()); assert.deepEqual((await card()).buttons, [w.go, w.compare], 'the internet is open again');
+  await vpn(CLOSED); assert.deepEqual((await card()).buttons, [w.go], 'closed, with no measurement'); await vpn(on());
   await set({ refuse: { 'speed.run': 'no_vpn_result' }, speed: { state: 'idle', via: null, limit_mb: 260 } }); await push(done(EVEN)); await evaluate('void (window.speed = { state: "idle", via: null, direct_result: null, limit_mb: 260 })'); await press(w.compare); c = await card(); assert.deepEqual([c.is, c.buttons, c.dead], ['idle', [w.go], []], 'no result to compare with any more'); await set({ refuse: {} });
   await push(done(EVEN)); await push({ state: 'failed', direct: true, error: 'no_answer' }); assert.deepEqual([(await card()).is, (await card()).buttons], ['err', [w.go, w.compare]], 'no answer without VPN: the result is there still, so is the link');
   await start({ speed: done(EVEN), settings: { kill_switch: 'always' } }); assert.deepEqual((await card()).buttons, [w.go], '"Always"');
   await start({ speed: done(EVEN) }); await press(w.compare); await evaluate(`(window.settings.kill_switch = 'always', window.tell('mg://settings', window.settings), window.t.rest())`); c = await card(); assert.deepEqual([c.is, c.buttons], ['ok', [w.go]], '"Always" is chosen while it is asked');
   await start({ speed: done(EVEN) }); await vpn({ ...OFF, state: 'blocked', error: 'kill_switch' }); assert.deepEqual((await card()).buttons, [w.connect], 'the internet is closed');
-  await start({ speed: done(EVEN) }); await press(w.compare); await press(w.direct); await vpn(OFF); assert.equal((await card()).is, 'run', 'it goes beside the VPN, and can be stopped without it');
+  await start({ speed: done(EVEN) }); await press(w.compare); await press(w.direct); await vpn(OFF); assert.deepEqual([(await card()).is, (await card()).buttons], ['off', [w.connect]], 'the VPN went off'); await push({ state: 'failed', error: 'vpn_down' }); await vpn(on()); assert.deepEqual([(await card()).is, (await card()).big], ['ok', '86'], 'and is back');
 
   for (const s of [done(EVEN), done(FELL), { state: 'failed', error: 'no_answer', direct: true, via: EVEN }]) { await start({ speed: s }, 'ru'); assert.deepEqual([(await card()).buttons.length, await page('lines()')], [2, 1], 'the link beside the button'); }
 
@@ -197,18 +216,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await evaluate(`(window.diag = { ...window.diag, state: 'done', result: ${JSON.stringify(RESULT)} }, window.tell('mg://diag', window.diag), window.t.rest())`); assert.deepEqual((await card()).dead, [], 'the check is over');
   }
 
-  // so does the one among the moves between servers, and it does not leave them
-  const P = (i) => ({ id: SERVERS[i].id, name: SERVERS[i].name, protocol: SERVERS[i].protocol, sub: 'u1' }), at = Math.floor(Date.now() / 1000);
-  await start({ speed: done(EVEN), moves: Array.from({ length: 6 }, (_, i) => ({ n: 9 - i, unix: at - 60 * (i + 1), reason: 'session_lost', by: 'service', auto: true, from: P(i % 2 ? 0 : 2), to: P(i % 2 ? 2 : 0) })) });
-  const among = `(() => { const b = document.querySelector('.mv-gh .lsb'); b.click(); return window.t.rest().then(() => !!document.querySelector('.mv-gh .lsb')); })()`;
-  await press(w.go); await calls(); await evaluate(`([...document.querySelectorAll('[role=tab]')].at(-1).click(), window.t.rest(150))`);
-  assert.deepEqual([await evaluate(among), await calls()], [true, []], 'from the moves, during a measurement'); await push(done(EVEN)); assert.deepEqual([await evaluate(among), await calls()], [false, ['diag.run']], 'and after it');
-
-  // ---- a screen reader: the number is outside of what is told by itself; the result is inside
+  // ---- a screen reader: the running number is not told; the result is told once, as a whole, with its numbers and their unit
   await start(); await press(w.go); const told = await page('said()');
-  await evaluate(`(window.heard = 0, new MutationObserver((m) => { window.heard += m.length; }).observe(document.querySelector('.ex-st'), { subtree: true, childList: true, characterData: true, attributes: false }))`);
-  for (const n of [10, 20.5, 40, 80]) await push({ now_mbps: n }); assert.deepEqual([await page('said()'), await evaluate('window.heard')], [told, 0], 'told twice a second');
-  await push(done(EVEN)); assert.match(await page('said()'), /86/, 'the result is told');
+  await evaluate(`(window.heard = 0, new MutationObserver(() => { window.heard++; }).observe(document.querySelector('.ex-st'), { subtree: true, childList: true, characterData: true }))`);
+  assert.deepEqual(await evaluate(`(() => { const s = document.querySelector('.ex-st'); return [s.getAttribute('role'), s.getAttribute('aria-atomic'), !!document.querySelector('.ex-g').closest('[role=status],[aria-live]')]; })()`), ['status', 'true', false]);
+  for (const n of [10, 20.5, 40, 80]) await push({ now_mbps: n }); await push({ stage: 'up', now_mbps: 7 }); assert.deepEqual([await page('said()'), await evaluate('window.heard')], [told, 0], 'told twice a second');
+  await push(done(EVEN)); await push(done(EVEN)); await vpn(on()); assert.deepEqual([await page('said()'), await evaluate('window.heard')], [`${w.ok}${w.even}Down86 MbpsUp41 Mbps`, 1], 'the result, once');
   // the keyboard: real keys, and a focus that is somewhere else is left there
   await start(); await evaluate(`document.querySelector('.ex-b button').focus()`); await calls();
   const key = async () => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }); await page('rest()'); };
@@ -217,25 +230,24 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   // a double click is one press, also where the next button comes to its place
   await start({ speed: done(EVEN) }); const [x, y] = await evaluate(`(() => { const r = document.querySelector('.ex-b button').getBoundingClientRect(); return [r.left + 12, r.top + 12]; })()`);
   for (const clickCount of [1, 2]) { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount }); await page('rest(40)'); } assert.deepEqual([await calls(), (await card()).is], [['speed.run false'], 'run'], 'a double click');
-  assert.notEqual(await page('still()'), '0s'); await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); assert.equal(await page('still()'), '0s', 'less motion'); await send('Emulation.setEmulatedMedia', { features: [] });
+  assert.notEqual(await page('still()'), '0s'); await motion('reduce'); assert.equal(await page('still()'), '0s', 'less motion'); await motion('no-preference');
 
-  // ---- broken answers, and a service that has no such method or is not there
-  for (const bad of [-5, 'NaN', null, 1e12, 'x', {}, undefined]) {
+  // ---- broken answers, and a service that is not there
+  for (const bad of [-5, 'NaN', null, 1e12, 'x', {}]) {
     await start({ speed: { state: 'running', stage: 'down', now_mbps: bad } }); assert.equal((await card())?.big, '–', `now: ${bad}`);
-    await push(done({ ...EVEN, down_mbps: bad })); assert.deepEqual([(await card()).is, (await card()).big], ['idle', '–'], `down: ${bad}`);
+    await push(done({ ...EVEN, down_mbps: bad })); assert.deepEqual([(await card()).is, (await card()).big, (await card()).s, (await card()).duo[1][1]], ['ok', '–', '', '41'], `down: ${bad}`);
     await push(done({ ...EVEN, up_mbps: bad })); assert.equal((await card()).duo[1][1], '–', `up: ${bad}`);
     await push(done({ ...FELL, first_mbps: bad })); assert.deepEqual([(await card()).is, (await card()).s, (await card()).big], ['ok', '', '48'], `first: ${bad}: neither steady nor a drop with no number`);
-    await push({ ...done(EVEN), limit_mb: bad ?? null }); assert.equal((await card()).traffic, null, `limit: ${bad}`);
+    await push({ ...done(EVEN), limit_mb: bad }); assert.equal((await card()).traffic, null, `limit: ${bad}`);
     await quiet(`${bad}`);
   }
   await push({ ...done({ ...FELL, last_mbps: 0.3 }), limit_mb: 260 }); assert.match((await card()).s, /at 90 Mbps, then dropped to 0\.3:/);
   for (const s of [{ state: 'later' }, { state: 'failed', error: 'new_code' }, { via: 'x' }]) { await push({ ...s, via: s.via ?? null }); assert.equal((await card()).is, 'idle', JSON.stringify(s)); }
   await evaluate(`(window.tell('mg://speed', null), window.t.rest())`); assert.ok(await card()); await quiet('broken');
-  await start({ window: { refuse: { 'speed.get': 'unknown_method' } } }); assert.equal(await card(), null, 'an older service: no card');
   await start({ window: { refuse: { 'speed.get': 'service_down', status: 'service_down' } } }); assert.deepEqual([(await card()).is, (await card()).traffic], ['off', null], 'no service');
   // the name is the list's, in the way Home shows it, and a long one stays in its place
   await start({ status: on('long') }); c = await card(); assert.ok(c.unit.endsWith(SERVERS[3].name)); assert.deepEqual(await page('layout()'), []); assert.ok(await evaluate(`document.querySelector('.ex-g p').clientHeight <= 32`));
-  await start({ status: on('g2'), speed: done(EVEN) }); assert.equal((await card()).t, 'Down through VPN, Hysteria2'); assert.ok(!(await evaluate(`document.querySelector('.ex-sp').textContent`)).includes('inner'));
+  await start({ speed: done(EVEN) }); assert.ok(!(await evaluate(`document.querySelector('.ex-sp').textContent`)).includes('inner'));
   await quiet('the end');
 }, `(${service})(); (${tools})();`);
 console.log('speed: every state in 5 languages, begun by a press only, ended when nobody looks, with no number after a stop');

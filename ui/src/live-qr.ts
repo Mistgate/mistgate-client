@@ -2,7 +2,7 @@
 // link is personal. The service is asked for it by the press alone; it is kept here while the window is open, and nowhere
 // else. It goes with the window, the screen and the subscription, and when the app is minimized or hidden.
 import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { onAway } from './live-away';
 import { qr } from './qr';
 
 // One line of round dots and the three eyes, with the 4 empty modules a reader needs around. The eyes are square outside: OpenCV
@@ -24,23 +24,19 @@ export function withQr(Base: any): any {
     qrAsk = 0; // an answer to a question before this one is late
     qrFrom: HTMLElement | null = null;
     qrBehind: HTMLElement[] = [];
-    qrOff: Promise<UnlistenFn>[] = [];
+    qrOff?: () => void;
     // whether the window may open, or stay open, for this subscription
     qrMay(_id: string, _open: boolean): boolean { return true; }
     qrName(_id: string): string { return ''; }
     qrOpens = {}; // what else of the screen's state changes when it opens
     componentDidMount() {
       super.componentDidMount?.();
-      // WebView2 is told neither that its window was minimized nor that it was hidden, so document.hidden may stay false. The
-      // window has one size: what resizes it is being minimized, and it hides only when it is asked to close.
-      this.qrOff = ['tauri://resize', 'tauri://close-requested'].map((name) => listen(name, this.qrShut, { target: { kind: 'Window', label: 'main' } }));
-      document.addEventListener('visibilitychange', this.qrHidden);
+      this.qrOff = onAway(() => this.qrShut());
       document.addEventListener('keydown', this.qrKey, true);
     }
     componentWillUnmount() {
       super.componentWillUnmount?.();
-      this.qrOff.forEach((p) => void p.then((un) => un()));
-      document.removeEventListener('visibilitychange', this.qrHidden);
+      this.qrOff?.();
       document.removeEventListener('keydown', this.qrKey, true);
       this.qrDrop();
     }
@@ -48,7 +44,6 @@ export function withQr(Base: any): any {
       super.componentDidUpdate?.(...a);
       if (this.qrOf && !this.qrMay(this.qrOf, !!this.qrLink)) this.qrShut();
     }
-    qrHidden = () => { if (document.hidden) this.qrShut(); };
     qrKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || !this.qrLink) return;
       e.stopImmediatePropagation();

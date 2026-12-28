@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,7 +20,7 @@ func TestSpeedMethods(t *testing.T) {
 	// the dial hangs until the run ends, so no name of a real host is ever asked for
 	dialed := make(chan struct{}, 8)
 	speed := diag.NewSpeedTest(diag.SpeedTestConfig{
-		Connected: func() string { return "srv" },
+		Connected: func() (string, string) { return "p1", "srv" },
 		DialVPN: func(ctx context.Context, _ string, _ uint16) (net.Conn, error) {
 			dialed <- struct{}{}
 			<-ctx.Done()
@@ -109,5 +110,55 @@ func TestSpeedMethods(t *testing.T) {
 		if _, _, rpcErr := call(method, `{}`); rpcErr == nil || rpcErr.Code != "service_error" {
 			t.Errorf("%s without a speed test = %+v", method, rpcErr)
 		}
+	}
+}
+
+// The run is cancelled when the connection of the window that asked for it closes, and not when another one does.
+func TestSpeedRunEndsWithItsWindow(t *testing.T) {
+	manager := session.NewManager(engine.NewFake(engine.FakeConfig{}), nil)
+	t.Cleanup(manager.Close)
+	speed := diag.NewSpeedTest(diag.SpeedTestConfig{
+		Connected: func() (string, string) { return "p1", "srv" },
+		DialVPN: func(ctx context.Context, _ string, _ uint16) (net.Conn, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}, nil)
+	t.Cleanup(func() { speed.Cancel() })
+	server := &Server{Manager: manager, Speed: speed}
+	window := func() (net.Conn, func(method string)) {
+		near, far := net.Pipe()
+		go server.ServeConn(context.Background(), far, true)
+		answers := bufio.NewReader(near)
+		return near, func(method string) {
+			t.Helper()
+			_ = near.SetDeadline(time.Now().Add(2 * time.Second))
+			if _, err := fmt.Fprintf(near, `{"id":1,"method":%q,"params":{}}`+"\n", method); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := answers.ReadBytes('\n'); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	first, call := window()
+	defer first.Close()
+	other, callOther := window()
+	call("speed.run")
+	callOther("speed.run") // it finds the run, and does not own it
+	_ = other.Close()
+	time.Sleep(20 * time.Millisecond)
+	call("speed.get")
+	if state := speed.Get(); state.State != "running" {
+		t.Fatalf("after another window left: %+v", state)
+	}
+	_ = first.Close()
+	for end := time.Now().Add(2 * time.Second); speed.Get().State == "running"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the run goes on without its window")
+		}
+	}
+	if state := speed.Get(); state.Error != "cancelled" {
+		t.Errorf("state %+v", state)
 	}
 }

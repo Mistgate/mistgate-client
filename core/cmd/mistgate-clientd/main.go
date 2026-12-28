@@ -629,19 +629,19 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			}
 			return conn, err
 		},
-		Connected: func() string {
+		Connected: func() (string, string) {
 			status, err := manager.Status(ctx)
 			if err != nil || status.State != "connected" || status.Route == "bypass" { // a bypass session has no tunnel
-				return ""
+				return "", ""
 			}
-			return status.Server
+			return status.ServerID, status.Server
 		},
 		Session: func() string {
 			status, err := manager.Status(ctx)
 			if err != nil {
 				return ""
 			}
-			return status.ServerID + " " + strconv.FormatInt(status.SinceUnix, 10)
+			return strconv.FormatInt(status.SinceUnix, 10)
 		},
 		NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key },
 		Blocked: func() bool {

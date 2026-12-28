@@ -30,8 +30,18 @@ const (
 	speedTestDownTime    = 8 * time.Second
 	speedTestUpTime      = 4 * time.Second
 	speedTestDownChunk   = 8 << 20 // the host refuses requests above about 10 MB
-	speedTestUpChunk     = 256 << 10
 	speedTestHost        = "https://speed.cloudflare.com"
+	speedTestWatch       = 100 * time.Millisecond // how often the reasons to stop are looked at
+
+	// An upload piece is counted when the host has answered for it, so the wait for the answer is lost to the line. A
+	// piece that was answered for quickly is followed by one twice as large.
+	speedTestUpFirst = 32 << 10
+	speedTestUpMost  = 8 << 20
+	speedTestUpQuick = 500 * time.Millisecond
+	speedTestUpWarm  = time.Second // the pieces grow in this time, and tell less than the line can
+
+	speedTestLeast    = 2 * time.Second // a shorter time is no measurement, where the host has cut it short
+	speedTestFallTime = 4 * time.Second // and under this, speedStats cannot tell a fall
 )
 
 var (
@@ -69,8 +79,8 @@ type SpeedTestState struct {
 type SpeedTestConfig struct {
 	// DialVPN is the only way of a measurement through the VPN (the engine's DialVPN).
 	DialVPN func(ctx context.Context, host string, port uint16) (net.Conn, error)
-	// Connected names the server the tunnel is up to, "" without a tunnel.
-	Connected func() string
+	// Connected is the server the tunnel is up to, its id and its name; no id without a tunnel. Names repeat, ids do not.
+	Connected func() (id, name string)
 	// Session changes with every new connection, to the same server too.
 	Session    func() string
 	NetworkKey func() string
@@ -81,11 +91,11 @@ type SpeedTestConfig struct {
 	host             string
 	physical         func() (dialContextFunc, error)
 	downTime, upTime time.Duration
-	tick             time.Duration
+	tick, watch      time.Duration
 	downLimit        int
 	upLimit          int
 	downChunk        int
-	warp             time.Duration // the clock of the numbers goes this many times faster
+	now              func() time.Time // the clock of the numbers
 }
 
 // SpeedTest owns one measurement and its publication queue.
@@ -101,10 +111,10 @@ type SpeedTest struct {
 	dispatch bool
 }
 
-// speedSaved is a finished result and the network it was made on. It is not changed once made.
+// speedSaved is a finished result, and the server and the network it was made with. It is not changed once made.
 type speedSaved struct {
-	result  SpeedTestResult
-	network string
+	result          SpeedTestResult
+	server, network string
 }
 
 type speedSnapshot struct {
@@ -118,6 +128,7 @@ type speedRun struct {
 	mu      sync.Mutex
 	conns   []net.Conn
 	stopped bool
+	release func() bool // of the watch on the run's owner
 }
 
 // keep holds on to a connection of the run, so that stop closes it; after stop it is closed at once.
@@ -134,6 +145,7 @@ func (r *speedRun) keep(conn net.Conn) error {
 
 func (r *speedRun) stop() {
 	r.cancel()
+	r.release()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopped = true
@@ -145,7 +157,7 @@ func (r *speedRun) stop() {
 
 func NewSpeedTest(config SpeedTestConfig, publish func(SpeedTestState)) *SpeedTest {
 	if config.Connected == nil {
-		config.Connected = func() string { return "" }
+		config.Connected = func() (string, string) { return "", "" }
 	}
 	if config.Session == nil {
 		config.Session = func() string { return "" }
@@ -163,28 +175,34 @@ func NewSpeedTest(config SpeedTestConfig, publish func(SpeedTestState)) *SpeedTe
 	config.downTime = cmp.Or(config.downTime, speedTestDownTime)
 	config.upTime = cmp.Or(config.upTime, speedTestUpTime)
 	config.tick = cmp.Or(config.tick, speedBucket)
+	config.watch = cmp.Or(config.watch, speedTestWatch)
 	config.downLimit = cmp.Or(config.downLimit, SpeedTestDownLimit)
 	config.upLimit = cmp.Or(config.upLimit, SpeedTestUpLimit)
 	config.downChunk = cmp.Or(config.downChunk, speedTestDownChunk)
-	config.warp = cmp.Or(config.warp, 1)
+	if config.now == nil {
+		config.now = time.Now
+	}
 	return &SpeedTest{config: config, publish: publish, state: SpeedTestState{State: "idle"}}
 }
 
-// Start begins a measurement through the VPN, or beside it (direct). While one runs, its state is the answer.
-func (t *SpeedTest) Start(direct bool) (SpeedTestState, error) {
-	server, network := t.config.Connected(), t.config.NetworkKey()
+// Start begins a measurement through the VPN, or beside it (direct). While one runs, its state is the answer. A run
+// that this call begins is cancelled when owner ends: the window that asked for it is gone.
+func (t *SpeedTest) Start(owner context.Context, direct bool) (SpeedTestState, error) {
+	server, _ := t.config.Connected()
+	network := t.config.NetworkKey()
 	t.mu.Lock()
 	if t.run != nil {
 		snapshot := t.snapshotLocked()
 		t.mu.Unlock()
 		return t.view(snapshot), nil
 	}
-	if direct && (t.via == nil || t.via.result.Server != server || t.via.network != network) {
+	if direct && (t.via == nil || t.via.server != server || t.via.network != network) {
 		t.mu.Unlock()
 		return SpeedTestState{}, ErrSpeedNoResult
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &speedRun{ctx: ctx, cancel: cancel}
+	run.release = context.AfterFunc(owner, func() { t.cancelRun(run) })
 	t.run = run
 	t.state = SpeedTestState{State: "running", Direct: direct, Stage: "down"}
 	flush := t.queueLocked()
@@ -198,9 +216,15 @@ func (t *SpeedTest) Start(direct bool) (SpeedTestState, error) {
 }
 
 // Cancel stops the running measurement at once: its connections are closed, and it gives no number.
-func (t *SpeedTest) Cancel() SpeedTestState {
+func (t *SpeedTest) Cancel() SpeedTestState { return t.cancelRun(nil) }
+
+// cancelRun cancels only, or whatever runs when only is nil.
+func (t *SpeedTest) cancelRun(only *speedRun) SpeedTestState {
 	t.mu.Lock()
 	run := t.run
+	if only != nil && run != only {
+		run = nil
+	}
 	flush := false
 	if run != nil {
 		t.run = nil
@@ -238,8 +262,9 @@ func (t *SpeedTest) view(snapshot speedSnapshot) SpeedTestState {
 	if snapshot.via == nil {
 		return state
 	}
-	server, network := t.config.Connected(), t.config.NetworkKey()
-	if snapshot.via.result.Server != server || snapshot.via.network != network {
+	server, _ := t.config.Connected()
+	network := t.config.NetworkKey()
+	if snapshot.via.server != server || snapshot.via.network != network {
 		return state
 	}
 	via := snapshot.via.result
@@ -347,20 +372,27 @@ func (t *SpeedTest) measure(run *speedRun, direct bool) {
 	defer func() { t.finish(run, code, saved) }()
 	defer safe.Recover("speed")
 
-	server, session, network := t.config.Connected(), t.config.Session(), t.config.NetworkKey()
-	// check says why the run may not go on, "" when it may
+	server, name := t.config.Connected()
+	session, network := t.config.Session(), t.config.NetworkKey()
+	// check says why the run may not go on, "" when it may. A run beside the VPN goes on only as long as the VPN it is
+	// compared with does.
 	check := func() string {
+		if id, _ := t.config.Connected(); server == "" || id != server || t.config.Session() != session {
+			return "vpn_down"
+		}
+		moved := t.config.NetworkKey() != network
 		switch {
+		case !direct && moved:
+			return "vpn_down"
 		case direct && t.config.Blocked():
 			return "blocked"
-		case direct && t.config.NetworkKey() != network:
+		case moved:
 			return "offline"
-		case !direct && (server == "" || t.config.Connected() != server || t.config.Session() != session || t.config.NetworkKey() != network):
-			return "vpn_down"
 		}
 		return ""
 	}
-	if code = check(); code != "" {
+	if why := check(); why != "" {
+		code = why
 		return
 	}
 	var dial dialContextFunc
@@ -402,22 +434,13 @@ func (t *SpeedTest) measure(run *speedRun, direct bool) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-	code = "no_answer"
 	down, elapsed, why := t.stage(run, client, "down", check)
 	if why != "" {
 		code = why
 		return
 	}
 	var result SpeedTestResult
-	result.Verdict, result.DownMbps, result.FirstMbps, result.LastMbps = speedNumbers(down.buckets, elapsed)
-	if result.Verdict == "throttled" && down.cut != nil {
-		// a connection dropped out, the host's doing: only what came with all of them can tell of a shaper
-		if verdict, mean, first, last := speedNumbers(down.cut, down.cutElapsed); verdict != "failed" {
-			result.Verdict, result.DownMbps, result.FirstMbps, result.LastMbps = verdict, mean, first, last
-		} else {
-			result.Verdict = "ok"
-		}
-	}
+	result.Verdict, result.DownMbps, result.FirstMbps, result.LastMbps = down.downResult(elapsed)
 	if result.Verdict == "failed" {
 		return
 	}
@@ -427,20 +450,21 @@ func (t *SpeedTest) measure(run *speedRun, direct bool) {
 		code = why
 		return
 	}
-	if up.total < speedFailed {
+	// nothing confirmed for want of time is a speed of 0; a host that refused and had confirmed almost nothing is not
+	if up.refused && up.total < speedFailed {
 		return
 	}
-	// up to the last confirmation: what was on the way when the time ran out is not counted, nor is the time after it
-	result.UpMbps = mbps(up.total, up.last.Sub(up.start)*t.config.warp)
-	result.DownMbps, result.UpMbps = round1(result.DownMbps), round1(result.UpMbps)
+	result.UpMbps = round1(up.upMbps())
+	result.DownMbps = round1(result.DownMbps)
 	result.FirstMbps, result.LastMbps = round1(result.FirstMbps), round1(result.LastMbps)
 	if !direct {
-		result.Server = server
+		result.Server = name
 	}
-	if code = check(); code != "" {
+	if why := check(); why != "" {
+		code = why
 		return
 	}
-	saved = &speedSaved{result: result, network: network}
+	code, saved = "", &speedSaved{result: result, server: server, network: network}
 }
 
 // speedNumbers is speedStats for a run that may be over in under a second (the volume used up, the host refusing):
@@ -455,22 +479,33 @@ func speedNumbers(buckets []int, elapsed time.Duration) (verdict string, down, f
 
 // speedMeter counts what one stage moves. The fields are read without mu once the workers have left.
 type speedMeter struct {
-	warp        time.Duration
+	now         func() time.Time
 	mu          sync.Mutex
 	left        int // what may still be asked for
 	start, last time.Time
 	total       int
 	buckets     []int
-	// cut and cutElapsed: what had come when a connection that was delivering dropped out first
+	// lost: connections that were delivering and dropped out. cut and cutElapsed: what had come when the first one did.
+	lost       int
 	cut        []int
 	cutElapsed time.Duration
+	// pieces of the upload that the host has answered for
+	pieces []speedPiece
 	// empty is closed when a connection finds no volume left. The stage ends there: the pieces still on the way come
 	// over fewer and fewer connections, and one slow end would be the last seconds of a fast line, as with a shaper.
 	empty chan struct{}
 	full  bool
+	// early: the stage was over before its time and its volume, the host having refused every connection
+	early bool
 	// broke: the last connection to leave was cut off, not refused by the host
 	broke    bool
+	refused  bool
 	noTunnel bool
+}
+
+type speedPiece struct {
+	connection, size  int
+	started, answered time.Time
 }
 
 // take reserves up to n bytes of the volume: what is asked of the host counts, whether it arrives or not.
@@ -486,22 +521,28 @@ func (m *speedMeter) take(n int) int {
 	return n
 }
 
-func (m *speedMeter) begin(at time.Time) {
+// confirm counts an upload piece the host has answered for, and gives the time it took.
+func (m *speedMeter) confirm(connection, size int, started time.Time) time.Duration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.start.IsZero() || at.Before(m.start) {
-		m.start = at
+	now := m.now()
+	if m.start.IsZero() || started.Before(m.start) {
+		m.start = started
 	}
+	m.pieces = append(m.pieces, speedPiece{connection, size, started, now})
+	m.total += size
+	m.last = now
+	return now.Sub(started)
 }
 
 func (m *speedMeter) add(n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now()
+	now := m.now()
 	if m.start.IsZero() {
 		m.start = now
 	}
-	i := int(now.Sub(m.start) * m.warp / speedBucket)
+	i := int(now.Sub(m.start) / speedBucket)
 	for len(m.buckets) <= i {
 		m.buckets = append(m.buckets, 0)
 	}
@@ -517,11 +558,71 @@ func (m *speedMeter) drop(delivered bool, err error) {
 	if m.full {
 		return
 	}
-	m.broke = !errors.Is(err, errSpeedRefused)
+	refused := errors.Is(err, errSpeedRefused)
+	m.broke, m.refused = !refused, m.refused || refused
 	m.noTunnel = m.noTunnel || errors.Is(err, ErrSpeedNoTunnel)
-	if delivered && m.cut == nil {
-		m.cut, m.cutElapsed = slices.Clone(m.buckets), time.Since(m.start)*m.warp
+	if delivered {
+		if m.lost == 0 {
+			m.cut, m.cutElapsed = slices.Clone(m.buckets), m.now().Sub(m.start)
+		}
+		m.lost++
 	}
+}
+
+// downResult judges a download that took elapsed. A connection that dropped out takes its share of the speed with it,
+// and that is the host's doing, not a shaper's: a fall is told only when it is more than that share. Otherwise only the
+// time when all of them ran is judged, where it is long enough; where it is not, nothing is said of a fall.
+func (m *speedMeter) downResult(elapsed time.Duration) (verdict string, down, first, last float64) {
+	if m.early && elapsed < speedTestLeast {
+		return "failed", 0, 0, 0
+	}
+	verdict, down, first, last = speedNumbers(m.buckets, elapsed)
+	left := float64(speedTestConnections-m.lost) / speedTestConnections
+	if m.lost > 0 && !(verdict == "throttled" && last < 0.4*first*left) {
+		if v, d, f, l := speedNumbers(m.cut, m.cutElapsed); m.cutElapsed >= speedTestLeast && v != "failed" {
+			verdict, down, first, last, elapsed = v, d, f, l, m.cutElapsed
+		} else if verdict != "failed" {
+			verdict = "short"
+		}
+	}
+	if verdict != "failed" && elapsed < speedTestFallTime {
+		verdict = "short" // a fall was not looked for
+	}
+	return verdict, down, first, last
+}
+
+// upMbps is the speed of the upload. An answer comes for a whole piece, and the pieces on the way at the end are never
+// answered for, so each connection is told by its own pieces, from the first it began after the ramp-up to its last
+// answer, and the connections add up. Where that cannot be done (a slow line, a connection that dropped out), it is all
+// that was confirmed over the time up to the last answer.
+func (m *speedMeter) upMbps() float64 {
+	if m.total == 0 {
+		return 0
+	}
+	whole := mbps(m.total, m.last.Sub(m.start))
+	if m.lost > 0 || m.refused {
+		return whole
+	}
+	warm := m.start.Add(min(speedTestUpWarm, m.last.Sub(m.start)/3))
+	var size [speedTestConnections]int
+	var from, to [speedTestConnections]time.Time
+	for _, p := range m.pieces { // in the order of the answers
+		if i := p.connection; !p.started.Before(warm) {
+			if size[i] == 0 {
+				from[i] = p.started
+			}
+			size[i] += p.size
+			to[i] = p.answered
+		}
+	}
+	sum := 0.0
+	for i := range size {
+		if size[i] == 0 {
+			return whole
+		}
+		sum += mbps(size[i], to[i].Sub(from[i]))
+	}
+	return sum
 }
 
 func (m *speedMeter) moved() int {
@@ -539,7 +640,7 @@ func (t *SpeedTest) stage(run *speedRun, client *http.Client, name string, check
 	}
 	ctx, cancel := context.WithTimeout(run.ctx, length)
 	defer cancel()
-	meter = &speedMeter{left: limit, warp: t.config.warp, empty: make(chan struct{})}
+	meter = &speedMeter{now: t.config.now, left: limit, empty: make(chan struct{})}
 	// The upload's other connections wait for the first answer: four chunks at once would all be on the way when the
 	// time is up on a slow line, and nothing would be confirmed.
 	gate := make(chan struct{})
@@ -563,7 +664,7 @@ func (t *SpeedTest) stage(run *speedRun, client *http.Client, name string, check
 				}
 			}
 			if name == "up" {
-				t.upload(ctx, client, meter, open)
+				t.upload(ctx, client, meter, i, open)
 			} else {
 				t.download(ctx, client, meter)
 			}
@@ -574,7 +675,8 @@ func (t *SpeedTest) stage(run *speedRun, client *http.Client, name string, check
 		wait.Wait()
 		close(done)
 	}()
-	ticker := time.NewTicker(t.config.tick)
+	watch, ticker := time.NewTicker(t.config.watch), time.NewTicker(t.config.tick)
+	defer watch.Stop()
 	defer ticker.Stop()
 	type sample struct {
 		at    time.Time
@@ -590,22 +692,23 @@ running:
 			cancel()
 			<-done
 			break running
-		case now := <-ticker.C:
+		case <-watch.C:
 			if why = check(); why != "" {
 				cancel()
 				<-done
 				return meter, 0, why
 			}
+		case now := <-ticker.C:
 			// now_mbps is the mean of the last second
 			samples = append(samples, sample{now, meter.moved()})
-			for len(samples) > 2 && now.Sub(samples[1].at)*t.config.warp >= time.Second {
+			for len(samples) > 2 && now.Sub(samples[1].at) >= time.Second {
 				samples = samples[1:]
 			}
 			from := samples[0]
-			t.progress(run, name, mbps(meter.moved()-from.total, now.Sub(from.at)*t.config.warp))
+			t.progress(run, name, mbps(meter.moved()-from.total, now.Sub(from.at)))
 		}
 	}
-	expired, end := ctx.Err() != nil, time.Now()
+	expired, end := ctx.Err() != nil, t.config.now()
 	switch why = check(); {
 	case why != "":
 		return meter, 0, why
@@ -617,10 +720,10 @@ running:
 		return meter, 0, "no_answer"
 	}
 	if !expired {
-		end = meter.last // the volume is used up, or the host has refused them all
+		meter.early, end = !meter.full, meter.last // the volume is used up, or the host has refused them all
 	}
 	if !meter.start.IsZero() {
-		elapsed = end.Sub(meter.start) * t.config.warp
+		elapsed = end.Sub(meter.start)
 	}
 	return meter, elapsed, ""
 }
@@ -673,11 +776,11 @@ func (t *SpeedTest) download(ctx context.Context, client *http.Client, meter *sp
 	}
 }
 
-// upload sends one small piece after another and counts each when the host has answered for it.
-func (t *SpeedTest) upload(ctx context.Context, client *http.Client, meter *speedMeter, answered func()) {
+// upload sends one piece after another, growing while they are quick, and counts each when the host has answered for it.
+func (t *SpeedTest) upload(ctx context.Context, client *http.Client, meter *speedMeter, connection int, answered func()) {
 	delivered := false
-	for ctx.Err() == nil {
-		size := meter.take(speedTestUpChunk)
+	for piece := speedTestUpFirst; ctx.Err() == nil; {
+		size := meter.take(piece)
 		if size == 0 {
 			return
 		}
@@ -707,8 +810,19 @@ func (t *SpeedTest) upload(ctx context.Context, client *http.Client, meter *spee
 			return
 		}
 		delivered = true
-		meter.begin(time.Unix(0, body.start.Load()))
-		meter.add(size)
+		started := meter.now() // of a host that answered without reading
+		if at := body.start.Load(); at != 0 {
+			started = time.Unix(0, at)
+		}
+		piece = nextUpPiece(piece, meter.confirm(connection, size, started))
 		answered()
 	}
+}
+
+// nextUpPiece is the size of the piece after one of this size that was answered for in took.
+func nextUpPiece(size int, took time.Duration) int {
+	if took < speedTestUpQuick {
+		return min(2*size, speedTestUpMost)
+	}
+	return size
 }

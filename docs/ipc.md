@@ -1446,7 +1446,8 @@ product names only.
 "Measure the speed": how fast the connection is, on a number that moves while it is measured. It is separate from the
 `speed` of the network check, which stays as it is. A measurement starts on `speed.run` only, never by itself.
 `speed.run` while one is running returns the current state. `speed.cancel` stops it at once: every connection is closed
-and no new one is made.
+and no new one is made. So does the closing of the IPC connection whose `speed.run` began the measurement: its state is
+then `cancelled`.
 
 The State shape is:
 
@@ -1464,10 +1465,12 @@ traffic, for the window to say before it starts.
 A failed state has `error`:
 
 - `cancelled`;
-- `no_answer`: the test host did not answer, refused (429, 403 and any other answer that is not 2xx), sent less than
-  64 KiB, confirmed no upload, or every connection broke off;
-- `vpn_down`: the VPN was not up at the start, or in the middle it went away, reconnected or moved to another server, or
-  the network changed (a session that only bypasses has no tunnel, so it counts as down);
+- `no_answer`: the test host did not answer, refused (429, 403 and any other answer that is not 2xx) before there was
+  anything to tell a speed from, sent less than 64 KiB, or every connection broke off; on the upload, when it refused
+  before it had confirmed 64 KiB, or every connection broke off;
+- `vpn_down`: the VPN was not up at the start, or in the middle it went away, was paused, reconnected or moved to another
+  server (a session that only bypasses has no tunnel, so it counts as down); without `direct`, also when the network
+  changed. A measurement with `direct` stops this way too: it is only there to compare;
 - `blocked`: with `direct`, the protection has the internet closed or will not let anything go beside the VPN: the kill
   switch `always`, the status `blocked`, `perhaps_closed`, or a connect or reconnect with the kill switch not `off`;
 - `offline`: with `direct`, there is no physical network, or it changed in the middle.
@@ -1477,28 +1480,35 @@ A run that was cancelled or broken gives no number: only `error`.
 `via` is the last finished measurement through the VPN, `direct_result` the last one beside it (no `server`), `null`
 while there is none. `speed.run {"direct": true}` is for comparing, so it needs a `via` that this answer would give;
 otherwise it is the error `no_vpn_result`. A finished measurement through the VPN clears `direct_result`; a failed or
-cancelled run leaves both as they were. Results of another server or network are not given: while the connected server
-(as `server` names it) or the network is not the one `via` was made with, both are `null`, also when the VPN is off.
+cancelled run leaves both as they were. Results of another server or network are not given: while the id of the connected server or the network is
+not the one `via` was made with (names repeat; `server` is only the name to show), both are `null`, also when the VPN is
+off.
 They come back with that server and network. No event tells of such a change: ask again while the state is on the screen.
 The results are kept in memory only.
 
-`verdict` is `ok` or `throttled`, by the rules of the network check's `speed` (at least 4 s were measured, `first_mbps` is
-2 or more and `last_mbps` fell below 0.4 times it). A connection that the host refuses or that breaks off is not used
-again. When the speed fell with a connection gone, only the time when all of them ran is judged and told, so that the
-host's refusals are not shown as a shaper. `down_mbps` is the average without the first 500 ms (all of it, when the run
-took under a second), `up_mbps` counts what the host has confirmed, up to the last confirmation. All numbers are rounded
-to one decimal.
+`verdict` is `ok`, `throttled` or `short`. `throttled` is by the rules of the network check's `speed` (`first_mbps` is 2
+or more and `last_mbps` fell below 0.4 times it). `short`: a fall was not looked for, because under 4 s were
+judged (mostly a fast line that used the volume up) or connections were lost too early. A connection that the host refuses or that breaks off is not used again, and it
+takes its share of the speed with it: the speed is `throttled` then only when it fell below that share too. Otherwise the
+time when all four ran is judged and told, when that was at least 2 s, and else the whole download, as `short`. When the host refuses every connection, there are numbers only if at least 2 s had passed.
+
+`down_mbps` is the average without the first 500 ms (all of it, when the run took under a second). `up_mbps` counts what
+the host has confirmed: for each connection, its pieces after the first second (the first third of a shorter upload) up
+to its last confirmation, added up; on a line too slow for that, or with a connection gone, everything confirmed up to the
+last confirmation. It is 0 when the upload's time ran out before anything was confirmed. It reads low when the host is
+far away: up to about a fifth at 200 ms. All numbers are rounded to one decimal.
 
 The host is `speed.cloudflare.com` (`/__down`, `/__up`), over HTTPS with HTTP/1.1, four connections side by side that
-are kept and used again. The download takes 8 s and 200 MB at most, the upload 4 s and 60 MB, in pieces of 8 MiB and
-256 KiB; the volume is reserved before it is asked for, so it is never exceeded. When it is used
-up the stage ends at once: the last pieces, which come over fewer connections, are not counted. The other three upload connections
-start when the first piece is answered for, so that a slow line still confirms something.
+are kept and used again. The download takes 8 s and 200 MB at most, the upload 4 s and 60 MB, in pieces of 8 MiB
+down; up, a connection starts with 32 KiB and doubles it while a piece is confirmed in under 0.5 s, to 8 MiB at most. The
+volume is reserved before it is asked for, so it is never exceeded. When it is used up the stage ends at once: the last
+pieces, which come over fewer connections, are not counted. The other three upload connections start when the first piece
+is answered for, so that a slow line still confirms something.
 
 Without `direct` every connection is made through the tunnel (the engine's way out for the local proxy), whatever the
 route rules say, and the host's name is resolved on the tunnel's side; there is no other way when that one fails. With
 `direct` every connection is made on the physical interface, and the name is asked of that adapter's DNS servers; the
-kill switch is looked at again before each connection. No filter or setting is changed. The log holds the verdict, the
+kill switch is looked at again before each connection. The reasons to stop are looked at every 100 ms. No filter or setting is changed. The log holds the verdict, the
 numbers and the error code, no addresses and no names.
 
 ## Running it by hand

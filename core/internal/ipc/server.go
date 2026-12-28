@@ -119,6 +119,9 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 			subscription.Close()
 		}
 	}()
+	// for a speed test the window asks for: it ends with the connection
+	connection, gone := context.WithCancel(ctx)
+	defer gone()
 	reader := bufio.NewReaderSize(conn, 32*1024)
 	slow := make(chan struct{}, 4)
 	for {
@@ -159,7 +162,11 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 			}
 		}
 		openedLogin = openedLogin || trusted && request.Method == "portal.open" // before it runs: it may open and then panic
-		result, nextSubscription, rpcError := s.dispatch(ctx, request, trusted)
+		callContext := ctx
+		if request.Method == "speed.run" {
+			callContext = connection
+		}
+		result, nextSubscription, rpcError := s.dispatch(callContext, request, trusted)
 		response := Response{ID: request.ID, Result: result, Error: rpcError}
 		encoded, marshalErr := MarshalResponse(response)
 		if marshalErr != nil {
@@ -611,7 +618,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Speed == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "the speed test is unavailable"}
 		}
-		state, err := s.Speed.Start(params.Direct)
+		state, err := s.Speed.Start(ctx, params.Direct) // cancelled when the connection is gone
 		if err != nil {
 			return nil, nil, &RPCError{Code: "no_vpn_result", Message: "measure through the VPN first"}
 		}

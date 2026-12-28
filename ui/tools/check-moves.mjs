@@ -360,7 +360,7 @@ for (const lang of LANGS) {
   const W = words().mv, html = read(lang, 'Diag.html'), en = read('en', 'Diag.html');
   assert.equal(skeleton(html), skeleton(en), `${lang}: the tab is built as in English`);
   assert.match(html, /<sc-if value="\{\{mv\.has\}\}"[^>]*><button class="\{\{tCls\.mv\}\}" role="tab" aria-selected="\{\{tOn\.mv\}\}" onClick="\{\{tPick\.mv\}\}">.*[^\s<>]<\/button><\/sc-if>/, `${lang}: the tab`);
-  assert.match(html, /<button class="mv-gb" onClick="\{\{m\.tog\}\}" aria-expanded="\{\{m\.x\}\}">/); assert.match(html, /<button class="lsb sm" onClick="\{\{mv\.check\}\}"[^>]*>[^<]+</); assert.match(html, /<sc-if value="\{\{mv\.disk\}\}"[^>]*><p class="mv-ft">[^<]+</);
+  assert.match(html, /<button class="mv-gb" onClick="\{\{m\.tog\}\}" aria-expanded="\{\{m\.x\}\}">/); assert.match(html, /<button class="lsb sm" onClick="\{\{mv\.check\}\}">[^<]+</); assert.match(html, /<sc-if value="\{\{mv\.disk\}\}"[^>]*><p class="mv-ft">[^<]+</);
   assert.match(read(lang, 'Main.html'), /<button class="mvl[^"]*" onClick="\{\{det\.go\}\}" title="\{\{det\.t\}\}">/);
   assert.deepEqual(Object.keys(W.why).sort(), ['degraded', 'no_server_answers', 'other', 'server_not_found', 'session_lost', 'tunnel_failed', 'verify_failed']);
   const holes = (text, want, where) => assert.deepEqual((text.match(/\{\w\}/g) ?? []).sort().join(''), want, `${lang}, ${where}: "${text}"`);
