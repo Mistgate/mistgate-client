@@ -130,10 +130,14 @@ jobs:
         timeout-minutes: 5
       - run: node tools/check-card-gap.mjs
         timeout-minutes: 5
+      - run: node tools/check-hotkey.mjs
+        timeout-minutes: 5
       - run: node tools/prepare-bundle.mjs
       - run: node tools/check-killswitch-note.mjs
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ui/src-tauri
       - run: cargo check --locked
+        working-directory: ui/src-tauri
+      - run: cargo test --locked
         working-directory: ui/src-tauri

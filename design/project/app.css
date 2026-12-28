@@ -3868,3 +3868,17 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 /* the check and the measurement wait for each other */
 .ex-b [aria-disabled=true],.ck [aria-disabled=true]{opacity:.35;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.ex-g line{transition:none}}
+
+/* ---- the hotkey that turns the VPN on and off: a row of Settings > Connection ---- */
+.ex-wn{display:flex;align-items:center;gap:6px;margin-top:2px;color:var(--warning-text);font-weight:500}
+.ex-wn .gl{width:14px;height:14px;flex:none}
+.sx-row.ex-hk>.tx>span:empty{display:none}
+.ex-f{display:flex;align-items:center;justify-content:center;gap:5px;height:34px;min-width:132px;padding:0 12px;border:0;border-radius:10px;background:none;box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--text) 14%,transparent);color:inherit;font-size:13px;font-weight:500;white-space:nowrap;flex:none}
+.ex-f.mut{color:var(--muted)}
+.ex-f.wt{min-width:176px;box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--text)}
+.ex-f.ks{padding:0 7px;cursor:pointer;transition:background .2s ease}
+.ex-f.ks:hover{background:color-mix(in oklab,var(--text) 5%,transparent)}
+.ex-f.bad{box-shadow:inset 0 0 0 1.5px var(--warning)}
+.ex-f kbd{display:grid;place-items:center;min-width:24px;height:22px;padding:0 7px;border-radius:6px;background:color-mix(in oklab,var(--text) 9%,transparent);font:600 12px/1 "JetBrains Mono",monospace;color:var(--text)}
+.ex-f i{font-style:normal;color:var(--muted);font-size:12px}
+.ex-f i:empty{display:none}

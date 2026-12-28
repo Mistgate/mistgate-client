@@ -13,11 +13,14 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/aside"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
@@ -72,6 +75,7 @@ type Proxy struct {
 
 	closed     bool
 	password   string
+	heldFile   bool // the file of the password could not be read yet, see readAgain
 	localLogin bool
 	doors      [2]door // socks, web
 	sessions   map[*session]struct{}
@@ -121,7 +125,11 @@ func New(cfg Config) *Proxy {
 		failDelay: time.Second,
 		sessions:  make(map[*session]struct{}),
 		perAddr:   make(map[netip.Addr]int),
-		password:  readPassword(cfg.Dir),
+	}
+	var err error
+	if p.password, err = readPassword(aside.Read, cfg.Dir); err != nil {
+		p.heldFile = true
+		logger.Warn("local proxy: the password could not be read, nobody can log in for now")
 	}
 	p.fails.m = make(map[netip.Addr]failure)
 	return p
@@ -132,8 +140,9 @@ func New(cfg Config) *Proxy {
 func (p *Proxy) Reload() {
 	p.ctl.Lock()
 	defer p.ctl.Unlock()
+	p.readAgain()
 	p.mu.Lock()
-	closed, needPassword := p.closed, p.password == ""
+	closed, needPassword := p.closed, p.password == "" && !p.heldFile
 	p.mu.Unlock()
 	if closed {
 		return
@@ -206,6 +215,32 @@ func (p *Proxy) FreePort(name string) (setting string, port int, ok bool) {
 	return setting, 0, true
 }
 
+// readAgain reads the password that another program held when the service started: until then the proxy is without one,
+// which lets nobody log in, and makes no new one, which would leave the other devices with one that is dead.
+func (p *Proxy) readAgain() {
+	p.mu.Lock()
+	held := p.heldFile
+	p.mu.Unlock()
+	if !held {
+		return
+	}
+	password, err := readPassword(os.ReadFile, p.cfg.Dir)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	if p.heldFile { // else a new one was made meanwhile
+		p.password, p.heldFile = password, false
+	}
+	p.mu.Unlock()
+	if password == "" { // it is gone or damaged after all
+		go func() {
+			defer safe.Recover("proxy")
+			p.Reload() // makes a new one if the proxy is on
+		}()
+	}
+}
+
 // createPassword makes the first password. A disk that will not take it still gives a working proxy until the
 // service restarts.
 func (p *Proxy) createPassword() {
@@ -231,7 +266,7 @@ func (p *Proxy) NewPassword() (State, error) {
 	var out []*session
 	if err == nil {
 		p.mu.Lock()
-		p.password = password
+		p.password, p.heldFile = password, false
 		for s := range p.sessions {
 			s.loggedIn = false // it was with the old one
 		}
@@ -261,6 +296,7 @@ func (p *Proxy) Close() {
 }
 
 func (p *Proxy) State() State {
+	p.readAgain()
 	configured := p.cfg.Settings()
 	p.mu.Lock()
 	var why [2]string
@@ -409,6 +445,7 @@ func (p *Proxy) syncFirewall() {
 }
 
 func (p *Proxy) credsOK(s *session, user, password string) bool {
+	p.readAgain()
 	p.mu.Lock() // the answer and the mark are one step for a new password and for Reload
 	defer p.mu.Unlock()
 	expected := p.password
@@ -416,13 +453,14 @@ func (p *Proxy) credsOK(s *session, user, password string) bool {
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(User))
 	passwordOK := subtle.ConstantTimeCompare([]byte(password), []byte(expected))
 	s.loggedIn = userOK&passwordOK == 1 && expected != ""
+	s.unasked = expected == ""
 	return s.loggedIn
 }
 
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
 // a minute, this machine is not locked out of its own proxy) and it is made to wait.
 func (p *Proxy) authFailed(s *session) {
-	if !s.local {
+	if !s.local && !s.unasked {
 		p.fails.add(s.remote, time.Now())
 	}
 	timer := time.NewTimer(p.failDelay)
@@ -455,6 +493,7 @@ type session struct {
 	local    bool
 	once     sync.Once
 	loggedIn bool // with the password of now; under Proxy.mu
+	unasked  bool // the last login met no password: no guess, so it is not counted. The connection's goroutine only
 	mu       sync.Mutex
 	up       net.Conn
 	dead     bool
