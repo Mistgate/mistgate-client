@@ -445,13 +445,12 @@ func (t *SpeedTest) measure(run *speedRun, direct bool) {
 		return
 	}
 	t.progress(run, "up", 0)
-	up, _, why := t.stage(run, client, "up", check)
+	up, took, why := t.stage(run, client, "up", check)
 	if why != "" {
 		code = why
 		return
 	}
-	// nothing confirmed for want of time is a speed of 0; a host that refused and had confirmed almost nothing is not
-	if up.refused && up.total < speedFailed {
+	if up.upFailed(took) {
 		return
 	}
 	result.UpMbps = round1(up.upMbps())
@@ -485,12 +484,18 @@ type speedMeter struct {
 	start, last time.Time
 	total       int
 	buckets     []int
+	per         [speedTestConnections]int // of the download
 	// lost: connections that were delivering and dropped out. cut and cutElapsed: what had come when the first one did.
 	lost       int
 	cut        []int
 	cutElapsed time.Duration
-	// pieces of the upload that the host has answered for
-	pieces []speedPiece
+	// share of the speed that the lost ones carried, each as of when it was lost; gone is what they had brought
+	share float64
+	gone  int
+	// pieces of the upload that the host has answered for, the sizes of those on the way, and when the stage stopped
+	pieces  []speedPiece
+	flying  [speedTestConnections]int
+	stopped time.Time
 	// empty is closed when a connection finds no volume left. The stage ends there: the pieces still on the way come
 	// over fewer and fewer connections, and one slow end would be the last seconds of a fast line, as with a shaper.
 	empty chan struct{}
@@ -521,6 +526,13 @@ func (m *speedMeter) take(n int) int {
 	return n
 }
 
+// fly notes the upload piece that a connection has on the way.
+func (m *speedMeter) fly(connection, size int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.flying[connection] = size
+}
+
 // confirm counts an upload piece the host has answered for, and gives the time it took.
 func (m *speedMeter) confirm(connection, size int, started time.Time) time.Duration {
 	m.mu.Lock()
@@ -530,12 +542,13 @@ func (m *speedMeter) confirm(connection, size int, started time.Time) time.Durat
 		m.start = started
 	}
 	m.pieces = append(m.pieces, speedPiece{connection, size, started, now})
+	m.flying[connection] = 0
 	m.total += size
 	m.last = now
 	return now.Sub(started)
 }
 
-func (m *speedMeter) add(n int) {
+func (m *speedMeter) add(connection, n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
@@ -547,12 +560,13 @@ func (m *speedMeter) add(n int) {
 		m.buckets = append(m.buckets, 0)
 	}
 	m.buckets[i] += n
+	m.per[connection] += n
 	m.total += n
 	m.last = now
 }
 
 // drop notes a connection that stops before the stage is over.
-func (m *speedMeter) drop(delivered bool, err error) {
+func (m *speedMeter) drop(connection int, delivered bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.full {
@@ -561,11 +575,17 @@ func (m *speedMeter) drop(delivered bool, err error) {
 	refused := errors.Is(err, errSpeedRefused)
 	m.broke, m.refused = !refused, m.refused || refused
 	m.noTunnel = m.noTunnel || errors.Is(err, ErrSpeedNoTunnel)
+	m.flying[connection] = 0
 	if delivered {
 		if m.lost == 0 {
 			m.cut, m.cutElapsed = slices.Clone(m.buckets), m.now().Sub(m.start)
 		}
 		m.lost++
+		// those still here have run as long as each other, so what each has brought tells what it carries
+		if here := m.total - m.gone; here > 0 {
+			m.share += (1 - m.share) * float64(m.per[connection]) / float64(here)
+		}
+		m.gone += m.per[connection]
 	}
 }
 
@@ -577,7 +597,12 @@ func (m *speedMeter) downResult(elapsed time.Duration) (verdict string, down, fi
 		return "failed", 0, 0, 0
 	}
 	verdict, down, first, last = speedNumbers(m.buckets, elapsed)
-	left := float64(speedTestConnections-m.lost) / speedTestConnections
+	// Under speedFailed bytes is no measurement. A line that is merely very slow, with every connection still there, is
+	// one, though too short to look for a fall in.
+	if verdict == "failed" && !m.broke && !m.refused && round1(down) > 0 {
+		return "short", down, first, last
+	}
+	left := 1 - m.share
 	if m.lost > 0 && !(verdict == "throttled" && last < 0.4*first*left) {
 		if v, d, f, l := speedNumbers(m.cut, m.cutElapsed); m.cutElapsed >= speedTestLeast && v != "failed" {
 			verdict, down, first, last, elapsed = v, d, f, l, m.cutElapsed
@@ -591,15 +616,27 @@ func (m *speedMeter) downResult(elapsed time.Duration) (verdict string, down, fi
 	return verdict, down, first, last
 }
 
-// upMbps is the speed of the upload. An answer comes for a whole piece, and the pieces on the way at the end are never
-// answered for, so each connection is told by its own pieces, from the first it began after the ramp-up to its last
-// answer, and the connections add up. Where that cannot be done (a slow line, a connection that dropped out), it is all
-// that was confirmed over the time up to the last answer.
+// upFailed: an upload that took this long gives no speed at all. Nothing confirmed for want of time is a speed of 0; a
+// host that refused is not: all of the connections before there was time to measure, or with almost nothing confirmed.
+func (m *speedMeter) upFailed(took time.Duration) bool {
+	return m.early && took < speedTestLeast || m.refused && m.total < speedFailed
+}
+
+// upMbps is the speed of the upload. An answer comes for a whole piece, so each connection is told by its own pieces,
+// from the first it began after the ramp-up to its last answer, and the connections add up. The piece on the way when
+// the stage stopped is never answered for, and a line that fell or stalled would keep the speed from before: so a
+// connection is told no faster than if all of that piece had gone out by the stop. Where the connections cannot be told
+// apart so (a slow line, one with nothing answered for since the ramp-up, one that dropped out), it is all that was
+// confirmed over the time up to the last answer, with the same bound.
 func (m *speedMeter) upMbps() float64 {
 	if m.total == 0 {
 		return 0
 	}
-	whole := mbps(m.total, m.last.Sub(m.start))
+	flying := 0
+	for _, n := range m.flying {
+		flying += n
+	}
+	whole := min(mbps(m.total, m.last.Sub(m.start)), mbps(m.total+flying, m.stopped.Sub(m.start)))
 	if m.lost > 0 || m.refused {
 		return whole
 	}
@@ -620,7 +657,7 @@ func (m *speedMeter) upMbps() float64 {
 		if size[i] == 0 {
 			return whole
 		}
-		sum += mbps(size[i], to[i].Sub(from[i]))
+		sum += min(mbps(size[i], to[i].Sub(from[i])), mbps(size[i]+m.flying[i], m.stopped.Sub(from[i])))
 	}
 	return sum
 }
@@ -666,7 +703,7 @@ func (t *SpeedTest) stage(run *speedRun, client *http.Client, name string, check
 			if name == "up" {
 				t.upload(ctx, client, meter, i, open)
 			} else {
-				t.download(ctx, client, meter)
+				t.download(ctx, client, meter, i)
 			}
 		}()
 	}
@@ -709,6 +746,7 @@ running:
 		}
 	}
 	expired, end := ctx.Err() != nil, t.config.now()
+	meter.stopped = end
 	switch why = check(); {
 	case why != "":
 		return meter, 0, why
@@ -729,7 +767,7 @@ running:
 }
 
 // download asks for one piece after another. An answer that is refused or short is not asked again.
-func (t *SpeedTest) download(ctx context.Context, client *http.Client, meter *speedMeter) {
+func (t *SpeedTest) download(ctx context.Context, client *http.Client, meter *speedMeter, connection int) {
 	buffer := make([]byte, 32<<10)
 	delivered := false
 	for ctx.Err() == nil {
@@ -754,7 +792,7 @@ func (t *SpeedTest) download(ctx context.Context, client *http.Client, meter *sp
 				var n int
 				if n, err = response.Body.Read(buffer[:min(len(buffer), want-got)]); n > 0 {
 					got += n
-					meter.add(n)
+					meter.add(connection, n)
 				}
 			}
 			switch {
@@ -769,7 +807,7 @@ func (t *SpeedTest) download(ctx context.Context, client *http.Client, meter *sp
 		delivered = delivered || got > 0
 		if err != nil {
 			if ctx.Err() == nil {
-				meter.drop(delivered, err)
+				meter.drop(connection, delivered, err)
 			}
 			return
 		}
@@ -784,6 +822,7 @@ func (t *SpeedTest) upload(ctx context.Context, client *http.Client, meter *spee
 		if size == 0 {
 			return
 		}
+		meter.fly(connection, size)
 		body := &zeros{left: size}
 		err := func() error {
 			request, err := http.NewRequestWithContext(ctx, http.MethodPost, t.config.host+"/__up", body)
@@ -805,14 +844,14 @@ func (t *SpeedTest) upload(ctx context.Context, client *http.Client, meter *spee
 		}()
 		if err != nil {
 			if ctx.Err() == nil {
-				meter.drop(delivered, err)
+				meter.drop(connection, delivered, err)
 			}
 			return
 		}
 		delivered = true
 		started := meter.now() // of a host that answered without reading
-		if at := body.start.Load(); at != 0 {
-			started = time.Unix(0, at)
+		if at := body.start.Load(); at != nil {
+			started = *at
 		}
 		piece = nextUpPiece(piece, meter.confirm(connection, size, started))
 		answered()

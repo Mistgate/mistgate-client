@@ -1,6 +1,6 @@
 // What this checks: the speed card of Diagnostics, in five languages: every state in the board's words and with whole numbers from the
 // service, the scale that grows, and what one measurement may use, before the press. A measurement begins at a press and at
-// nothing else; leaving the screen or its results, minimizing or hiding the window ends it; a stopped one gives no number and leaves what was there. The
+// nothing else, and not before the service has told what it may use; leaving the screen or its results, minimizing or hiding the window ends it; a stopped one gives no number and leaves what was there. The
 // one without VPN is asked about once, and is not offered when the kill switch is "Always" or the service refuses it. The check of the
 // network and the measurement are never made at one time. A screen reader is not told the number twice a second, the focus is
 // not lost, and no answer of the service, however broken, breaks the screen.
@@ -30,9 +30,11 @@ const done = (via, more) => ({ state: 'done', via, ...more });
 const service = () => {
   if (location.protocol !== 'http:') return;
   const handlers = [], heard = {}, kept = JSON.parse(sessionStorage.getItem('mock') ?? '{}');
-  // hold: speed.run is answered by answer(); refuse: method -> code
+  // every: what the screen does each 15 s, to do it by hand; hold: speed.run is answered by answer(); refuse: method -> code
   Object.assign(window, { calls: [], said: [], late: [], hold: false, refuse: {}, now: kept.status ?? { state: 'off', server: 'auto', server_id: '', protocol: 'auto', error: '', step: '', since_unix: 1 }, settings: { kill_switch: 'while', lan: true, protocol: 'auto', game: false, autoconnect: false, ...kept.settings },
     speed: { state: 'idle', error: '', direct: false, stage: '', now_mbps: 0, via: null, direct_result: null, limit_mb: 260, ...kept.speed }, diag: { state: 'idle', step: 0, pct: 0, error: '', result: null, ...kept.diag }, ...kept.window });
+  const timer = window.setInterval; window.every = [];
+  window.setInterval = (f, ms, ...a) => { if (ms === 15000) window.every.push(f); return timer(f, ms, ...a); };
   window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   // the service's own change: what it has now, and the event about it
   window.push = (more) => { window.speed = { ...window.speed, error: '', ...more }; window.tell('mg://speed', window.speed); };
@@ -140,6 +142,11 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await see('without VPN', { ...run, unit: w.beside, big: '50', lit: [0, 37, 0, 73] });
     await push(done(EVEN, { direct_result: BESIDE })); await see('compared', { ...ok, is: 'cmp', t: w.cmp, s: '', duo: [[w.via, '86'], [w.wo, '94']], buttons: [w.go], lit: [63, 5, 0, 73] });
     await push(done({ ...EVEN, verdict: 'short', down_mbps: 640 }, { direct_result: null })); await see('a fast line, measured for a short time', { ...ok, s: '', big: '640', duo: [[w.down, '640'], [w.up, '41']] });
+    const tiny = `0${dot}1`;
+    await push(done({ ...EVEN, verdict: 'short', down_mbps: 0.1, up_mbps: 0.1 })); await see('hardly anything', { ...ok, s: '', big: tiny, duo: [[w.down, tiny], [w.up, tiny]], lit: [1, 0, 0, 73] });
+    await push(done({ ...EVEN, verdict: 'short', down_mbps: 0.1 }, { direct_result: { ...BESIDE, verdict: 'short', down_mbps: 0.1 } })); await see('hardly anything either way', { is: 'cmp', big: tiny, duo: [[w.via, tiny], [w.wo, tiny]] });
+    await push(done({ ...FELL, last_mbps: 0.1 }, { direct_result: null })); await see('dropped to hardly anything', { is: 'drop', big: tiny, s: w.drop.replace('12', tiny), duo: [[w.down, tiny], [w.up, '38']] });
+    await push({ state: 'running', direct: false, stage: 'down', now_mbps: 0.1 }); await see('it runs, hardly', { is: 'run', big: tiny, lit: [1, 0, 0, 73] });
     await push(done({ ...EVEN, up_mbps: 0 })); await see('nothing went up', { ...ok, duo: [[w.down, '86'], [w.up, '–']] });
     await push(done({ ...FELL, last_mbps: 0 })); await see('dropped to nothing', { ...ok, is: 'drop', s: w.drop.replace('12', '0'), big: '0', duo: [[w.down, '0'], [w.up, '38']], lit: [0, 0, 65, 73] });
     await push({ state: 'failed', error: 'no_answer', direct: false, via: null, direct_result: null }); await see('no answer', { is: 'err', t: w.err, s: w.errS, unit: at, big: '–', duo: [], buttons: [w.go], traffic: mb(260) });
@@ -150,6 +157,19 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await quiet(lang);
   }
   const w = WORDS.en;
+
+  // ---- what it may use is not known yet: no line and no measurement, and the card does not move when it comes. Asked for until it is known
+  const places = () => evaluate(`[...document.querySelectorAll('.ex-sp, .ex-g, .ex-h, .ex-b button')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); })`);
+  const again = { 'the service is back': `window.tell('mg://service', { up: true })`, 'a status': `window.tell('mg://status', window.now)`, '15 s later': 'window.every.forEach((f) => f())' };
+  for (const [why, act] of Object.entries(again)) {
+    await start({ window: { refuse: { 'speed.get': 'timeout' } } }); const before = await places();
+    assert.deepEqual([(await card()).is, (await card()).traffic, (await card()).dead], ['idle', '', [w.go]], 'the limit is not known'); await press(w.go); assert.deepEqual([await calls(), (await card()).is], [[], 'idle']);
+    await evaluate(`(${act}, window.t.rest())`); assert.deepEqual((await card()).dead, [w.go], `${why}: no answer again`);
+    await set({ refuse: {} }); await evaluate(`(${act}, window.t.rest())`); assert.deepEqual([(await card()).traffic, (await card()).dead], [w.mb.replace('{n}', '260'), []], why); assert.deepEqual(await places(), before, `${why}: the card moved`);
+    await press(w.go); assert.deepEqual(await calls(), ['speed.run false'], why);
+  }
+  await start({ speed: done(EVEN, { limit_mb: 0 }) }); assert.deepEqual((await card()).dead, [w.go, w.compare]); await press(w.compare); await press(w.go); assert.deepEqual([await calls(), (await card()).is], [[], 'ok'], 'nor without VPN');
+  await push({ limit_mb: 260 }); await press(w.compare); await push({ limit_mb: 0 }); assert.deepEqual([(await card()).is, (await card()).dead], ['ask', [w.direct]]); await press(w.direct); assert.deepEqual(await calls(), [], 'nor from the question');
 
   // ---- the scale grows by itself, and does not shrink while it runs; above the last the arc is full and the number is the real one
   await start({ speed: { state: 'running', stage: 'down' } });
@@ -238,7 +258,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await push(done({ ...EVEN, down_mbps: bad })); assert.deepEqual([(await card()).is, (await card()).big, (await card()).s, (await card()).duo[1][1]], ['ok', '–', '', '41'], `down: ${bad}`);
     await push(done({ ...EVEN, up_mbps: bad })); assert.equal((await card()).duo[1][1], '–', `up: ${bad}`);
     await push(done({ ...FELL, first_mbps: bad })); assert.deepEqual([(await card()).is, (await card()).s, (await card()).big], ['ok', '', '48'], `first: ${bad}: neither steady nor a drop with no number`);
-    await push({ ...done(EVEN), limit_mb: bad }); assert.equal((await card()).traffic, null, `limit: ${bad}`);
+    await push({ ...done(EVEN), limit_mb: bad }); assert.deepEqual([(await card()).traffic, (await card()).dead], ['', [w.go, w.compare]], `limit: ${bad}`);
     await quiet(`${bad}`);
   }
   await push({ ...done({ ...FELL, last_mbps: 0.3 }), limit_mb: 260 }); assert.match((await card()).s, /at 90 Mbps, then dropped to 0\.3:/);

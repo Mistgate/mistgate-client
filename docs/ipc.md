@@ -1465,9 +1465,10 @@ traffic, for the window to say before it starts.
 A failed state has `error`:
 
 - `cancelled`;
-- `no_answer`: the test host did not answer, refused (429, 403 and any other answer that is not 2xx) before there was
-  anything to tell a speed from, sent less than 64 KiB, or every connection broke off; on the upload, when it refused
-  before it had confirmed 64 KiB, or every connection broke off;
+- `no_answer`: the test host did not answer, or refused (429, 403 and any other answer that is not 2xx) before there was
+  anything to tell a speed from; every connection broke off; under 64 KiB came and a connection was refused or broke off,
+  or so little that `down_mbps` would be 0. On the upload: every connection broke off; or the host refused, and had
+  either refused them all within 2 s or confirmed under 64 KiB;
 - `vpn_down`: the VPN was not up at the start, or in the middle it went away, was paused, reconnected or moved to another
   server (a session that only bypasses has no tunnel, so it counts as down); without `direct`, also when the network
   changed. A measurement with `direct` stops this way too: it is only there to compare;
@@ -1487,16 +1488,23 @@ They come back with that server and network. No event tells of such a change: as
 The results are kept in memory only.
 
 `verdict` is `ok`, `throttled` or `short`. `throttled` is by the rules of the network check's `speed` (`first_mbps` is 2
-or more and `last_mbps` fell below 0.4 times it). `short`: a fall was not looked for, because under 4 s were
-judged (mostly a fast line that used the volume up) or connections were lost too early. A connection that the host refuses or that breaks off is not used again, and it
-takes its share of the speed with it: the speed is `throttled` then only when it fell below that share too. Otherwise the
-time when all four ran is judged and told, when that was at least 2 s, and else the whole download, as `short`. When the host refuses every connection, there are numbers only if at least 2 s had passed.
+or more and `last_mbps` fell below 0.4 times it). `short`: a fall was not looked for, because under 4 s were judged
+(mostly a fast line that used the volume up), connections were lost too early, or the line is so slow that under 64 KiB
+came. A connection that the host refuses or that breaks off is not used again, and it takes its share of the speed with
+it, the share of the bytes it had brought: the speed is `throttled` then only when it fell below what the others carried.
+Otherwise the time when all four ran is judged and told, when that was at least 2 s, and else the whole download, as
+`short`. When the host refuses every connection, there are numbers only if at least 2 s had passed.
 
 `down_mbps` is the average without the first 500 ms (all of it, when the run took under a second). `up_mbps` counts what
 the host has confirmed: for each connection, its pieces after the first second (the first third of a shorter upload) up
 to its last confirmation, added up; on a line too slow for that, or with a connection gone, everything confirmed up to the
-last confirmation. It is 0 when the upload's time ran out before anything was confirmed. It reads low when the host is
-far away: up to about a fifth at 200 ms. All numbers are rounded to one decimal.
+last confirmation. A piece still on the way when the time is up bounds the number: it is no more than if all of that
+piece had gone out, so a line that fell or stalled is not told at its speed from before. It is 0 when the upload's time
+ran out before anything was confirmed. All numbers are rounded to one decimal.
+
+`up_mbps` reads low for a fast or far line, because the wait for each answer is lost and the 60 MB are gone while the
+pieces still grow. Measured: 100 Mbit/s at 200 ms reads 94; 300 Mbit/s reads 269 at 100 ms and 208 at 200 ms; 1000 Mbit/s
+reads 781 at 20 ms, 399 at 100 ms and 215 at 200 ms.
 
 The host is `speed.cloudflare.com` (`/__down`, `/__up`), over HTTPS with HTTP/1.1, four connections side by side that
 are kept and used again. The download takes 8 s and 200 MB at most, the upload 4 s and 60 MB, in pieces of 8 MiB

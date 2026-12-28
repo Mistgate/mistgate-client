@@ -17,6 +17,7 @@ const real = (x: unknown) => typeof x === 'number' && x >= 0 && x < 100_000; // 
 const num = (x: unknown) => (real(x) ? x as number : null);
 const result = (x: unknown) => (x && typeof x === 'object' ? x as Result : null);
 const fell = (r: Result) => r.verdict === 'throttled' && real(r.first_mbps) && real(r.last_mbps) && r.first_mbps > r.last_mbps;
+const limit = () => Math.round(num(S.limit_mb) ?? 0); // 0: the service has not told it yet, and nothing begins before the person can read it
 // the speed there is in the end: after a drop it is not the average
 const down = (r: Result | null) => r && (fell(r) ? r.last_mbps : num(r.down_mbps));
 
@@ -78,7 +79,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
     }
     spBusy() { return this.spWait || S.state === 'running'; }
     spGo(direct: boolean) {
-      if (this.spBusy() || this.diag.state === 'running') return;
+      if (!limit() || this.spBusy() || this.diag.state === 'running') return;
       this.spWait = true;
       this.spAsk = this.spCut = false;
       this.forceUpdate();
@@ -127,11 +128,11 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
           ghost: m === 'cmp' ? down(result(S.direct_result)) : shown && fell(shown) ? shown.first_mbps : null,
           up: num(shown?.up_mbps) || null, first: shown?.first_mbps, last: shown?.last_mbps, odd: shown?.verdict !== 'ok' || down(shown) == null,
           t: offline ? words().diagFail.offline[0] : '', srv: on ? this.spServer() : '', proto: name && name + (this.proto === 'vless' ? ' · TCP' : ''),
-          mb: Math.round(num(S.limit_mb) ?? 0), link: link && (m !== 'err' || S.direct),
+          mb: limit(), link: link && (m !== 'err' || S.direct),
         }),
-        wait: String(busy || this.diag.state === 'running'), busy: String(busy), conn: String(vp === 'ing'),
+        wait: String(!limit() || busy || this.diag.state === 'running'), busy: String(busy), conn: String(vp === 'ing'),
         go: once(() => this.spGo(false)), stop: once(() => this.spStop()), back: once(() => { this.spAsk = false; this.forceUpdate(); }),
-        ask: once(() => { if (told) this.spGo(true); else if (this.diag.state !== 'running') { this.spAsk = true; this.forceUpdate(); } }),
+        ask: once(() => { if (told) this.spGo(true); else if (limit() && this.diag.state !== 'running') { this.spAsk = true; this.forceUpdate(); } }),
         direct: once(() => { told = true; this.spGo(true); }),
         connect: once(() => { if (vp === 'off') v.tbs.go(); }),
       };

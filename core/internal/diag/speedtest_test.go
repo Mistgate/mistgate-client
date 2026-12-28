@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -325,6 +327,21 @@ func TestSpeedTestRefusedFromTheStart(t *testing.T) {
 			_, _ = io.Copy(io.Discard, r.Body)
 		}
 		r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.upTime = time.Hour })
+		failedWith(t, r.run(t, false), "no_answer")
+	})
+	t.Run("up, all of them before there was time to measure", func(t *testing.T) {
+		host := newSpeedHost(t)
+		var count atomic.Int32
+		host.up = func(w http.ResponseWriter, r *http.Request) {
+			if count.Add(1) > 4 { // over 64 KiB are confirmed by then
+				w.WriteHeader(429)
+				return
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+		}
+		r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) {
+			c.upTime, c.now = time.Hour, func() time.Time { return time.Unix(1000, 0) } // no time passes
+		})
 		failedWith(t, r.run(t, false), "no_answer")
 	})
 	t.Run("half of them", func(t *testing.T) {
@@ -861,21 +878,45 @@ func newTestMeter() *testMeter {
 
 func (m *testMeter) at(at time.Duration) { m.clock = time.Unix(1000, 0).Add(at) }
 
-// come lets bytes arrive at mbit from one time to another.
+// come lets bytes arrive at mbit from one time to another, evenly over the connections that are left.
 func (m *testMeter) come(from, to time.Duration, mbit float64) *testMeter {
+	each := make([]float64, speedTestConnections)
+	for i := m.lost; i < speedTestConnections; i++ {
+		each[i] = mbit / float64(speedTestConnections-m.lost)
+	}
+	return m.comeOn(from, to, each...)
+}
+
+// comeOn is come with a speed of each connection.
+func (m *testMeter) comeOn(from, to time.Duration, mbit ...float64) *testMeter {
 	for at := from; at < to; at += 100 * time.Millisecond {
 		m.at(at)
-		m.add(int(mbit * 1e6 / 8 / 10))
+		sum, sent := 0.0, 0
+		for i, v := range mbit {
+			sum += v
+			n := int(math.Round(sum*1e6/8/10)) - sent // so that the parts add up to the whole
+			sent += n
+			if n > 0 {
+				m.add(i, n)
+			}
+		}
 	}
 	return m
 }
 
-// lose drops n of the connections.
+// lose drops the next n connections, the first ones first.
 func (m *testMeter) lose(at time.Duration, n int) *testMeter {
 	m.at(at)
 	for range n {
-		m.drop(true, errSpeedRefused)
+		m.drop(m.lost, true, errSpeedRefused)
 	}
+	return m
+}
+
+// cutOff breaks one connection off.
+func (m *testMeter) cutOff(at time.Duration) *testMeter {
+	m.at(at)
+	m.drop(m.lost, true, io.ErrUnexpectedEOF)
 	return m
 }
 
@@ -899,6 +940,15 @@ func TestSpeedDownResult(t *testing.T) {
 		"under four seconds":        {newTestMeter().come(0, 4*s, 100), 4*s - ms, false, numbers{"short", 100, 100, 100.1}},
 		"the volume on a fast line": {newTestMeter().come(0, 1500*ms, 800), 1500 * ms, false, steady("short", 800)},
 		"too little":                {newTestMeter().come(0, 100*ms, 4), 8 * s, false, numbers{verdict: "failed"}},
+		// so little with a connection gone is no measurement
+		"very slow and one refused": {newTestMeter().come(0, 8*s, 0.05).lose(4*s, 1), 8 * s, false, numbers{verdict: "failed"}},
+		"very slow and one cut off": {newTestMeter().come(0, 8*s, 0.05).cutOff(4 * s), 8 * s, false, numbers{verdict: "failed"}},
+		// under 64 KiB in all, and still a speed: a phone out of its paid volume
+		"a very slow line": {newTestMeter().come(0, 8*s, 0.05), 8 * s, false, numbers{"short", 0.1, 0.1, 0.1}},
+
+		// a connection that carried most of it: its share is what it carried, not a quarter
+		"the one that carried 80 % is lost": {newTestMeter().comeOn(0, 3*s, 80, 8, 8, 4).lose(3*s, 1).comeOn(3*s, 8*s, 0, 8, 8, 4), 8 * s, false, steady("short", 100)},
+		"and a real fall with it":           {newTestMeter().comeOn(0, 3*s, 80, 8, 8, 4).lose(3*s, 1).comeOn(3*s, 8*s, 0, 2, 1, 1), 8 * s, false, numbers{"throttled", 36, 100, 4}},
 
 		// a connection that dropped out
 		"one lost and a real fall":              {newTestMeter().come(0, 2500*ms, 100).lose(2500*ms, 1).come(2500*ms, 8*s, 10), 8 * s, false, numbers{"throttled", 34, 100, 10}},
@@ -935,9 +985,9 @@ func TestSpeedDownResult(t *testing.T) {
 	}
 }
 
-// uploadOn plays the upload stage on a clock of its own: a line of mbit that the connections share, and a host that
-// answers wait after a piece has arrived.
-func uploadOn(mbit float64, wait time.Duration) float64 {
+// uploadOn plays the upload stage on a clock of its own: a line that the connections share, rate Mbit/s at each moment,
+// and a host that answers wait after a piece has arrived.
+func uploadOn(rate func(time.Duration) float64, wait time.Duration) float64 {
 	m := newTestMeter()
 	m.left = SpeedTestUpLimit
 	var c [speedTestConnections]struct {
@@ -948,8 +998,16 @@ func uploadOn(mbit float64, wait time.Duration) float64 {
 	var at time.Duration
 	begin := func(i, piece int) bool {
 		n := m.take(piece)
+		if n > 0 {
+			m.fly(i, n)
+		}
 		c[i].size, c[i].toSend, c[i].started = n, float64(n), at
 		return n > 0
+	}
+	stop := func() float64 {
+		m.at(at)
+		m.stopped = m.clock
+		return m.upMbps()
 	}
 	begin(0, speedTestUpFirst)
 	for ; at < speedTestUpTime; at += time.Millisecond {
@@ -961,7 +1019,7 @@ func uploadOn(mbit float64, wait time.Duration) float64 {
 		}
 		for i := range c { // what is on the way arrives
 			if c[i].toSend > 0 {
-				if c[i].toSend -= mbit * 1e6 / 8 / 1000 / float64(sending); c[i].toSend <= 0 {
+				if c[i].toSend -= rate(at) * 1e6 / 8 / 1000 / float64(sending); c[i].toSend <= 0 {
 					c[i].answer = at + wait
 				}
 			}
@@ -972,38 +1030,59 @@ func uploadOn(mbit float64, wait time.Duration) float64 {
 			}
 			m.at(at)
 			if !begin(i, nextUpPiece(c[i].size, m.confirm(i, c[i].size, time.Unix(1000, 0).Add(c[i].started)))) {
-				return m.upMbps()
+				return stop()
 			}
 			for j := 1; j < len(c); j++ { // the first answer lets the others in
 				if c[j].size == 0 && !begin(j, speedTestUpFirst) {
-					return m.upMbps()
+					return stop()
 				}
 			}
 		}
 	}
-	return m.upMbps()
+	return stop()
+}
+
+func flatLine(mbit float64) func(time.Duration) float64 {
+	return func(time.Duration) float64 { return mbit }
 }
 
 func TestSpeedUpload(t *testing.T) {
 	// uploadOn has the four answered at the same moment, so the line stands idle for every wait: the worst there is
 	for _, mbit := range []float64{1, 2, 10, 50, 100} {
-		for wait, least := range map[time.Duration]float64{30 * time.Millisecond: 0.85, 100 * time.Millisecond: 0.85, 200 * time.Millisecond: 0.75} {
-			if got := uploadOn(mbit, wait); got < least*mbit || got > 1.05*mbit {
+		for wait, least := range map[time.Duration]float64{20 * time.Millisecond: 0.85, 100 * time.Millisecond: 0.85, 200 * time.Millisecond: 0.75} {
+			if got := uploadOn(flatLine(mbit), wait); got < least*mbit || got > 1.05*mbit {
 				t.Errorf("%v Mbit/s answered after %v: %.1f", mbit, wait, got)
 			}
 		}
 	}
 	// pieces of one size, 256 KiB, stop at 42 Mbit/s here
-	if got := uploadOn(300, 200*time.Millisecond); got < 150 {
+	if got := uploadOn(flatLine(300), 200*time.Millisecond); got < 150 {
 		t.Errorf("a fast line far away: %.1f", got)
 	}
-	for _, wait := range []time.Duration{30 * time.Millisecond, 200 * time.Millisecond} {
-		if got := uploadOn(0.3, wait); got < 0.2 || got > 0.3 {
+	for _, wait := range []time.Duration{20 * time.Millisecond, 200 * time.Millisecond} {
+		if got := uploadOn(flatLine(0.3), wait); got < 0.2 || got > 0.3 {
 			t.Errorf("a slow line answered after %v: %.2f", wait, got)
 		}
 	}
 	if got := newTestMeter().upMbps(); got != 0 {
 		t.Errorf("nothing confirmed: %v", got)
+	}
+	// what was on the way is not counted as such once it is answered for, or its connection is lost
+	for name, forget := range map[string]func(*testMeter){
+		"answered": func(m *testMeter) { m.fly(0, 10_000_000); m.confirm(0, 500_000, time.Unix(1000, 0)) },
+		"lost": func(m *testMeter) {
+			m.fly(0, 10_000_000)
+			m.lose(time.Second, 1)
+			m.confirm(1, 500_000, time.Unix(1000, 0))
+		},
+	} {
+		m := newTestMeter()
+		m.at(time.Second)
+		forget(m)
+		m.stopped = time.Unix(1004, 0)
+		if got := m.upMbps(); got != 1 { // 500 kB in the 4 s of the stage
+			t.Errorf("%s: %v, want 1", name, got)
+		}
 	}
 	// with a connection lost, all that was confirmed over the time it took
 	m := newTestMeter()
@@ -1012,8 +1091,101 @@ func TestSpeedUpload(t *testing.T) {
 	m.lose(time.Second, 1)
 	m.at(2 * time.Second)
 	m.confirm(1, 1_000_000, time.Unix(1000, 0).Add(1500*time.Millisecond))
+	m.stopped = m.clock
 	if got := m.upMbps(); got != 8 {
 		t.Errorf("after a loss: %v, want 8", got)
+	}
+}
+
+func TestSpeedUploadFailed(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		early, refuse bool
+		total         int
+		took          time.Duration
+		want          bool
+	}{
+		{"nothing for want of time", false, false, 0, 4 * time.Second, false},
+		{"all refused before 2 s", true, true, 1 << 20, 2*time.Second - time.Millisecond, true},
+		{"all refused after 2 s", true, true, 1 << 20, 2 * time.Second, false},
+		{"refused with almost nothing confirmed", false, true, 64<<10 - 1, 4 * time.Second, true},
+		{"refused with some confirmed", false, true, 64 << 10, 4 * time.Second, false},
+	} {
+		m := &speedMeter{early: c.early, refused: c.refuse, total: c.total}
+		if got := m.upFailed(c.took); got != c.want {
+			t.Errorf("%s: failed %t", c.name, got)
+		}
+	}
+}
+
+// The stage notes the piece each connection has on the way when it stops, and when that was: upMbps is bounded by them.
+func TestSpeedUploadNotesWhatIsOnTheWay(t *testing.T) {
+	host := newSpeedHost(t)
+	var count atomic.Int32
+	host.up = func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if count.Add(1) > 1 {
+			<-r.Context().Done()
+		}
+	}
+	speed := NewSpeedTest(SpeedTestConfig{host: host.URL, upTime: 500 * time.Millisecond}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
+	before := time.Now()
+	meter, _, why := speed.stage(&speedRun{ctx: ctx, cancel: cancel}, &http.Client{Transport: transport}, "up", func() string { return "" })
+	if why != "" || meter.flying != [speedTestConnections]int{64 << 10, 32 << 10, 32 << 10, 32 << 10} || meter.stopped.Before(before) {
+		t.Errorf("%q: on the way %v, stopped %v", why, meter.flying, meter.stopped)
+	}
+}
+
+// The download is counted by connection: downResult takes a lost one's share from that.
+func TestSpeedDownloadCountsEachConnection(t *testing.T) {
+	speed := NewSpeedTest(SpeedTestConfig{host: newSpeedHost(t).URL, downTime: 500 * time.Millisecond, downChunk: 256 << 10}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
+	meter, _, why := speed.stage(&speedRun{ctx: ctx, cancel: cancel}, &http.Client{Transport: transport}, "down", func() string { return "" })
+	sum := 0
+	for _, n := range meter.per {
+		sum += n
+	}
+	if why != "" || slices.Min(meter.per[:]) == 0 || sum != meter.total {
+		t.Errorf("%q: %v of %d", why, meter.per, meter.total)
+	}
+}
+
+// The start of a piece keeps the monotonic reading of the clock, by which its end is counted.
+func TestSpeedZerosStart(t *testing.T) {
+	z := &zeros{left: 1}
+	_, _ = z.Read(make([]byte, 1))
+	if start := z.start.Load(); start == nil || !strings.Contains(start.String(), " m=") {
+		t.Errorf("start %v", start)
+	}
+}
+
+// A line that falls, or all but stalls, in the middle of the upload: the pieces then on the way are never answered for,
+// and what came before them alone would be told as the speed.
+func TestSpeedUploadFalls(t *testing.T) {
+	for _, after := range []float64{5, 0.1} {
+		for _, fall := range []time.Duration{time.Second, 1500 * time.Millisecond, 2500 * time.Millisecond} {
+			// what the line carried over the whole stage
+			truth := (100*fall.Seconds() + after*(speedTestUpTime-fall).Seconds()) / speedTestUpTime.Seconds()
+			for _, wait := range []time.Duration{20 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond} {
+				got := uploadOn(func(at time.Duration) float64 {
+					if at < fall {
+						return 100
+					}
+					return after
+				}, wait)
+				t.Logf("100 to %v Mbit/s at %v, answered after %v: %.1f of %.1f", after, fall, wait, got, truth)
+				if got > 1.6*truth || got > 80 {
+					t.Errorf("100 to %v Mbit/s at %v, answered after %v: %.1f, the line carried %.1f", after, fall, wait, got, truth)
+				}
+			}
+		}
 	}
 }
 

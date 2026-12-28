@@ -64,7 +64,7 @@ class Component extends DCLogic {
     this.tk = setTimeout(() => go(0), 30);
   }
   // ---- the speed card: what it shows for `d` (in the app live-speed.ts gives the real one). m: idle, run, ok, drop, err, off, ask, cmp;
-  // n: the number on the scale; ghost: the one behind it (before the drop, without VPN); top: the scale holds at least this; mb: what one measurement may use
+  // n: the number on the scale; ghost: the one behind it (before the drop, without VPN); top: the scale holds at least this; mb: what one measurement may use (not known yet: its line is empty and keeps its place)
   spCard(d) {
     const T = { dot: ".", unit: "مگابیت/ثانیه", at: "مگابیت/ثانیه، سرور: {s}", direct: "مگابیت/ثانیه مستقیم", idle: "برای اندازه‌گیری بزنید", idleS: "هنوز اندازه‌گیری نشده", run: "در حال اندازه‌گیری…", runS: "هنگام اندازه‌گیری اینترنت کند می‌شود", ok: "دریافت از VPN، {p}", okN: "دریافت از VPN", even: "سرعت یکنواخت است", drop: "از {a} مگابیت/ثانیه شروع شد و به {b} افت کرد: وقتی اپراتور سرعت را محدود می‌کند چنین می‌شود", err: "سرور اندازه‌گیری پاسخ نداد", errS: "این روی VPN اثری ندارد", off: "اکنون VPN کار نمی‌کند", ask: "اندازه‌گیری بدون VPN مستقیم انجام می‌شود", askS: "سرور اندازه‌گیری IP شما را می‌بیند", cmp: "دریافت: با VPN و بدون آن", via: "از VPN", wo: "بدون VPN", down: "دریافت", up: "ارسال", mb: "اندازه‌گیری تا {n} مگابایت ترافیک مصرف می‌کند" };
     const m = d.m, run = m === 'run', fin = m === 'ok' || m === 'drop' || m === 'cmp', n = d.n, ghost = d.ghost;
@@ -79,7 +79,7 @@ class Component extends DCLogic {
       t: d.t || { idle: T.idle, run: T.run, err: T.err, off: T.off, ask: T.ask, cmp: T.cmp }[m] || (d.proto ? T.ok.replace('{p}', () => d.proto) : T.okN),
       s: d.t ? '' : { idle: T.idleS, run: T.runS, ok: d.odd ? '' : T.even, drop: T.drop.replace('{a}', whole(d.first)).replace('{b}', whole(d.last)), err: T.errS, ask: T.askS }[m] || '',
       hasDuo: fin || run, duo: m === 'cmp' ? [tile(T.via, n, 'v'), tile(T.wo, ghost, 'd')] : [tile(T.down, n, now('down')), tile(T.up, d.up, now('up'))],
-      isGo: m === 'idle' || m === 'err' || fin, goC: fin ? 'lsb' : 'addb sm', isRun: run, isOff: m === 'off', isAsk: m === 'ask', isLink: !!d.link && (m === 'ok' || m === 'drop' || m === 'err'), mb: d.mb && m !== 'off' ? T.mb.replace('{n}', d.mb) : '' };
+      isGo: m === 'idle' || m === 'err' || fin, goC: fin ? 'lsb' : 'addb sm', isRun: run, isOff: m === 'off', isAsk: m === 'ask', isLink: !!d.link && (m === 'ok' || m === 'drop' || m === 'err'), mb: m === 'off' ? '' : d.mb ? T.mb.replace('{n}', d.mb) : '\u00a0' };
   }
   renderVals() {
     const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
