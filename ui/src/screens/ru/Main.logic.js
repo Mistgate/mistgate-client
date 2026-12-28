@@ -237,7 +237,7 @@ class Component extends DCLogic {
     const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21;
     const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
       + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
-    const qr = { name: SUBS[this.st().qrI || 0].name, on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Скопировано' : 'Скопировать ссылку', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
+    const qr = { name: SUBS[this.st().qrI || 0].name, on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', hid: false, box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Скопировано' : 'Скопировать ссылку', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
     const mFor = this.st().mFor, { rfI, cpI, rnI, rnT } = this.st();
     const ren = { t: rnT, set: (e) => this.setState({ rnT: e.target.value }), c: '', bad: false, busy: false, bc: '', no: () => this.setState({ rnI: undefined }), go: () => this.setState({ rnI: undefined }) };
     const subs = SUBS.slice(0, 4).map((u, i) => Object.assign({}, u, { i: i, cls: i === si ? 'on' : '', on: i === si ? 'true' : 'false', pick: () => this.setState({ si: i, subsPop: false, mFor: undefined }),
@@ -373,6 +373,7 @@ class Component extends DCLogic {
       b1Go: () => { if (adK === 'offline') this.openAdd('confirm'); else this.setState({ add: 'none' }); },
       b2Go: () => { if (adK === 'limit') this.openAdd('confirm'); else this.setState({ add: 'none' }); } };
 
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Смена сервера' : 'Подключение',
@@ -384,7 +385,7 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !stg && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: (cs === 'rec' || cs === 'cpc' || rfIng) && !pzEnd ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : csSt === 'pz' && stg ? 'pause' : 'closed', cpL), pz: pz,
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: (cs === 'rec' || cs === 'cpc' || rfIng) && !pzEnd ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, hd: hd, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : csSt === 'pz' && stg ? 'pause' : 'closed', cpL), pz: pz,
       csCls: cs === 'offline' ? 's-blk' : cs === 'rec' && pzEnd ? 'pz-e' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : cs === 'pz' ? ' pz-on' : '') + (pzNote ? ' pz-e' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !stg && !fl.on, csNote: cs === 'rec' && !pzEnd || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Ничего делать не нужно' : cs === 'rec' || cs === 'rf' ? 'Обычно занимает несколько секунд' : 'Проверяем связь каждые несколько секунд',
       csUnblock: open,

@@ -43,6 +43,9 @@
       <a class="tbs-s" href="ZhMain.dc.html" title="打开主页"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb" role="status"><span class="gl g-eye-closed" aria-hidden="true"></span><span>个人信息已隐藏</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">显示</button></div>
+    </sc-if>
     <div class="cap">
       <button aria-label="最小化到托盘"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
       <button aria-label="最大化"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
@@ -289,7 +292,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log","mv"],"default":"res","section":"State"},"hist":{"editor":"enum","options":["week","load","empty","error"],"default":"week","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"crash":{"editor":"enum","options":["none","one","many","often"],"default":"none","section":"State"},"speed":{"editor":"enum","options":["idle","run","ok","fast","drop","err","off","ask","cmp"],"default":"idle","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log","mv"],"default":"res","section":"State"},"hist":{"editor":"enum","options":["week","load","empty","error"],"default":"week","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"crash":{"editor":"enum","options":["none","one","many","often"],"default":"none","section":"State"},"speed":{"editor":"enum","options":["idle","run","ok","fast","drop","err","off","ask","cmp"],"default":"idle","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   dnsScroll() {
     const k = ((this.state || {}).dns || this.props.dns || 'auto') + ((this.state || {}).ck || this.props.check || '');
@@ -454,6 +457,7 @@ class Component extends DCLogic {
     const LF = ['all', 'warn', 'error'], lfCls = {}, lfPick = {};
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
@@ -477,7 +481,7 @@ class Component extends DCLogic {
       anonTxt: ANON[anonK] || ANON.off,
       copyTxt2: s0.sumCopied ? '已复制' : '复制摘要', sumCls: s0.sumCopied ? 'done' : '', copySum: () => this.setState({ sumCopied: true }),
       openRep: () => this.setState({ rep: 'open' }), closeRep: () => this.setState({ rep: 'closed' }), sendRep: () => this.setState({ rep: 'sent', copied: false }),
-      tbs: tbs, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
+      tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
       parts: parts, repSize: '约 ' + size + ' KB',
       copyCls: s0.copied ? 'done' : '', copyTxt: s0.copied ? '已复制' : '复制', copy: () => this.setState({ copied: true })
     };

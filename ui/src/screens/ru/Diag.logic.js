@@ -164,6 +164,7 @@ class Component extends DCLogic {
     const LF = ['all', 'warn', 'error'], lfCls = {}, lfPick = {};
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
@@ -187,7 +188,7 @@ class Component extends DCLogic {
       anonTxt: ANON[anonK] || ANON.off,
       copyTxt2: s0.sumCopied ? 'Скопировано' : 'Копировать сводку', sumCls: s0.sumCopied ? 'done' : '', copySum: () => this.setState({ sumCopied: true }),
       openRep: () => this.setState({ rep: 'open' }), closeRep: () => this.setState({ rep: 'closed' }), sendRep: () => this.setState({ rep: 'sent', copied: false }),
-      tbs: tbs, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
+      tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
       parts: parts, repSize: 'Около ' + size + ' КБ',
       copyCls: s0.copied ? 'done' : '', copyTxt: s0.copied ? 'Скопировано' : 'Копировать', copy: () => this.setState({ copied: true })
     };

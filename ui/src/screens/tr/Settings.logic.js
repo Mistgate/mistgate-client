@@ -184,7 +184,7 @@ class Component extends DCLogic {
     const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21;
     const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
       + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
-    const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Kopyalandı' : 'Bağlantıyı kopyala', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
+    const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', hid: false, box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Kopyalandı' : 'Bağlantıyı kopyala', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
     // ---- the settings as a file for another PC (a sample; in the app live-transfer.ts gives the real groups). ks: the words of the kill switch above, weakest first
     const MV = { g: [['internet', 'sky', 'Site kuralları'], ['app-window', 'lav', 'Program kuralları'], ['dns', 'neu', 'DNS'], ['shield-check', 'rose', 'Mod ve kill switch'], ['color-filter', 'sand', 'Görünüm ve dil']], ks: ['Kapalı', 'Bağlıyken', 'Her zaman'], to: '→', ok: 'Uygulandı', no: 'Uygulanmadı', done: 'Ayarlar yüklendi', undone: 'Eski ayarlar geri geldi', part: 'Bazı ayarlar uygulanmadı',
       er: 'Dosya kaydedilemedi. Başka bir klasör seçin', erDown: 'Dosya kaydedilemedi. Mistgate hizmeti yanıt vermiyor', stuck: 'Önceki ayarlar geri yüklenemedi', none: 'Ayarlar uygulanmadı',
@@ -204,6 +204,7 @@ class Component extends DCLogic {
       x: k === 'none' ? '' : waits ? 'İptal' : 'Kısayolu kaldır', keys: keys.map((x, i) => ({ k: x, p: i < keys.length - 1 ? '+' : '' })) });
     const hkK = s0.hk || pr.hot || 'none', hk = Object.assign(hkOf(hkK, hkK === 'need' ? ['Ctrl', 'C'] : ['Ctrl', 'Alt', 'M'], hkK !== 'set'), { of: hkOf, go: () => this.setState({ hk: 'wait' }), drop: () => this.setState({ hk: 'none' }) });
     const repOn = ON.rep && !basic && sb !== 'old';
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
       T: T, A: A, tg: tg, dv: dv, dvSet: dvSet,
@@ -226,8 +227,8 @@ class Component extends DCLogic {
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
       pxSub: pxOn ? (pEr[0] && pEr[1] ? 'Çalışmıyor · portları değiştirin' : pxLan ? 'Açık · Wi-Fi’nızdaki cihazlara parolayla açık' : 'Açık · yalnızca bu bilgisayardaki uygulamalar kullanabilir') : 'Kapalı · bu bilgisayarda hiçbir şey dinlemiyor',
       pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? 'Bu Wi-Fi’da parolayı bilen herkes aboneliğinizi kullanabilir' : 'Kapalı · yalnızca bu bilgisayar', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
-      tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      lanSub: pxLan ? 'Bu Wi-Fi’da parolayı bilen herkes aboneliğinizi kullanabilir' : 'Kapalı · yalnızca bu bilgisayar', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdC: '', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
+      tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Kopyalandı' : 'Sürüm bilgisini kopyala', copyVer: () => this.setState({ verCopied: true })
     };
   }
