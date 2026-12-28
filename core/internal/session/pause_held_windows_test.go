@@ -10,8 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// An antivirus that holds the file: the start of the service and the person's own pause wait for it before they give up, and
-// what the session does after every command does not. That a file let go meanwhile is read is the test of package aside.
+// An antivirus that holds the file: the start of the service and the person's own pause wait for it before they give up. That a file let go meanwhile is read is the test of package aside.
 func TestThePauseWaitsForAFileThatIsHeld(t *testing.T) {
 	const wait = 600 * time.Millisecond
 	p := Pauses{Dir: t.TempDir()}

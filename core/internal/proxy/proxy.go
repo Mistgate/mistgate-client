@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/aside"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
@@ -233,7 +234,10 @@ func (p *Proxy) readAgain() {
 	}
 	p.mu.Unlock()
 	if password == "" { // it is gone or damaged after all
-		go p.Reload() // makes a new one if the proxy is on
+		go func() {
+			defer safe.Recover("proxy")
+			p.Reload() // makes a new one if the proxy is on
+		}()
 	}
 }
 
@@ -455,7 +459,10 @@ func (p *Proxy) credsOK(s *session, user, password string) bool {
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
 // a minute, this machine is not locked out of its own proxy) and it is made to wait.
 func (p *Proxy) authFailed(s *session) {
-	if !s.local {
+	p.mu.Lock()
+	none := p.password == "" // nothing can be guessed, and the right one must work as soon as it is there
+	p.mu.Unlock()
+	if !s.local && !none {
 		p.fails.add(s.remote, time.Now())
 	}
 	timer := time.NewTimer(p.failDelay)

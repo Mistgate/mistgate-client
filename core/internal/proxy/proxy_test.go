@@ -1110,12 +1110,13 @@ func TestAPasswordThatIsHeldAtTheStart(t *testing.T) {
 	}
 	h.p = New(cfg)
 	h.p.failDelay = 20 * time.Millisecond
+	h.p.isLocal = func(netip.Addr) bool { return false } // a TV, which is shut out for a minute after five wrong logins
 	t.Cleanup(h.p.Close)
 	h.start()
 	if state := h.p.State(); state.Password != "" {
 		t.Fatal("a new password was made")
 	}
-	for _, password := range []string{old, ""} {
+	for _, password := range []string{old, "", old, old, old, old} {
 		if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, password); ok {
 			t.Fatalf("a login without a password in force (%d signs)", len(password))
 		}
