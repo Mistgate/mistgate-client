@@ -5,9 +5,8 @@
 // real number or time goes in, the design's sample text is read once (in the window's language) and the number is
 // put in its place. What the service has no data for is not shown (shell.css), and what the design has no state
 // for is the nearest one of its own, listed for the designer where it is used (D1-D8 of the plan).
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
+import { invoke, listen, mask } from './live-hide';
 import { words } from './live-i18n';
 import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
@@ -286,7 +285,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.segs = own.map((i) => v.segs[i]);
       v.sites = (b?.sites ?? []).map((s) => {
         const { r, text, none } = siteRow(sm, s, running(), at);
-        return { ...r, host: s.site, sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
+        return { ...r, host: mask(s.site), sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
       });
       v.sitesN = v.sites.length;
       return v;
@@ -405,7 +404,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {
         const s = b?.sites.find((x) => x.site === host) ?? { site: host, outcome: 'unchecked' };
         const { r, text, none } = siteRow(sm, s, running(), at);
-        return { ...r, host, meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
+        return { ...r, host: mask(host), meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
       });
       v.sitesN = v.sites.length;
       v.excN = ((this.state?.ex ?? []) as string[]).length + (S.routes?.rules?.direct.apps?.length ?? 0);

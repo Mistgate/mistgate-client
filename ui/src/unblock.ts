@@ -1,5 +1,5 @@
 // "Unblock internet", on Home and in the tray: one press opens the network, whatever holds it.
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './live-hide';
 import { disconnectVPN } from './asks';
 
 type Status = { state: string; error: string; cannot_close?: boolean };

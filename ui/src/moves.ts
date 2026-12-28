@@ -6,8 +6,8 @@ export type Move = { n: number; unix: number; reason: string; by: string; auto: 
 export type History = { kept: string; since_unix: number; moves: Move[] };
 
 // One end of a move. key: the server it is a path of, '' when no list has the path any more; was: the name it had then
-// sub: its subscription, where that is known: two may have a server of one name
-export type End = { key: string; name: string; was: string; flag: string; proto: string; sub?: string };
+// sub: its subscription, where that is known: two may have a server of one name; say: how it is called while names are hidden
+export type End = { key: string; name: string; was: string; flag: string; proto: string; sub?: string; say?: string };
 // to: another server; proto, path: the same one, another protocol or only another path to it; back: a return; pick: the person's own choice
 export type Kind = 'to' | 'proto' | 'path' | 'back' | 'pick';
 // name: where it went (a server or a protocol); about: whom the reason names, '' for the reasons that name nobody; same: the server stayed
@@ -19,11 +19,12 @@ export function stepOf(m: Pick<Move, 'reason' | 'by' | 'auto'>, from: End, to: E
   const same = !apart && (from.key && to.key ? from.key === to.key : from.was === to.was || from.name === to.name);
   const proto = same && from.proto !== to.proto;
   const pick = m.by === 'person' && !m.auto; // with `auto` it is a press on Connect that ended elsewhere
+  const said = (e: End) => e.say ?? e.name; // what is compared above is the real names
   const kind = pick ? 'pick' : m.reason === 'return' ? 'back' : proto ? 'proto' : same ? 'path' : 'to';
   return {
     kind, same, proto,
-    name: pick && same ? `${to.name} · ${to.proto}` : proto ? to.proto : to.name,
-    about: pick || !m.reason || m.reason === 'upgrade' || m.reason === 'return' ? '' : proto ? from.proto : from.name,
+    name: pick && same ? `${said(to)} · ${to.proto}` : proto ? to.proto : said(to),
+    about: pick || !m.reason || m.reason === 'upgrade' || m.reason === 'return' ? '' : proto ? from.proto : said(from),
   };
 }
 

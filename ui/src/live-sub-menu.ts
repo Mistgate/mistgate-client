@@ -1,7 +1,7 @@
 // A subscription's menu on Home: "Update now", "Rename" and "Copy link". Each is for the subscription whose menu it is, by its id:
 // names repeat, and the list may come anew at any moment. The link is personal: it goes to the clipboard and nowhere else.
-import { invoke } from '@tauri-apps/api/core';
 import type { Sub } from './live';
+import { hidden, invoke } from './live-hide';
 import { once } from './live-portal';
 
 // The updates of this session, by subscription: one that runs outlives the screen, as the latency numbers do. How it ended is
@@ -38,7 +38,8 @@ export function withSubMenu(Base: any): any {
       if (was?.subsPop && (!subsPop || was.mFor !== mFor)) this.cpAsk++; // the menu was closed: a link that comes for it is late
       if (was?.subsPop && !subsPop) for (const [id, u] of UPDATES) if (!u.on) UPDATES.delete(id);
       // the list was closed, or came without the subscription: what was open for it goes, and the focus is not left nowhere
-      if (ren && !subsPop || lost(ren?.id) || lost(mFor)) this.setState({ mFor: undefined, ren: undefined }, () => { if (subsPop && document.activeElement === document.body) focus(document.querySelector<HTMLElement>('.subsel')); });
+      // and a name is not typed while names are hidden
+      if (ren && (!subsPop || hidden()) || lost(ren?.id) || lost(mFor)) this.setState({ mFor: undefined, ren: undefined }, () => { if (subsPop && document.activeElement === document.body) focus(document.querySelector<HTMLElement>('.subsel')); });
     }
     smSub(id: string) { return (this.subsList as Sub[] | null)?.find((u) => u.id === id); }
     // the menu of this subscription is open, and it has a link
@@ -77,6 +78,7 @@ export function withSubMenu(Base: any): any {
     }
 
     rnGo(u: Sub) {
+      if (hidden()) return; // the item says why
       this.setState({ mFor: undefined, ren: { id: u.id, was: u.name, t: u.name, busy: false, bad: false } }, () => { focus(nameField()); nameField()?.select(); });
     }
     rnShut() {
@@ -122,7 +124,7 @@ export function withSubMenu(Base: any): any {
         mOpen: mFor === u.id, menu: () => this.setState({ mFor: mFor === u.id ? undefined : u.id, ren: undefined, cp: undefined }),
         rf, rfC: rf ? 'busy' : '', rfGo: () => void this.refresh(u.id), say, sayC: !say ? '' : err ? 'say bad' : 'say', sayNo: !rf && !say,
         cp: cp === u.id, cpNo: cp !== u.id, cpC: cp === u.id ? 'done' : '', cpGo: () => void this.cpGo(u.id),
-        rn: ren?.id === u.id, rnNo: ren?.id !== u.id, rnGo: () => this.rnGo(u),
+        rn: ren?.id === u.id && !hidden(), rnNo: ren?.id !== u.id || hidden(), rnGo: () => this.rnGo(u),
       };
     }
     renVals() {

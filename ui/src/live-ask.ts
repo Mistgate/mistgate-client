@@ -1,8 +1,8 @@
 // Support asks for diagnostics: the window that shows what goes out and sends it at the first press. The markup is the
 // design's board (RuAskWin) with its words taken from live-i18n; Diagnostics opens it (screens/index.ts places it).
-import { invoke } from '@tauri-apps/api/core';
 import { DCLogic, register } from './dc';
 import { askDraft, askMark, type Ask } from './live';
+import { DOT, DOTS, hidden, invoke, mask } from './live-hide';
 import { words } from './live-i18n';
 import './ask.css';
 
@@ -10,9 +10,9 @@ export type Line = { ts: number; lvl: string; src: string; msg: string; kv?: Rec
 // the lines the service made and keeps: exactly these are sent
 export type Snap = { key: string; at: number; id: string; bytes: number; count: number; lines: Line[] };
 export const SNAP_MS = 9 * 60_000; // the service keeps them for 10 minutes
-// a line as it is sent
+// a line as it is sent; while personal things are hidden, only when it is of and how grave
 export const asText = (lines: Line[]) => lines.map((l) =>
-  `${new Date(l.ts).toTimeString().slice(0, 8)} ${l.lvl} ${l.src} ${l.msg}${l.kv ? ' ' + Object.entries(l.kv).map(([k, x]) => `${k}=${x}`).join(' ') : ''}`).join('\n');
+  `${new Date(l.ts).toTimeString().slice(0, 8)} ${l.lvl} ${hidden() ? DOTS : `${l.src} ${l.msg}${l.kv ? ' ' + Object.entries(l.kv).map(([k, x]) => `${k}=${x}`).join(' ') : ''}`}`).join('\n');
 // why it was not sent, by the panel's or the service's code
 export function whyNot(r: { code?: string; retry_s?: number }, other: string) {
   const w = words(), d = w.dbg;
@@ -124,7 +124,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
 
   renderVals() {
     const w = words().ask, { st, full, off, copied, why, look } = this.state, { q, host, ini } = this.props.a;
-    const form = st === 'ask' || st === 'sending' || st === 'fail', busy = st === 'sending', note = st === 'fail' ? '' : q.note?.trim() ?? '';
+    const form = st === 'ask' || st === 'sending' || st === 'fail', busy = st === 'sending', note = st === 'fail' ? '' : mask(q.note?.trim());
     const s = st === 'fail' ? why : look && full ? words().dbg.look : st === 'ask' || busy ? (note ? '' : w.why) : w.nil;
     const parts = w.parts.map(([n, sub], i) => ({
       g: PARTS[i][1], n, s: sub, c: off[i] ? '' : 'on', on: String(!off[i]),
@@ -132,7 +132,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     }));
     const going = parts.filter((_, i) => !off[i]);
     return {
-      w, st, s, host, ini, form, full, busy, copied, note: form && note,
+      w, st, s, host: mask(host), ini: hidden() ? DOT : ini, form, full, busy, copied, note: form && note,
       t: st === 'sent' ? w.okT : st === 'fail' ? w.noT : st === 'gone' ? words().dbg.gone : w.title,
       brief: !full, fullX: String(full), flip: () => { if (!busy) this.setState({ full: !full }, this.fresh); },
       parts, going, none: !going.length, // nothing ticked: nothing to send

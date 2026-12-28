@@ -56,7 +56,7 @@ type Words = {
   modes: [only: string, all: string, smart: string]; // the route modes on Home's chip, worded as on the Routes screen
   // the Routes test line, in the design's own words: the three verdicts, then why (%s: the rule's name)
   // Windows notifications, after the design's samples: a title and a text each
-  notify: { hotkey: { on: string; off: string; closed: string }; lost: [string, string]; backup: [string, (way: string, note: string) => string]; moved: [string, (way: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string]; pause: { title: string; open: string; closed: string; maybe: string } };
+  notify: { hotkey: { on: string; off: string; closed: string }; lost: [string, string]; backup: [string, (way: string, note: string) => string]; moved: [string, (way: string) => string]; ends: [(days: string, n: string) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string]; pause: { title: string; open: string; closed: string; maybe: string } };
   // the VPN came back by itself, the subscription is good again (Status.renewed_unix): the line on Home, then the notification's title and text
   renewed: [line: string, title: string, text: string];
   // The moves between servers (live-moves.ts): the tab "Server changes" and the line on Home. {n}: a server or a protocol, {y}: why, {w}: when.
@@ -432,8 +432,9 @@ function build() {
     keep: w.keep as Record<string, string>,
     addErr: w.addErr as Record<string, string>,
     // the banner's two texts for what the service found ({engine, state}); a line begins with a capital where the language has them
-    otherVpn: (found: { engine: string; state: string }) => {
-      const o = w.otherVpn, name = VPN_NAMES[found.engine] ?? o.unknown;
+    // cover: what is done with the VPN's own name
+    otherVpn: (found: { engine: string; state: string }, cover = (name: string) => name) => {
+      const o = w.otherVpn, known = VPN_NAMES[found.engine], name = known ? cover(known) : o.unknown;
       const text = (found.state === 'default_route' ? o.hard : o.soft)(name);
       return { title: o.title, text: text.charAt(0).toLocaleUpperCase(w.locale) + text.slice(1) };
     },

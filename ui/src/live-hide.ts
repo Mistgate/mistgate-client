@@ -1,0 +1,231 @@
+// "Hide personal info" (Settings > Appearance, Ctrl+Shift+H): a picture of the screen can then go to support or into a chat.
+// Names, addresses and links give way to dots in what is about to be shown, and only there: what the service said is kept as it
+// came, so that nothing with dots can go back to it. Each screen covers what it knows to be personal (mask). What nobody thought
+// of is caught on its way to the page (seal, in dc.tsx): every text of the service is taken for personal, unless its field is
+// on the list of the safe ones below.
+import { invoke as call } from '@tauri-apps/api/core';
+import { listen as hear, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event';
+
+export type { UnlistenFn };
+export const DOT = '•', DOTS = DOT.repeat(8); // always as many: the length would tell something too
+
+// ---- on or off
+// The main window has it for as long as the app runs: its own storage outlives a reload of the page and not a restart. The
+// quick panel is another window and is told through the storage they share.
+const HERE = 'mg.hide', SHARED = 'hide';
+const inTray = () => (globalThis as any).window?.__TAURI_INTERNALS__?.metadata?.currentWindow?.label === 'tray';
+const read = () => { try { return (inTray() ? localStorage.getItem(SHARED) : sessionStorage.getItem(HERE)) === '1'; } catch { return false; } };
+let on = read();
+export const hidden = () => on;
+const watchers = new Set<() => void>();
+// f: draws anew. The dots are to be everywhere before the next picture of the window, so it is not put off
+export function onHide(f: () => void) { watchers.add(f); return () => { watchers.delete(f); }; }
+
+function put(to: boolean) {
+  if (to === on) return;
+  on = to;
+  sealed.clear();
+  for (const field of document.querySelectorAll<HTMLInputElement>(SECRET)) if (on) cover(field); else uncover(field);
+  for (const f of watchers) f();
+}
+const share = () => { try { sessionStorage.setItem(HERE, on ? '1' : ''); localStorage.setItem(SHARED, on ? '1' : ''); } catch { /* this window only */ } };
+export function hide(to: boolean) {
+  put(to);
+  share();
+}
+
+// The window's start, before anything is drawn
+export function startHide() {
+  if (inTray()) {
+    window.addEventListener('storage', (e) => { if (e.key === SHARED || e.key === null) put(read()); });
+    window.addEventListener('focus', () => put(read())); // it was opened: the word of the change may still be on its way
+  } else {
+    share(); // after a restart it is off, and the panel is to know
+    // by the place of the key: "H" is another letter in another layout. The row that waits for a hotkey stops the event before
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyH' || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.isComposing) return;
+      e.preventDefault();
+      if (!e.repeat) hide(!on);
+    });
+  }
+  guardFields();
+}
+
+// What the row in Settings and the bar in the header of every screen need
+export function withHide(Base: any): any {
+  return class WithHide extends Base {
+    renderVals() {
+      return { ...super.renderVals(), hd: { on, c: on ? 'on' : '', a: on ? 'true' : 'false', tog: () => hide(!on), show } };
+    }
+  };
+}
+// The bar goes with its button: the focus of the keyboard moves to the screen's own item in the side menu
+function show(e?: { detail?: number }) {
+  hide(false);
+  if (e?.detail === 0) setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.rail [aria-current]')?.focus({ preventScroll: true }); });
+}
+
+// ---- the dots
+export const mask = (v?: string | null) => (on && v ? DOTS : v ?? '');
+// The bar's word, in place of the dots, for a screen reader and for a hint: neither shows the real value
+const SAID: Record<string, string> = { en: 'Personal info hidden', ru: 'Личное скрыто', zh: '个人信息已隐藏', fa: 'موارد شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
+export const spoken = (s: string) => (s.includes(DOTS) ? s.replaceAll(DOTS, SAID[document.documentElement.lang] ?? SAID.en) : s);
+// The same for a text that a module puts into the page by itself
+export function putText(at: Element, text: string) {
+  const had = at.firstElementChild?.localName === 'mg-dots';
+  if (!on || !text.includes(DOTS)) { if (had || at.textContent !== text) at.textContent = text; return; }
+  if (had && at.textContent === text && at.childNodes.length === 1) return;
+  const dots = document.createElement('mg-dots');
+  dots.textContent = text;
+  dots.setAttribute('role', 'img');
+  dots.setAttribute('aria-label', spoken(text));
+  at.replaceChildren(dots);
+}
+
+// ---- the net: the texts of the service, but for those that say nothing of the person
+// Codes, states, versions and countries. A new field of the service is hidden until it is written here
+const SAFE = new Set(('state step stage error code reason by route mode effective protocol from_protocol purpose kind type level lvl verdict outcome kept source '
+  + 'resync load version service client event via country via_country signs parts categories kill_switch on_server_down bypass port http_error socks_error file').split(' '));
+// Safe when it is a code, like "ru-blocked": the id of a person's own list is its address
+const CODES = new Set('id sub server_id rule collections region request dns notice direct vpn'.split(' '));
+// Known to be personal, and covered by the screens. A name of one word is often a word of ours too ("Telegram"): in the middle of a text it is left alone
+const NAMES = new Set('name label node node_label city server from_server engine host path message title user'.split(' '));
+const OURS = new Set(['catalog', 'targets']); // the app's own lists: YouTube is no secret
+const COVERED = new Set(['lines', 'entries']); // the log: hidden as a whole where it is shown, and too much to remember
+const PLAIN = new Set(['auto', 'direct', 'system', 'mistgate', 'Mistgate', 'VPN', 'DNS', 'WARP', 'IPv4', 'IPv6', 'Windows', 'Telegram', 'Hysteria2', 'VLESS', 'AmneziaWG', 'TrustTunnel', 'expired', 'limited', 'disabled']);
+
+const whole = new Set<string>(); // a text that is one of these is covered
+const inside = new Map<string, string[]>(); // and these are covered in a longer one too; by their first four characters, the longest first
+const ours = new Set<string>();
+let subs: unknown[] = [];
+// The subscriptions as the service gave them last: a server is found there by the name it goes by elsewhere
+export const lastSubs = <T>() => subs as T[];
+const sealed = new Map<string, string>(); // what came of a text: the same ones are drawn again and again
+
+function remember(text: string, name: boolean) {
+  const s = text.trim();
+  if (s.length < (name ? 3 : 2) || whole.has(s) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s)) return;
+  whole.add(s);
+  sealed.clear();
+  if (s.length >= 4 && !(name && /^\p{L}+$/u.test(s))) {
+    const at = s.slice(0, 4), list = inside.get(at) ?? [];
+    inside.set(at, [...list, s].sort((a, b) => b.length - a.length));
+  }
+  if (/^[a-z][\w+.-]*:\/\//i.test(s) && URL.canParse(s)) {
+    const { hostname } = new URL(s);
+    if (/[.:]/.test(hostname)) remember(hostname, false); // "tg://proxy" names no host, and "proxy" is a word of ours
+  }
+}
+// Whatever the service, or a link from outside, brought in: also while the mode is off, for it can go on at any moment
+export function learn(x: unknown, key = ''): void {
+  if (typeof x === 'string') {
+    if (!SAFE.has(key) && !(CODES.has(key) && /^[\w-]*$/.test(x))) remember(x, NAMES.has(key));
+  } else if (Array.isArray(x)) for (const one of x) learn(one, key);
+  else if (x && typeof x === 'object' && !(x instanceof ArrayBuffer)) {
+    for (const [k, v] of Object.entries(x)) {
+      if (!/^[\w-]*$/.test(k)) remember(k, false);
+      if (k === 'subs' && Array.isArray(v)) subs = v;
+      if (OURS.has(k)) own(v); else if (!COVERED.has(k)) learn(v, k);
+    }
+  }
+}
+// The names in a list of the app's own
+export function own(x: unknown): void {
+  if (typeof x === 'string') { if (!ours.has(x)) { ours.add(x); sealed.clear(); } } else if (x && typeof x === 'object') for (const v of Object.values(x)) own(v);
+}
+
+// "Germany": a server's name that is only a country says no more than its flag
+let lands: Set<string> | null = null;
+function country(s: string) {
+  if (!lands) {
+    lands = new Set();
+    for (const lang of new Set([document.documentElement.lang || 'en', 'en'])) {
+      const names = new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' });
+      for (let i = 0; i < 676; i++) { const land = names.of(String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26))); if (land) lands.add(land); }
+    }
+  }
+  return lands.has(s);
+}
+
+const WORD = /[\p{L}\p{N}]/u, SOLID = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u; // the latter are written without spaces
+const LONG = 8; // a shorter one may be a piece of another word
+const joined = (a = '', b = '') => WORD.test(a) && WORD.test(b) && !SOLID.test(a) && !SOLID.test(b);
+// A text on its way to the page
+export function seal(text: string): string {
+  if (!on || !text) return text;
+  let out = sealed.get(text);
+  if (out !== undefined) return out;
+  const s = text.trim();
+  if (whole.has(s) && !ours.has(s)) out = text.replace(s, () => DOTS);
+  else {
+    out = '';
+    for (let i = 0; i < text.length;) {
+      const hit = inside.get(text.slice(i, i + 4))?.find((x) => text.startsWith(x, i) && !ours.has(x) && (x.length >= LONG || !joined(text[i - 1], x[0]) && !joined(x.at(-1), text[i + x.length])));
+      out += hit ? DOTS : text[i];
+      i += hit ? hit.length : 1;
+    }
+  }
+  if (sealed.size > 5000) sealed.clear();
+  sealed.set(text, out);
+  return out;
+}
+
+// ---- the way to the service and back
+// Dots never reach it. The note to support is the person's own text: whatever is in it, they typed it
+const dotted = (x: unknown): boolean => typeof x === 'string' ? x.includes(DOTS) : !!x && typeof x === 'object' && Object.entries(x).some(([k, v]) => k !== 'note' && dotted(v));
+export const invoke: typeof call = (cmd, args, options) => {
+  if ((cmd === 'rpc' || cmd === 'save_settings_file') && dotted(args)) return Promise.reject({ code: 'hidden', message: '' });
+  const answer = call<any>(cmd, args, options);
+  // before the one who asked sees it
+  if (cmd === 'rpc' || cmd === 'take_link') answer.then(learn, learn);
+  return answer;
+};
+export const listen = <T>(event: string, heard: EventCallback<T>): Promise<UnlistenFn> =>
+  hear<T>(event, (e) => { if (event !== 'mg://log') learn(e.payload); heard(e); });
+
+// ---- the two fields for a link: a subscription's, and a list's on Routes
+// The text is there while the person is in the field: a press, Tab or typing. Where the window put the cursor there by itself,
+// and once the person has left, there are dots; what is sent is the text.
+const SECRET = '.onb-in input, .lcard .add-in:has(.gl.g-link) input';
+const real = new WeakMap<HTMLInputElement, string>();
+export const valueOf = (field?: HTMLInputElement | null) => (field ? real.get(field) ?? field.value : '');
+export function fill(field: HTMLInputElement, text: string) {
+  real.delete(field);
+  field.value = text;
+  if (on) cover(field);
+}
+function cover(field: HTMLInputElement) {
+  if (real.has(field) || !field.value) return;
+  real.set(field, field.value);
+  field.value = DOTS;
+  field.setAttribute('aria-description', spoken(DOTS));
+}
+function uncover(field: HTMLInputElement) {
+  const text = real.get(field);
+  if (text === undefined) return;
+  const all = field.selectionStart === 0 && field.selectionEnd === field.value.length;
+  real.delete(field);
+  field.value = text;
+  field.removeAttribute('aria-description');
+  if (document.activeElement === field) field.setSelectionRange(all ? 0 : text.length, text.length); // what is typed next replaces it all, or goes on after it
+}
+function guardFields() {
+  let tab = false;
+  const secret = (e: Event) => { const at = e.target as Element | null; return on && at?.matches?.(SECRET) ? at as HTMLInputElement : null; };
+  const open = (e: Event) => { const field = secret(e); if (field) uncover(field); };
+  document.addEventListener('pointerdown', open, true);
+  document.addEventListener('beforeinput', open, true); // typed, pasted, dropped
+  // put in without that (a password manager, voice control): it is the text now, and not the one from before
+  document.addEventListener('input', (e) => { const field = secret(e); if (field && real.has(field) && field.value !== DOTS) { real.delete(field); field.removeAttribute('aria-description'); } }, true);
+  document.addEventListener('keydown', (e) => {
+    tab = e.key === 'Tab';
+    // the cursor is moved: the person is in it. Enter sends it as it is, and a combination is not typing
+    if (/^(Arrow|Home$|End$|Backspace$|Delete$)/.test(e.key) && !e.altKey) open(e);
+  }, true);
+  document.addEventListener('focusin', (e) => {
+    const field = secret(e);
+    if (field && tab) { uncover(field); field.select(); }
+    tab = false;
+  }, true);
+  document.addEventListener('focusout', (e) => { const field = secret(e); if (field) cover(field); }, true);
+}

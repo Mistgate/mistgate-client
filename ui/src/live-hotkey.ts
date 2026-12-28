@@ -1,7 +1,6 @@
 // The hotkey that turns the VPN on and off (Settings > Connection): the combination this window remembers, and the row where
 // it is chosen. Windows holds it for the shell (hotkey.rs); what a press does is live-tray.ts's.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, listen } from './live-hide';
 import { once } from './live-portal';
 import { pref } from './live-settings';
 import { isMacOS } from './updates';

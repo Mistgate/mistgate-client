@@ -1,7 +1,7 @@
 // "Move settings" in Settings > About: the rules, the DNS, the mode and the look go to another PC as a file (transfer.ts has what
 // is in it, its checks and how it is put in place). The file is foreign: nothing of it is shown but the names of the groups that
 // would change, how many rules they have, the DNS address and the kill switch. It is not logged and not kept.
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, mask } from './live-hide';
 import { once } from './live-portal';
 import { GROUPS, KILL, changes, count, fileOf, killMove, partsOf, put, read, silent, weaker, type Done, type Group, type Parts } from './transfer';
 
@@ -197,7 +197,7 @@ export function withTransfer(Base: any): any {
     };
     renderVals() {
       const v = super.renderVals(), { row, res, W } = v.mv, open = this.mvOpen(), file = this.mvFile;
-      const kill = this.mvNow && killMove(this.mvNow, file), right = (g: Group) => (g === 'dns' ? (file.dns === 'auto' ? '' : (file.dns ?? '').split(',').map((x) => x.trim()).join('\n')) : String(count(file, g) ?? ''));
+      const kill = this.mvNow && killMove(this.mvNow, file), right = (g: Group) => (g === 'dns' ? (file.dns === 'auto' ? '' : mask((file.dns ?? '').split(',').map((x) => x.trim()).join('\n'))) : String(count(file, g) ?? ''));
       Object.assign(v.mv, {
         pick: open === 'pick', bad: open === 'bad', newer: open === 'newer', same: open === 'same', none: open === 'none', part: open === 'part', ask: open === 'ask',
         er: !!this.mvErr, erT: this.mvErr === 'down' ? W.erDown : W.er, down: kept.down, busy: going ? 'busy' : '', save: this.mvSave, load: this.mvLoad, apply: once(this.mvApply), undo: this.mvUndo, shut: this.mvShut,

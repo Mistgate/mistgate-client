@@ -1,7 +1,7 @@
 // What a damaged file cost (docs/ipc.md, "Damaged files"). Home says it in the place of support's request (screens/index.ts),
 // one file at a time and before that request. The service finds the losses before the window is there, so it has no event
 // for them: it is asked, and an old service, which does not know the question, leaves Home as it is.
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './live-hide';
 import { words } from './live-i18n';
 import { once, order } from './live-portal';
 

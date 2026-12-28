@@ -1,6 +1,6 @@
 // "Fix it" on Home when the service does not answer: Windows asks for the administrator's rights and the service is
 // started. Kept here, not on Home: the person may look at another screen meanwhile.
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './live-hide';
 
 export const START_WAIT = 15_000; // the service was started: how long until it must have answered
 // '' before a press, then ask (Windows asks), deny (no rights were given), fail (it did not start)

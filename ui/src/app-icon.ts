@@ -1,12 +1,12 @@
 // A program's own icon in its tinted square, in place of the design's symbol. Asked for one by one, the first time a program
 // is on screen, and kept for the session.
-import { invoke } from '@tauri-apps/api/core';
+import { hidden, invoke } from './live-hide';
 
 const ICONS = new Map<string, string>(); // the icon as a picture address, by the program's path; '' while asked or when it has none
 
 // mono: the square; came: called when the icon has come later
 export function paintIcon(mono: Element, path: string, came: () => void) {
-  const url = ICONS.get(path);
+  const url = hidden() ? '' : ICONS.get(path); // a program is known by its picture as well as by its name
   let img = mono.querySelector<HTMLImageElement>('img.mg-appic');
   if (url) {
     if (!img) { img = document.createElement('img'); img.className = 'mg-appic'; img.alt = ''; mono.prepend(img); }

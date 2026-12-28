@@ -1,7 +1,7 @@
 // A network that asks to sign in on its page (docs/ipc.md, "A network that asks to sign in"): which of the design's cards
 // the service's status means, the time left while the network is open, and what the buttons ask for. Shared by Home, the
 // strip on the other screens and the tray.
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from './live-hide';
 import { endPause, paused, pauseEnded, pauseOf, toMidnight, type Pause } from './live-pause';
 import { pref } from './live-settings';
 import { unblock } from './unblock';

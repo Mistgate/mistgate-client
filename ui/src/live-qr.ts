@@ -1,8 +1,8 @@
 // "Show QR code" on Home (a subscription's menu) and in Settings > Subscription: its link as a code for another device. The
 // link is personal. The service is asked for it by the press alone; it is kept here while the window is open, and nowhere
 // else. It goes with the window, the screen and the subscription, and when the app is minimized or hidden.
-import { invoke } from '@tauri-apps/api/core';
 import { onAway } from './live-away';
+import { hidden, invoke, mask } from './live-hide';
 import { qr } from './qr';
 
 // One line of round dots and the three eyes, with the 4 empty modules a reader needs around. The eyes are square outside: OpenCV
@@ -84,8 +84,8 @@ export function withQr(Base: any): any {
       if (open) this.setState({ qrCp: false }, () => (from?.isConnected ? from : document.querySelector<HTMLElement>('.subsel'))?.focus());
     };
     renderVals() {
-      const v = super.renderVals();
-      v.qr = { ...v.qr, name: this.qrName(this.qrOf).trim(), box: '', d: '', ...this.qrCode, on: !!this.qrLink, ok: !!this.qrCode, long: !!this.qrLink && !this.qrCode, shut: this.qrShut,
+      const v = super.renderVals(), hid = hidden(), code = hid ? null : this.qrCode; // the code is the link: hidden, it is not on the page at all
+      v.qr = { ...v.qr, name: mask(this.qrName(this.qrOf).trim()), box: '', d: '', ...code, on: !!this.qrLink, ok: !!code, hid, long: !!this.qrLink && !hid && !code, shut: this.qrShut,
         copy: () => { const link = this.qrLink; void navigator.clipboard?.writeText(link).then(() => { if (link === this.qrLink) this.setState({ qrCp: true }); }, () => {}); } };
       return v;
     }

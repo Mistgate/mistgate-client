@@ -1,7 +1,6 @@
 // The protocol saved in Settings against what the subscription has. Auto takes only the saved one, so where no server has
 // it a connect ends at once with `no_subscription`: Home and the tray say why, and the list in Settings does not offer it.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, listen } from './live-hide';
 
 type Server = { protocol: string; purpose?: string };
 type Status = { state: string; error?: string; server?: string; protocol?: string; route?: string };

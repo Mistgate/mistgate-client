@@ -1,7 +1,6 @@
 // The pause (docs/ipc.md, "Pause"): what the service's status means for the design's cards, and the button with its list and
 // its question. Shared by Home, the strip on the other screens, the tray and the notification.
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { invoke, listen, type UnlistenFn } from './live-hide';
 import { noteAsk } from './asks';
 import { clockSet } from './live-clock';
 import { once, order } from './live-portal';

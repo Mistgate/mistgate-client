@@ -1,9 +1,8 @@
 // "Server changes" on the real service: the third tab of Diagnostics (history.get), and the one line about the last move
 // that Home and the notification say. moves.ts tells what a move was, the words are in live-i18n.ts; here are the names.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
-import { nodesOf, PROTO, sufOf, wlFlag, wlName, wlOf, type Server, type Sub, type Switched } from './live';
+import { hidden, invoke, listen } from './live-hide';
+import { coverServer, nodesOf, PROTO, sufOf, wlFlag, wlName, wlOf, type Server, type Sub, type Switched } from './live';
 import { words } from './live-i18n';
 import { daysOf, quietFor, stepOf, type End, type History, type MovePath, type Row, type Step } from './moves';
 
@@ -18,25 +17,26 @@ const built = new WeakMap<Server[], { lang: string; places: Map<string, Place> }
 export function placesOf(servers: Server[]): Map<string, Place> {
   const lang = document.documentElement.lang, had = built.get(servers);
   if (had?.lang === lang) return had.places;
-  const nodes = nodesOf(servers), places = new Map<string, Place>(), seen = new Map<string, number>();
+  const nodes = nodesOf(servers, false), covered = nodesOf(servers, true), places = new Map<string, Place>(), seen = new Map<string, number>();
   const cityOf = (n: (typeof nodes)[number]) => (n.entries[0].s.node ? n.entries[0].s.city ?? '' : '');
-  for (const n of nodes) {
+  for (const [i, n] of nodes.entries()) {
     const city = cityOf(n), name = city && nodes.filter((x) => cityOf(x) === city).length === 1 ? city : long(n);
     const k = (seen.get(name) ?? 0) + 1;
     seen.set(name, k);
-    for (const e of n.entries) places.set(e.s.id, { key: n.key, name: k > 1 ? `${name} ${k}` : name, flag: n.flag });
+    for (const e of n.entries) places.set(e.s.id, { key: n.key, name: k > 1 ? `${name} ${k}` : name, flag: n.flag, say: covered[i].name + sufOf(covered[i]) });
   }
   // the channel for allowlists may be of a country the list has too: its purpose tells it
-  const kind = words().wl[0];
-  for (const x of wlOf(servers)) places.set(x.id, { key: 'wl|' + x.id, name: `${wlName(x)} · ${kind.charAt(0).toLocaleLowerCase(words().locale) + kind.slice(1)}`, flag: wlFlag(x) });
+  const kind = words().wl[0], called = (name: string) => `${name} · ${kind.charAt(0).toLocaleLowerCase(words().locale) + kind.slice(1)}`;
+  for (const x of wlOf(servers)) places.set(x.id, { key: 'wl|' + x.id, name: called(wlName(x, false)), flag: wlFlag(x), say: called(wlName(x, true)) });
   built.set(servers, { lang, places });
   return places;
 }
 // a name the history or the status has kept, cleaned as the list cleans it
-const cleaned = (name: string, protocol: string) => { const [n] = nodesOf([{ id: '', name, protocol }]); return n ? long(n) : name; };
+const cleaned = (name: string, protocol: string) => { const [n] = nodesOf([{ id: '', name, protocol }], false); return n ? long(n) : name; };
 function endOf(p: Omit<MovePath, 'sub'> & { sub?: string }, servers: Server[]): End {
   const was = cleaned(p.name, p.protocol);
-  return { ...(placesOf(servers).get(p.id) ?? { key: '', name: was, flag: '' }), was, proto: protoOf(p.protocol), sub: p.sub };
+  const { say, ...at } = placesOf(servers).get(p.id) ?? { key: '', name: was, flag: '', say: '' };
+  return { ...at, was, proto: protoOf(p.protocol), sub: p.sub, ...(hidden() ? { say: say || coverServer(p.name, p.id) } : {}) };
 }
 
 // ---- the words of a move. A line begins with a capital; a name stays as it is
