@@ -57,16 +57,25 @@ pub fn start(pressed: impl Fn() + Send + 'static) -> Hotkey {
                 pressed();
             }
             while let Ok((wanted, answer)) = asked.try_recv() {
-                let ok = wanted == held || wanted.is_none_or(|(mods, key)| RegisterHotKey(null_mut(), 3 - id, mods | MOD_NOREPEAT, key) != 0);
+                if answer.is_closed() {
+                    continue;
+                }
+                let same = wanted == held;
+                let ok = same || wanted.is_none_or(|(mods, key)| RegisterHotKey(null_mut(), 3 - id, mods | MOD_NOREPEAT, key) != 0);
+                // closed: set() could not wake this thread and has said that it failed, so nothing is to change
+                let heard = answer.send(ok).is_ok();
+                if same || !ok {
+                    continue;
+                }
                 // the old one goes only when Windows has given the new one
-                if ok && wanted != held {
-                    if held.is_some() {
-                        UnregisterHotKey(null_mut(), id);
-                    }
+                let (gone, id_gone) = if heard { (held, id) } else { (wanted, 3 - id) };
+                if gone.is_some() {
+                    UnregisterHotKey(null_mut(), id_gone);
+                }
+                if heard {
                     held = wanted;
                     id = 3 - id;
                 }
-                let _ = answer.send(ok);
             }
         }
     });
@@ -75,18 +84,23 @@ pub fn start(pressed: impl Fn() + Send + 'static) -> Hotkey {
 
 impl Hotkey {
     /// Empty: none any more. "set"; "need": we do not take such keys from other programs; "busy": Windows did not give them,
-    /// another program has them. After the last two the one before is still held.
-    pub async fn set(&self, keys: &str) -> &'static str {
+    /// another program has them. An error is this program's own: the thread was not reached. After all but "set" the one
+    /// before is still held.
+    pub async fn set(&self, keys: &str) -> Result<&'static str, &'static str> {
         let wanted = parse(keys);
         if wanted.is_none() && !keys.is_empty() {
-            return "need";
+            return Ok("need");
         }
-        let (answer, done) = oneshot::channel();
-        let told = self.asks.send((wanted, answer)).is_ok() && unsafe { PostThreadMessageW(self.thread, WM_APP, 0, 0) } != 0;
-        if told && done.await.unwrap_or(false) {
-            "set"
-        } else {
-            "busy"
+        let (answer, mut done) = oneshot::channel();
+        // without a thread the answer is dropped here, and `done` fails
+        let _ = self.asks.send((wanted, answer));
+        if unsafe { PostThreadMessageW(self.thread, WM_APP, 0, 0) } == 0 {
+            done.close(); // not woken now, it must not do this at some later message
+        }
+        match done.await {
+            Ok(true) => Ok("set"),
+            Ok(false) => Ok("busy"),
+            Err(_) => Err("the hotkey's thread does not answer"),
         }
     }
 }

@@ -20,7 +20,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause; perhaps_closed?: boolean };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause; route?: string; cannot_close?: boolean; perhaps_closed?: boolean };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -50,20 +50,37 @@ function pauseFailed(s: Status) {
   show('n0', title, s.perhaps_closed ? maybe : s.pause!.open ? open : closed);
 }
 
-// What came of a press of the hotkey, for nobody may be looking at the window: that the VPN is off once it is, that it is on once
-// it has connected, by that press and no later one. A failure has its own notifications. The main switch only, as above.
-let coming: { ask: number; answered: boolean } | null = null; // the connect it asked for, by its number in asks.ts
-const alive = (s: { state: string }) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
-export const hotkeyAsks = () => { coming = { ask: asks() + 1, answered: false }; };
-export const hotkeyAnswer = (s: { state: string } | null) => { if (!s || !alive(s)) coming = null; else if (coming) coming.answered = true; };
-export const hotkeyOff = (s: { state: string }) => {
+// What came of a press of the hotkey, for nobody may be looking at the window. That the VPN is off is said once it is, that it is
+// on once it has connected, by that press and no later one: the main switch only, as above. What failed has no words of its own:
+// Home opens and says why, once for a press, and not when the VPN was switched on or off elsewhere since.
+let press: { from: number; sent: '' | 'on' | 'off'; runs: boolean } | null = null; // from: asks() at the press; runs: the service has begun on it
+const ours = () => !!press && asks() <= press.from + (press.sent ? 1 : 0);
+const alive = (s: Status) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
+export const hotkeyPressed = () => { press = { from: asks(), sent: '', runs: false }; };
+// Right before its request goes out. false: somebody else has asked meanwhile, and the press is forgotten
+export function hotkeySends(what: 'on' | 'off') {
+  if (press && asks() === press.from) press.sent = what; else press = null;
+  return !!press;
+}
+export function hotkeyAnswer(s: Status | null) { // null: refused, or not answered in time
+  if (press && s && alive(s)) press.runs = true; else failed(s);
+}
+export function hotkeyOff(s: Status) {
   const { off, closed } = words().notify.hotkey;
-  if (s.state === 'off' || s.state === 'blocked') show('nt', s.state === 'off' ? off : closed, '');
-};
+  if (ours() && ['off', 'blocked'].includes(s.state)) show('nt', s.state === 'blocked' && !s.cannot_close && !s.perhaps_closed ? closed : off, '');
+  press = null;
+}
+function failed(s: Status | null) {
+  if (ours() && (!s || ['error', 'blocked'].includes(s.state))) void invoke('show_main', { screen: 'Main' });
+  press = null;
+}
 function cameOn(s: Status) {
-  if (coming && (asks() > coming.ask || coming.answered && !alive(s))) coming = null;
-  if (!coming || s.state !== 'connected') return false;
-  coming = null;
+  if (press?.sent !== 'on') return false;
+  if (!ours()) press = null;
+  else if (s.state === 'connecting') press.runs = true;
+  else if (press.runs && !alive(s)) failed(s);
+  if (!press || s.state !== 'connected' || s.route === 'bypass') return false;
+  press = null;
   return true;
 }
 

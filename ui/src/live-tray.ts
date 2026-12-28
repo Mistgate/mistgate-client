@@ -10,9 +10,9 @@ import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
-import { disconnectVPN } from './asks';
+import { asks, disconnectVPN } from './asks';
 import { startHotkey } from './live-hotkey';
-import { hotkeyAnswer, hotkeyAsks, hotkeyOff } from './live-notify';
+import { hotkeyAnswer, hotkeyOff, hotkeyPressed, hotkeySends } from './live-notify';
 import { connectVPN, pref } from './live-settings';
 import { askProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
@@ -79,14 +79,14 @@ function tooltip(Tray: typeof DCLogic, state: string, server: string, why: strin
 export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
-  let mine = false, pressing = false; // the hotkey's connect runs; its press is not answered yet
+  let settled = asks(), pressing = false; // the last ask, by asks.ts, whose attempt is over; a press of the hotkey is not answered yet
   let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
   const said = order(), lists = order();
   let subs: Sub[] = [], now: [Status | null, boolean] | null = null;
   const show = (s: Status | null, down = false) => {
     now = [s, down];
     clearTimeout(night);
-    if (s) { hearClock(s); if (over(s)) mine = false; }
+    if (s) { hearClock(s); if (over(s)) settled = asks(); }
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
     const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
@@ -109,17 +109,18 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   list();
   ask();
   // The hotkey is the panel's big button, pressed without the panel. The next press counts once the service has answered this one.
+  // An attempt that Home or the panel began is stopped by it as its own is.
   startHotkey(async () => {
     if (pressing) return;
     pressing = true;
+    hotkeyPressed();
     try {
-      const s = await rpc<Status>('status').catch((e) => { if (downOf(e)) void invoke('show_main', { screen: 'Main' }); throw e; }); // "Fix it" is there
-      const does = pressOf(s, mine);
-      if (does === 'off') return hotkeyOff(await disconnectVPN<Status>());
-      mine = true;
-      hotkeyAsks();
-      hotkeyAnswer(await (does === 'resume' ? endPause<Status>() : connectVPN(target((await rpc<{ subs: Sub[] }>('subs.list')).subs)) as Promise<Status>));
-    } catch { hotkeyAnswer(null); } finally { pressing = false; }
+      const does = pressOf(await rpc<Status>('status'), asks() > settled);
+      if (does === 'off') { if (hotkeySends('off')) hotkeyOff(await disconnectVPN<Status>()); return; }
+      if (does === 'resume') { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
+      const { subs } = await rpc<{ subs: Sub[] }>('subs.list');
+      hotkeyAnswer(await connectVPN(target(subs), () => hotkeySends('on')) as Status | null);
+    } catch { settled = asks(); hotkeyAnswer(null); } finally { pressing = false; }
   });
 }
 
@@ -278,8 +279,8 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       this.pzVals(v);
       v.pz.now = once(() => this.turnOn());
+      const does = pressOf(s, this.mine);
       v.toggle = once(() => {
-        const does = pressOf(s, this.mine);
         if (this.down) this.open(); else if (does === 'resume') this.turnOn(); else if (does === 'off') void disconnectVPN().catch(() => {}); else this.connect();
       });
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true

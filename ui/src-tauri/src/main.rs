@@ -97,15 +97,19 @@ fn shell_prefs(shell: State<'_, Shell>, close_to_tray: bool) {
     shell.close_to_tray.store(close_to_tray, Ordering::Relaxed);
 }
 
-/// The hotkey for the VPN, as "Ctrl+Alt+M"; empty: none. The answer is hotkey.rs's.
+/// The hotkey for the VPN, as "Ctrl+Alt+M"; empty: none. The answer is hotkey.rs's. The page may ask before the setup is
+/// done: that is an error, and it asks again.
 #[tauri::command]
-async fn set_hotkey(app: AppHandle, keys: String) -> &'static str {
+async fn set_hotkey(app: AppHandle, keys: String) -> Result<&'static str, &'static str> {
     #[cfg(windows)]
-    return app.state::<hotkey::Hotkey>().set(&keys).await;
+    return match app.try_state::<hotkey::Hotkey>() {
+        Some(hotkey) => hotkey.set(&keys).await,
+        None => Err("not started yet"),
+    };
     #[cfg(not(windows))]
     {
         let _ = (app, keys);
-        "busy"
+        Err("Windows only")
     }
 }
 

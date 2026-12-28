@@ -16,11 +16,12 @@ const WORDS = { // t, s: the row; none, set; wait; x, cancel: the cross; mod, ne
   tr: { t: 'Kısayol tuşu', s: 'Pencere kapalıyken bile VPN’i açıp kapatır', none: 'Ayarlanmadı', set: 'Ayarla', wait: 'Tuşlara basın…', x: 'Kısayolu kaldır', cancel: 'İptal', mod: 'Ctrl, Alt ya da Shift ekleyin', need: 'Bu kısayol başka programlara gerekli', busy: 'Bu kısayolu başka program kullanıyor', said: ['VPN açıldı', 'VPN kapatıldı', 'VPN kapatıldı, internet engelli'] },
 };
 
-// ---- the service and the shell. In localStorage, over a reload: the hotkey that is kept, `taken`: what another program has, `first`: the status
+// ---- the service and the shell. In localStorage, over a reload: the hotkey that is kept, `taken`: what another program has, `first`: the status, `unready`: how many
+// questions about the hotkey come before the shell can answer
 const service = () => {
   if (location.protocol !== 'http:') return;
-  const handlers = [], heard = {}, said = [];
-  const S = (window.S = { said, sent: [], notes: [], held: '', late: [], hold: '', refuse: '', always: false, status: JSON.parse(localStorage.getItem('first') ?? '{"state":"off"}') });
+  const label = location.search.includes('Tray') ? 'tray' : 'main', handlers = [], heard = {}, said = [];
+  const S = (window.S = { said, sent: [], notes: [], held: '', late: [], hold: '', refuse: '', always: false, closed: {}, status: JSON.parse(localStorage.getItem('first') ?? '{"state":"off"}') });
   const full = () => ({ step: '', since_unix: 1, server: 'auto', protocol: 'auto', error: '', ...S.status });
   window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   S.now = (status) => { S.status = status; window.tell('mg://status', full()); };
@@ -30,11 +31,13 @@ const service = () => {
   const rpc = {
     status: full, 'settings.get': () => ({ kill_switch: S.always ? 'always' : 'while', mode: 'vpn', lan: true, protocol: 'auto', game: false, autoconnect: false }),
     'subs.list': () => ({ subs: [{ id: 'u1', kind: 'url', name: 'Mine', host: 'my.test', updated_unix: 1, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers: [{ id: 's1', name: 'Narnia', protocol: 'hysteria2' }, { id: 's2', name: 'Oz', protocol: 'awg' }] }] }),
-    connect: goes, 'pause.end': goes, disconnect: () => { S.now(S.always ? { state: 'blocked', error: 'kill_switch' } : { state: 'off' }); return full(); },
+    connect: goes, 'pause.end': goes, disconnect: () => { S.now(S.always ? { state: 'blocked', error: 'kill_switch', ...S.closed } : { state: 'off' }); return full(); },
   };
   const shell = {
     // as hotkey.rs answers
     set_hotkey: ({ keys }) => {
+      const unready = Number(localStorage.getItem('unready') ?? 0);
+      if (unready) { localStorage.setItem('unready', String(unready - 1)); throw 'not started yet'; }
       S.sent.push('hold ' + keys);
       if (/^(Ctrl|Shift)\+.$|^Alt\+F4$/.test(keys)) return 'need';
       if (JSON.parse(localStorage.getItem('taken') ?? '[]').includes(keys)) return 'busy';
@@ -45,7 +48,7 @@ const service = () => {
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: (f) => handlers.push(f) - 1,
+    metadata: { currentWindow: { label }, currentWebview: { label } }, transformCallback: (f) => handlers.push(f) - 1,
     invoke: async (cmd, a) => {
       if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return 0; }
       const key = cmd === 'rpc' ? a.method : cmd, does = cmd === 'rpc' ? rpc[a.method] : shell[cmd], x = cmd === 'rpc' ? a.params : a;
@@ -66,7 +69,7 @@ const tools = () => {
     go: async (screen) => { dispatchEvent(new CustomEvent('mg-nav', { detail: screen })); await rest(); },
     section: async (i) => { document.querySelectorAll('.sx-ni')[i].click(); await rest(); },
     at: (s) => { const e = $(s); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; },
-    altgr: async (code, key) => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code, key, modifierAltGraph: true, bubbles: true, cancelable: true })); await rest(); },
+    altgr: async (code, key) => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code, key, keyCode: code.charCodeAt(3), modifierAltGraph: true, bubbles: true, cancelable: true })); await rest(); },
     press: async (n = 1) => { for (let i = 0; i < n; i++) window.tell('mg://hotkey', null); await rest(); },
     answer: async () => { S.hold = ''; S.late.splice(0).forEach((f) => f()); await rest(); },
     now: async (status) => { S.now(status); await rest(); },
@@ -92,11 +95,13 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const page = (call) => evaluate(`window.t.${call}`), row = () => page('row()'), take = () => page('take()'), held = () => evaluate('S.held'), kept = () => evaluate(`localStorage.getItem('hotkey')`);
   const set = (x) => evaluate(`Object.assign(S, ${JSON.stringify(x)})`);
   const MODS = { Alt: 1, Ctrl: 2, Win: 4, Shift: 8 }, NAMES = { Alt: 'AltLeft', Ctrl: 'ControlLeft', Win: 'MetaLeft', Shift: 'ShiftLeft' };
-  // real keys: the modifiers go down first, as under a hand. key: what the layout types there
-  const type = async (code, mods = [], { key = code, times = 1, text } = {}) => {
+  // real keys: the modifiers go down first, as under a hand. key: what the layout types there, vk: Windows' code of it
+  const VK = { Enter: 13, Shift: 16, Ctrl: 17, Alt: 18, CapsLock: 20, Escape: 27, Space: 32, Home: 36, Win: 91, Tab: 9, Semicolon: 186 };
+  const vkOf = (code) => VK[code] ?? (/^F\d+$/.test(code) ? 111 + Number(code.slice(1)) : code.replace(/^Key|^Digit/, '').charCodeAt(0));
+  const type = async (code, mods = [], { key = code, vk = vkOf(code), times = 1, text } = {}) => {
     let m = 0;
-    for (const x of mods) { m |= MODS[x]; await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: NAMES[x], key: { Ctrl: 'Control', Win: 'Meta' }[x] ?? x, modifiers: m }); }
-    for (let i = 0; i < times; i++) await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', code, key, modifiers: m, autoRepeat: i > 0, windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9, Space: 32 }[code] ?? 0, text });
+    for (const x of mods) { m |= MODS[x]; await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: NAMES[x], key: { Ctrl: 'Control', Win: 'Meta' }[x] ?? x, windowsVirtualKeyCode: VK[x], modifiers: m }); }
+    for (let i = 0; i < times; i++) await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', code, key, modifiers: m, autoRepeat: i > 0, windowsVirtualKeyCode: vk, text });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, modifiers: m });
     for (const x of mods) await send('Input.dispatchKeyEvent', { type: 'keyUp', code: NAMES[x], key: x });
     await page('rest()');
@@ -105,11 +110,11 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const click = async (s) => { const [x, y] = await page(`at(${JSON.stringify(s)})`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await page('rest()'); };
   const silent = async (at) => assert.deepEqual(await evaluate('window.S?.said ?? []'), [], at);
   // the window starts anew
-  const start = async (lang, { hotkey, taken = [], first = { state: 'off' }, more = {} } = {}, screen = 'Settings') => {
+  const start = async (lang, { hotkey, taken = [], first = { state: 'off' }, more = {}, query = '' } = {}, screen = 'Settings') => {
     await silent('before the next start');
     const all = { lang, ...(hotkey ? { hotkey } : {}), taken: JSON.stringify(taken), first: JSON.stringify(first), ...more };
     await evaluate(`sessionStorage.clear(); localStorage.clear(); for (const [k, x] of Object.entries(${JSON.stringify(all)})) localStorage.setItem(k, x)`);
-    await open(''); await page('rest()');
+    await open(query); await page('rest()');
     if (screen) await page(`go('${screen}')`);
   };
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -181,9 +186,11 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   assert.deepEqual([await field(), await take(), (await row()).focus], [['Ctrl+Alt+M', ''], { sent: [], notes: [] }, 0], 'the one before, while the row waits');
   await page('press()');
   assert.deepEqual((await take()).sent, ['connect auto u1'], 'and after it');
-  // Escape, the cross, a press elsewhere, another section, a window that is hidden: the one before stays
+  // Escape, the cross, a press elsewhere, another section, a window that is hidden or left: the one before stays, also when Windows
+  // was being asked already and gives the new one after that
   for (const [how, stop, focus] of [['Escape', () => type('Escape'), 0], ['Escape after a refusal', async () => { await type('KeyC', ['Ctrl']); await type('Escape'); }, 0], ['Space on the cross', space, 0], ['Enter on the cross', () => enter(), 0], ['the cross', () => click('.ex-hk .lsb.ico'), 0], ['the cross after a refusal', async () => { await type('KeyC', ['Ctrl']); await click('.ex-hk .lsb.ico'); }, 0],
-    ['elsewhere', () => click('.sx-h h2'), -1], ['another section', async () => { await page('section(3)'); await page('section(0)'); }, -1], ['hidden', async () => { await evaluate(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden`); await page('rest()'); }, null]]) {
+    ['elsewhere', () => click('.sx-h h2'), -1], ['another section', async () => { await page('section(3)'); await page('section(0)'); }, -1], ['hidden', async () => { await evaluate(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden`); await page('rest()'); }, null],
+    ['left', async () => { await evaluate(`window.dispatchEvent(new Event('blur'))`); await page('rest()'); }, null]]) {
     await click('.ex-hk .ex-f.ks');
     assert.equal((await field())[0], w.wait, `${how}: the keys are a button`);
     await stop();
@@ -192,6 +199,15 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await take();
     await type('KeyK', ['Ctrl', 'Alt']);
     assert.deepEqual((await take()).sent, [], `${how}: the row waits no more`);
+    if (how.includes('refusal')) continue;
+    await click('.ex-hk .ex-f.ks');
+    await set({ hold: 'set_hotkey' });
+    await type('KeyK', ['Ctrl', 'Alt']);
+    assert.equal(await evaluate('S.late.length'), 1, `${how}: Windows is asked`);
+    await stop();
+    assert.deepEqual([await field(), await kept()], [['Ctrl+Alt+M', ''], 'Ctrl+Alt+M'], `${how}, while Windows is asked`);
+    await page('answer()');
+    assert.deepEqual([await field(), await held(), await kept()], [['Ctrl+Alt+M', ''], 'Ctrl+Alt+M', 'Ctrl+Alt+M'], `${how}: given too late, it is given back`);
   }
   // while Windows is asked, other keys wait; keys held down ask once
   await click('.ex-hk .ex-f.ks');
@@ -199,20 +215,71 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await type('F9', ['Alt'], { times: 5 });
   await type('F8', ['Alt']);
   assert.equal(await evaluate('S.late.length'), 1, 'one question at a time');
+  await page('press()');
+  assert.equal((await field())[0], w.wait, 'a press of the hotkey calls nothing off while Windows is asked');
   await page('answer()');
   assert.deepEqual([await field(), await held(), await kept(), (await take()).sent], [['Alt+F9', ''], 'Alt+F9', 'Alt+F9', ['hold Alt+F9']], 'changed');
-  // the person went on before the answer: what Windows gave is what the row shows
+  // called off, and others chosen before Windows has answered: the last choice counts, whatever comes of the first
+  const later = async (code) => {
+    await click('.ex-hk .ex-f.ks');
+    await set({ hold: 'set_hotkey' });
+    await type('Digit7', ['Ctrl', 'Shift']);
+    await type('Escape'); await click('.ex-hk .ex-f.ks');
+    await type(code, ['Ctrl', 'Shift']);
+    await take();
+    await page('answer()');
+  };
+  await later('Digit8');
+  assert.deepEqual([await field(), await held(), await kept(), (await take()).sent], [['Ctrl+Shift+8', ''], 'Ctrl+Shift+8', 'Ctrl+Shift+8', ['hold Ctrl+Shift+7', 'hold ', 'hold Alt+F9', 'hold Ctrl+Shift+8']], 'the later choice');
+  await evaluate(`localStorage.setItem('taken', '["Ctrl+Shift+9"]')`);
+  await later('Digit9');
+  assert.deepEqual([await field(), await held(), await kept()], [['Ctrl+Shift+9', w.busy], 'Ctrl+Shift+8', 'Ctrl+Shift+8'], 'the later choice is not free');
+  await type('Escape');
+  // the shell fails: that is no other program's doing
   await click('.ex-hk .ex-f.ks');
-  await set({ hold: 'set_hotkey' });
-  await type('Digit7', ['Ctrl', 'Shift']);
-  await click('.sx-h h2');
-  await page('answer()');
-  assert.deepEqual([await field(), await held(), await kept()], [['Ctrl+Shift+7', ''], 'Ctrl+Shift+7', 'Ctrl+Shift+7'], 'an answer after the row was left');
+  await set({ refuse: 'set_hotkey' });
+  await type('KeyK', ['Ctrl', 'Alt']);
+  assert.deepEqual([await field(), await held(), await kept(), (await row()).focus], [['Ctrl+Shift+8', ''], 'Ctrl+Shift+8', 'Ctrl+Shift+8', 0], 'the shell failed');
+  await set({ refuse: '' });
+  // by the letter the layout has there, as Windows holds it; an input method hides it, then by the key's place
+  for (const [code, x, is] of [['KeyY', { key: 'z', vk: 90 }, 'Z'], ['KeyQ', { key: 'a', vk: 65 }, 'A'], ['Digit1', { key: '&', vk: 49 }, '1'], ['KeyZ', { key: 'я' }, 'Z'], ['KeyB', { key: 'Process', vk: 229 }, 'B']]) {
+    await click('.ex-hk .ex-f.ks');
+    await type(code, ['Ctrl', 'Alt'], x);
+    assert.deepEqual([await field(), await held(), await kept()], [['Ctrl+Alt+' + is, ''], 'Ctrl+Alt+' + is, 'Ctrl+Alt+' + is], `${code} types ${x.key}`);
+  }
   // the cross takes it away
   await click('.ex-hk .lsb.ico');
   assert.deepEqual([await field(), await held(), await kept(), (await row()).focus], [[w.none, ''], '', '', 0], 'removed');
   await start('en');
   assert.deepEqual((await take()).sent, [], 'none is kept: Windows is not asked');
+  // taken away while Windows is asked for others: it does not come back
+  await start('en', { hotkey: 'Ctrl+Alt+M' });
+  await click('.ex-hk .ex-f.ks');
+  await set({ hold: 'set_hotkey' });
+  await type('KeyK', ['Ctrl', 'Alt']);
+  await click('.ex-hk .lsb.ico'); await click('.ex-hk .lsb.ico');
+  await page('answer()');
+  assert.deepEqual([await field(), await held(), await kept()], [[w.none, ''], '', ''], 'removed while Windows was asked');
+  // it could not be taken away: a press does nothing all the same
+  await start('en', { hotkey: 'Ctrl+Alt+M' });
+  await set({ refuse: 'set_hotkey' });
+  await click('.ex-hk .lsb.ico'); await take();
+  await page('press()');
+  assert.deepEqual([await kept(), await take()], ['', { sent: [], notes: [] }], 'removed, though the shell failed');
+  // the window is ahead of the shell
+  await start('en', { hotkey: 'Ctrl+Alt+M', more: { unready: 2 } });
+  for (let i = 0; await held() !== 'Ctrl+Alt+M'; i++) { assert.ok(i < 200, 'asked again until the shell answers'); await new Promise((r) => setTimeout(r, 50)); }
+  assert.deepEqual(await field(), ['Ctrl+Alt+M', '']);
+  // left and come back to while Windows is asked: the row that is there now shows what came of it
+  await start('en', { hotkey: 'Ctrl+Alt+M', taken: ['Ctrl+Alt+M'] });
+  await click('.ex-hk .ex-f.ks');
+  await set({ hold: 'set_hotkey' });
+  await type('KeyK', ['Ctrl', 'Alt']);
+  await page(`go('Main')`); await page(`go('Settings')`);
+  assert.deepEqual(await field(), ['Ctrl+Alt+M', w.busy]);
+  await evaluate(`localStorage.setItem('taken', '[]')`);
+  await page('answer()');
+  assert.deepEqual([await field(), await held()], [['Ctrl+Alt+M', ''], 'Ctrl+Alt+M'], 'the row that came back');
   // it was not free at the start, and is free now
   await start('en', { hotkey: 'Ctrl+Alt+M', taken: ['Ctrl+Alt+M'] });
   await click('.ex-hk .ex-f.ks');
@@ -238,6 +305,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await does({ state: 'reconnecting', error: 'offline', portal: PORTAL }, [GO], [], 'a sign-in is wanted: as the panel');
   await does({ state: 'sign_in', portal: { ...PORTAL, state: 'open', until_unix: 9999999999 } }, [GO], [], 'the network is open for a sign-in');
   await does({ state: 'reconnecting', error: 'cert', clock_off_s: 90000 }, ['disconnect'], [[OFF, '']], 'the clock is wrong and it goes on trying');
+  for (const closed of [{ cannot_close: true }, { perhaps_closed: true }, { cannot_close: true, perhaps_closed: true }]) {
+    await set({ always: true, closed });
+    await does(ON, ['disconnect'], [[OFF, '']], 'off, and it is not sure that the internet is closed');
+  }
   await silent('the presses');
 
   // ---- one press, one action: quick ones and one that the service has not answered
@@ -257,13 +328,22 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await page('press()'); await take();
   for (const s of [{ state: 'connecting', step: 'tunnel' }, { state: 'reconnecting', error: 'timeout' }, ON, ON]) await page(`now(${JSON.stringify(s)})`);
   assert.deepEqual((await take()).notes, [on], 'once');
-  await home();
+  await home(); // it came on before the press had asked for anything
+  await set({ hold: 'subs.list' });
   await page('press()');
-  await page(`now({ state: 'error', error: 'no_server_answers' })`); await page(`now(${JSON.stringify(ON)})`);
-  assert.deepEqual((await take()).notes, [], 'it failed; that it came up later is not this press');
+  await page(`now(${JSON.stringify(ON)})`);
+  assert.deepEqual((await take()).notes, [], 'on, before the press asked');
+  await page('answer()');
+  await home(); // the bypass is no VPN
+  await page('press()'); await take();
+  await page(`now(${JSON.stringify({ ...ON, server: '', server_id: '', route: 'bypass' })})`);
+  assert.deepEqual((await take()).notes, [], 'the bypass is on');
+  await page(`now(${JSON.stringify(ON)})`);
+  assert.deepEqual((await take()).notes, [on], 'and then the VPN');
   await home(); // meanwhile another connect is asked for, in the tray's window
+  const elsewhere = () => evaluate(`localStorage.setItem('asks', String(Number(localStorage.getItem('asks')) + 1))`);
   await page('press()');
-  await evaluate(`localStorage.setItem('asks', String(Number(localStorage.getItem('asks')) + 1))`);
+  await elsewhere();
   await page(`now(${JSON.stringify(ON)})`);
   assert.deepEqual((await take()).notes, [], 'it is the later connect that came on');
   await home(); // by a press the session goes on, on another path
@@ -277,17 +357,84 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await page('press()'); await page(`now(${JSON.stringify(ON)})`); await page('press()');
   assert.deepEqual((await take()).notes, [], 'notifications are switched off');
 
-  // ---- the service is away: Home, where "Fix it" is; a refusal says nothing here, and the next press works
+  // ---- it did not work: Home, which says why. Once for a press, and not when it is no longer this press's business
+  const FAILED = { state: 'error', error: 'no_server_answers' }, HELD = { state: 'blocked', error: 'no_server_answers' }, told = async (...all) => { for (const x of all) await page(`now(${JSON.stringify(x)})`); };
+  const HOME = { sent: ['open Main'], notes: [] }, NONE = { sent: [], notes: [] };
+  for (const x of [FAILED, HELD]) {
+    await home();
+    await page('press()'); await take();
+    await told({ state: 'connecting', step: 'tunnel' }, x, x);
+    assert.deepEqual(await take(), HOME, `the attempt ended: ${x.state}`);
+    await told(FAILED, ON);
+    assert.deepEqual(await take(), NONE, 'what comes later is not this press');
+  }
+  await home(); // switched off by the service: nothing failed
+  await page('press()'); await take();
+  await told({ state: 'connecting', step: 'tunnel' }, { state: 'off' });
+  assert.deepEqual(await take(), NONE, 'off is no failure');
+  await home(); // the end is heard before the answer
+  await told(FAILED);
+  await set({ hold: 'connect', quiet: true });
+  await page('press()'); await take();
+  await told(FAILED);
+  assert.deepEqual(await take(), NONE, 'a failure of before, told again');
+  await told({ state: 'connecting', step: 'resolve' }, FAILED);
+  assert.deepEqual(await take(), HOME, 'failed before the answer');
+  await page('answer()');
+  assert.deepEqual((await take()).sent.filter((x) => x !== GO), [], 'and not again with it');
+  await home(); // the answer itself says so
+  await told(HELD);
+  await set({ quiet: true }); await take();
+  await page('press()');
+  assert.deepEqual(await take(), { sent: [GO, 'open Main'], notes: [] }, 'the answer: blocked');
+  await home(); // called off on Home; "always" keeps the network closed
+  await page('press()'); await set({ always: true }); await take();
+  await click('.pw');
+  assert.deepEqual(await take(), { sent: ['disconnect'], notes: [] }, 'called off');
+  await home(); // another connect is asked for meanwhile, and that one fails
+  await page('press()'); await take();
+  await elsewhere();
+  await told(FAILED);
+  assert.deepEqual(await take(), NONE, 'the later connect failed');
+  await home(); // somebody asks while the press is still finding out what to do
+  await set({ hold: 'subs.list' });
+  await page('press()'); await take();
+  await elsewhere();
+  await page('answer()');
+  assert.deepEqual(await take(), NONE, 'the later one goes first');
+  // refused, or not answered in time, whatever was asked
+  for (const [refuse, code, status, sent] of [['status', 'service_down', {}, []], ['status', 'internal', {}, []], ['subs.list', 'internal', {}, []], ['connect', 'bad_params', {}, [GO]], ['connect', 'timeout', {}, [GO]],
+    ['pause.end', 'internal', { state: 'paused', pause: { state: 'on', ...PAUSE } }, ['pause.end']], ['disconnect', 'timeout', ON, ['disconnect']]]) {
+    await home();
+    await told({ state: 'off', ...status });
+    await set({ refuse, code }); await take();
+    await page('press()');
+    assert.deepEqual(await take(), { sent: [...sent, 'open Main'], notes: [] }, `${refuse}: ${code}`);
+    await set({ refuse: '' }); await told({ state: 'off' }); await take();
+    await page('press()');
+    assert.deepEqual((await take()).sent, [GO], `${refuse}: and pressed again`);
+  }
+
+  // ---- an attempt that somebody has begun on Home, while the network asks to sign in: the hotkey stops it. Over, it begins one
+  const SIGN = { state: 'reconnecting', error: 'offline', portal: PORTAL };
   await home();
-  await set({ refuse: 'status', code: 'service_down' }); await take();
+  await set({ quiet: true });
+  await click('.pw');
+  await told({ ...SIGN, step: 'tunnel' });
+  await take();
   await page('press()');
-  assert.deepEqual(await take(), { sent: ['open Main'], notes: [] }, 'no service');
-  await set({ refuse: 'connect', code: 'bad_params' });
+  assert.deepEqual((await take()).sent, ['disconnect'], 'begun on Home');
+  await click('.pw');
+  await told({ ...SIGN, step: 'tunnel' }, SIGN, { ...SIGN, step: 'tunnel' });
+  await take();
   await page('press()');
-  assert.deepEqual(await take(), { sent: [GO], notes: [] }, 'refused');
-  await set({ refuse: '' });
-  await page('press()');
-  assert.deepEqual((await take()).sent, [GO], 'and pressed again');
+  assert.deepEqual((await take()).sent, [GO], 'it is over, and the service tries by itself');
+
+  // ---- the panel in the tray: its button does what it showed when it was drawn, so a second press on the card connects again
+  await start('en', { first: SIGN, more: { sub: 'u1', server: 's2' }, query: '?screen=Tray' }, '');
+  await set({ quiet: true }); await take();
+  await click('.fy-orb'); await click('.fy-orb');
+  assert.deepEqual((await take()).sent, [GO, GO], 'the panel, pressed twice on the card of the network');
   await silent('the end');
 }, `(${service})(); (${tools})();`);
 console.log('hotkey: ok');

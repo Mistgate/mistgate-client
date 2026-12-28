@@ -8,44 +8,72 @@ import { isMacOS } from './updates';
 
 type Held = 'set' | 'need' | 'busy'; // need: other programs live by such keys, so we do not take them; busy: another program has them
 
-const hold = (keys: string) => invoke<Held>('set_hotkey', { keys }).then((is) => (is === 'set' || is === 'need' ? is : 'busy'), () => 'busy' as const);
-let kept: Held = 'set'; // what came of the remembered one at the start
+let kept: Held = 'set'; // what came of the remembered one, the last time Windows was asked for it
 let row: any = null; // the row on the screen
+let turn: Promise<unknown> = Promise.resolve(); // the shell is asked one thing at a time
+
+// fails when the shell or its thread does: that says nothing of the keys
+const ask = (keys: string) => invoke<Held>('set_hotkey', { keys });
+// Windows is to hold the remembered one, or none
+async function restore() {
+  kept = await ask(pref.get('hotkey'));
+  row?.forceUpdate();
+}
+// The chosen keys are remembered once Windows has given them. Called off meanwhile, they are given back, and the ones of before return.
+function take(keys: string, wanted: () => boolean): Promise<Held | 'failed'> {
+  const done = turn.then(async () => {
+    const is = await ask(keys);
+    if (is === 'set' && wanted()) { pref.set('hotkey', keys); kept = is; } else if (is === 'set') { await ask(''); await restore(); }
+    return is;
+  }).catch(() => 'failed' as const);
+  turn = done;
+  return done;
+}
 
 // The main window, at its start: press() is called for each press, but not while the row waits for the keys
 export function startHotkey(press: () => void) {
-  void listen('mg://hotkey', () => { if (row?.hkAt) row.hkStop(); else press(); }); // there it is the keys pressed: the same ones again
-  const keys = pref.get('hotkey');
-  if (keys) void hold(keys).then((is) => { kept = is; row?.forceUpdate(); });
+  void listen('mg://hotkey', () => {
+    if (!row?.hkAt) { if (pref.get('hotkey')) press(); } else if (!row.hkAsked) row.hkStop(); // there it is the keys pressed: the same ones again
+  });
+  if (!pref.get('hotkey')) return;
+  turn = turn.then(async () => {
+    // the window may be ahead of the shell's own start
+    for (let tries = 0; tries < 20; tries++) try { return await restore(); } catch { await new Promise((r) => setTimeout(r, 250)); }
+  });
 }
 
 export function withHotkey(Base: any): any {
   return class WithHotkey extends Base {
     hkAt: '' | 'wait' | 'mod' | 'need' | 'busy' = ''; // the row waits for the keys, and what it says of the last ones
     hkTried: string[] = []; // those keys, when they are not taken
-    hkAsks = false; // Windows is being asked: other keys come after its answer
+    hkAsked: object | null = null; // the keys Windows is being asked for: others come after its answer. null: none, or they were called off
     componentDidMount() {
       super.componentDidMount?.();
       row = this;
       document.addEventListener('keydown', this.hkKey, true);
       document.addEventListener('click', this.hkAway, true);
       document.addEventListener('visibilitychange', this.hkHidden);
+      window.addEventListener('blur', this.hkBlur);
     }
     componentWillUnmount() {
       super.componentWillUnmount?.();
       row = null;
       this.hkAt = '';
+      this.hkAsked = null;
       document.removeEventListener('keydown', this.hkKey, true);
       document.removeEventListener('click', this.hkAway, true);
       document.removeEventListener('visibilitychange', this.hkHidden);
+      window.removeEventListener('blur', this.hkBlur);
     }
     // The buttons of the row change under the focus: it goes to the one that took the place
     hkShow(at: WithHotkey['hkAt'], focus = true) {
       this.hkAt = at;
+      this.hkAsked = null;
       this.setState({}, () => { if (focus) document.querySelector<HTMLElement>(at ? '.ex-hk .lsb.ico' : '.ex-hk button')?.focus({ preventScroll: true }); });
     }
     hkStop(focus = true) { if (this.hkAt) this.hkShow('', focus); }
     hkHidden = () => { if (document.hidden) this.hkStop(false); };
+    hkBlur = () => this.hkStop(false);
     hkAway = (e: Event) => { if (!(e.target as Element).closest('.ex-hk')) this.hkStop(false); };
     hkKey = async (e: KeyboardEvent) => {
       if (!this.hkAt) return;
@@ -55,25 +83,25 @@ export function withHotkey(Base: any): any {
       if (['Enter', ' '].includes(e.key) && !mods.length && !e.repeat && (e.target as Element).closest('.ex-hk button')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.repeat || this.hkAsks) return;
+      if (e.repeat) return;
       if (code === 'Escape') return this.hkStop();
-      if (e.metaKey || /^(Control|Alt|Shift|Meta|CapsLock|Tab)/.test(code)) return;
+      if (this.hkAsked || e.metaKey || /^(Control|Alt|Shift|Meta|CapsLock|Tab)/.test(code)) return;
       if (!mods.length) return this.hkShow('mod');
-      // by the key's place, whatever the layout. Only what is the same key in every layout and moves no cursor
-      const key = /^(?:Key|Digit)?([A-Z]|\d|F\d+)$/.exec(code)?.[1];
+      // By Windows' own code of the key, which is what is registered: the letter the layout has there, the Latin one where it has
+      // another script. While an input method has the key there is none (229), and its place tells. Only letters, digits and F1 to
+      // F24: these are the same key in every layout and move no cursor
+      const n = e.keyCode, key = n === 229 ? /^(?:Key|Digit)?([A-Z]|\d|F\d+)$/.exec(code)?.[1] : n >= 112 && n <= 135 ? 'F' + (n - 111) : /^[A-Z\d]$/.exec(String.fromCharCode(n))?.[0];
       this.hkTried = [...mods, key ?? (/^\S$/.test(e.key) ? e.key.toUpperCase() : code)];
       if (!key || types) return this.hkShow('need');
-      this.hkAsks = true;
-      const keys = this.hkTried.join('+'), is = await hold(keys);
-      this.hkAsks = false;
-      const waits = !!this.hkAt; // not when the person has gone on meanwhile
-      if (is === 'set') { pref.set('hotkey', keys); kept = is; this.hkShow('', waits); } else if (waits) this.hkShow(is);
+      const asked = this.hkAsked = {}, wanted = () => this.hkAsked === asked;
+      const is = await take(this.hkTried.join('+'), wanted);
+      if (wanted()) this.hkShow(is === 'set' || is === 'failed' ? '' : is);
     };
     hkDrop() {
       if (this.hkAt) return this.hkStop();
       pref.set('hotkey', '');
       kept = 'set';
-      void hold('');
+      turn = turn.then(restore).catch(() => {});
       this.hkShow('');
     }
     renderVals() {
