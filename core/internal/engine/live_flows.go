@@ -35,11 +35,11 @@ type LiveResult struct {
 	Apps   []LiveApp `json:"apps"`
 }
 
-// LiveSource says what the answer is counted from. state is the session's; up: the engine has a run that carries
-// traffic; closed: the protection keeps the internet shut.
+// LiveSource says what the answer is counted from. up: there is a tunnel that takes the PC's traffic, whatever the session
+// calls its state (it is being checked, or is lost and not taken down yet); closed: the protection keeps the internet shut.
 func LiveSource(state string, up, closed bool) string {
 	switch {
-	case state == "connected" && up:
+	case up:
 		return "tunnel"
 	case state == "connected" || closed:
 		return "none"

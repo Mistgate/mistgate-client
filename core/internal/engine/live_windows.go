@@ -24,12 +24,14 @@ var (
 // LiveFlows answers flows.now; state is the session's. Nothing of it is kept or logged.
 func (r *Real) LiveFlows(state string) LiveResult {
 	r.mu.Lock()
-	run := r.current
-	up := run != nil && (run.dial != nil || run.bypass)
-	var tunnel *realTunnel
+	var bridge *gvisorBridge
 	var adapter []netip.Addr // AmneziaWG's addresses, for a run on the adapter itself
-	if up {
-		tunnel = run.tunnel
+	up := false
+	if run := r.current; run != nil && run.tunnel != nil {
+		run.tunnel.mu.Lock()
+		bridge = run.tunnel.bridge
+		up = bridge != nil || run.tunnel.awg != nil
+		run.tunnel.mu.Unlock()
 		if awg := run.profile.AWG; awg != nil {
 			for _, address := range awg.Addresses {
 				adapter = append(adapter, address.Addr())
@@ -45,9 +47,6 @@ func (r *Real) LiveFlows(state string) LiveResult {
 	count := liveCount{}
 	switch result.Source {
 	case "tunnel":
-		tunnel.mu.Lock()
-		bridge := tunnel.bridge
-		tunnel.mu.Unlock()
 		if bridge != nil {
 			countFlows(count, bridge.liveFlows())
 		} else {
@@ -80,15 +79,20 @@ func pathsByPid() func(uint32) string {
 // countFlows finds the programs of the bridge's flows with one read of each owner table it needs.
 func countFlows(count liveCount, flows []liveFlow) {
 	var tables [2]map[uint16][]ownerRow // by local port
+	var unread [2]bool
 	pathOf := pathsByPid()
 	for _, flow := range flows {
 		i := tableIndex(flow.udp)
 		if tables[i] == nil {
-			rows, _ := liveOwnerTable(flow.udp) // unreadable: the programs are unknown
+			rows, err := liveOwnerTable(flow.udp) // unreadable: the programs are unknown
+			unread[i] = err != nil
 			tables[i] = make(map[uint16][]ownerRow)
 			for _, row := range rows {
 				tables[i][row.port] = append(tables[i][row.port], row)
 			}
+		}
+		if flow.udp && !unread[i] && len(tables[i][flow.source.Port()]) == 0 {
+			continue // the program has closed its socket: the bridge keeps the flow until its idle time
 		}
 		path := ""
 		if pid, ok := (&snapshot{rows: tables[i][flow.source.Port()]}).find(flow.source); ok {

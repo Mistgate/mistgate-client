@@ -785,13 +785,13 @@ every 2 seconds while the list is open and in sight.
 
 | `source` | When | What is counted |
 |---|---|---|
-| `tunnel` | `state` is `connected`: the VPN or the bypass runs | the connections of the tunnel |
+| `tunnel` | There is a tunnel, of the VPN or the bypass: also while it is being checked, and after it is lost until it is taken down | the connections of the tunnel |
 | `system` | No tunnel and the internet is open: the VPN is off or has failed, a pause, a sign-in to a network, an attempt to connect with no kill switch | Windows' table of TCP connections, all in `direct` |
 | `none` | The kill switch keeps the internet closed, also while the VPN connects | nothing, `apps` is empty |
 
 In `tunnel` the service counts the flows its forwarder has open. A TCP flow counts from when its way out is open until
 both directions have ended (a connection that one side has closed may stay a while longer, as it does on the wire); a UDP
-flow until it has been silent for its idle time (2 minutes). The ways:
+flow until its program closes the socket, or until it has been silent for its idle time (2 minutes). The ways:
 
 - `vpn`: through the server, the fallback to it from the bypass ladder included.
 - `direct`: beside the tunnel. In the bypass mode, which has no server, everything that the ladder did not open.
@@ -810,7 +810,7 @@ blocks ads nor marks the path as without IPv6. `source` is `tunnel` then, the co
 table as in `system`, but in `vpn`, and only those made from the adapter's own address: one that was open before the
 tunnel came up is not counted. UDP is not counted.
 
-Not counted: connections of the local network (they do not go through the adapter, and from Windows' table only public
+Not counted: connections made before the tunnel came up (they stay on the network they were made on); connections of the local network (they do not go through the adapter, and from Windows' table only public
 addresses are taken), and what goes through the service's local proxy (the program's connection is to this machine or
 comes from another one, and the connection that leaves is the service's own).
 

@@ -14,6 +14,8 @@ type Row = Flow & { tone: string };
 
 const EVERY = 2000;
 const TOP = 110, EDGE = 24; // px: the sheet's top is no lower than this (the board's, with its six rows); the least room under the sheet
+const TUNNELLED = new Set(['connecting', 'reconnecting', 'connected']);
+const EXE = /^[a-z]:\\.*[^\\]\.exe$/; // what a rule can be set for (geo.normalizeAppPath)
 const TONES = ['sky', 'mint', 'lav', 'sand', 'rose'];
 
 // What a rule is compared by, as the service does it (geo.AppKey): the path without the version that an update changes.
@@ -41,7 +43,7 @@ export function withFlows(Base: any): any {
     fwRows: Row[] | null = null; // in the order they came; null: no answer yet
     fwSource: Flows['source'] = 'none';
     fwOpen: string | null = null; // the path of the open row
-    fwTries = false; // the VPN connects or comes back: the internet may be open meanwhile, but "VPN is off" is not said
+    fwState = '';
     fwBypass = false; // the bypass is on: no VPN, whatever the route settings say
     fwAsk = 0; // an answer to a question before this one is late
     fwTimer = 0;
@@ -57,7 +59,8 @@ export function withFlows(Base: any): any {
     fwFile(path: string) { return path; }
 
     status(s: { state: string; route?: string }) {
-      this.fwTries = s.state === 'connecting' || s.state === 'reconnecting';
+      if (this.fwOn && s.state !== this.fwState) void this.fwRound(); // the rows are of the state before
+      this.fwState = s.state;
       this.fwBypass = s.route === 'bypass';
       super.status(s);
     }
@@ -166,7 +169,10 @@ export function withFlows(Base: any): any {
       const ruled = new Set((!rules || all ? [] : to === 'V' ? rules.vpn : rules.direct).map(appKey));
       const some = !!rows?.length;
       v.fl = {
-        on: this.fwOn, wait: this.fwOn && !rows, none: !!rows && !some, list: some, off: some && off && !this.fwTries, all: some && all && !off,
+        on: this.fwOn, wait: this.fwOn && !rows, none: !!rows && !some, list: some,
+        // while the VPN connects the internet may be open, but it is not "off"
+        off: some && off && !TUNNELLED.has(this.fwState),
+        all: some && all && !off,
         go: (e: MouseEvent) => this.fwGo(e.currentTarget as HTMLElement), shut: once(this.fwShut),
         rows: (rows ?? []).map((r) => {
           const ways = [r.vpn && 'V', r.direct && 'D', r.bypass && 'B'].filter(Boolean), way = ways.length > 1 ? 'M' : ways[0] || 'D';
@@ -174,7 +180,7 @@ export function withFlows(Base: any): any {
           return {
             dcKey: r.path || '?', name: r.path ? r.name || r.path.split('\\').pop() : sys, g: r.path ? 'app-window' : 'settings', tone: r.tone,
             way: W[way], wc: 'w' + way, open, oc: open ? 'open' : '', ox: open ? 'true' : 'false', tog: () => { this.fwOpen = open ? null : r.path; this.forceUpdate(); },
-            cnt: words().conns(r.vpn, r.direct, r.bypass), did, rc: did ? '' : 'hide', can: !!rules && !!r.path && !all && !did && (off || way !== to),
+            cnt: words().conns(r.vpn, r.direct, r.bypass), did, rc: did ? '' : 'hide', can: !!rules && EXE.test(r.path) && !all && !did && (off || way !== to),
             note: did ? N[to] : r.path ? '' : N.no, nc: did ? 'on' : r.path ? 'hide' : '', ruT: A[to],
             rule: once(() => this.fwFlip(r.path, true, list)), drop: once(() => this.fwFlip(r.path, false, list)),
           };

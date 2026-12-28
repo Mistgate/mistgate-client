@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"golang.org/x/sys/windows"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -52,7 +52,7 @@ func (f *fakeWindows) own(udp bool, local net.Addr, pid uint32) {
 }
 
 func liveRun(tunnel *realTunnel) *Real {
-	return &Real{current: &realRun{bypass: true, tunnel: tunnel}} // bypass: a run that is up
+	return &Real{current: &realRun{tunnel: tunnel}}
 }
 
 func waitLive(t *testing.T, b *gvisorBridge, n int) {
@@ -116,6 +116,27 @@ func TestLiveFlowsCountByProgramAndWay(t *testing.T) {
 	}
 	if tcp, udp := system.reads[0].Load(), system.reads[1].Load(); tcp != 1 || udp != 1 {
 		t.Errorf("one question read the tables %d and %d times", tcp, udp)
+	}
+}
+
+// A UDP flow outlives its program's socket in the bridge by the idle time: it is not shown as somebody unknown's. With the
+// table unreadable nobody can say, and it stays.
+func TestLiveFlowsLeaveClosedUDPSocketsOut(t *testing.T) {
+	system := useFakeWindows(t)
+	flow := liveFlow{source: netip.MustParseAddrPort("10.8.0.2:50000"), udp: true, route: liveVPN}
+	count := func() liveCount { c := liveCount{}; countFlows(c, []liveFlow{flow}); return c }
+	system.rows[1] = []ownerRow{{addr: netip.IPv4Unspecified(), port: 50000, pid: 10}}
+	system.paths = map[uint32]string{10: `c:\a.exe`}
+	if c := count(); len(c) != 1 || c[`c:\a.exe`] == nil {
+		t.Fatalf("open: %v", c)
+	}
+	system.rows[1] = nil
+	if c := count(); len(c) != 0 {
+		t.Fatalf("closed: %v", c)
+	}
+	liveOwnerTable = func(bool) ([]ownerRow, error) { return nil, windows.ERROR_ACCESS_DENIED }
+	if c := count(); len(c) != 1 || c[""] == nil {
+		t.Fatalf("the table is unreadable: %v", c)
 	}
 }
 
@@ -306,8 +327,7 @@ func TestLiveFlowsNativeAmneziaWG(t *testing.T) {
 	system := useFakeWindows(t)
 	liveConnectionsFor(system)
 	r := &Real{current: &realRun{
-		dial:    func(context.Context, string, uint16) (net.Conn, error) { return nil, ErrNoTunnel },
-		tunnel:  &realTunnel{},
+		tunnel:  &realTunnel{awg: new(device.Device)},
 		profile: profile.Profile{AWG: &profile.AWG{Addresses: []netip.Prefix{netip.MustParsePrefix("10.8.0.2/32")}}},
 	}}
 	result := r.LiveFlows("connected")

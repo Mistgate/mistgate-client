@@ -49,6 +49,9 @@ func TestLiveSource(t *testing.T) {
 		want       string
 	}{
 		{"connected", true, false, "tunnel"},
+		{"connecting", true, false, "tunnel"}, // it is being checked: the traffic is in it already
+		{"connecting", true, true, "tunnel"},
+		{"reconnecting", true, false, "tunnel"}, // lost and not taken down yet
 		{"connected", false, false, "none"},
 		{"connecting", false, true, "none"},
 		{"reconnecting", false, true, "none"},

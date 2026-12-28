@@ -200,6 +200,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await start(tun([app('Vee', 1)], { mode: 'all', rules: { direct: [exe('Vee')], vpn: [exe('Vee')] } })); r = await page(`toggle('Vee')`); assert.deepEqual([r.badge, r.note, r.buttons, (await page('sheet()')).tops], [null, null, [], [w.all]], 'everything');
   for (const state of ['connecting', 'reconnecting']) { await start(sys([app('Vee', 0, 1)], { state })); r = await page('sheet()'); assert.deepEqual([r.tops, r.rows.length], [[], 1], `${state}: the internet is open, and it is not said that the VPN is off`); }
   await start(sys([app('Vee', 0, 1)], { mode: 'all' })); r = await page(`toggle('Vee')`); assert.deepEqual([r.buttons, (await page('sheet()')).tops], [[], [w.off]], 'everything, and the VPN is off');
+  // the VPN comes up: asked at once, and the rows of the moment before do not say that it is off
+  await start(sys([app('Vee', 0, 1)], { every: 60000 })); await set({ hold: true, state: 'connected', flows: { source: 'tunnel', apps: [app('Vee', 1)] } });
+  await evaluate(`window.tell('mg://status', { state: 'connected', server: 'Germany', protocol: 'vless', error: '', step: '', since_unix: 1 })`); await page('rest()'); assert.deepEqual((await page('sheet()')).tops, [], 'connected, no answer yet');
+  await page('answer()'); assert.equal((await page(`row('Vee')`)).way, w.V, 'connected');
+  // a rule is offered only for what the service takes one for
+  await start(tun([app('Setup', 1, 0, 0, 'c:\\temp\\setup.tmp'), app('Share', 1, 0, 0, '\\\\nas\\share.exe')])); for (const n of ['Setup', 'Share']) assert.deepEqual((await page(`toggle('${n}')`)).buttons, [], `${n}: no rule can be set`);
   // the bypass reads the programs that go direct, whatever mode the VPN is set to, and nothing in it goes through the VPN
   for (const mode of ['smart', 'selected', 'all']) {
     await start(tun([app('Bee', 0, 1, 2), app('Dee', 0, 1), app('Cee', 0, 0, 1)], { mode, route: 'bypass', rules: { direct: [exe('Cee')], vpn: [exe('Bee')] } }));
