@@ -38,7 +38,7 @@ type Config struct {
 	Settings func() settings.Settings                                              // the current settings
 	Dial     func(ctx context.Context, host string, port uint16) (net.Conn, error) // a connection through the tunnel
 	Host     func() string                                                         // this machine's home-network address, for display
-	Firewall func(ports []int) error                                               // the Windows Firewall rule lets the home network reach these and no others
+	Firewall func(ctx context.Context, ports []int) error                          // the Windows Firewall rule lets the home network reach these and no others
 	Logger   *slog.Logger
 }
 
@@ -68,6 +68,7 @@ type Proxy struct {
 	handshake, dialTimeout time.Duration
 	idle, halfCloseIdle    time.Duration
 	failDelay              time.Duration
+	fwAgain                time.Duration
 	fails                  failureTable
 
 	ctl sync.Mutex // one Reload, NewPassword or Close at a time; the firewall rule is changed under it
@@ -82,6 +83,11 @@ type Proxy struct {
 	perAddr    map[netip.Addr]int
 	fwKnown    bool
 	fwPorts    []int // what the firewall rule lets in
+
+	fwStop  context.CancelFunc // ends a try that the timer began; under mu
+	waiting int                // how many are at ctl for the person or the stop; under mu
+	fwTimer *time.Timer        // the next try after a failure; under ctl, as fwWait
+	fwWait  time.Duration      // how long until it: twice as long each time, 0 when the rule is right
 }
 
 const (
@@ -122,9 +128,9 @@ func New(cfg Config) *Proxy {
 		maxConns: 512, maxPerAddr: 64, maxPerLocal: 256,
 		handshake: 10 * time.Second, dialTimeout: 15 * time.Second,
 		idle: 5 * time.Minute, halfCloseIdle: 15 * time.Second,
-		failDelay: time.Second,
-		sessions:  make(map[*session]struct{}),
-		perAddr:   make(map[netip.Addr]int),
+		failDelay: time.Second, fwAgain: time.Minute,
+		sessions: make(map[*session]struct{}),
+		perAddr:  make(map[netip.Addr]int),
 	}
 	var err error
 	if p.password, err = readPassword(aside.Read, cfg.Dir); err != nil {
@@ -138,7 +144,7 @@ func New(cfg Config) *Proxy {
 // Reload makes the listeners match the settings: it is the one place that starts and stops them, and it is safe to
 // call as often as wanted. A door whose place has not changed keeps its connections; one that failed is tried again.
 func (p *Proxy) Reload() {
-	p.ctl.Lock()
+	p.lock()
 	defer p.ctl.Unlock()
 	p.readAgain()
 	p.mu.Lock()
@@ -178,7 +184,23 @@ func (p *Proxy) Reload() {
 	for _, i := range start {
 		p.open(i)
 	}
-	p.syncFirewall()
+	p.fwWait = 0 // only the tries of the timer get rarer
+	p.syncFirewall(context.Background())
+}
+
+// lock takes ctl. A try of the firewall rule that the timer began gives way: with a stuck firewall it would hold for its 8 s
+// the window, which waits 10 s for its answer, or the stop of the service.
+func (p *Proxy) lock() {
+	p.mu.Lock()
+	p.waiting++
+	if p.fwStop != nil {
+		p.fwStop()
+	}
+	p.mu.Unlock()
+	p.ctl.Lock()
+	p.mu.Lock()
+	p.waiting--
+	p.mu.Unlock()
 }
 
 // FreePort finds a port that the door could have now, for one that did not get its own: that same one if it is free by
@@ -193,7 +215,7 @@ func (p *Proxy) FreePort(name string) (setting string, port int, ok bool) {
 	default:
 		return "", 0, false
 	}
-	p.ctl.Lock()
+	p.lock()
 	defer p.ctl.Unlock()
 	p.mu.Lock()
 	mine, other := p.doors[i], p.doors[1-i].want.port
@@ -258,7 +280,7 @@ func (p *Proxy) createPassword() {
 
 // NewPassword replaces the password and drops the connections that needed the old one.
 func (p *Proxy) NewPassword() (State, error) {
-	p.ctl.Lock()
+	p.lock()
 	password, err := newPassword()
 	if err == nil {
 		err = writePassword(p.cfg.Dir, password)
@@ -283,15 +305,18 @@ func (p *Proxy) NewPassword() (State, error) {
 
 // Close stops everything and takes the firewall rule away.
 func (p *Proxy) Close() {
-	p.ctl.Lock()
+	p.lock()
 	defer p.ctl.Unlock()
 	p.mu.Lock()
 	p.closed = true
 	p.mu.Unlock()
 	p.teardown(socks)
 	p.teardown(web)
+	if p.fwTimer != nil {
+		p.fwTimer.Stop()
+	}
 	if p.cfg.Firewall != nil {
-		_ = p.cfg.Firewall(nil)
+		_ = p.cfg.Firewall(context.Background(), nil)
 	}
 }
 
@@ -418,8 +443,9 @@ func kill(list []*session) {
 	}
 }
 
-// syncFirewall keeps the rule for the home network at the ports where the proxy listens for it, and no others.
-func (p *Proxy) syncFirewall() {
+// syncFirewall keeps the rule for the home network at the ports where the proxy listens for it, and no others. The caller
+// holds p.ctl.
+func (p *Proxy) syncFirewall(ctx context.Context) {
 	if p.cfg.Firewall == nil {
 		return
 	}
@@ -435,12 +461,44 @@ func (p *Proxy) syncFirewall() {
 	if done {
 		return
 	}
-	err := p.cfg.Firewall(want)
+	if p.fwTimer != nil {
+		p.fwTimer.Stop()
+	}
+	err := p.cfg.Firewall(ctx, want)
 	p.mu.Lock()
-	p.fwKnown, p.fwPorts = err == nil, want // after a failure nobody knows what the rule says: the next Reload sets it anew
+	p.fwKnown, p.fwPorts = err == nil, want // after a failure nobody knows what the rule says: it is set anew
 	p.mu.Unlock()
-	if err != nil {
+	if err == nil {
+		p.fwWait = 0
+	} else {
+		// Windows' firewall may only have been slow. Left so until the next change of the settings, an old port stays let in, or
+		// the home network stays out although the window says that it is let in.
+		if ctx.Err() != nil { // it gave way, which says nothing of the firewall
+			p.fwWait = 0
+		}
+		p.fwWait = min(max(2*p.fwWait, p.fwAgain), 32*p.fwAgain)
+		p.fwTimer = time.AfterFunc(p.fwWait, p.firewallAgain)
 		p.log.Warn("local proxy: the firewall rule could not be changed", "error", err)
+	}
+}
+
+func (p *Proxy) firewallAgain() {
+	defer safe.Recover("proxy")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.mu.Lock()
+	p.fwStop = cancel // whoever comes for ctl from now on ends this try
+	p.mu.Unlock()
+	p.ctl.Lock()
+	defer p.ctl.Unlock()
+	p.mu.Lock()
+	closed := p.closed
+	if p.waiting != 0 { // came for ctl before this try could be ended, and was slower
+		cancel()
+	}
+	p.mu.Unlock()
+	if !closed {
+		p.syncFirewall(ctx)
 	}
 }
 

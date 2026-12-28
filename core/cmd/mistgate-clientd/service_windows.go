@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -309,6 +310,12 @@ func uninstall() error {
 		return err
 	}
 	// the service takes its home-network rule away when it stops; this covers a stop that was a crash
-	_ = proxy.FirewallRule(nil)
+	err = proxy.FirewallRule(context.Background(), nil)
+	if err != nil { // nothing of ours comes after this to try again
+		err = proxy.FirewallRule(context.Background(), nil)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "the firewall rule "+proxy.RuleName+" may still be there:", err)
+	}
 	return nil
 }

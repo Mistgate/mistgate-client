@@ -5,6 +5,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,21 +25,22 @@ const RuleName = "MistgateLocalProxy"
 // only, TCP, the private and domain profiles (never public), and only the machines of the local subnet. Windows Firewall
 // blocks inbound connections by default, and our own kill-switch filters (WFP, another sub-layer) cannot lift that block.
 // netsh is the plain way to do it, and the service runs as LocalSystem. Removing a rule that is not there is not an error.
-func FirewallRule(ports []int) error {
+func FirewallRule(ctx context.Context, ports []int) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	// for all of it: the window waits 10 s for its answer, and a stuck firewall service must not hold the service's start
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	return setRule(ctx, runNetsh, ruleKept, longPath(exe), ports)
 }
 
 func setRule(ctx context.Context, netsh func(context.Context, string) error, kept func() bool, exe string, ports []int) error {
 	// The add would stand beside an earlier rule of this name, so that one goes first, and the port it let in with it.
-	// The delete fails when there is no such rule, and netsh does not say that it was this.
-	if err := netsh(ctx, `advfirewall firewall delete rule name=`+RuleName); err != nil && kept() {
+	// The delete fails when there is no such rule, and netsh does not say that it was this. One that was cut short may have
+	// left anything.
+	if err := netsh(ctx, `advfirewall firewall delete rule name=`+RuleName); err != nil && (ctx.Err() != nil || kept()) {
 		return err
 	}
 	if len(ports) == 0 {
@@ -99,7 +101,10 @@ func runNetsh(ctx context.Context, arguments string) error {
 	// the whole line is given, so the quoting of the program path is exactly netsh's own syntax
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + netsh + `" ` + arguments, HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	if err := cmd.Run(); err != nil {
-		return errors.New("netsh: " + err.Error())
+		if ctx.Err() != nil { // killed by us, which Run calls "exit status 1"
+			err = ctx.Err()
+		}
+		return fmt.Errorf("netsh: %w", err)
 	}
 	return nil
 }

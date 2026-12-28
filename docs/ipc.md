@@ -1552,7 +1552,9 @@ and selected modes and the blocked names do not apply to the proxy, everything g
 The Windows Firewall blocks inbound connections by default, so while `proxy` and `proxy_lan` are both on the service adds
 the rule `MistgateLocalProxy` (inbound TCP at the ports where the proxy listens and no others, this program only, private
 and domain profiles, local subnet only; `netsh advfirewall firewall`). The rule follows a change of the ports, and is
-removed when either is switched off, when the service stops and in `uninstall`. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
+removed when either is switched off, when the service stops and in `uninstall`. When Windows does not answer in 8 s the
+service tries again after 1 minute, then 2, 4, up to 32 minutes apart; `uninstall` tries twice and then says that the rule may
+still be there. The kill switch's own filters let the home network in through the `lan` setting (see above); with `lan:
 false` and the kill switch active the devices of the home network cannot reach the proxy.
 
 ## The path MTU step of the network check

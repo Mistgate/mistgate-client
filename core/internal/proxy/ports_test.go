@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"net"
 	"slices"
@@ -196,6 +197,153 @@ func TestTheFirewallRuleFollowsThePortsOnTheHomeNetwork(t *testing.T) {
 	h.p.Close()
 	if got := h.lastRule(); got != nil {
 		t.Fatalf("Close left the rule %v", got)
+	}
+}
+
+// A rule that could not be set is tried again by itself, later each time, until it is right; not after Close.
+func TestTheFirewallRuleIsTriedAgain(t *testing.T) {
+	calls := func(h *harness) int { h.mu.Lock(); defer h.mu.Unlock(); return len(h.fwCalls) }
+	fails := func(h *harness, err error) { h.mu.Lock(); defer h.mu.Unlock(); h.fwErr = err }
+	h := newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	fails(h, errors.New("no"))
+	begin := time.Now()
+	h.p.Reload()
+	for deadline := begin.Add(5 * time.Second); calls(h) < 4; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d calls", calls(h))
+		}
+	}
+	if took := time.Since(begin); took < 140*time.Millisecond { // 20, 40 and 80
+		t.Errorf("three tries more in %v", took)
+	}
+	h.mu.Lock()
+	h.fwErr = nil
+	n := len(h.fwCalls)
+	h.mu.Unlock()
+	for deadline := time.Now().Add(5 * time.Second); calls(h) == n; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not tried after that")
+		}
+	}
+	h.p.ctl.Lock()
+	wait := h.p.fwWait
+	h.p.ctl.Unlock()
+	if time.Sleep(100 * time.Millisecond); calls(h) != n+1 || wait != 0 {
+		t.Errorf("%d calls after it was right, the next failure would wait from %v", calls(h)-n-1, wait)
+	}
+
+	h = newHarness(t)
+	h.p.fwAgain = time.Hour
+	fails(h, errors.New("no"))
+	h.p.Reload()
+	h.p.Reload()
+	wait = h.p.fwWait        // the timer is far
+	if wait != h.p.fwAgain { // each change of the settings would make the tries rarer
+		t.Errorf("%v until the next try after two changes of the settings", wait)
+	}
+	h.p.fwAgain = 20 * time.Millisecond
+	h.p.Reload()
+	h.p.Close()
+	n = calls(h)
+	if time.Sleep(100 * time.Millisecond); calls(h) != n {
+		t.Error("tried after Close")
+	}
+}
+
+// A try of the timer that hangs gives way to the person and to the stop of the service.
+func TestATryOfTheFirewallRuleGivesWay(t *testing.T) {
+	for name, do := range map[string]func(*Proxy){
+		"Reload": (*Proxy).Reload, "Close": (*Proxy).Close,
+		"NewPassword": func(p *Proxy) { _, _ = p.NewPassword() }, "FreePort": func(p *Proxy) { p.FreePort("socks") },
+	} {
+		h := newHarness(t)
+		h.p.fwAgain = time.Millisecond
+		h.fwErr = errors.New("no")
+		h.p.Reload()
+		began, gone := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		h.mu.Lock()
+		h.fwStuck = func(ctx context.Context) error {
+			hangs := false
+			once.Do(func() { hangs = true })
+			if !hangs {
+				return nil
+			}
+			close(began)
+			select {
+			case <-ctx.Done():
+				close(gone)
+			case <-time.After(5 * time.Second):
+			}
+			return errors.New("no")
+		}
+		h.mu.Unlock()
+		<-began
+		do(h.p)
+		select {
+		case <-gone:
+		default:
+			t.Errorf("%s waited for the try to end by itself", name)
+		}
+	}
+}
+
+// One that comes for ctl just before the try begins, and gets it later, does not wait either; the next try is no later for it.
+func TestATryOfTheFirewallRuleSeesWhoIsWaiting(t *testing.T) {
+	h := newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	ended := make(chan bool, 9)
+	h.fwErr = errors.New("no")
+	h.p.Reload()
+	h.p.ctl.Lock()
+	h.p.mu.Lock()
+	h.p.waiting++ // as lock has it between the two mutexes
+	h.p.mu.Unlock()
+	h.mu.Lock()
+	h.fwStuck = func(ctx context.Context) error {
+		select {
+		case ended <- ctx.Err() != nil:
+		default:
+		}
+		return errors.New("no")
+	}
+	h.mu.Unlock()
+	h.p.ctl.Unlock()
+	for range 3 {
+		if gaveWay := <-ended; !gaveWay {
+			t.Fatal("the try goes on")
+		}
+	}
+	h.p.ctl.Lock()
+	defer h.p.ctl.Unlock()
+	if h.p.fwWait != h.p.fwAgain {
+		t.Errorf("%v until the next try, want %v", h.p.fwWait, h.p.fwAgain)
+	}
+}
+
+// A try that has begun and waits for its turn while the service stops does not put the rule back.
+func TestATryOfTheFirewallRuleAfterCloseDoesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.p.fwAgain = 20 * time.Millisecond
+	h.fwErr = errors.New("no")
+	h.p.Reload()
+	h.p.ctl.Lock() // as Close has it
+	for began := false; !began; time.Sleep(time.Millisecond) {
+		h.p.mu.Lock()
+		began = h.p.fwStop != nil
+		h.p.closed = began
+		h.p.mu.Unlock()
+	}
+	h.mu.Lock()
+	n := len(h.fwCalls)
+	h.mu.Unlock()
+	h.p.ctl.Unlock()
+	time.Sleep(50 * time.Millisecond)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.fwCalls) != n {
+		t.Error("the rule was set after the stop")
 	}
 }
 

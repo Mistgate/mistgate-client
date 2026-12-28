@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -120,6 +121,19 @@ func TestARuleThatDoesNotGoIsAnError(t *testing.T) {
 	}
 }
 
+// A netsh that was killed says that the time was up, and the rule counts as not set, whatever Windows shows now.
+func TestANetshThatIsCutShort(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if err := runNetsh(ctx, "advfirewall show allprofiles"); !errors.Is(err, context.DeadlineExceeded) { // it only reads
+		t.Errorf("%v", err)
+	}
+	<-ctx.Done()
+	if setRule(ctx, runNetsh, func() bool { return false }, "x.exe", nil) == nil {
+		t.Error("the rule counts as gone")
+	}
+}
+
 // The rule as Windows has it. It changes the firewall, so only a CI machine runs it.
 func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
@@ -129,9 +143,18 @@ func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 		out, _ := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name="+RuleName).CombinedOutput()
 		return string(out)
 	}
-	t.Cleanup(func() { _ = FirewallRule(nil) })
+	// netsh of a CI machine takes longer than the 8 s now and then: the proxy tries again, and so does this
+	set := func(ports []int) error {
+		err := FirewallRule(context.Background(), ports)
+		for try := 0; try < 2 && errors.Is(err, context.DeadlineExceeded); try++ {
+			t.Log(err)
+			err = FirewallRule(context.Background(), ports)
+		}
+		return err
+	}
+	t.Cleanup(func() { _ = set(nil) })
 	for _, ports := range [][]int{{23901, 23902}, {23903, 23902}, {23903}} {
-		if err := FirewallRule(ports); err != nil {
+		if err := set(ports); err != nil {
 			t.Fatal(err)
 		}
 		if !ruleKept() {
@@ -148,10 +171,10 @@ func TestTheOldPortLeavesTheFirewall(t *testing.T) {
 			}
 		}
 	}
-	if err := FirewallRule(nil); err != nil || ruleKept() || strings.Contains(rule(), "2390") {
+	if err := set(nil); err != nil || ruleKept() || strings.Contains(rule(), "2390") {
 		t.Fatalf("%v, left:\n%s", err, rule())
 	}
-	if err := FirewallRule(nil); err != nil {
+	if err := set(nil); err != nil {
 		t.Fatalf("no rule to take away: %v", err)
 	}
 }
