@@ -2,6 +2,7 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { asks } from './asks';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { tellDamage } from './live-damaged';
 import { words } from './live-i18n';
@@ -19,7 +20,7 @@ const UPDATED: Record<string, [(v: string) => string, string]> = {
   tr: [(v) => `Mistgate ${v} sürümüne güncellendi`, 'Yeni sürüm kuruldu ve çalışıyor.'],
 };
 
-type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause; perhaps_closed?: boolean };
+type Status = { state: string; server: string; server_id?: string; protocol: string; reason?: string; switched?: Switched; renewed_unix?: number; portal?: Portal; pause?: Pause; route?: string; cannot_close?: boolean; perhaps_closed?: boolean };
 export type NotifyKey = 'nt' | 'n0' | 'n1' | 'n2' | 'n3' | 'n4';
 
 const get = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -49,6 +50,40 @@ function pauseFailed(s: Status) {
   show('n0', title, s.perhaps_closed ? maybe : s.pause!.open ? open : closed);
 }
 
+// What came of a press of the hotkey, for nobody may be looking at the window. That the VPN is off is said once it is, that it is
+// on once it has connected, by that press and no later one: the main switch only, as above. What failed has no words of its own:
+// Home opens and says why, once for a press, and not when the VPN was switched on or off elsewhere since.
+let press: { from: number; sent: '' | 'on' | 'off'; runs: boolean } | null = null; // from: asks() at the press; runs: the service has begun on it
+const ours = () => !!press && asks() <= press.from + (press.sent ? 1 : 0);
+const alive = (s: Status) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
+export const hotkeyPressed = () => { press = { from: asks(), sent: '', runs: false }; };
+// Right before its request goes out. false: somebody else has asked meanwhile, and the press is forgotten
+export function hotkeySends(what: 'on' | 'off') {
+  if (press && asks() === press.from) press.sent = what; else press = null;
+  return !!press;
+}
+export function hotkeyAnswer(s: Status | null) { // null: refused, or not answered in time
+  if (press && s && alive(s)) press.runs = true; else failed(s);
+}
+export function hotkeyOff(s: Status) {
+  const { off, closed } = words().notify.hotkey;
+  if (ours() && ['off', 'blocked'].includes(s.state)) show('nt', s.state === 'blocked' && !s.cannot_close && !s.perhaps_closed ? closed : off, '');
+  press = null;
+}
+function failed(s: Status | null) {
+  if (ours() && (!s || ['error', 'blocked'].includes(s.state))) void invoke('show_main', { screen: 'Main' });
+  press = null;
+}
+function cameOn(s: Status) {
+  if (press?.sent !== 'on') return false;
+  if (!ours()) press = null;
+  else if (alive(s) && s.state !== 'connected') press.runs = true;
+  else if (press.runs && !alive(s)) failed(s);
+  if (!press?.runs || s.state !== 'connected' || s.route === 'bypass') return false;
+  press = null;
+  return true;
+}
+
 const LOST_AFTER = 30_000;
 
 export function startNotify() {
@@ -64,11 +99,13 @@ export function startNotify() {
   const status = (s: Status) => {
     signIn(s);
     pauseFailed(s);
+    const ours = cameOn(s);
     if (s.state === 'connected') {
       window.clearTimeout(lostTimer);
       lostTimer = 0;
+      if (ours) show('nt', words().notify.hotkey.on, ''); // and not that it is on another path as well
       // the same session came back on another server or protocol: the service moved it
-      if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
+      else if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const { backup, moved } = words().notify;
         // the reason is said only when it is of this move: a note of an earlier one stays in the status, this one's is new and
         // says where the VPN has just been
