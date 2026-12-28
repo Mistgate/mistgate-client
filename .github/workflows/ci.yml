@@ -134,6 +134,8 @@ jobs:
         timeout-minutes: 5
       - run: node tools/check-hotkey.mjs
         timeout-minutes: 5
+      - run: node tools/check-hide.mjs
+        timeout-minutes: 5
       - run: node tools/prepare-bundle.mjs
       - run: node tools/check-killswitch-note.mjs
       - uses: Swatinem/rust-cache@v2

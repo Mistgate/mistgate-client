@@ -1,0 +1,498 @@
+// What this checks: "Hide personal info". While it is on, no name, address, link, term or traffic of the person's is on any screen, sheet,
+// menu or hint, in the quick panel, in the hint of the tray icon or in a notification, in five languages: not as a text, not in an
+// attribute a screen reader or a tooltip reads, not as the value of a field, and not for a moment while something opens or the
+// service answers. A text of the service that no screen knows yet is hidden by itself. With the mode off the same walk sees every one of them.
+// Dots never go to the service. The person's own field keeps what they type, "Copy" gives the real value but for a password that is
+// not shown and the summary of the check, there is no QR code and no renaming, and the mode outlives a reload of the page, not a restart.
+// In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-hide.mjs
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { inBrowser } from './browser.mjs';
+
+const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'];
+const SAID = { en: 'Personal info hidden', ru: 'Личное скрыто', zh: '个人信息已隐藏', fa: 'موارد شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
+const FIRST = { en: 'Show personal info first', ru: 'Сначала покажите личное', zh: '请先显示个人信息', fa: 'اول موارد شخصی را نمایش دهید', tr: 'Önce kişisel bilgileri gösterin' };
+const DOTS = '•'.repeat(8);
+
+// ---- what is personal: a value for every such field of the service. "long": they look like real ones, and each has its mark.
+// "short": one rare letter each. The net of live-hide.ts remembers no text that short, so here each screen has to cover them itself
+const FIELDS = ('sub sub2 host host2 notice note server server2 server3 server4 server5 city city2 node label allow tgcity tgcity2 from movefrom moveto entry entry2 ip '
+  + 'site site2 site3 suggest suggest2 list app app2 flow flow2 neighbour domain domain2 source message kvalue psource pmessage kpreview password lanip bypass bypass2 newsub newhost refusal').split(' ');
+const people = (short) => Object.fromEntries(FIELDS.map((f, i) => [f, short ? String.fromCodePoint(0x13a0 + i) : `Zq${f} & Co`]));
+// The term is so many days from now, a number that is nowhere else on the screens
+const DAYS = 1533, GB = 2 ** 30, EXPIRES = Math.floor(Date.now() / 1000) + DAYS * 86400 - 1800;
+const day = (locale, month = 'long') => new Intl.DateTimeFormat(locale, { day: 'numeric', month }).format(EXPIRES * 1000);
+const LAST = { en: day('en-US', 'short'), ru: day('ru-RU'), zh: day('zh-CN'), fa: day('fa-IR-u-ca-gregory-nu-latn'), tr: day('tr-TR') };
+// besides: the DNS of a file, the VPN that runs beside ours, the last day, the days left, the traffic
+const TERM = ['198.51.100.77', 'Hiddify', ...Object.values(LAST), String(DAYS), '810.5', '810,5', '888', '77.5', '77,5'];
+
+const service = (P, FIELDS, TERM, EXPIRES, GB) => {
+  if (location.protocol !== 'http:') return;
+  const now = Math.floor(Date.now() / 1000), handlers = [], heard = {}, said = [], short = P.sub.length === 1;
+  const site = (x) => (short ? x : x.split(' ')[0].toLowerCase() + '.example'), url = (x, path) => `https://${short ? x : site(x)}/${path}`;
+  const paths = { app: `c:\\x\\${P.app}.exe`, app2: `c:\\x\\${P.app2}.exe`, flow: `c:\\x\\${P.flow}.exe`, flow2: `c:\\x\\${P.flow2}.exe` };
+  const servers = [
+    { id: 's1', name: P.server, protocol: 'hysteria2', node: P.node, node_label: P.node, country: 'DE', city: P.city, label: P.label, via: 'direct', ipv6: true, load: 'low', version: '1' },
+    { id: 's2', name: P.server2, protocol: 'vless', node: 'n2', country: 'DE', city: P.city2, via: 'relay', via_country: 'RU' },
+    { id: 's3', name: P.server3, protocol: 'awg' },
+    // a kind of server that this window does not know is drawn as it is called, and the service has a new field of the same words
+    { id: 's4', name: P.server4, protocol: short ? 'mist' : 'Zqunknown net', country: 'NL', ...(short ? {} : { zone_hint: 'Zqunknown net' }) },
+    { id: 's5', name: '\u{1F1EB}\u{1F1EE} ' + P.server5, protocol: 'trusttunnel' },
+    { id: 'w1', name: P.allow, protocol: 'vless', purpose: 'whitelist' }];
+  const telegram = [{ node: 'x', country: 'FI', city: P.tgcity, via: 'direct', link: `tg://proxy?server=x` }, { node: 'x', country: '', city: P.tgcity2, via: 'relay', via_country: 'RU', link: `tg://proxy?server=x2` }];
+  const subs = [
+    { id: 'u1', kind: 'url', managed: true, name: P.sub, host: site(P.host), updated_unix: now - 600, expire_unix: EXPIRES, used_bytes: 77.5 * GB, total_bytes: 888 * GB, error: '', notice: P.notice, unsupported: 0, servers, telegram, devices_used: 2, devices_limit: 5,
+      debug: { intake: true, unasked: true, request: { id: 'dbr_ask', level: 'info', note: P.note, expires_unix: now + 86400 } }, probe: { intake: true, v: 1 }, report: true, report_last: { at_unix: now, accepted: 1, error: '' } },
+    { id: 'u2', kind: 'url', name: P.sub2, host: site(P.host2), updated_unix: now - 600, expire_unix: 1700000000, used_bytes: 77.5 * GB, total_bytes: 0, error: '', unsupported: 0, servers: [] }];
+  const result = { at_unix: now - 60, sub: 'u1', network: { kind: 'wifi' }, vpn: true,
+    servers: servers.map((x, i) => ({ id: x.id, name: x.name, protocol: x.protocol, verdict: i === 2 || i === 3 ? 'down' : 'ok', reason: i === 2 || i === 3 ? 'no_answer' : '', rtt_ms: 40 + i })).concat({ id: 'gone', name: P.server5, protocol: 'awg', verdict: 'ok', reason: '', rtt_ms: 9 }),
+    route: { verdict: 'ok', hop: 0, total: 9 }, udp: { verdict: 'ok' }, nat: { verdict: 'open' }, foreign: { verdict: 'ok', total: 10, open: 10 }, path_mtu: { verdict: 'ok', mtu: 1492, need: 1340, reason: '' },
+    dns: { verdict: 'ok', checked: 11, replaced: 0, spoofed: true, spoofed_domains: [{ name: site(P.domain), signs: ['aa'] }, { name: site(P.domain2), signs: ['aa'] }] },
+    freeze: { verdict: 'ok', targets: [{ name: 'cloudflare', bytes: 131072, verdict: 'ok' }] }, neighbours: [{ kind: 'process', name: P.neighbour }],
+    speed: { verdict: 'ok', down_mbps: 42.5, up_mbps: 18.3, first_mbps: 44.1, last_mbps: 41, server: P.server } };
+  const lists = ['geosite:steam', 'list:' + url(P.list, 'a.lst')];
+  const end = (id, name, protocol = 'vless') => ({ id, name, protocol, sub: 'u1' });
+  const kinds = (short) => ({ id: 'youtube', on: true, parts: [{ id: 'site', outcome: short }, { id: 'quic', outcome: 'quic_off' }] });
+  Object.assign(window, {
+    P, calls: [], shell: [], said, copied: [], flashes: [], armed: false, hold: null, late: [], refuse: {}, step: '', subs,
+    st: { state: 'connected', server: P.server, server_id: 's1', protocol: 'hysteria2', error: '', step: '', since_unix: now - 100, other_vpn: { engine: 'hiddify', state: 'adapter' }, switched: { from_protocol: 'vless', from_server: P.from, reason: 'session_lost', unix: now - 60 } },
+    moves: [{ n: 3, unix: now - 60, reason: 'session_lost', by: 'service', auto: true, from: end('g1', P.movefrom), to: end('s1', P.server, 'hysteria2') }, { n: 2, unix: now - 4000, reason: '', by: 'person', auto: false, from: end('s2', P.server2), to: end('g2', P.moveto) },
+      { n: 1, unix: now - 9000, reason: 'verify_failed', by: 'service', auto: true, from: end('w1', P.allow), to: end('s2', P.server2) }],
+  });
+  const rules = { direct: { collections: lists, sites: [site(P.site), site(P.site2)], apps: [paths.app] }, vpn: { collections: [lists[1]], sites: [site(P.site3)], apps: [paths.flow] }, block: { collections: [], sites: [] }, bypass: { collections: ['service:youtube'], sites: [site(P.bypass), site(P.bypass2)] } };
+  const suggest = { direct: [{ site: site(P.suggest), count: 7 }], vpn: [{ site: site(P.suggest2), count: 7 }] };
+  const routes = () => ({ mode: window.mode ?? 'smart', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules, suggest });
+  const settings = { kill_switch: 'off', lan: true, protocol: 'auto', game: false, autoconnect: false, mode: 'vpn' };
+  const proxy = { on: true, lan: true, local_login: true, host: short ? P.lanip : P.lanip.split(' ')[0] + '.10', socks_port: 1080, http_port: 8080, user: 'mistgate', password: P.password, socks_error: '', http_error: '', clients: 3 };
+  const bypass = { active: false, set: { seq: 3, date_unix: now }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: now }, services: [kinds('bypass')],
+    sites: [{ site: site(P.bypass), outcome: 'self', strategy: 1, at_unix: now }, { site: site(P.bypass2), outcome: 'stalls', strategy: 1, at_unix: now }], catalog: { categories: ['popular'], services: [{ id: 'youtube', name: 'YouTube', icon: 'media-video', categories: ['popular'], ways: true }] } };
+  const entry = (level) => ({ t_unix_ms: Date.now(), level, src: P.source, msg: P.message });
+  const speed = { state: 'done', error: '', direct: false, stage: '', now_mbps: 0, limit_mb: 260, via: { verdict: 'ok', down_mbps: 312.4, up_mbps: 41.8, first_mbps: 305, last_mbps: 318.2, server: P.server }, direct_result: null };
+  const rpc = {
+    'settings.get': () => settings, 'settings.set': (p) => ({ ...settings, ...p }), 'subs.list': () => ({ subs: window.subs }), status: () => window.st, connect: () => window.st, disconnect: () => window.st,
+    'subs.link': ({ id }) => ({ url: url(id === 'u1' ? P.host : P.host2, 's/one') }), 'subs.refresh': ({ id }) => window.subs.find((u) => u.id === id), 'subs.remove': () => ({}), 'subs.rename': ({ id }) => window.subs.find((u) => u.id === id),
+    'subs.preview': ({ text }) => { if (text.includes('bad')) throw { code: 'refused', message: P.refusal }; return { ...subs[0], id: '', name: P.newsub, host: site(P.newhost), servers: [{ id: 'n1', name: 'x', protocol: 'vless' }] }; },
+    'servers.ping': () => ({ rtt: Object.fromEntries(servers.map((x, i) => [x.id, 30 + i])) }), 'servers.hosts': () => ({ hosts: Object.fromEntries(servers.map((x, i) => [x.id, { host: site(i % 2 ? P.entry2 : P.entry), ips: [P.ip, 'x'] }])) }),
+    'routes.get': routes, 'routes.set': () => routes(), 'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
+    'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
+    'diag.get': () => ({ state: 'done', step: 0, pct: 0, error: '', result }), 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
+    'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => proxy, 'proxy.password': () => proxy, 'bypass.get': () => bypass,
+    'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: [{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }] }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
+    'report.set': () => window.subs[0],
+  };
+  window.rulesNow = () => ({ rules, suggest });
+  const icon = () => { const b = new Uint8Array(4 + 4 * 4 * 4).fill(255); b.set([4, 0, 4, 0]); return b.buffer; };
+  const file = JSON.stringify({ mistgate: 'settings', version: 1, dns: '198.51.100.77', apps: { direct: [], vpn: ['c:\\x\\y.exe'] } });
+  window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
+  window.now = (st) => { window.st = st; window.tell('mg://status', st); };
+  window.list = (list) => { window.subs = list; window.tell('mg://subs', { subs: list }); };
+  for (const k of ['log', 'info', 'warn', 'error', 'debug']) console[k] = (...a) => said.push(a.map((x) => x?.stack ?? (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(' '));
+  addEventListener('unhandledrejection', (e) => said.push('unhandled ' + JSON.stringify(e.reason)));
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied.push(t); } } });
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event, id) => { heard[event] = (heard[event] ?? []).filter((x) => x !== id); } };
+  const label = location.search.includes('screen=Tray') ? 'tray' : 'main';
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label }, currentWebview: { label } }, transformCallback: (f) => handlers.push(f) - 1,
+    invoke: async (cmd, a) => {
+      if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
+      if (cmd === 'plugin:window|is_visible') return true;
+      if (cmd === 'plugin:window|is_minimized') return false;
+      if (cmd === 'app_icon') return icon();
+      if (cmd === 'open_settings_file') return file;
+      if (cmd === 'clipboard_text') return url(P.newhost, 'clip');
+      if (cmd !== 'rpc') { window.shell.push([cmd, a]); return null; }
+      const { method, params } = a, answer = () => { if (window.refuse[method]) throw { code: window.refuse[method] }; return structuredClone(rpc[method](params)); };
+      window.calls.push([method, params]);
+      if (!rpc[method]) throw { code: 'unknown_method' };
+      return window.hold === method ? new Promise((yes) => window.late.push(() => yes(answer()))) : answer();
+    },
+  };
+
+  // ---- the look for what is personal: in every text, attribute and field of the page, whatever is drawn
+  const MARK = short ? new RegExp(`[\\u13a0-\\u13${(0xa0 + FIELDS.length - 1).toString(16)}]`, 'g') : new RegExp(`zq(${[...FIELDS, 'unknown'].join('|')})\\b`, 'gi');
+  const of = (m) => (short ? FIELDS[m.charCodeAt(0) - 0x13a0] : m.slice(2).toLowerCase());
+  const latin = (s) => s.replace(/٫/g, '.').replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  const term = (s) => { const x = latin(s); return TERM.filter((t) => new RegExp(`(?<![\\d.,])${t.replace('.', '\\.')}(?!\\d)`).test(x)).map((t) => `“${t}”`); };
+  const within = (s) => [...(s.match(MARK) ?? []).map(of), ...term(s)];
+  const mine = 'data-own'; // a field the person is in
+  const place = (e) => { for (let x = e; x; x = x.parentElement) { const c = x.getAttribute?.('class'); if (c) return `${x.localName}.${c.trim().split(/\s+/).join('.')}`; } return e?.localName ?? '?'; };
+  const inElement = (e, found) => {
+    if (e.localName === 'script' || e.localName === 'style') return;
+    for (const a of e.attributes) if (!['class', 'd', 'style'].includes(a.name)) {
+      for (const f of within(a.value)) found.push(`${f} in ${a.name} of ${place(e)}`);
+      if (a.value.includes('••')) found.push(`dots, not words, in ${a.name} of ${place(e)}`);
+    }
+    if ('value' in e && typeof e.value === 'string' && !e.hasAttribute(mine)) for (const f of within(e.value)) found.push(`${f} in the field ${place(e)}`);
+    const p = /--p:\s*(\d+)%|^width:\s*(\d+)%/.exec(e.getAttribute('style') ?? '');
+    if (p && e.closest('.plan, .sx-pg, .sheet, .stage') && !['0', '40'].includes(p[1] ?? p[2])) found.push(`a bar at ${p[1] ?? p[2]}% in ${place(e)}`); // 40: the devices
+  };
+  const look = (node, found = []) => {
+    if (node.nodeType === 3) { if (!['SCRIPT', 'STYLE'].includes(node.parentNode?.nodeName)) {
+      for (const f of within(node.data)) found.push(`${f} in ${place(node.parentNode)}`);
+      if (isOn() && node.data.includes('••') && !node.parentNode?.closest('mg-dots, option')) found.push(`dots that are read as dots in ${place(node.parentNode)}`);
+    }
+    return found; }
+    if (node.nodeType !== 1 && node.nodeType !== 9) return found;
+    if (node.nodeType === 1) inElement(node, found);
+    const all = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    while (all.nextNode()) { const x = all.currentNode; if (x.nodeType === 1) inElement(x, found); else look(x, found); }
+    return found;
+  };
+  Object.assign(window, { within, latin });
+  window.look = () => [...new Set([...look(document), ...(isOn() && document.querySelector('.ex-q') ? ['a QR code'] : []), ...within(document.title), ...window.shell.flatMap(([cmd, a]) => within(JSON.stringify({ ...a, rgba: 0 })).map((f) => `${f} to Windows by ${cmd}`))])];
+  // what was on the page only for a moment
+  const isOn = () => (label === 'tray' ? localStorage.getItem('hide') : sessionStorage.getItem('mg.hide')) === '1';
+  window.isOn = isOn;
+  window.armed = isOn();
+  new MutationObserver((list) => {
+    if (!window.armed) return;
+    const found = [];
+    for (const m of list) if (m.type === 'attributes') { if (m.target.isConnected) inElement(m.target, found); } else if (m.type === 'characterData') look(m.target, found); else m.addedNodes.forEach((n) => look(n, found));
+    for (const f of new Set(found)) window.flashes.push(`${window.step}: ${f}`);
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+};
+
+// ---- the walk: every screen, sheet, menu and hint that shows something of the person's
+const tools = () => {
+  const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], rest = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+  const until = async (what, found) => { for (let i = 0; i < 120; i++) { const x = found(); if (x) return x; await rest(25); } throw new Error(`${window.step}: not on the screen: ${what}`); };
+  const press = async (s, i = 0) => { const e = await until(`${s} ${i}`, () => $$(s).filter((x) => !x.closest('.dev'))[i]); e.focus?.(); e.click(); await rest(); return e; };
+  const over = async (e) => { e.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); await rest(); };
+  const type = async (s, text) => { const f = await until(s, () => $(s)); f.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, text); f.dispatchEvent(new Event('input', { bubbles: true })); await rest(); return f; };
+  const go = async (screen, mark) => { window.dispatchEvent(new CustomEvent('mg-nav', { detail: screen })); await until(mark, () => $(mark)); await rest(30); };
+  const esc = async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await rest(); };
+  const subs = async () => { if (!$('.subpop')) await press('.subsel'); await until('the subscriptions', () => $('.subpop .so-more')); };
+  const menu = async (i) => { await subs(); if (!$('.somenu')) await press('.subpop .so-more', i); await until('the menu', () => $('.somenu')); };
+  const field = '.onb-in input', LINK = 'https://new.example.com/s/one';
+  const wasSubs = window.subs, wasSt = window.st;
+  const STEPS = {
+    Main: {
+      home: async () => { window.st = wasSt; await go('Main', '.subsel'); await until('the servers', () => $$('.list .r').length > 5); await until('the pings and the addresses', () => window.calls.some(([m]) => m === 'servers.hosts') && $$('.list .sig .v').some((x) => /[0-9۰-۹]/.test(x.textContent))); await rest(50); },
+      hints: async () => { for (const r of $$('.list .r')) { if (r.matches('button')) continue; await over(r); window.also(); r.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); await rest(); } },
+      protocols: () => press('.cb-pr').then(() => until('the protocols', () => $('.pop .po'))),
+      subs, menu: () => menu(0),
+      remove: () => press('.somenu .danger').then(() => until('the question', () => $('.sheet'))),
+      kept: () => press('.sheet .lsb'),
+      telegram: () => press('.servers .seg [role=tab]', 1).then(() => until('the proxies', () => $('.tgo'))),
+      other: () => press('.servers .seg [role=tab]', 0),
+      second: async () => { await subs(); await press('.subpop .so-b', 1); await rest(40); }, // a subscription that has ended
+      first: async () => { await subs(); await press('.subpop .so-b', 0); await until('the servers', () => $$('.list .r').length > 5); },
+      moving: () => { window.now({ ...wasSt, state: 'reconnecting', step: 'connect', server: window.P.server2, server_id: 's2', error: 'session_lost' }); return rest(40); },
+      failed: () => { window.now({ ...wasSt, state: 'error', error: 'no_server_answers' }); return rest(40); },
+      channel: () => { window.now({ ...wasSt, server: window.P.allow, server_id: 'w1', protocol: 'vless', purpose: 'whitelist' }); return rest(40); },
+      noflag: () => { window.now({ ...wasSt, server: window.P.server3, server_id: 's3', protocol: 'awg' }); return rest(40); },
+      ended: () => { window.now(wasSt); window.list(wasSubs.map((u) => ({ ...u, error: 'inactive', expire_unix: 1700000000 }))); return rest(40); },
+      away: () => { window.list(wasSubs.map((u) => ({ ...u, removed: true, error: 'device_removed' }))); return rest(40); },
+      back: () => { window.list(wasSubs); return rest(40); },
+      add: async () => { await subs(); await press('.subpop .so.add'); await until('the field', () => $(field)); await type(field, LINK); $(field).setAttribute('data-own', ''); },
+      looked: async () => { $(field).removeAttribute('data-own'); window.hold = 'subs.preview'; await press('.onb-go'); await until('the look', () => $('.sheet')); },
+      found: async () => { window.hold = null; window.late.splice(0).forEach((f) => f()); await rest(40); await until('what was found', () => $$('.sheet .addb').length); },
+      again: async () => { await press('.sheet .lsb'); await until('the field', () => $(field)); $(field).blur(); await rest(); },
+      refused: async () => { await type(field, 'https://bad.example.com/s/two'); await press('.onb-go'); await until('why not', () => $('.sheet.conf, .sheet .cf-ic')); await rest(40); },
+      ending: async () => { // Windows tells of it
+        await esc();
+        window.list(wasSubs.map((u) => (u.id === 'u1' ? { ...u, expire_unix: Math.floor(Date.now() / 1000) + 2 * 86400 } : u)));
+        await rest();
+        const told = window.shell.filter(([cmd]) => cmd === 'notify').map(([, a]) => a);
+        if (told.length < 2) throw new Error('Windows was not told: ' + JSON.stringify(told));
+        window.list(wasSubs);
+      },
+      fresh: async () => { await go('Settings', '.sx-nav'); await go('Main', '.subsel'); },
+    },
+    Routes: {
+      sets: async () => { await go('Routes', '.lcard .tile'); await rest(50); },
+      programs: () => press('.lcard [role=tablist] [role=tab]', 1).then(() => until('the programs', () => $('.lcard .tile .mono'))),
+      sites: () => press('.lcard [role=tablist] [role=tab]', 2).then(() => until('the sites', () => $('.slist .site, .site'))),
+      check: async () => { const f = await type('.chk-in input', 'example.org'); await until('where it goes', () => $('.cres:not(.hide)')); f.blur(); },
+      lists: () => press('.lcard .lsb', 1).then(() => until('the lists', () => $('.lcard .add-in .g-link'))),
+      flows: async () => { await press('.lcard .back'); await press('.ex-lb'); await until('the programs that are online', () => $$('.ex-ap').length === 2); },
+      flow: () => press('.ex-ap .ex-r', 0),
+      flow2: () => press('.ex-ap .ex-r', 1),
+      shut: () => press('.sheet.ex-lv .back'),
+      only: async () => { window.mode = 'selected'; window.tell('mg://routes', { mode: 'selected', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: 0, ...window.rulesNow() }); await rest(40); await press('.lcard [role=tablist] [role=tab]', 2); },
+      smart: () => { window.mode = 'smart'; return rest(); },
+    },
+    Diag: {
+      results: async () => { await go('Diag', '.dres, .ck'); await until('the results', () => $$('.dres .dr-b').length > 5); },
+      rows: async () => { for (const b of $$('.dres .dr-b')) if (b.getAttribute('aria-expanded') !== 'true') b.click(); await rest(40); },
+      why: () => press('.dx-wb'),
+      moves: () => press('.dg-r [role=tab]', 2).then(() => until('the moves', () => $('.mv-r'))),
+      log: () => press('.dg-r [role=tab]', 1).then(() => until('the log', () => $$('.lgl').length === 3)),
+      line: () => { window.tell('mg://log', { t_unix_ms: Date.now(), level: 'info', src: window.P.source, msg: window.P.message }); return rest(40); },
+      asked: () => press('.ak-m .addb').then(() => until('the window for support', () => $('.sheet.aw'))),
+      inside: () => press('.aw-in').then(() => until('the lines', () => $('.aw-ln')?.textContent)),
+      later: () => press('.sheet.aw .aw-a .lsb'),
+      help: async () => { window.list(wasSubs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u))); await rest(30); await press('.dg-l .help .lsb'); await until('the report', () => $('.sheet .part')); },
+      contents: () => press('.sheet .lnk2').then(() => until('the lines', () => $('.mg-lines')?.textContent)),
+      closed: async () => { await press('.sheet .back'); window.list(wasSubs); await rest(30); },
+      failed: () => { window.now({ ...wasSt, state: 'error', error: 'no_server_answers' }); return rest(40); }, // "What to do" names a server
+      on: () => { window.now(wasSt); return rest(30); },
+    },
+    Settings: {
+      settings: () => go('Settings', '.sx-nav'),
+      ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((i) => ['section ' + (i + 1), () => press('.sx-nav .sx-ni', i).then(() => rest(30))])),
+      password: async () => { await press('.sx-nav .sx-ni', 6); if (!window.armed) await press('.sx-row.ad .lsb.ico'); }, // it is shown by its own button, and then whatever the mode is
+      code: async () => { await press('.sx-nav .sx-ni', 1); const b = $$('.sx-pg .lsb').find((x) => x.closest('.sx-row')?.querySelector('rect')); if (!b) throw new Error('no row of the QR code'); b.click(); await until('the sheet', () => $('.sheet.ex-qr')); await rest(30); },
+      shut: () => press('.ex-qr .back'),
+      file: async () => { await press('.sx-nav .sx-ni', $$('.sx-nav .sx-ni').length - 1); await press('#mv-load'); await until('what the file has', () => $('.sheet.ex-mv')); },
+      drop: () => esc(),
+    },
+    Bypass: {
+      bypass: () => go('Bypass', '.bp-st'),
+      sites: () => press('.servers [role=tablist] [role=tab]', 1).then(() => rest(30)),
+      rules: () => go('RoutesBypass', '.bp-card'),
+      opened: () => press('.bp-card [role=tablist] [role=tab]', 1).then(() => rest(30)),
+      except: () => press('.bp-card [role=tablist] [role=tab]', 2).then(() => rest(30)),
+    },
+    Tray: { // another window: opened by itself
+      panel: () => until('the servers', () => $$('.fy-r').length > 4).then(() => rest(40)),
+      moving: () => { window.now({ ...wasSt, state: 'reconnecting', step: 'connect', server: window.P.server2, server_id: 's2', error: 'session_lost' }); return rest(30); },
+      channel: () => { window.now({ ...wasSt, server: window.P.allow, server_id: 'w1', protocol: 'vless', purpose: 'whitelist' }); return rest(30); },
+      noflag: () => { window.now({ ...wasSt, server: window.P.server3, server_id: 's3', protocol: 'awg' }); return rest(30); },
+    },
+  };
+  // the motions are over, so that what is seen is what stays
+  const still = () => document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime < 5000).forEach((a) => { try { a.finish(); } catch { /* endless */ } });
+  // on or off as the person does it, and as the panel hears of it: all of it is to be over by the time the event is
+  const flip = () => {
+    if (location.search.includes('screen=Tray')) { localStorage.setItem('hide', window.isOn() ? '' : '1'); dispatchEvent(new StorageEvent('storage', { key: 'hide' })); }
+    else (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH', key: 'Р', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  };
+  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk and the words under a QR code
+  const plain = () => {
+    const all = new Set(), at = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (at.nextNode()) {
+      const { data, parentElement: e } = at.currentNode, x = data.trim();
+      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
+    }
+    return all;
+  };
+  let stops = [];
+  // What is seen now. In the walk with the mode off it is put on here, and off again: whatever is open at that moment
+  window.also = () => {
+    still();
+    const at = { seen: window.look(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b').map((x) => x.textContent) };
+    if (!window.isOn()) {
+      const told = window.shell.splice(0), words = plain();
+      flip();
+      at.on = window.isOn();
+      at.left = window.look();
+      const left = plain();
+      at.gone = [...words].filter((x) => !left.has(x));
+      flip();
+      window.shell.unshift(...told);
+      const back = window.look().map((x) => x.split(' ')[0]);
+      at.lost = at.seen.filter((x) => !back.includes(x.split(' ')[0]));
+    }
+    stops.push(at);
+  };
+  window.t = {
+    $, $$, rest, until, press, type, esc, menu, field,
+    at: (s, i = 0) => { const r = $$(s)[i].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
+    walk: async (screen, only) => {
+      const all = {};
+      for (const name of only ?? Object.keys(STEPS[screen])) { window.step = `${screen}, ${name}`; stops = []; await STEPS[screen][name](); window.also(); all[name] = stops; }
+      return { all, bar: $('.ex-hb')?.textContent ?? '', flashes: window.flashes.splice(0), dotted: window.calls.filter(([, p]) => JSON.stringify(p ?? '').includes('••')).map(([m]) => m), told: window.shell.filter(([cmd]) => cmd === 'notify').map(([, a]) => a), said: window.said.filter((x) => /unhandled/.test(x)) };
+    },
+  };
+};
+
+const SCREENS = ['Main', 'Routes', 'Diag', 'Settings', 'Bypass'];
+const script = (short) => `(${service})(${JSON.stringify(people(short))}, ${JSON.stringify(FIELDS)}, ${JSON.stringify(TERM)}, ${EXPIRES}, ${GB}); (${tools})();`;
+const start = `if (location.search.includes('few')) { ${script(true)} } else { ${script(false)} }`;
+
+// ---- the check itself
+const wrong = [], is = (so, what) => { if (!so) wrong.push(what); };
+const none = (found, what) => { if (found.length) wrong.push(`${what}: ${[...new Set(found)].slice(0, 5).join('; ')}`); };
+
+// What a new module or screen could go around: the window's own way to the service, which remembers its texts, and a field that is filled by a hole
+const src = new URL('../src/', import.meta.url), text = (path) => readFileSync(new URL(path, src), 'utf8');
+const DIRECT = ['live-away.ts', 'live-hide.ts', 'live-setup.ts']; // the window's own events, which bring no texts; the way itself; the setup program, where there is no mode
+none(readdirSync(src).filter((f) => /\.tsx?$/.test(f) && !DIRECT.includes(f) && /import(?! type)[^;]*\b(invoke|listen)\b[^;]*from '@tauri-apps\/api\/(core|event)'|import\('@tauri-apps\/api\/(core|event)'\)/.test(text(f))), 'the service is not to be asked but through live-hide.ts');
+const FILLED = ['ren.t', 'chk', 'hexTxt', 'pp.s.v', 'pp.h.v', 'prVal']; // the person's own typing, a colour, the ports
+none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).flatMap((f) => [...text(`screens/${l}/${f}`).matchAll(/<(?:input|textarea|select)[^>]*\svalue="\{\{([^}]*)\}\}"/g)].map((m) => m[1].trim()).filter((x) => !FILLED.includes(x)).map((x) => `${l}/${f} ${x}`))), 'a field with a value that nothing covers');
+
+const began = Date.now();
+await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await open('');
+  const load = async (query, on, more = '') => { await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('sub', 'u1'); ${on ? "sessionStorage.setItem('mg.hide', '1'); localStorage.setItem('hide', '1');" : ''} ${more}`); await open(query); };
+
+  // ---- every screen, in five languages: off (and put on for a moment at each stop), on, and on with texts that only the screens can cover
+  for (const lang of LANGS) {
+    const seen = new Set();
+    for (const [mode, on, few] of [['off', false, ''], ['on', true, ''], ['on, few', true, '&few']]) for (const screen of [...SCREENS, 'Tray']) {
+      const at = `${lang}, ${mode}`;
+      await load(`?screen=${screen}&lang=${lang}${few}`, on);
+      const { all, bar, flashes, dotted, told, said } = await evaluate(`t.walk('${screen}')`);
+      for (const [name, stops] of Object.entries(all)) for (const s of stops) {
+        if (on) {
+          none(s.seen, `${at}: ${screen}, ${name} shows`);
+          if (['menu', 'code'].includes(name)) is(s.first.join() === FIRST[lang], `${at}: ${screen}, ${name} says ${s.first}`);
+          continue;
+        }
+        for (const x of s.seen) seen.add(x.replace(/ (in|to|not) .*/, ''));
+        is(s.on, `${at}: ${screen}, ${name}: the key did nothing`);
+        none(s.left, `${at}: ${screen}, ${name} still shows once it is put on`);
+        none(s.gone, `${at}: ${screen}, ${name} hides what is no secret`);
+        if (name !== 'password') none(s.lost, `${at}: ${screen}, ${name} does not show again`); // that one is shown by its own button
+      }
+      none(flashes, `${at}: shown for a moment`);
+      none(dotted, `${at}: ${screen}: dots went to the service in`);
+      none(said, `${at}: ${screen}: an error`);
+      if (screen !== 'Tray') is(on ? bar.startsWith(SAID[lang]) : bar === '', `${at}: ${screen}: the bar is ${bar || 'not there'}`);
+      if (screen === 'Main' && on) is(told.every((x) => !/[02-9۰۲-۹]/.test(x.title + x.body)), `${at}: Windows was told a term: ${JSON.stringify(told)}`);
+    }
+    none([...FIELDS, 'unknown'].filter((f) => !seen.has(f)), `${lang}: with the mode off nobody sees`);
+    none(['198.51.100.77', 'Hiddify', LAST[lang], '888', String(DAYS)].filter((t) => !seen.has(`“${t}”`)), `${lang}: with the mode off nobody sees`);
+  }
+
+  // ---- one thing at a time, in Russian
+  const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
+  const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
+  const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+  const write = (t) => send('Input.insertText', { text: t });
+  const Q = JSON.stringify, isOn = () => evaluate(`!!t.$('.ex-hb') && isOn()`), asked = (method) => evaluate(`calls.filter(([m]) => m === ${Q(method)}).map(([, p]) => p)`);
+  const act = (what) => evaluate(`Promise.resolve(${what}).then(() => {})`); // the elements stay there
+  const until = async (what, expression) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return true; await new Promise((f) => setTimeout(f, 30)); } wrong.push(`never came: ${what}`); return false; };
+  const main = '?screen=Main&lang=ru', settings = '?screen=Settings&lang=ru';
+
+  // the key, by its place on the keyboard
+  await load(main, false);
+  await key(...HIDE);
+  is(await isOn(), 'Ctrl+Shift+H in a Russian layout does not put it on');
+  await key(...HIDE);
+  is(!await isOn(), 'the same key does not put it off');
+  for (const [what, ...k] of [['held down', ...HIDE, { autoRepeat: true }], ['with Alt', 'KeyH', 'Р', 11], ['without Shift', 'KeyH', 'р', 2], ['another key with that letter', 'KeyP', 'H', 10]]) { await key(...k); is(!await isOn(), `the key works also ${what}`); }
+  await load(settings, false);
+  await act(`t.press('.ex-hk button')`);
+  await key(...HIDE);
+  is(!await isOn() && await evaluate(`shell.some(([cmd, a]) => cmd === 'set_hotkey' && a.keys === 'Ctrl+Shift+H')`), 'the row that waits for a hotkey does not get the same keys');
+  // the row and the bar
+  await act(`t.press('.sx-nav .sx-ni', 3).then(() => t.press('.ex-hd .sw'))`);
+  is(await isOn() && await evaluate(`t.$('.ex-hd .sw').getAttribute('aria-checked') === 'true'`), 'the switch in Settings does not put it on');
+
+  // it outlives a reload of the page and a change of the language, not a restart; the panel's copy goes with it
+  const reload = async (go) => { const old = await evaluate('performance.timeOrigin'); await go(); await until('the page once more', `performance.timeOrigin !== ${old} && !!document.querySelector('.rail')`); };
+  await reload(() => send('Page.reload'));
+  is(await isOn(), 'a reload of the page puts it off');
+  await act(`t.press('.sx-nav .sx-ni', 3).then(() => t.press('.sx-sel > button'))`);
+  await reload(() => evaluate(`void setTimeout(() => document.querySelector('.sx-pop [role=option]').click())`));
+  is(await isOn(), 'a change of the language puts it off');
+  // a file of settings neither has it nor changes it
+  await act(`t.press('.sx-nav .sx-ni', 7).then(() => t.press('.ex-mb .lsb', 0))`);
+  if (await until('the file to save', `shell.some(([cmd]) => cmd === 'save_settings_file')`)) is(await evaluate(`shell.filter(([cmd]) => cmd === 'save_settings_file').every(([, a]) => !/hide/i.test(a.text) && a.text.includes('zqsite'))`), 'the file of settings is not as it was');
+  await act(`t.press('#mv-load').then(() => t.until('the file', () => t.$('.sheet.ex-mv'))).then(() => t.press('.ex-mv .cf-a .addb'))`);
+  await until('the settings of the file', `calls.some(([m]) => m === 'settings.set')`);
+  is(await isOn(), 'a file of settings puts it off');
+  await evaluate('sessionStorage.clear()');
+  await open(settings);
+  is(!await isOn() && await evaluate(`!localStorage.getItem('hide')`), 'it is still on after a restart');
+
+  // the panel, which is another window, the hint of the tray icon and what is open in the main one: at once
+  await load(main, false);
+  await act(`t.until('the servers', () => t.$$('.list .r').length > 5)`);
+  await evaluate(`(async () => { const f = window.f = document.createElement('iframe'); f.src = '?screen=Tray&lang=ru'; document.body.append(f); await new Promise((r) => { f.onload = r; }); f.contentWindow.location.reload(); await t.until('the panel', () => f.contentWindow.look && f.contentDocument.querySelectorAll('.fy-r').length > 4); })()`); // the stand-in is there from the second page on
+  const hint = `shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1].tooltip`;
+  await until('the server in the hint of the tray icon', `within(${hint} ?? '').length > 0`);
+  is(await evaluate(`f.contentWindow.look().length > 0`), 'the panel shows nothing');
+  await evaluate('shell.length = 0');
+  await key(...HIDE);
+  is(await evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(f.contentWindow.look().length === 0))))`), 'the panel still shows it');
+  if (await until('another hint of the tray icon', `!!${hint}`)) is(await evaluate(`within(${hint}).length === 0`), 'the hint of the tray icon still shows it');
+  await key(...HIDE);
+  await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
+  is(await evaluate(`f.contentWindow.look().length > 0`), 'the panel does not show it again');
+
+  // no renaming, and none that goes on; no QR code, and none that stays
+  await load(main, true);
+  const item = (i) => act(`t.menu(0).then(() => t.press('.somenu [role=menuitem]', ${i}))`);
+  await item(1);
+  is(await evaluate(`!t.$('.so-ren')`), 'a subscription can be renamed');
+  await key(...HIDE);
+  await item(1);
+  is(await evaluate(`t.$('.so-ren input').value === P.sub`), 'a subscription cannot be renamed with the mode off');
+  await key(...HIDE);
+  is(await evaluate(`!t.$('.so-ren')`), 'the renaming goes on');
+  is((await asked('subs.rename')).length === 0, 'a name went to the service');
+  await item(3);
+  is(await evaluate(`t.until('the sheet', () => t.$('.ex-qr')).then(() => t.rest(60)).then(() => !t.$('.ex-q'))`), 'there is a QR code');
+  await key(...HIDE);
+  is(await evaluate(`t.until('the code', () => t.$('.ex-q path')).then((x) => x.getAttribute('d').length > 500)`), 'there is no QR code with the mode off');
+  await key(...HIDE);
+  is(await evaluate(`!t.$('.ex-q')`), 'the QR code stays');
+
+  // "Copy": as it is, but for a password that is not shown and the summary
+  const copied = () => evaluate('copied.at(-1)');
+  await act(`t.press('.ex-qr .addb').then(() => t.until('a copy', () => copied.length))`);
+  is(await copied() === 'https://zqhost.example/s/one', `the QR sheet copies ${await copied()}`);
+  await act(`t.press('.ex-qr .back').then(() => { copied.length = 0; })`);
+  await item(2);
+  await until('a copy', 'copied.length > 0');
+  is(await copied() === 'https://zqhost.example/s/one', `the menu copies ${await copied()}`);
+  await load(settings, true, `sessionStorage.setItem('mg.sec', 'proxy');`);
+  await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
+  const copy = (glyph) => evaluate(`(copied.length = 0, t.$('.sx-row.ad .${glyph}').closest('.sx-row').querySelector('.g-copy').closest('button').click(), t.rest().then(() => copied[0] ?? ''))`);
+  is(await copy('g-server-connection') === 'Zqlanip.10:1080', 'the address of the proxy is not copied as it is');
+  is(await copy('g-key') === '', 'the password is copied and not shown');
+  await act(`t.press('.sx-row.ad .lsb.ico')`);
+  is(await copy('g-key') === await evaluate('P.password'), 'the password is shown and not copied');
+  await key(...HIDE);
+  await key(...HIDE);
+  is(await copy('g-key') === '' && await evaluate(`within(document.body.textContent).length === 0`), 'the password stays shown when the mode is put on');
+  const summary = async (on) => { await load('?screen=Diag&lang=ru', on); await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => t.press('.dg-l .g-copy').catch(() => {}))`); await evaluate(`t.$('.dg-l .g-copy')?.closest('button').click()`); await until('the summary', 'copied.length > 0'); return evaluate(`({ text: copied.at(-1), shows: within(copied.at(-1)) })`); };
+  const real = await summary(false), dotted = await summary(true);
+  is(real.shows.length > 0, 'the summary has nothing of the person with the mode off');
+  none(dotted.shows, 'the summary has');
+  is(dotted.text.includes(DOTS), 'the summary has no dots');
+  if (process.env.MG_SUMMARY) writeFileSync(process.env.MG_SUMMARY, dotted.text); // to look at
+
+  // the two fields for a link: a text is seen while the person is in the field, and what is sent is the text
+  const fields = [[main, `sessionStorage.setItem('mg.add', '1');`, '.onb-in input', async () => {}, '.onb-go', 'subs.preview', (p) => p.text],
+    ['?screen=Routes&lang=ru', '', '.lcard .add-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard .lsb', 1)).then(() => t.until('the lists', () => t.$('.lcard .add-in .g-link')))`), '.lcard .add-in + .addb', 'routes.set', (p) => Q(p)]];
+  for (const [query, before, field, reach, send1, method, sent] of fields) {
+    const LINK = 'https://typed.example.com/zqtyped.lst', at = `the field ${field}`;
+    const value = () => evaluate(`t.$(${Q(field)}).value`), says = async (what, want) => { const v = await value(); is(v === want, `${at}, ${what}: ${v}`); };
+    await load(query, true, before);
+    await reach();
+    await act(`t.until('the field', () => t.$(${Q(field)}))`);
+    await click(...await evaluate(`t.at(${Q(field)})`));
+    await write(LINK);
+    await says('typed', LINK);
+    await key('Tab');
+    await says('left', DOTS);
+    is(await evaluate(`t.$(${Q(field)}).getAttribute('aria-description') === ${Q(SAID.ru)}`), `${at} does not say that it is hidden`);
+    await key('Tab', 'Tab', 8);
+    await says('entered by Tab', LINK);
+    await key(...HIDE);
+    await key(...HIDE);
+    await says('the mode is put on', DOTS);
+    await key('ArrowLeft');
+    await says('the cursor is moved', LINK);
+    await evaluate(`document.activeElement.blur()`);
+    await act(`t.$(${Q(field)}).focus()`);
+    await says('the window puts the cursor there', DOTS);
+    await click(...await evaluate(`t.at(${Q(field)})`));
+    await says('pressed', LINK);
+    await evaluate(`(document.activeElement.blur(), t.$(${Q(field)}).focus(), calls.length = 0)`);
+    await act(`t.press(${Q(send1)})`);
+    await until(`${at}: the request`, `calls.some(([m]) => m === ${Q(method)})`);
+    is((await asked(method)).some((p) => sent(p).includes(LINK)), `${at} sends ${Q(await asked(method))}`);
+    is(!Q(await evaluate('calls')).includes('••'), `${at}: dots went to the service`);
+  }
+  // the link that waits in the clipboard is put there by the window
+  await load(main, true, `sessionStorage.setItem('mg.add', '1');`);
+  await evaluate(`window.hold = 'subs.preview'`);
+  await act(`t.press('.clip')`);
+  await until('the request for the link of the clipboard', `calls.some(([m]) => m === 'subs.preview')`);
+  is((await asked('subs.preview'))[0]?.text === 'https://zqnewhost.example/clip', 'the link of the clipboard is not the one that is sent');
+  none(await evaluate('look()'), 'the link of the clipboard shows');
+  await key(...HIDE);
+  is(await evaluate(`within(t.$('.sheet').textContent).length > 0`), 'the link of the clipboard does not show with the mode off');
+  // whatever is typed, dots do not go out
+  await load(main, true, `sessionStorage.setItem('mg.add', '1');`);
+  await act(`t.type(t.field, 'https://' + ${Q(DOTS)} + '.example.com/').then(() => t.press('.onb-go')).then(() => t.rest(100))`);
+  is((await asked('subs.preview')).length === 0, 'dots went to the service as a link');
+}, start);
+assert.deepEqual(wrong, []);
+console.log(`ok (${Math.round((Date.now() - began) / 1000)} s)`);
