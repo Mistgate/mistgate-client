@@ -504,7 +504,7 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), path)
+	return aside.Replace(temp.Name(), path)
 }
 
 // minPrefixBits is the shortest prefix a region list may carry.

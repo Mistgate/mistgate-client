@@ -482,7 +482,7 @@ func save(path string, data []byte) error {
 	if err != nil {
 		return errors.New("cannot write settings")
 	}
-	if err := os.Rename(tempPath, path); err != nil {
+	if err := aside.Replace(tempPath, path); err != nil {
 		return errors.New("cannot replace settings")
 	}
 	return nil

@@ -1482,7 +1482,7 @@ func (s *Store) replace(path string, data []byte) error {
 	if err != nil {
 		return errors.New("cannot write subscription store")
 	}
-	if err := os.Rename(tempPath, path); err != nil {
+	if err := aside.Replace(tempPath, path); err != nil {
 		return errors.New("cannot replace subscription store")
 	}
 	return nil
