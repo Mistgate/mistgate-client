@@ -14,6 +14,7 @@ import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
+import { withHotkey } from './live-hotkey';
 import { withQr } from './live-qr';
 import { withTransfer } from './live-transfer';
 
@@ -200,7 +201,7 @@ function upText(Base: typeof DCLogic, up: string) {
 const mb = (bytes: number) => (bytes / 2 ** 20).toFixed(1);
 
 export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveSettings extends (liveChip(withTransfer(withQr(Base))) as any) {
+  return class LiveSettings extends (liveChip(withHotkey(withTransfer(withQr(Base)))) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old

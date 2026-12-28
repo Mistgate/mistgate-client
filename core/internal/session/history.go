@@ -2,12 +2,15 @@ package session
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 )
 
 const (
@@ -70,13 +73,18 @@ type Moves struct {
 	Moves     []Move `json:"moves"`
 }
 
-// OpenHistory reads the history of dir, "" for one in memory only. A file that cannot be read begins a new history.
+// OpenHistory reads the history of dir, "" for one in memory only. A damaged file begins a new history. One that another
+// program holds may be whole: it is left alone, and the moves of this run stay in memory.
 func OpenHistory(dir string) *History {
 	h := &History{}
 	if dir != "" {
 		h.path = filepath.Join(dir, historyFile)
-		if data, err := os.ReadFile(h.path); err == nil && json.Unmarshal(data, &h.kept) != nil {
-			slog.Warn("the history of the servers could not be read, a new one begins")
+		data, err := aside.Read(h.path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("the history of the servers could not be read, it is not written in this run")
+			h.path = ""
+		} else if err == nil && json.Unmarshal(data, &h.kept) != nil {
+			slog.Warn("the history of the servers is damaged, a new one begins")
 			h.kept = historyKept{}
 		}
 	}
@@ -169,7 +177,7 @@ func (h *History) Flush() {
 	h.dirty = false
 	h.mu.Unlock()
 	if err == nil {
-		err = writeWhole(h.path, data)
+		err = writeWhole(h.path, data, aside.Replace)
 	}
 	if err != nil {
 		h.mu.Lock()
@@ -178,8 +186,9 @@ func (h *History) Flush() {
 	}
 }
 
-// writeWhole replaces the file: a crash leaves the old one or the new one.
-func writeWhole(path string, data []byte) error {
+// writeWhole replaces the file: a crash leaves the old one or the new one. replace is os.Rename, or aside.Replace that waits
+// for a program which holds the old one.
+func writeWhole(path string, data []byte, replace func(from, to string) error) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".session-*.tmp")
 	if err != nil {
 		return err
@@ -194,5 +203,5 @@ func writeWhole(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), path)
+	return replace(temp.Name(), path)
 }

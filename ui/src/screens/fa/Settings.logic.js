@@ -227,6 +227,12 @@ class Component extends DCLogic {
     const mv = { W: MV, row: mvRow, res: mvRes, er: mvK === 'nosave' || mvK === 'nosvc', erT: mvK === 'nosvc' ? MV.erDown : MV.er, down: mvK === 'silent', note: mvN, noteC: mvK === 'partdone' || mvK === 'stuck' ? 'some' : '', back: mvK !== 'undone', pick: mvPick, bad: mvK === 'bad', newer: mvK === 'newer', same: mvK === 'same', none: mvK === 'nothing' || mvK === 'silent', part: mvK === 'part', ask: mvK === 'ask', busy: '',
       groups: mvPick ? MV.g.map((g, i) => mvRow(i, !!mvOff[i], ['12', '5', '9.9.9.9', '', ''][i], i === 3 && mvK === 'ks' ? [2, 0] : null, () => this.setState({ mvOff: Object.assign({}, mvOff, { [i]: !mvOff[i] }) }))) : MV.g.map((g, i) => mvRes(i, i !== 2)),
       apps: mvOff[1] ? '' : MV.apps(2), dis: MV.g.every((g, i) => mvOff[i]), save: mvGo('none'), load: mvGo('pick'), apply: mvGo('done'), undo: mvGo('undone'), shut: mvGo(mvK === 'part' ? 'partdone' : mvK === 'ask' ? 'done' : 'none'), upd: () => this.setState({ mv: 'none', sec: 'upd' }) };
+    // ---- the hotkey (a sample; in the app live-hotkey.ts gives the real state). wait: for the keys; mod: they had no Ctrl, Alt or Shift; need: other
+    // programs live by them, so we do not take them; busy: another program has them already
+    const HKE = { mod: '‏Ctrl، Alt یا Shift را اضافه کنید', need: 'برنامه‌های دیگر به این کلیدها نیاز دارند', busy: 'برنامه دیگری از این کلیدها استفاده می‌کند' };
+    const hkOf = (k, keys, waits) => ({ row: true, none: k === 'none', wait: k === 'wait' || k === 'mod', set: k === 'set' || k === 'need' || k === 'busy', bad: HKE[k] ? 'bad' : '', er: HKE[k] || '',
+      x: k === 'none' ? '' : waits ? 'لغو' : 'حذف کلید', keys: keys.map((x, i) => ({ k: x, p: i < keys.length - 1 ? '+' : '' })) });
+    const hkK = s0.hk || pr.hot || 'none', hk = Object.assign(hkOf(hkK, hkK === 'need' ? ['Ctrl', 'C'] : ['Ctrl', 'Alt', 'M'], hkK !== 'set'), { of: hkOf, go: () => this.setState({ hk: 'wait' }), drop: () => this.setState({ hk: 'none' }) });
     const repOn = ON.rep && !basic && sb !== 'old';
     return {
       theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
@@ -235,7 +241,7 @@ class Component extends DCLogic {
       startOff: ON.start && pr.startup === 'off', openStartup: () => {}, // «Автозагрузка» самой Windows: Mistgate там отключён
       ksNote: KSN[ksV], prNote: PRN[prV], prNew: pr.proto === 'next', chNote: chV === 'beta' ? 'قابلیت‌های تازه حدود یک هفته زودتر. به‌ندرت ممکن است چیزی خراب شود' : 'نسخه‌های آزموده‌شده. توصیه می‌شود',
       excSum: excSum, excCls: ksV === 'off' ? 'dim' : '', openExc: () => this.setState({ sec: 'exc' }), closeExc: () => this.setState({ sec: 'conn' }), excList: excList, excEmpty: excList.length ? 'hide' : '',
-      S: S, B: B, qr: qr, mv: mv, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
+      S: S, B: B, qr: qr, mv: mv, hk: hk, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
       renaming: renaming && !basic && sb !== 'removed', renOpen: () => this.setState({ ren: true }), renClose: () => this.setState({ ren: false }),
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'تلاش دوباره' : (syncing ? 'در حال به‌روزرسانی' : 'به‌روزرسانی اکنون'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },

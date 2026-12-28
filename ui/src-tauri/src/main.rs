@@ -6,6 +6,8 @@
 mod bridge;
 #[cfg(windows)]
 mod elevate;
+#[cfg(windows)]
+mod hotkey;
 #[cfg(all(feature = "setup", windows))]
 mod setup;
 
@@ -93,6 +95,22 @@ fn tray_fit(app: AppHandle, shell: State<'_, Shell>, height: f64) {
 #[tauri::command]
 fn shell_prefs(shell: State<'_, Shell>, close_to_tray: bool) {
     shell.close_to_tray.store(close_to_tray, Ordering::Relaxed);
+}
+
+/// The hotkey for the VPN, as "Ctrl+Alt+M"; empty: none. The answer is hotkey.rs's. The page may ask before the setup is
+/// done: that is an error, and it asks again.
+#[tauri::command]
+async fn set_hotkey(app: AppHandle, keys: String) -> Result<&'static str, &'static str> {
+    #[cfg(windows)]
+    return match app.try_state::<hotkey::Hotkey>() {
+        Some(hotkey) => hotkey.set(&keys).await,
+        None => Err("not started yet"),
+    };
+    #[cfg(not(windows))]
+    {
+        let _ = (app, keys);
+        Err("Windows only")
+    }
 }
 
 /// Quitting the window. The VPN is the service's and stays as it is, unless the user chose "disconnect on exit":
@@ -195,8 +213,8 @@ fn clipboard_text() -> String {
 
 // "Add .exe" on the Routes screen: Windows' own file dialog, programs only. Async, so the dialog's loop does not hold
 // the window's. Empty when the user cancels.
-// A Windows notification from the window's own watcher (Settings > Notifications). Plain text, capped. A press on it
-// opens the main window. The toast is Windows' own, under the installed app's identity (its Start menu shortcut); a
+// A Windows notification from the window's own watcher (Settings > Notifications). Plain text, capped; the body may be
+// empty. A press on it opens the main window. The toast is Windows' own, under the installed app's identity (its Start menu shortcut); a
 // build run from the target folder has none and borrows PowerShell's, as the Tauri plugin does.
 // ponytail: the press is heard only while this process lives and the toast is still its own; one pressed later in the
 // notification centre starts nothing. Upgrade = a COM activator registered by the installer.
@@ -206,9 +224,11 @@ fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
     let short = |text: String, max: usize| text.chars().filter(|c| !c.is_control()).take(max).collect::<String>();
     let dev = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.ends_with("target/debug") || dir.ends_with("target/release"))).unwrap_or(false);
     let id = if dev { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
-    Toast::new(&id)
-        .title(&short(title, 80))
-        .text1(&short(body, 240))
+    let mut toast = Toast::new(&id).title(&short(title, 80));
+    if !body.is_empty() {
+        toast = toast.text1(&short(body, 240));
+    }
+    toast
         .on_activated(move |_| {
             show_main_window(&app, None);
             Ok(())
@@ -558,6 +578,13 @@ fn main() {
         })
         .setup(|app| {
             app.manage(bridge::spawn(app.handle().clone()));
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                app.manage(hotkey::start(move || {
+                    let _ = handle.emit_to("main", "mg://hotkey", ());
+                }));
+            }
 
             // ponytail: the system's menu with two items (worded by the window, English until it starts); the design's
             // own menu is a panel like the quick one
@@ -623,7 +650,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

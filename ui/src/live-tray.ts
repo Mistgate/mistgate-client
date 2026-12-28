@@ -10,7 +10,9 @@ import { words } from './live-i18n';
 import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
-import { disconnectVPN } from './asks';
+import { asks, disconnectVPN } from './asks';
+import { startHotkey } from './live-hotkey';
+import { hotkeyAnswer, hotkeyOff, hotkeyPressed, hotkeySends } from './live-notify';
 import { connectVPN, pref } from './live-settings';
 import { askProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
@@ -28,6 +30,13 @@ const view = (s: Status | null) =>
 // what the panel and the hint show: the sign-in a network asks for goes before the state (signed in, it only connects).
 // The icon stays the state's own; while the network is open that is "off"
 const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) || clockOff(s, mine) ? 'error' : view(s));
+// the clock's words stand over a session that goes on trying: the button stops it, as without them
+const runs = (s: Status | null, mine: boolean) => !!clockOff(s, mine) && s!.state === 'reconnecting' && !pauseLost(s);
+// what a press does, of the panel's big button and of the hotkey
+const pressOf = (s: Status | null, mine: boolean) => { const at = face(s, mine); return at === 'pz' ? 'resume' : at === 'on' || at === 'ing' || runs(s, mine) ? 'off' : 'on'; };
+// no attempt of a connect pressed here runs any more, as on Home
+const over = (s: Status) => !s.step && !(s.state === 'reconnecting' && !s.error);
+const target = (subs: Sub[]) => ({ server: pref.get('server') || 'auto', sub: chosen(subs)?.id ?? '' });
 const chosen = (subs: Sub[]) => subs.find((u) => u.id === pref.get('sub')) ?? subs[0] ?? null;
 // the reason, worded as on Home
 const reason = (s: Status | null, subs: Sub[], mine = false) => (noProtocol(s, chosen(subs)?.servers ?? []) ? 'proto' : clockOff(s, mine) ? 'clock' : s?.state === 'blocked' ? holdOf(s.error) : s?.state === 'error' ? (s.error === 'offline' ? 'offline' : whyOf(s.error)) : '');
@@ -70,13 +79,14 @@ function tooltip(Tray: typeof DCLogic, state: string, server: string, why: strin
 export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
+  let settled = asks(), pressing = false; // the last ask, by asks.ts, whose attempt is over; a press of the hotkey is not answered yet
   let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
   const said = order(), lists = order();
   let subs: Sub[] = [], now: [Status | null, boolean] | null = null;
   const show = (s: Status | null, down = false) => {
     now = [s, down];
     clearTimeout(night);
-    if (s) hearClock(s);
+    if (s) { hearClock(s); if (over(s)) settled = asks(); }
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
     const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
@@ -98,6 +108,20 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   watchProtocol(again);
   list();
   ask();
+  // The hotkey is the panel's big button, pressed without the panel. The next press counts once the service has answered this one.
+  // An attempt that Home or the panel began is stopped by it as its own is.
+  startHotkey(async () => {
+    if (pressing) return;
+    pressing = true;
+    hotkeyPressed();
+    try {
+      const does = pressOf(await rpc<Status>('status'), asks() > settled);
+      if (does === 'off') { if (hotkeySends('off')) hotkeyOff(await disconnectVPN<Status>()); return; }
+      if (does === 'resume') { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
+      const { subs } = await rpc<{ subs: Sub[] }>('subs.list');
+      hotkeyAnswer(await connectVPN(target(subs), () => hotkeySends('on')) as Status | null);
+    } catch { settled = asks(); hotkeyAnswer(null); } finally { pressing = false; }
+  });
 }
 
 // ---- the quick panel
@@ -175,12 +199,12 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.live = s;
       this.down = down;
       if (s.state !== 'connected') this.traffic = null;
-      if (!s.step && !(s.state === 'reconnecting' && !s.error)) this.mine = false; // as on Home
+      if (over(s)) this.mine = false;
       this.count(netOpen(s) || paused(s));
       this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3, ...this.pzNext(s) });
     }
     sub() { return chosen(this.subs); }
-    connect() { this.mine = true; void connectVPN({ server: pref.get('server') || 'auto', sub: this.sub()?.id ?? '' }).catch(() => this.sync()); } // refused: show what is true
+    connect() { this.mine = true; void connectVPN(target(this.subs)).catch(() => this.sync()); } // refused: show what is true
     turnOn() { this.mine = true; this.take(endPause<Status>()); }
     take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true
     switchTo(id: string) { this.pick(id); }
@@ -221,7 +245,6 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const s = this.live, card = portalCard(s, this.mine);
       const state = face(s, this.mine);
-      const runs = !!clockOff(s, this.mine) && s!.state === 'reconnecting' && !pauseLost(s); // the button stops it, as without the clock's words
       const sub = this.sub();
       const servers = sub?.servers ?? [];
       // the channel for allowlists: the design words its row and the strip when shown its own switches (as on Home)
@@ -232,7 +255,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const real = this.state;
       let v: any;
       // before the first status the design's own default is "connected"
-      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s, this.subs, this.mine), ckRun: runs, net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
+      this.state = { ...real, pz: this.pz(), ts: real?.ts ?? 'off', why: this.down ? 'svc' : card || reason(s, this.subs, this.mine), ckRun: runs(s, this.mine), net: stripOf(s), wl: wls.length ? 'yes' : 'none', ...(wlSel && state !== 'ing' ? { sel: 'wl' } : {}) }; // connecting, its line is the servers' one
       try { v = super.renderVals(); } finally { this.state = real; }
       const nodes = nodesOf(servers); // one row per node, as in the main window's list
       const sel: string = this.state?.liveSel || 'auto';
@@ -256,7 +279,10 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       this.pzVals(v);
       v.pz.now = once(() => this.turnOn());
-      v.toggle = once(() => (this.down ? this.open() : state === 'pz' ? this.turnOn() : state === 'on' || state === 'ing' || runs ? void disconnectVPN().catch(() => {}) : this.connect()));
+      const does = pressOf(s, this.mine);
+      v.toggle = once(() => {
+        if (this.down) this.open(); else if (does === 'resume') this.turnOn(); else if (does === 'off') void disconnectVPN().catch(() => {}); else this.connect();
+      });
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
       const then = (answer: Promise<Status>) => this.take(answer);
       v.cpOpen = once(() => (card === 'cpe' ? openPage() : then(openNet())));
