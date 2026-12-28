@@ -2,6 +2,7 @@
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { asks } from './asks';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { tellDamage } from './live-damaged';
 import { words } from './live-i18n';
@@ -49,6 +50,23 @@ function pauseFailed(s: Status) {
   show('n0', title, s.perhaps_closed ? maybe : s.pause!.open ? open : closed);
 }
 
+// What came of a press of the hotkey, for nobody may be looking at the window: that the VPN is off once it is, that it is on once
+// it has connected, by that press and no later one. A failure has its own notifications. The main switch only, as above.
+let coming: { ask: number; answered: boolean } | null = null; // the connect it asked for, by its number in asks.ts
+const alive = (s: { state: string }) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
+export const hotkeyAsks = () => { coming = { ask: asks() + 1, answered: false }; };
+export const hotkeyAnswer = (s: { state: string } | null) => { if (!s || !alive(s)) coming = null; else if (coming) coming.answered = true; };
+export const hotkeyOff = (s: { state: string }) => {
+  const { off, closed } = words().notify.hotkey;
+  if (s.state === 'off' || s.state === 'blocked') show('nt', s.state === 'off' ? off : closed, '');
+};
+function cameOn(s: Status) {
+  if (coming && (asks() > coming.ask || coming.answered && !alive(s))) coming = null;
+  if (!coming || s.state !== 'connected') return false;
+  coming = null;
+  return true;
+}
+
 const LOST_AFTER = 30_000;
 
 export function startNotify() {
@@ -64,11 +82,13 @@ export function startNotify() {
   const status = (s: Status) => {
     signIn(s);
     pauseFailed(s);
+    const ours = cameOn(s);
     if (s.state === 'connected') {
       window.clearTimeout(lostTimer);
       lostTimer = 0;
+      if (ours) show('nt', words().notify.hotkey.on, ''); // and not that it is on another path as well
       // the same session came back on another server or protocol: the service moved it
-      if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
+      else if (was && (was.server_id !== s.server_id || was.protocol !== s.protocol) && was.server_id && s.server_id) {
         const { backup, moved } = words().notify;
         // the reason is said only when it is of this move: a note of an earlier one stays in the status, this one's is new and
         // says where the VPN has just been
