@@ -4,6 +4,9 @@
 // are, a field of the same name with anything else in it does not, and a server is not hidden twice.
 // Run: node --experimental-strip-types tools/check-hide-net.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { transformWithOxc } from 'vite';
 
 globalThis.document = { documentElement: { lang: 'en' }, querySelectorAll: () => [] };
 let answer; // of the service, to the one method that is asked at the moment
@@ -81,6 +84,34 @@ take('proxy.get', { password: 'zq-7Rf-29qd' });
 const open = new Opened('zq-7Rf-29qd');
 assert.deepEqual([open.value, `${open}`, seal(String(open))], ['zq-7Rf-29qd', DOTS, DOTS]);
 hides('zq-7Rf-29qd', 'the same value in another place');
+// and so it is in the templates of the screens (dc.tsx): it can be read where it is the whole of a text, and never in an attribute, in a
+// field, or beside other words. There a screen reader hears words, not dots
+const dcTsx = new URL('../src/dc.tsx', import.meta.url), { code } = await transformWithOxc(readFileSync(dcTsx, 'utf8'), 'dc.tsx');
+registerHooks({
+  resolve: (name, from, next) => next(name === './attrs' || name === './live-hide' ? name + '.ts' : name, from),
+  load: (url, from, next) => (url === dcTsx.href ? { format: 'module', source: code, shortCircuit: true } : next(url, from)),
+});
+globalThis.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
+const words = (nodeValue) => ({ nodeType: 3, nodeValue }), tag = (localName, attributes = {}, ...childNodes) => {
+  const e = { nodeType: 1, localName, attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })), childNodes, getAttribute: (name) => attributes[name] ?? null };
+  for (const x of childNodes) x.parentElement = e;
+  return e;
+};
+let drawn;
+document.createElement = () => ({ content: { childNodes: [drawn] } });
+const { compileTemplate } = await import(dcTsx.href), { renderToStaticMarkup } = await import('react-dom/server');
+const html = (node) => { drawn = node; return renderToStaticMarkup(compileTemplate('')({ s: open })); };
+assert.ok(html(tag('b', {}, words(' {{s}} '))).includes('zq-7Rf-29qd'), 'the opened value is not in its own place');
+for (const hole of ['{{s}}', 'Password {{ s }}, open']) {
+  for (const name of ['title', 'alt', 'placeholder', 'aria-label', 'aria-description', 'aria-valuetext', 'value', 'href', 'src', 'data-x', 'class', 'id', 'style']) for (const kind of ['input', 'a']) {
+    const out = html(tag(kind, { [name]: name === 'style' ? '--x: ' + hole : hole }));
+    assert.ok(!out.includes('7Rf'), `the opened value is in ${name}="${hole}": ${out}`);
+    if (/^(title|alt|placeholder|aria-.*)$/.test(name)) assert.ok(out.includes('Personal info hidden') && !out.includes('••'), `${name}="${hole}" is read as ${out}`);
+  }
+}
+for (const [what, out] of [['in the middle of a text', html(tag('b', {}, words('Password {{s}}, open')))], ['twice in a text', html(tag('b', {}, words('{{s}}{{s}}')))], ['put together with other words', html(tag('b', {}, words(open + '!')))]]) {
+  assert.ok(!out.includes('7Rf') && out.includes(DOTS), `the opened value is seen ${what}: ${out}`);
+}
 
 // ---- words of the service that are words of the screens too, and the same fields with something else
 take('damaged.get', { settings: false, routes: 'part', subs: false });

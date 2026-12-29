@@ -47,7 +47,7 @@ const text = (v: unknown) => (v == null || v === false ? '' : String(v));
 // "Hide personal info" (live-hide.ts): what comes out of a hole and can be read goes through its net; the design's own words
 // do not, nor does what the person types (value). A link or a picture with something personal in its address is left out.
 const net = (v: unknown) => seal(text(v));
-const read = (v: unknown) => (v instanceof Opened ? v.value : net(v)); // in the text of the page, and in no attribute
+const read = (v: unknown) => (v instanceof Opened ? v.value : net(v)); // as the whole of a text on the page: in no attribute, and beside no other words
 const NET: Record<string, (v: unknown) => string> = {
   src: (v) => (net(v) === text(v) ? text(v) : ''), href: (v) => (net(v) === text(v) ? text(v) : ''),
   ...Object.fromEntries(['title', 'alt', 'placeholder', 'aria-label', 'aria-description', 'aria-valuetext'].map((name) => [name, (v: unknown) => spoken(net(v))])),
@@ -103,7 +103,7 @@ function compileElement(el: Element, key: number): Compiled {
     const name = propName(a.name);
     const whole = a.value.match(WHOLE);
     const cover = Object.hasOwn(NET, name) ? NET[name] : undefined, raw = whole ? getter(whole[1]) : filler(a.value, cover);
-    const get = whole && raw && cover ? (scope: Scope) => { const v = raw(scope); return hidden() && typeof v === 'string' ? cover(v) : v; } : raw;
+    const get = whole && raw && cover ? (scope: Scope) => { const v = raw(scope); return hidden() && (typeof v === 'string' || v instanceof Opened) ? cover(v) : v; } : raw;
     if (name === 'style') {
       if (get) live.push([name, (scope) => styleOf(text(get(scope)))]);
       else fixed.style = styleOf(a.value);
@@ -141,7 +141,7 @@ function compileElement(el: Element, key: number): Compiled {
 function compile(n: ChildNode, key: number): Compiled {
   if (n.nodeType === Node.TEXT_NODE) {
     const s = n.nodeValue ?? '';
-    const fill = filler(s, read), plain = /^(option|textarea|title)$/.test(n.parentElement?.localName ?? ''); // these hold nothing but text
+    const fill = filler(s, WHOLE.test(s.trim()) ? read : net), plain = /^(option|textarea|title)$/.test(n.parentElement?.localName ?? ''); // these hold nothing but text
     return fill ? { render: plain ? fill : (scope) => shown(fill(scope)) } : { fixed: s, render: () => s };
   }
   if (n.nodeType !== Node.ELEMENT_NODE) return { fixed: null, render: () => null };
