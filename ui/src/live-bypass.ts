@@ -178,10 +178,14 @@ function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
 // Which services a person opens this way says something about them: while personal things are hidden one that is chosen has dots and the
 // one icon of all such, as on Routes, and keeps its state. Its parts tell it too ("Video", "Voice"), and so do the notes of these two
 const COVER = { g: 'app-window', ic: 'app-window', tone: 'neu', name: DOTS }, TOLD = ['tg', 'dc'];
-const covered = (id: string, s: any) => ({
-  ...s, ...COVER, parts: s.parts.map((p: any) => ({ ...p, n: DOTS, o: String(p.o).split(/[,،，]/)[0] })), // "disabled, video goes over TCP"
-  ...(TOLD.includes(id) && s.noteI === 'info-circle' ? { hasNote: false } : {}),
-});
+const covered = (id: string, s: any) => {
+  const quic = s.parts.find((p: any) => p.code === 'tcp')?.o; // "disabled, video goes over TCP": only YouTube has it
+  const state = (o: unknown) => (quic && o === quic ? words().quicOff : o);
+  return {
+    ...s, ...COVER, parts: s.parts.map((p: any) => ({ ...p, n: DOTS, o: state(p.o) })), sub: state(s.sub),
+    ...(TOLD.includes(id) && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+  };
+};
 
 // ---- what both screens have: the store, the states of the design from it, the power button, the check
 function withStore(Base: any) {

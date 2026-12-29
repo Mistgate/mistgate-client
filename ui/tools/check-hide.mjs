@@ -806,6 +806,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const cards = `t.$$('.bp-card .grid > .tile').map((e) => ({ on: e.getAttribute('aria-pressed') === 'true', name: e.querySelector('.tx b').textContent, said: e.querySelector('.tx b mg-dots')?.getAttribute('aria-label'), icon: e.querySelector('.mono').className + ' ' + e.querySelector('.mono .gl').className, state: e.className, way: e.querySelector('.tm').textContent, html: e.outerHTML }))`;
   const inside = `[t.$('.bp-dt')].map((e) => ({ name: e.querySelector('.nm b').textContent, said: e.getAttribute('aria-label'), icon: e.querySelector('.mono').className + ' ' + e.querySelector('.mono .gl').className, chip: e.querySelector('.vchip')?.textContent, parts: ${partsNow('e')}, html: e.outerHTML }))[0]`;
   const NEU = 'g-app-window';
+  const QUIC_OFF = { en: 'disabled', ru: 'отключён', zh: '已禁用', fa: 'غیرفعال', tr: 'kapalı' }; // the one state that says more, of a video; every other is whole
   for (const lang of LANGS) {
     const names = [...WAYS.map((x) => x[1]), 'YT', 'QUIC', 'TCP'];
     // the texts that would name it: of the parts, but not those of a service that is one whole ("Service")
@@ -815,7 +816,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       is(x.icon.includes(NEU) && x.icon.includes('neu'), `${at} has the icon ${x.icon}`);
       none(tells(x.html, was), `${at} is told by`);
       is(was.chip && x.chip === was.chip, `${at} says ${x.chip}, not ${was.chip}`);
-      is(Q(x.parts.map(([c, , o, m]) => [c, o, m])) === Q(was.parts.map(([c, , o, m]) => [c, o.split(/[,،，]/)[0], m])) && x.parts.every((p) => p[1] === DOTS), `${at} has the parts ${Q(x.parts)}, not ${Q(was.parts)}`);
+      is(Q(x.parts.map(([c, , o, m]) => [c, o, m])) === Q(was.parts.map(([c, , o, m]) => [c, o.includes('TCP') ? QUIC_OFF[lang] : o, m])) && x.parts.every((p) => p[1] === DOTS), `${at} has the parts ${Q(x.parts)}, not ${Q(was.parts)}`);
     };
     for (const [phase, check] of [['on', {}], ['being checked', { running: true }], ['checked for the first time', { running: true, first: true }]].slice(0, lang === 'ru' ? 3 : 1)) {
       await load(`?screen=Main&lang=${lang}`, false);
@@ -876,6 +877,17 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await act(`t.$$('.bp-card .grid > .tile').find((e) => e.textContent.includes('YouTube')).click()`);
   await until('the services with it', `calls.some(([m]) => m === 'routes.set')`);
   is(await evaluate(way) === '5,Instagram' && await chosen() === 'service:dc,service:tg,service:wa,service:yt,service:zz', `YouTube was taken again: ${await evaluate(way)}, ${await chosen()}`);
+
+  // QUIC is all that is left of YouTube, the rest is not for this service: its state is also what stands under the name
+  await load(main, false);
+  await act(`t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st')).then(() => ${ways({})}).then(() => {
+    window.bp = { ...window.bp, services: [{ id: 'yt', on: true, parts: [{ id: 'site', outcome: 'unsupported' }, { id: 'video', outcome: 'unsupported' }, { id: 'quic', outcome: 'quic_off' }] }] };
+    tell('mg://routes', rulesNow());
+    return t.until('YouTube alone', () => t.$$('.bp-list > .bp-s').length === 1);
+  })`);
+  const quic = `t.rest(60).then(() => t.$('.bp-one').textContent)`, quicWas = await evaluate(quic);
+  await evaluate('t.flip()');
+  is(quicWas.includes('TCP') && await evaluate(quic) === QUIC_OFF.ru, `under YouTube with nothing but QUIC there is "${await evaluate(quic)}" in place of "${quicWas}"`);
 
   // no renaming, and none that goes on; no QR code, and none that stays
   await load(main, true);

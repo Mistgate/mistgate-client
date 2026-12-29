@@ -241,7 +241,7 @@ class Component extends DCLogic {
           else if (mode === 'probe' && i >= done) { o = 'chk'; m = ''; pend = true; if (!cur) cur = d[0] + (src.length > 1 ? ' · ' + p.n.toLowerCase() : ''); }
           else if (mode === 're' && i >= done) { c = ' p-re'; pend = true; if (!cur) cur = d[0] + (src.length > 1 ? ' · ' + p.n.toLowerCase() : ''); }
           else if (probing && i === done - 1) c = ' p-in'; }
-        return { n: p.n, o: OT[o], m: m, c: 'p-' + OC[o] + c };
+        return { n: p.n, o: OT[o], m: m, c: 'p-' + OC[o] + c, code: o };
       });
       const main = src[0].o, anySlow = src.some((p) => p.o === 'slow'), bad = main === 'ip' || main === 'wl' || main === 'ex', deep = main === 'deep', live = !off && !unl, chk = mode === 'probe' && pend;
       const opens = live && !inVpn && !bad && !deep && !chk; if (opens) okN++;
