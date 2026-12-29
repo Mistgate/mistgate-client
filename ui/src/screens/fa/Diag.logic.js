@@ -63,6 +63,24 @@ class Component extends DCLogic {
     };
     this.tk = setTimeout(() => go(0), 30);
   }
+  // ---- the speed card: what it shows for `d` (in the app live-speed.ts gives the real one). m: idle, run, ok, drop, err, off, ask, cmp;
+  // n: the number on the scale; ghost: the one behind it (before the drop, without VPN); top: the scale holds at least this; mb: what one measurement may use (not known yet: its line is empty and keeps its place)
+  spCard(d) {
+    const T = { dot: ".", unit: "مگابیت/ثانیه", at: "مگابیت/ثانیه، سرور: {s}", direct: "مگابیت/ثانیه مستقیم", idle: "برای اندازه‌گیری بزنید", idleS: "هنوز اندازه‌گیری نشده", run: "در حال اندازه‌گیری…", runS: "هنگام اندازه‌گیری اینترنت کند می‌شود", ok: "دریافت از VPN، {p}", okN: "دریافت از VPN", even: "سرعت یکنواخت است", drop: "از {a} مگابیت/ثانیه شروع شد و به {b} افت کرد: وقتی اپراتور سرعت را محدود می‌کند چنین می‌شود", err: "سرور اندازه‌گیری پاسخ نداد", errS: "این روی VPN اثری ندارد", off: "اکنون VPN کار نمی‌کند", ask: "اندازه‌گیری بدون VPN مستقیم انجام می‌شود", askS: "سرور اندازه‌گیری IP شما را می‌بیند", cmp: "دریافت: با VPN و بدون آن", via: "از VPN", wo: "بدون VPN", down: "دریافت", up: "ارسال", mb: "اندازه‌گیری تا {n} مگابایت ترافیک مصرف می‌کند" };
+    const m = d.m, run = m === 'run', fin = m === 'ok' || m === 'drop' || m === 'cmp', n = d.n, ghost = d.ghost;
+    const f = (x) => { const r = Math.round(x * 10) / 10; return x == null ? '–' : !r ? '0' : r < 10 ? r.toFixed(1).replace('.', T.dot) : String(Math.round(x)); }, whole = (x) => (Math.round(x) ? String(Math.round(x)) : f(x));
+    // the scale grows by itself: the first one that holds the speed; above the last the arc is full
+    const MX = [100, 250, 500, 1000].find((x) => Math.max(n || 0, ghost || 0, d.top || 0) <= x) || 1000, DV = MX === 250 || MX === 500 ? 5 : 4, TK = DV === 5 ? 75 : 72;
+    const at = (part, r) => { const a = (210 - part * 240) * Math.PI / 180; return [180 + r * Math.cos(a), 172 - r * Math.sin(a)].map((x) => Math.round(x * 10) / 10); };
+    const ticks = Array.from({ length: TK + 1 }, (_, i) => { const c = i / TK * MX, p = at(i / TK, i % (TK / DV) ? 138 : 132), o = at(i / TK, 156); return { a: p[0], b: p[1], c: o[0], d: o[1], k: n && c <= n ? (run && d.direct ? 'd' : 'v') : ghost && c <= ghost ? (m === 'cmp' ? 'd' : 'g') : '' }; });
+    const nums = Array.from({ length: DV + 1 }, (_, i) => { const p = at(i / DV, 108); return { n: i * MX / DV, x: p[0], y: Math.round((p[1] + 7) * 10) / 10 }; });
+    const big = f(n), tile = (l, x, c) => ({ l: l, n: run ? '…' : f(x), u: run || x == null ? '' : ' ' + T.unit, c: c }), now = (k) => (run && d.stage === k ? 'ex-now' : '');
+    return { c: 's-' + m, ticks: ticks, nums: nums, big: big, bigC: big.length > 3 ? 'n' + big.length : '', unit: run && d.direct ? T.direct : d.srv ? T.at.replace('{s}', () => d.srv) : T.unit,
+      t: d.t || { idle: T.idle, run: T.run, err: T.err, off: T.off, ask: T.ask, cmp: T.cmp }[m] || (d.proto ? T.ok.replace('{p}', () => d.proto) : T.okN),
+      s: d.t ? '' : { idle: T.idleS, run: T.runS, ok: d.odd ? '' : T.even, drop: T.drop.replace('{a}', whole(d.first)).replace('{b}', whole(d.last)), err: T.errS, ask: T.askS }[m] || '',
+      hasDuo: fin || run, duo: m === 'cmp' ? [tile(T.via, n, 'v'), tile(T.wo, ghost, 'd')] : [tile(T.down, n, now('down')), tile(T.up, d.up, now('up'))],
+      isGo: m === 'idle' || m === 'err' || fin, goC: fin ? 'lsb' : 'addb sm', isRun: run, isOff: m === 'off', isAsk: m === 'ask', isLink: !!d.link && (m === 'ok' || m === 'drop' || m === 'err'), mb: m === 'off' ? '' : d.mb ? T.mb.replace('{n}', d.mb) : '\u00a0' };
+  }
   renderVals() {
     const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
     const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
@@ -115,6 +133,10 @@ class Component extends DCLogic {
     const crK = s0.cr || this.props.crash || 'none', often = crK === 'often';
     if (often && R.tone === 'ok') R = Object.assign({}, R, { tone: 'warn', title: "یک مورد نیاز به توجه دارد", sub: "سرویس Mistgate مرتب متوقف می‌شود" });
     const cr = { on: crK !== 'none', t: often ? "سرویس مرتب متوقف می‌شود" : "سرویس Mistgate پس از خرابی دوباره راه‌اندازی شد", s: often ? "از صاحب VPN کمک بخواهید" : crK === 'one' ? "1 بار در 7 روز، امروز 14:20" : "3 بار در 7 روز، آخرین بار امروز 14:20", help: often, go: () => this.setState({ rep: 'open' }) };
+    // ---- the speed (a sample)
+    const spK = s0.sp || this.props.speed || 'idle', spM = vp === 'off' || spK === 'off' && !s0.vp ? 'off' : spK === 'fast' ? 'ok' : spK === 'off' ? 'idle' : spK, spGo = (k) => () => this.setState({ sp: k });
+    const sp = Object.assign(this.spCard({ m: spM, n: spK === 'fast' ? 412 : { run: 64, ok: 86, drop: 12, ask: 86, cmp: 86 }[spM], ghost: { drop: 90, cmp: 94 }[spM], up: spK === 'fast' ? 376 : spM === 'drop' ? 38 : 41, stage: 'down', first: 90, last: 12, srv: RES.issues.srv[0].name, proto: 'VLESS · TCP', mb: 260, link: spM !== 'err' }),
+      { wait: ck === 'run' ? 'true' : 'false', busy: spM === 'run' ? 'true' : 'false', conn: 'false', go: spGo('run'), stop: spGo('idle'), connect: () => { this.setState({ sp: 'idle' }); tbs.go(); }, ask: spGo('ask'), back: spGo('ok'), direct: spGo('cmp') });
     const DX0 = { whyOpen: false };
     const open = s0.open || (dnsK !== 'auto' && dnsK !== 'ok' && dnsI >= 0 ? { ['net' + dnsI]: true } : (key === 'issues' ? { net0: true, srv0: true } : {}));
     const acted = s0.acted || {};
@@ -153,6 +175,7 @@ class Component extends DCLogic {
     ['res', 'log', 'mv'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
     ['auto', 'replaced', 'spoof', 'both'].forEach((v) => devOpt('dn', v, dnsK === v || (v === 'auto' && dnsK === 'ok'), () => this.setState({ dns: v, open: null, why: false })));
     ['none', 'one', 'many', 'often'].forEach((v) => devOpt('cr', v, crK === v, () => this.setState({ cr: v })));
+    ['idle', 'run', 'ok', 'fast', 'drop', 'err', 'off', 'ask', 'cmp'].forEach((v) => devOpt('sp', v, spK === v, () => this.setState({ sp: v })));
     ['on', 'off'].forEach((v) => devOpt('vp', v, (vp === 'off') === (v === 'off'), () => { clearTimeout(this.vt); this.setState({ vp: v }); }));
     ['closed', 'open', 'sent', 'off', 'asked'].forEach((v) => devOpt('rp', v, rep === v, () => this.setState({ rep: v, copied: false })));
     ['mg', 'basic'].forEach((v) => devOpt('md', v, md === v, () => this.setState({ md: v, rep: 'closed' })));
@@ -172,7 +195,7 @@ class Component extends DCLogic {
     return {
       dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
-      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : cr.on ? 'hide' : 'okc', cr: cr,
+      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · اپراتور نامشخص' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : cr.on ? 'hide' : 'okc', cr: cr, sp: sp,
       hasRes: done, noRes: !done, emBtn: 'hide',
       emT: ck === 'run' ? 'نتایج اینجا نمایش داده می‌شوند' : 'هنوز نتیجه‌ای نیست', emS: ck === 'run' ? 'ابتدا سرورها، سپس مسدودسازی، پروتکل‌های سریع، نشانی‌ها و سایت‌های خارجی' : 'بررسی را از سمت راست شروع کنید — نتیجه هر سرور و شبکه شما اینجا نمایش داده می‌شود',
       ovTxt: done ? '2 دقیقه پیش بررسی شد' : (ck === 'run' ? 'در حال بررسی…' : 'هنوز بررسی نشده'), rTitle: tab === 'log' ? 'گزارش سرویس' : 'نتایج',

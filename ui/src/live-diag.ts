@@ -100,6 +100,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     reading = false;
     again = false;
     bypass = false; // the service is set to the bypass
+    always = true; // the kill switch is "Always", or not known yet
     every?: ReturnType<typeof setInterval>;
     held = false; // the focus was in the card at the last press
     draw = () => this.forceUpdate();
@@ -165,7 +166,10 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       if (this.reading) { this.again = true; return; }
       this.reading = true;
       const heard = this.heard;
-      rpc<{ mode?: string }>('settings.get').then((s) => { if (this.bypass !== (s.mode === 'bypass')) { this.bypass = !this.bypass; this.forceUpdate(); } }, () => {});
+      rpc<{ mode?: string; kill_switch?: string }>('settings.get').then((s) => {
+        const bypass = s.mode === 'bypass', always = s.kill_switch === 'always';
+        if (this.bypass !== bypass || this.always !== always) { Object.assign(this, { bypass, always }); this.forceUpdate(); }
+      }, () => {});
       const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(true); } };
       rpc<State>('diag.get').then((s) => { if (heard === this.heard) this.applyDiag(s, true); else { this.crashes = s.crashes; this.forceUpdate(); } done(); }, done);
     }

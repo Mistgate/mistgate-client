@@ -126,6 +126,8 @@ jobs:
         timeout-minutes: 5
       - run: node tools/check-sub-menu.mjs
         timeout-minutes: 5
+      - run: node tools/check-speed.mjs
+        timeout-minutes: 5
       - run: node tools/check-flows.mjs
         timeout-minutes: 5
       - run: node tools/check-card-gap.mjs
