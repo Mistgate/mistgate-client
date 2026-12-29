@@ -1409,6 +1409,31 @@ await part('names, links and codes', async ({ evaluate, send, load, key, click, 
     if (gone) { await key('KeyZ', 'z', 2); is(await value() === TEXT, `${at}: taken back, it is "${await value()}"`); }
     else { await key('End'); is(await value() === TEXT, `${at}: then it is "${await value()}"`); }
   }
+  // the mode is put on and off while a note to support is written, by the same hands: the window stays, the cursor and what is ticked too, and all of
+  // the note goes out. Also when the mode was on before the window was opened, and the note is finished and sent with it on
+  const typeIt = async (s) => { for (const c of s) await key('Unidentified', c, 0, { text: c, windowsVirtualKeyCode: 0 }); };
+  for (const [what, reach, box, parts, go] of [
+    ['the window that support asks for', `${ASK}.then(() => t.press('.aw-in')).then(() => t.until('the parts', () => t.$('.aw-p button')))`, '.sheet.aw textarea', '.aw-p button', '.aw-a .addb'],
+    ['the window for help', HELP, '.sheet .ta textarea', '.sheet .part', '.sh-f .addb']]) for (const before of [false, true]) {
+    const at = `${what}, the mode was ${before ? 'on' : 'off'}`, FIRST1 = 'Не грузит zqtyped, ', MORE = 'и всё тут';
+    const state = async (when, want) => {
+      const x = await evaluate(`t.rest(60).then(() => ({ text: t.$(${Q(box)})?.value, here: document.activeElement === t.$(${Q(box)}), ticked: t.$$(${Q(parts)}).map((e) => e.getAttribute('aria-checked')).join() }))`);
+      is(Q(x) === Q({ text: want, here: true, ticked: 'true,false,true' }), `${at}: ${when}: ${Q(x)}, not ${want}`);
+    };
+    await load(diag, before);
+    await act(reach);
+    await click(...await evaluate(`t.at(${Q(parts)}, 1)`));
+    await click(...await evaluate(`t.at(${Q(box)})`));
+    await typeIt(FIRST1);
+    await state('written', FIRST1);
+    for (const on of before ? [false, true] : [true, false]) { await key(...HIDE); await state(on ? 'the mode is put on' : 'the mode is put off', on ? DOTS : FIRST1); }
+    await typeIt(MORE);
+    await state('written on', FIRST1 + MORE);
+    // "Send" shows the lines first where they have not been seen
+    for (let i = 0; i < 2 && !(await asked('debug.send')).length; i++) { await click(...await evaluate(`t.at(${Q(go)})`)); await act('t.rest(150)'); }
+    const last = (await asked('debug.preview')).at(-1);
+    is((await asked('debug.send')).length === 1 && last?.note === FIRST1 + MORE && last.parts.length === 2 && !last.parts.includes('checks'), `${at}: it was sent ${(await asked('debug.send')).length} times, and what went out is ${Q(last)}`);
+  }
   // the searches: once the person has left there are dots, and the list stays as the text has it, not as the dots would. "rows": what it narrows
   const searches = [['the servers', main, `t.until('the servers', () => t.$$('.list .r').length > 5)`, '.srow .search input', '.list div.r', 'zqserver4'],
     ['the programs', '?screen=Routes&lang=ru', `t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard [role=tab]', 1)).then(() => t.until('the programs', () => t.$('.grid.apps > .tile')))`, '.lc-s input', '.grid.apps > .tile', 'zqapp2'],
