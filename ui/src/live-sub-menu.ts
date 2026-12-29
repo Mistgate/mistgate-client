@@ -1,5 +1,6 @@
 // A subscription's menu on Home: "Update now", "Rename" and "Copy link". Each is for the subscription whose menu it is, by its id:
-// names repeat, and the list may come anew at any moment. The link is personal: it goes to the clipboard and nowhere else.
+// names repeat, and the list may come anew at any moment. The link is personal: from here it goes to the clipboard alone, and
+// live-hide.ts remembers it in memory, as in live-qr.ts.
 import type { Sub } from './live';
 import { hidden, invoke } from './live-hide';
 import { once } from './live-portal';

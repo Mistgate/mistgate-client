@@ -1,6 +1,7 @@
 // "Show QR code" on Home (a subscription's menu) and in Settings > Subscription: its link as a code for another device. The
-// link is personal. The service is asked for it by the press alone; it is kept here while the window is open, and nowhere
-// else. It goes with the window, the screen and the subscription, and when the app is minimized or hidden.
+// link is personal. The service is asked for it by the press alone; here it is kept while the window is open. It goes with the
+// window, the screen and the subscription, and when the app is minimized or hidden. live-hide.ts remembers it longer, in memory
+// alone, like every text of the service: to know it if it is about to be shown while personal info is hidden.
 import { onAway } from './live-away';
 import { hidden, invoke, mask } from './live-hide';
 import { qr } from './qr';
