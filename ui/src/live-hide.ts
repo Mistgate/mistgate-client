@@ -109,6 +109,7 @@ const unseal = () => { if (sealed.size) sealed.clear(); }; // nothing to do whil
 
 function remember(text: string, name: boolean) {
   const s = text.trim();
+  if (!s) return; // the mark of trim() is not to be moved by an answer
   if (whole.delete(s)) { whole.add(s); return; } // here again
   // "Germany 2" is how a server is called while names are hidden, and may be a server's own name
   if (s.length < (name ? 3 : 2) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return;

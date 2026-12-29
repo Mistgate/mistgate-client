@@ -50,6 +50,12 @@ for (const word of ['Large', 'Larger']) {
   for (const i of [0, 4500, 8999]) hides(`${word} ${i} Co`, 'an answer larger than the limit');
 }
 stays('Larger 9000 Co');
+// a field with nothing in it is no text, wherever it is in the answer
+for (const at of ['last', 'first']) {
+  const apps = Array.from({ length: 25_000 }, (_, i) => ({ name: `Empty ${at} ${i} Co` }));
+  take('apps.list', { apps: at === 'last' ? [...apps, { name: '' }] : [{ name: '' }, ...apps] });
+  for (const i of [0, 12_500, 24_999]) hides(`Empty ${at} ${i} Co`, `an answer with an empty text, ${at}`);
+}
 hides('Zq Berlin 7', 'a server of the list, after a large answer');
 
 // ---- the log: the screen covers it whole, and it does not push out the rest
