@@ -408,7 +408,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   }
 
   // ---- one thing at a time, in Russian
-  const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
+  const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35, KeyA: 65, KeyC: 67, KeyV: 86, KeyX: 88, KeyZ: 90, Insert: 45, Delete: 46 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
   const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of [more.text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
   const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
   const write = (t) => send('Input.insertText', { text: t });
@@ -1292,6 +1292,39 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     is(!Q(await evaluate('calls')).includes('••'), `${at}: dots went to the service`);
     // a site that was taken leaves an empty field, of which nothing is said
     if (goes) is(await evaluate(`(f => f.value + (f.getAttribute('aria-description') ?? ''))(t.$(${Q(field)}))`) === '', `${at} is not empty once the site is taken`);
+  }
+  // The mode is put on while the person is in the field: what they copy or cut then is the text, never the dots, and none of it is lost. All of
+  // it is marked, a part of the dots (which is a part of nothing), or none. By the keys, by the older ones, and as the menu of the mouse does it. The
+  // clipboard is this browser's own, not the one of Windows
+  const aside = async (has, ...press) => { // a field of the check's own
+    await evaluate(`(() => { const e = document.createElement('textarea'); e.id = 'own'; e.value = ${Q(has)}; (t.$('.sheet') ?? document.body).append(e); e.focus(); e.select(); })()`);
+    await key(...press);
+    return evaluate(`(() => { const e = document.getElementById('own'), x = e.value; e.remove(); return x; })()`);
+  };
+  const menu2 = (what) => () => key('Unidentified', 'Unidentified', 0, { windowsVirtualKeyCode: 0, commands: [what] });
+  for (const [query, before, field, reach] of [fields[0], fields[3]]) for (const [how, takes, cuts] of [
+    ['Ctrl+C', () => key('KeyC', 'c', 2), false], ['Ctrl+Insert', () => key('Insert', 'Insert', 2), false], ['"Copy" of the menu', menu2('copy'), false],
+    ['Ctrl+X', () => key('KeyX', 'x', 2), true], ['Shift+Delete', () => key('Delete', 'Delete', 8), true], ['"Cut" of the menu', menu2('cut'), true],
+  ]) for (const marked of ['all', 'a part', 'none']) {
+    const TEXT = 'https://typed.example.com/zqtyped', at = `the field ${field}, ${how}, ${marked} of it marked`, value = () => evaluate(`t.$(${Q(field)}).value`);
+    await load(query, true, before);
+    await reach();
+    await act(`t.until('the field', () => t.$(${Q(field)}))`);
+    await aside('before', 'KeyC', 'c', 2);
+    await click(...await evaluate(`t.at(${Q(field)})`));
+    await write(TEXT);
+    await key(...HIDE);
+    await key(...HIDE);
+    is(await value() === DOTS, `${at}: it has ${await value()} before that`);
+    if (marked === 'all') await key('KeyA', 'a', 2); else await evaluate(`t.$(${Q(field)}).setSelectionRange(2, ${marked === 'none' ? 2 : 5})`);
+    await takes();
+    const now = await value(), gone = cuts && marked === 'all', clip = await aside('', 'KeyV', 'v', 2);
+    // "Delete" is a key that moves the cursor: the text is up for it, as ever
+    is(gone ? now === '' : now === DOTS || how === 'Shift+Delete' && now === TEXT, `${at}: the field has "${now}"`);
+    is(clip === (marked === 'all' ? TEXT : 'before'), `${at}: the clipboard has "${clip}"`);
+    await evaluate(`t.$(${Q(field)}).focus()`);
+    if (gone) { await key('KeyZ', 'z', 2); is(await value() === TEXT, `${at}: taken back, it is "${await value()}"`); }
+    else { await key('End'); is(await value() === TEXT, `${at}: then it is "${await value()}"`); }
   }
   // the searches: once the person has left there are dots, and the list stays as the text has it, not as the dots would. "rows": what it narrows
   const searches = [['the servers', main, `t.until('the servers', () => t.$$('.list .r').length > 5)`, '.srow .search input', '.list div.r', 'zqserver4'],

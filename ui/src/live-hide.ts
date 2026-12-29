@@ -269,10 +269,11 @@ function cover(field: Field) {
   field.value = DOTS;
   field.setAttribute('aria-description', spoken(DOTS));
 }
+const marked = (field: Field) => field.selectionStart === 0 && field.selectionEnd === field.value.length; // the whole of it
 function uncover(field: Field) {
   const text = real.get(field);
   if (text === undefined) return;
-  const all = field.selectionStart === 0 && field.selectionEnd === field.value.length;
+  const all = marked(field);
   real.delete(field);
   field.value = text;
   field.removeAttribute('aria-description');
@@ -284,6 +285,17 @@ function guardFields() {
   const open = (e: Event) => { const field = secret(e); if (field) uncover(field); };
   document.addEventListener('pointerdown', open, true);
   document.addEventListener('beforeinput', open, true); // typed, pasted, dropped
+  // Copied or cut with the dots in it, by a key or from the menu: all of them are the text, a part of them is nothing. It does not come up for
+  // that; what is cut the browser takes out by itself, so that it can be taken back
+  const taken = (e: ClipboardEvent) => {
+    const field = secret(e), text = field && real.get(field);
+    if (!field || typeof text !== 'string') return;
+    if (marked(field) && e.type === 'cut' && !field.readOnly) return uncover(field);
+    if (marked(field) && e.type === 'copy') e.clipboardData?.setData('text/plain', text);
+    e.preventDefault();
+  };
+  document.addEventListener('copy', taken, true);
+  document.addEventListener('cut', taken, true);
   // put in without that (a password manager, voice control): it is the text now, and not the one from before
   document.addEventListener('input', (e) => { const field = secret(e); if (field && real.has(field) && field.value !== DOTS) { real.delete(field); field.removeAttribute('aria-description'); } }, true);
   document.addEventListener('keydown', (e) => {
