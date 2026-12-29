@@ -30,7 +30,6 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	if !hasDefaultRoute() {
 		return Info{}, failure("offline", "bypass: no default route")
 	}
-	r.takePanelRules(profile.Profile{}) // no subscription is in use: what the last one's panel said does not outlive it
 	configured := r.settings()
 	// the country of the set: the route settings' region, else the one the public address is in, found before the
 	// adapter takes the machine's DNS
@@ -39,6 +38,9 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
+	// No subscription is in use: what the last one's panel said does not outlive it. After the country is known, or the
+	// change of the rules would have it looked for a second time.
+	r.takePanelRules(profile.Profile{})
 	country := func() string { return r.routeRegion(r.settings()) }
 
 	mtu := 1500
