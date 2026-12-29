@@ -117,7 +117,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     // "Check where a site goes": the service answers by the same code as a real flow
     onInput = (e: Event) => {
       const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
-      if (find && this.state?.view === 'apps') return this.setState({ appQ: find.value.trim().toLowerCase() });
+      if (find && this.state?.view === 'apps') return this.setState({ appQ: valueOf(find).trim().toLowerCase() });
       const input = (e.target as Element | null)?.closest?.('.chk-in input') as HTMLInputElement | null;
       if (!input) return;
       window.clearTimeout(this.timer);
@@ -212,9 +212,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     };
     addSites(row: Element | null) {
       const input = row?.querySelector('input') as HTMLInputElement | null;
-      const names = siteNames(input?.value ?? '');
+      const names = siteNames(valueOf(input));
       if (!names.length) return;
-      input!.value = '';
+      fill(input!, '');
       this.addNames(names);
     }
     addNames(names: string[]) {

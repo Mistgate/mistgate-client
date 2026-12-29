@@ -150,7 +150,9 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     return told.flatMap((s) => { const m = one.exec(latin(s)); return m ? [m[0]] : []; });
   };
   Object.assign(window, { within, latin });
-  window.look = () => [...new Set([...look(document), ...(isOn() && document.querySelector('.ex-q') ? ['a QR code'] : []), ...within(document.title), ...window.shell.flatMap(([cmd, a]) => within(JSON.stringify({ ...a, rgba: 0 })).map((f) => `${f} to Windows by ${cmd}`))])];
+  // a field for a text of which nobody said whether it is closed
+  window.unlisted = (root) => [...root.querySelectorAll('input, textarea, [contenteditable]')].filter((e) => !NO_TEXT.includes(e.type) && !e.matches(LISTED)).map((e) => 'a field nobody named: ' + e.outerHTML.slice(0, 160));
+  window.look = () => [...new Set([...look(document), ...window.unlisted(document), ...(isOn() && document.querySelector('.ex-q') ? ['a QR code'] : []), ...within(document.title), ...window.shell.flatMap(([cmd, a]) => within(JSON.stringify({ ...a, rgba: 0 })).map((f) => `${f} to Windows by ${cmd}`))])];
   // what was on the page only for a moment
   const isOn = () => (label === 'tray' ? localStorage.getItem('hide') : sessionStorage.getItem('mg.hide')) === '1';
   window.isOn = isOn;
@@ -315,7 +317,15 @@ const tools = () => {
 
 const SCREENS = ['Main', 'Routes', 'Diag', 'Settings', 'Bypass'];
 const script = (short) => `(${service})(${JSON.stringify(people(short))}, ${JSON.stringify(FIELDS)}, ${JSON.stringify(TERM)}, ${EXPIRES}, ${ENDED}, ${GB}); (${tools})();`;
-const start = `if (location.search.includes('few')) { ${script(true)} } else { ${script(false)} }`;
+// Every field for a text is either closed (SECRET of live-hide.ts) or here, with the reason. A new one has to be put in one of the two
+const SECRET = readFileSync(new URL('../src/live-hide.ts', import.meta.url), 'utf8').match(/^const SECRET = '([^']+)';$/m)[1];
+const OPEN = {
+  '.so-ren .sx-in input': 'the name of a subscription: there is no renaming while the mode is on',
+  '.hex input': 'the code of a colour',
+  '#px-s, #px-h': 'a port of the local proxy: a number',
+};
+const NO_TEXT = ['checkbox', 'radio', 'range', 'color', 'file', 'button', 'submit', 'hidden'];
+const start = `window.LISTED = ${JSON.stringify([SECRET, ...Object.keys(OPEN)].join())}; window.NO_TEXT = ${JSON.stringify(NO_TEXT)}; if (location.search.includes('few')) { ${script(true)} } else { ${script(false)} }`;
 
 // ---- the check itself
 const wrong = [], is = (so, what) => { if (!so) wrong.push(what); };
@@ -342,6 +352,21 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await open('');
   const load = async (query, on, more = '') => { await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('sub', 'u1'); ${on ? "sessionStorage.setItem('mg.hide', '1'); localStorage.setItem('hide', '1');" : ''} ${more}`); await open(query); };
+
+  // ---- every field there is in the markup of the design and of the live part, drawn or not
+  const made = [...LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).map((f) => `screens/${l}/${f}`)), ...readdirSync(src).filter((f) => /\.tsx?$/.test(f))];
+  let fieldsN = 0;
+  for (const f of made) {
+    const page = text(f), tags = page.match(/<(input|textarea)\s|\scontenteditable/gi)?.length ?? 0;
+    if (tags) {
+      const { found, n } = await evaluate(`(() => { const d = new DOMParser().parseFromString(${JSON.stringify(page)}, 'text/html'); return { found: unlisted(d), n: d.querySelectorAll('input, textarea, [contenteditable]').length }; })()`);
+      none(found, f);
+      is(n === tags, `${f}: ${tags} fields, ${n} of them looked at`);
+      fieldsN += n;
+    }
+    none([...page.matchAll(/createElement(?:NS)?\([^)]*['"](?:input|textarea)['"].*/g)].map((m) => m[0]).filter((x) => !NO_TEXT.some((t) => x.includes(`type: '${t}'`))), `${f}: a field nobody named`);
+  }
+  is(fieldsN > 80, `only ${fieldsN} fields were found in the markup`);
 
   // ---- every screen, in five languages: off (and put on for a moment at each stop), on, and on with texts that only the screens can cover
   for (const lang of LANGS) {
@@ -376,7 +401,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   }
 
   // ---- one thing at a time, in Russian
-  const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
+  const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
   const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of [more.text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
   const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
   const write = (t) => send('Input.insertText', { text: t });
@@ -874,9 +899,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     ['?screen=Routes&lang=ru', '', '.chk-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile'))`), `(f => { f.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); })(t.$('.chk-in input'))`, 'routes.check', (p) => p.site],
     // the lines are made anew once a part is ticked off: the note is one of them
     [diag, '', '.sheet.aw .ta textarea', () => act(ask), `t.press('.aw-in').then(() => t.until('the parts', () => t.$('.aw-p button'))).then(() => t.press('.aw-p button'))`, 'debug.preview', (p) => p.note],
+    // "Add a site": on Routes, on "Bypass" and among its exceptions. The name of the site goes out, as the service takes it
+    ['?screen=Routes&lang=ru', '', '.lcard .add-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard [role=tab]', 2)).then(() => t.until('the sites', () => t.$('.lcard .add-in .g-internet')))`), `t.press('.lcard .add-in + .addb')`, 'routes.set', (p) => Q(p), 'typed.example.com'],
+    ...[['g-internet', 1], ['g-search', 2]].map(([g, tab]) => [main, '', '.bp-card .add-in input', () => act(`t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st')).then(() => t.go('RoutesBypass', '.bp-card')).then(() => t.press('.bp-card [role=tablist] [role=tab]', ${tab})).then(() => t.until('the field', () => t.$('.bp-card .add-in .${g}')))`), `t.press('.bp-card .add-in + .addb')`, 'routes.set', (p) => Q(p), 'typed.example.com']),
     [diag, '', '.sheet .ta textarea', () => act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => list(subs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u)))).then(() => t.until('the help', () => t.$('.dg-l .help .lsb'))).then(() => t.press('.dg-l .help .lsb'))`),
       `t.press('.sheet .part')`, 'debug.preview', (p) => p.note]];
-  for (const [query, before, field, reach, go, method, sent] of fields) {
+  for (const [query, before, field, reach, go, method, sent, goes] of fields) {
     const LINK = 'https://typed.example.com/zqtyped.lst', at = `the field ${field}`;
     const value = () => evaluate(`t.$(${Q(field)}).value`), says = async (what, want) => { const v = await value(); is(v === want, `${at}, ${what}: ${v}`); };
     await load(query, true, before);
@@ -903,8 +931,45 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await evaluate(`(document.activeElement.blur(), t.$(${Q(field)}).focus(), calls.length = 0)`);
     await act(go);
     await until(`${at}: the request`, `calls.some(([m]) => m === ${Q(method)})`);
-    is((await asked(method)).some((p) => sent(p).includes(LINK)), `${at} sends ${Q(await asked(method))}`);
+    is((await asked(method)).some((p) => sent(p).includes(goes ?? LINK)), `${at} sends ${Q(await asked(method))}`);
     is(!Q(await evaluate('calls')).includes('••'), `${at}: dots went to the service`);
+    // a site that was taken leaves an empty field, of which nothing is said
+    if (goes) is(await evaluate(`(f => f.value + (f.getAttribute('aria-description') ?? ''))(t.$(${Q(field)}))`) === '', `${at} is not empty once the site is taken`);
+  }
+  // the searches: once the person has left there are dots, and the list stays as the text has it, not as the dots would. "rows": what it narrows
+  const searches = [['the servers', main, `t.until('the servers', () => t.$$('.list .r').length > 5)`, '.srow .search input', '.list div.r', 'zqserver4'],
+    ['the programs', '?screen=Routes&lang=ru', `t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard [role=tab]', 1)).then(() => t.until('the programs', () => t.$('.grid.apps > .tile')))`, '.lc-s input', '.grid.apps > .tile', 'zqapp2'],
+    ['the catalogue of "Bypass"', main, `t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st')).then(() => t.go('RoutesBypass', '.bp-card'))`, '.lc-s input', '.bp-card .grid > .tile', 'youtub'],
+    ['the collections', '?screen=Routes&lang=ru', `t.until('the sets', () => t.$('.lcard .tile'))`, '.lc-s input', '', 'zqtyped'],
+    ['the log', diag, `t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => t.press('.dg-r [role=tab]', 1)).then(() => t.until('the log', () => t.$$('.lgl').length === 3))`, '.lgs input', '', 'zqtyped']];
+  for (const [what, query, reach, field, rows, typed] of searches) {
+    await load(query, true);
+    await act(reach);
+    await act(`t.until('the field of ${what}', () => t.$(${Q(field)}))`);
+    let one = ''; // the row that is left: the same one all along
+    const is2 = async (when, value, n) => {
+      const [v, r] = await evaluate(`[t.$(${Q(field)}).value, ${rows ? `t.$$(${Q(rows)}).map((x) => x.textContent)` : '[]'}]`);
+      one ||= r[0];
+      is(v === value && (!rows || (n ? r.length === 1 && r[0] === one : !r.length)), `the search of ${what}, ${when}: ${v}, ${r.length} rows: ${r[0]}`);
+    };
+    const all = rows ? await evaluate(`t.$$(${Q(rows)}).length`) : 0;
+    await click(...await evaluate(`t.at(${Q(field)})`));
+    await write(typed);
+    await is2('typed', typed, 1);
+    await key('Tab');
+    await act('t.rest(60)');
+    await is2('left', DOTS, 1);
+    await evaluate(`void t.$(${Q(field)}).dispatchEvent(new Event('input', { bubbles: true }))`);
+    await is2('left, and it is told of a change that is none', DOTS, 1);
+    none(await evaluate('look()'), `the search of ${what}, left`);
+    await click(...await evaluate(`t.at(${Q(field)})`));
+    await key('End');
+    await write('qq');
+    await is2('typed on', typed + 'qq', 0);
+    await key('Tab');
+    await is2('left again', DOTS, 0);
+    await act(`t.type(${Q(field)}, '')`);
+    if (rows) is(await evaluate(`t.$$(${Q(rows)}).length`) === all, `the search of ${what}: emptied, it does not show all ${all}`);
   }
   // the note is a draft: it is there when the window for support is opened again, and hidden there too
   await load(diag, true);

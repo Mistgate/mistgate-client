@@ -6,7 +6,7 @@
 // put in its place. What the service has no data for is not shown (shell.css), and what the design has no state
 // for is the nearest one of its own, listed for the designer where it is used (D1-D8 of the plan).
 import type { DCLogic } from './dc';
-import { invoke, listen, mask } from './live-hide';
+import { fill, invoke, listen, mask, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
@@ -366,7 +366,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     // the plain markup of the design: the search field, "add a site" and the cross of a site
     onInput = (e: Event) => {
       const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
-      if (find) this.setState({ q: find.value.trim().toLowerCase() });
+      if (find) this.setState({ q: valueOf(find).trim().toLowerCase() });
     };
     onClick = (e: MouseEvent) => {
       const t = e.target as Element, rm = t.closest('.slist .site .rm');
@@ -377,9 +377,9 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     };
     onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') this.add((e.target as Element | null)?.closest?.('.addrow') ?? null); };
     add(row: Element | null) {
-      const input = row?.querySelector('input'), names = siteNames(input?.value ?? '');
+      const input = row?.querySelector('input'), names = siteNames(valueOf(input));
       if (!input || !names.length) return;
-      input.value = '';
+      fill(input, '');
       const key = this.state?.tab === 'exc' ? 'ex' : 'bs', cur: string[] = this.state?.[key] ?? [];
       this.setState({ [key]: [...cur, ...[...new Set(names)].filter((x) => !cur.includes(x)).slice(0, Math.max(0, 500 - cur.length))] }); // the service's cap
     }

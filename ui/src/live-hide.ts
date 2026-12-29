@@ -231,16 +231,17 @@ export const invoke: typeof call = (cmd, args, options) => {
 export const listen = <T>(event: string, heard: EventCallback<T>): Promise<UnlistenFn> =>
   hear<T>(event, (e) => { take(event, e.payload); heard(e); });
 
-// ---- the fields for a link, a subscription's and a list's on Routes, the one that says where a site goes, and the notes to support
+// ---- the fields: for a link, a site, an address or a program, every search, and the notes to support
 // The text is there while the person is in the field: a press, Tab or typing. Where the window put the cursor there by itself,
 // and once the person has left, there are dots; what is sent is the text.
-const SECRET = '.onb-in input, .lcard .add-in:has(.gl.g-link) input, .chk-in input, .sheet .ta textarea';
+const SECRET = '.onb-in input, .search input, .sx-add input, .sheet .ta textarea';
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const real = new WeakMap<Field, string>();
 export const valueOf = (field?: Field | null) => (field ? real.get(field) ?? field.value : '');
 export function fill(field: Field, text: string) {
   real.delete(field);
   field.value = text;
+  field.removeAttribute('aria-description');
   if (on) cover(field);
 }
 function cover(field: Field) {

@@ -315,7 +315,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // the search field is plain markup in the design: what is typed narrows the list
     onSearch = (e: Event) => {
       const t = e.target as HTMLInputElement | null;
-      if (t?.matches?.('.servers input[type=search]')) this.setState({ q: t.value });
+      if (t?.matches?.('.servers input[type=search]')) this.setState({ q: valueOf(t) });
     };
     onClickAway = (e: MouseEvent) => {
       // by the path: a press that redrew the list (a menu's item, "Cancel") has taken its own button away by now
