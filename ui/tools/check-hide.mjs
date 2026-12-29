@@ -414,6 +414,17 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
   is(await follows(true), 'the panel does not show it again');
 
+  // servers whose own names are a country and a number: each has its number among those of the country, and is not hidden once more
+  await load(main, true);
+  await evaluate(`list([{ ...subs[0], servers: ['Германия 3', 'Германия 1', 'Zq & Co', 'Германия'].map((name, i) => ({ id: 'd' + i, name, protocol: 'vless', node: 'd' + i, node_label: name, country: i === 2 ? 'NL' : 'DE' })) }])`);
+  const names = await evaluate(`t.rest(60).then(() => t.$$('.list .r .nmt').map((x) => x.textContent.trim()))`);
+  is(names.join() === 'Германия 1,Германия 2,Нидерланды 1,Германия 3', `the servers are called ${names}`);
+  await evaluate(`(shell.length = 0, now({ ...st, state: 'connected', server: 'Германия', server_id: 'd3' }))`);
+  await until('the hint of the tray icon for a server of that name', `!!${hint}`);
+  is((await evaluate(hint)).includes('Германия 3'), `the hint of the tray icon: ${await evaluate(hint)}`);
+  await act(`t.go('Settings', '.sx-nav')`); // there both are one text
+  is(await evaluate(`t.$('.tbs-m').textContent.trim()`) === 'Германия 3', `the bar of Settings calls the server ${await evaluate(`t.$('.tbs-m').textContent`)}`);
+
   // no renaming, and none that goes on; no QR code, and none that stays
   await load(main, true);
   const item = (i) => act(`t.menu(0).then(() => t.press('.somenu [role=menuitem]', ${i}))`);

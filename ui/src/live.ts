@@ -118,28 +118,31 @@ const PROTO_WORD = /^(hy2|hysteria ?2?|awg( ?[\d.]+)?|amneziawg( ?[\d.]+)?)$/i;
 const VIA_WORD = /^(через|via)\s+\S/i;
 // The rows of one list of servers are built once: a screen asks several times a render, and the list is the same
 // array until the service sends another. The result is only read.
-const builtNodes = new WeakMap<Server[], { lang: string; tt: string; nodes: Node[]; covered: Node[] }>();
+const builtNodes = new WeakMap<Server[], { lang: string; tt: string; nodes: Node[]; covered?: Node[] }>();
 export function nodesOf(servers: Server[], covered = hidden()): Node[] {
   const lang = document.documentElement.lang, tt = PROTO.trusttunnel[0];
   let had = builtNodes.get(servers);
-  if (had?.lang !== lang || had.tt !== tt) {
-    const nodes = buildNodes(servers);
-    builtNodes.set(servers, (had = { lang, tt, nodes, covered: coverNodes(nodes) }));
-  }
-  return covered ? had.covered : had.nodes;
+  if (had?.lang !== lang || had.tt !== tt) builtNodes.set(servers, (had = { lang, tt, nodes: buildNodes(servers) }));
+  return covered ? (had.covered ??= coverNodes(had.nodes)) : had.nodes;
 }
 // While personal things are hidden a server is its country and its number among the rows of that country; without a country it is
 // dots. A name, a city and the owner's words stay out; how it is reached stays, but for the words after "via".
 const landOf = (s: Server) => countryName((s.country || flagOf(s.name).cc).toLowerCase());
-const at = (list: Server[], x: Server) => list.filter((y) => landOf(y) === landOf(x)).findIndex((y) => y.id === x.id) + 1;
-const coverNodes = (nodes: Node[]) => nodes.map((n) => {
-  const first = n.entries[0].s, name = landOf(first), way = /^(через|via)\s+(.*)$/i.exec(n.via);
-  return {
-    ...n, was: n, name: name || DOTS, extra: name && String(at(nodes.map((x) => x.entries[0].s), first)), via: way ? `${way[1]} ${land(way[2], DOTS)}` : '',
-    entries: n.entries.map((e) => ({ ...e, full: e.s.label ? e.full.slice(0, -(' · ' + e.s.label).length) : e.full })),
-  };
-});
-const wlAt = (x: Server) => { const u = lastSubs<Sub>().find((u) => u.servers.some((y) => y.id === x.id)); return u && landOf(x) ? at(wlOf(u.servers), x) : 0; };
+const coverNodes = (nodes: Node[]) => {
+  const seen = new Map<string, number>();
+  return nodes.map((n) => {
+    const name = landOf(n.entries[0].s), way = /^(через|via)\s+(.*)$/i.exec(n.via), k = (seen.get(name) ?? 0) + 1;
+    seen.set(name, k);
+    return {
+      ...n, was: n, name: name || DOTS, extra: name && String(k), via: way ? `${way[1]} ${land(way[2], DOTS)}` : '',
+      entries: n.entries.map((e) => ({ ...e, full: e.s.label ? e.full.slice(0, -(' · ' + e.s.label).length) : e.full })),
+    };
+  });
+};
+const wlAt = (x: Server) => {
+  const u = lastSubs<Sub>().find((u) => u.servers.some((y) => y.id === x.id)), name = landOf(x);
+  return u && name ? wlOf(u.servers).filter((y) => landOf(y) === name).findIndex((y) => y.id === x.id) + 1 : 0;
+};
 // A server the service calls by its name, as it is called while names are hidden. id: when it is known
 export function coverServer(name: string, id?: string): string {
   const all = lastSubs<Sub>(), is = (s: Server) => (id ? s.id === id : s.name === name), list = (all.find((u) => u.servers.some(is)) ?? all.find((u) => u.servers.some((s) => s.name === name)))?.servers ?? [];
