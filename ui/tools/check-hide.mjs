@@ -5,6 +5,7 @@
 // Dots never go to the service. The person's own field keeps what they type, "Copy" gives the real value but for the summary of the check
 // and the password of the local proxy. That one and the QR code are first to be opened in their own places, each by itself, and stay open only
 // there and until the person leaves. There is no renaming, and the mode outlives a reload of the page, not a restart.
+// The words that send to "Show" at the top stand only where that button can be pressed: in no window that dims the rest.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-hide.mjs
 // While the mode is on "Subscription page" and a proxy of Telegram open nothing.
 import assert from 'node:assert/strict';
@@ -65,7 +66,8 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
   const rules = { direct: { collections: lists, sites: [site(P.site), site(P.site2)], apps: [paths.app] }, vpn: { collections: [lists[1]], sites: [site(P.site3)], apps: [paths.flow] }, block: { collections: [], sites: [] }, bypass: { collections: ['service:youtube'], sites: [site(P.bypass), site(P.bypass2)] } };
   const suggest = { direct: [{ site: site(P.suggest), count: 7 }], vpn: [{ site: site(P.suggest2), count: 7 }] };
   const routes = () => ({ mode: window.mode ?? 'smart', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules: window.rules ?? rules, suggest, ...window.where });
-  const settings = { kill_switch: 'off', lan: true, protocol: 'auto', game: false, autoconnect: false, mode: 'vpn' };
+  const asks = localStorage.getItem('check.pause') === '1'; // the VPN can be paused, and that is asked first: without it the internet is closed
+  const settings = { kill_switch: asks ? 'always' : 'off', lan: true, protocol: 'auto', game: false, autoconnect: false, mode: 'vpn' };
   const proxy = { on: true, lan: true, local_login: true, host: short ? P.lanip : P.lanip.split(' ')[0] + '.10', socks_port: 1080, http_port: 8080, user: 'mistgate', password: P.password, socks_error: '', http_error: '', clients: 3 };
   const bypass = { active: false, set: { seq: 3, date_unix: now }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: now }, services: [kinds('bypass')],
     sites: [{ site: site(P.bypass), outcome: 'self', strategy: 1, at_unix: now }, { site: site(P.bypass2), outcome: 'stalls', strategy: 1, at_unix: now }], catalog: { categories: ['popular'], services: [{ id: 'youtube', name: 'YouTube', icon: 'media-video', categories: ['popular'], ways: true }] } };
@@ -82,7 +84,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
     'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => ({ ...proxy, ...window.px }), 'proxy.password': () => ({ ...proxy, ...(window.px = { ...window.px, password: P.password + ' two' }) }), 'bypass.get': () => window.bp ?? bypass,
     'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: Array(window.many ?? 1).fill([{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }]).flat() }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
-    'report.set': () => window.subs[0],
+    'report.set': () => window.subs[0], ...(asks ? { pause: (p) => { if (!p) throw { code: 'bad_params' }; return window.st; } } : {}),
   };
   window.rulesNow = () => ({ rules, suggest });
   const icon = () => { const b = new Uint8Array(4 + 4 * 4 * 4).fill(255); b.set([4, 0, 4, 0]); return b.buffer; };
@@ -102,7 +104,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
       if (cmd === 'plugin:window|is_visible') return true;
       if (cmd === 'plugin:window|is_minimized') return false;
       if (cmd === 'app_icon') return icon();
-      if (cmd === 'open_settings_file') return file;
+      if (cmd === 'open_settings_file') return window.file ?? file;
       if (cmd === 'clipboard_text') return url(P.newhost, 'clip');
       if (cmd !== 'rpc') { window.shell.push([cmd, a]); return null; }
       const { method, params } = a, answer = () => { if (window.refuse[method]) throw { code: window.refuse[method] }; return structuredClone(rpc[method](params)); };
@@ -284,16 +286,28 @@ const tools = () => {
     }
     return all;
   };
+  // "Press "Show" at the top" is said only where it can be done: that very button is what lies under the pointer there. A window that dims the rest does not say it in any way.
+  // Whatever lies under such a window says nothing, for nobody can read it there. "told": how many times it is said
+  const under = (e) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); };
+  const honest = () => {
+    if (!window.isOn()) return { wrong: [], told: 0 };
+    const has = (x) => !!x?.includes(window.LONG[document.documentElement.lang]), button = $('.ex-hb button'), free = !!button && button.contains(under(button));
+    const named = (e) => ['aria-describedby', 'aria-labelledby', 'aria-details'].some((a) => (e.getAttribute(a) ?? '').split(/\s+/).some((id) => id && has(document.getElementById(id)?.textContent)));
+    const says = $$('body *').filter((e) => e.localName !== 'script' && ([...e.childNodes].some((n) => n.nodeType === 3 && has(n.data)) || [...e.attributes].some((a) => has(a.value)) || named(e)));
+    const below = (e) => { const lid = under(e); return lid ? !e.contains(lid) && !lid.contains(e) && !!lid.closest('.scrim, .scrim + *') : !!$('.scrim'); };
+    const said = says.filter((e) => e.checkVisibility({ visibilityProperty: true }) && !below(e)), at = (e) => `${e.localName}.${e.getAttribute('class') ?? ''}#${e.id}`;
+    return { wrong: [...says.filter((e) => e.closest('.scrim + *')).map((e) => `a window over the screen says it: ${at(e)}`), ...(free ? [] : said.map((e) => `the button is out of reach for ${at(e)}`))], told: said.length };
+  };
   let stops = [];
   // What is seen now. In the walk with the mode off it is put on here, and off again: whatever is open at that moment
   window.also = () => {
     still();
     const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qh b, .sx-row.ad small').map((x) => x.textContent), line: !$('.ex-hd') || getComputedStyle($('.ex-hd')).boxShadow !== 'none' };
-    if (window.isOn()) at.firsts = window.firsts();
+    if (window.isOn()) Object.assign(at, { firsts: window.firsts(), honest: honest() });
     else {
       const told = window.shell.splice(0), words = plain();
       flip();
-      Object.assign(at, { on: window.isOn(), onBar: bar(), firsts: window.firsts() });
+      Object.assign(at, { on: window.isOn(), onBar: bar(), firsts: window.firsts(), honest: honest() });
       at.left = window.look();
       const left = plain();
       at.gone = [...words].filter((x) => !left.has(x));
@@ -305,7 +319,7 @@ const tools = () => {
     stops.push(at);
   };
   window.t = {
-    $, $$, subs, rest, until, press, type, esc, menu, field, flip, go,
+    $, $$, subs, rest, until, press, type, esc, menu, field, flip, go, still, honest,
     at: (s, i = 0) => { const r = $$(s)[i].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     walk: async (screen, only) => {
       const all = {};
@@ -325,7 +339,7 @@ const OPEN = {
   '#px-s, #px-h': 'a port of the local proxy: a number',
 };
 const NO_TEXT = ['checkbox', 'radio', 'range', 'color', 'file', 'button', 'submit', 'hidden'];
-const start = `window.LISTED = ${JSON.stringify([SECRET, ...Object.keys(OPEN)].join())}; window.NO_TEXT = ${JSON.stringify(NO_TEXT)}; if (location.search.includes('few')) { ${script(true)} } else { ${script(false)} }`;
+const start = `window.LONG = ${JSON.stringify(FIRST)}; window.LISTED = ${JSON.stringify([SECRET, ...Object.keys(OPEN)].join())}; window.NO_TEXT = ${JSON.stringify(NO_TEXT)}; if (location.search.includes('few')) { ${script(true)} } else { ${script(false)} }`;
 
 // ---- the check itself
 const wrong = [], is = (so, what) => { if (!so) wrong.push(what); };
@@ -359,6 +373,7 @@ const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35, K
 const Q = JSON.stringify;
 const OVER = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`; // the subscription has ended
 const ASK = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`; // support asks for diagnostics
+const HELP = `t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => list(subs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u)))).then(() => t.until('the help', () => t.$('.dg-l .help .lsb'))).then(() => t.press('.dg-l .help .lsb')).then(() => t.until('its window', () => t.$('.sheet .lnk2')))`; // the person asks for help
 const hint = `shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1].tooltip`; // of the tray icon
 const main = '?screen=Main&lang=ru', settings = '?screen=Settings&lang=ru';
 // Each part has a browser of its own, and that has three minutes
@@ -398,6 +413,7 @@ await part('the screens', async ({ evaluate, load }) => {
   // ---- every screen, in five languages: off (and put on for a moment at each stop), on, and on with texts that only the screens can cover
   for (const lang of LANGS) {
     const seen = new Set();
+    let how = 0; // how many times it was said what opens the rest
     for (const [mode, on, few] of [['off', false, ''], ['on', true, ''], ['on, few', true, '&few']]) for (const screen of [...SCREENS, 'Tray']) {
       const at = `${lang}, ${mode}`;
       await load(`?screen=${screen}&lang=${lang}${few}`, on);
@@ -405,6 +421,8 @@ await part('the screens', async ({ evaluate, load }) => {
       for (const [name, stops] of Object.entries(all)) for (const s of stops) {
         is(s.line, `${at}: ${screen}, ${name}: no line above "Hide personal info"`);
         none(s.firsts, `${at}: ${screen}, ${name}: the first server of a country has a number`);
+        none(s.honest.wrong, `${at}: ${screen}, ${name}: “Show” cannot be pressed`);
+        how += s.honest.told;
         if (on) {
           none(s.seen.filter((x) => name !== 'password' || x !== EYE), `${at}: ${screen}, ${name} shows`);
           is(screen === 'Tray' || s.bar.startsWith(SAID[lang]), `${at}: ${screen}, ${name} has no bar`);
@@ -423,6 +441,7 @@ await part('the screens', async ({ evaluate, load }) => {
       none(said, `${at}: ${screen}: an error`);
       if (screen === 'Main' && on) is(told.every((x) => !/[02-9۰۲-۹]/.test(x.title + x.body)), `${at}: Windows was told a term: ${JSON.stringify(told)}`);
     }
+    is(how > 100, `${lang}: what opens the rest is said ${how} times`);
     none([...FIELDS, 'unknown', 'picture'].filter((f) => !seen.has(f)), `${lang}: with the mode off nobody sees`);
     none(terms(lang).filter((t) => !seen.has(`“${t}”`)), `${lang}: with the mode off nobody sees`);
   }
@@ -484,6 +503,51 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
   await key(...HIDE);
   await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
   is(await follows(true), 'the panel does not show it again');
+
+  // ---- the windows that dim the rest: as they are drawn, in five languages, and each opened by itself, all that there are in the markup
+  const pages = LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).map((f) => [l, `screens/${l}/${f}`]));
+  const drawn = new Set(readdirSync(src).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => [...text(f).matchAll(/class="scrim"[^>]*><\/div>\s*<div class="sheet (\w+)/g)].map((m) => `.sheet.${m[1]}`)));
+  is([...drawn].join() === '.sheet.aw' && !readdirSync(src).some((f) => /\.tsx?$/.test(f) && /className\s*[=:]\s*['"`][^'"`]*\bscrim\b/.test(text(f))), `the windows of the live part are ${[...drawn]}`);
+  for (const [l, f] of pages) {
+    const found = await evaluate(`(() => { const d = new DOMParser().parseFromString(${Q(text(f))}, 'text/html'), all = [...d.querySelectorAll('.scrim')].map((e) => e.nextElementSibling);
+      return all.map((e) => { const by = ['aria-labelledby', 'aria-describedby'].map((a) => d.getElementById(e.getAttribute(a))?.textContent ?? ''); return { name: e.getAttribute('aria-label') ?? by[0], long: (e.outerHTML + by).includes(LONG.${l}) }; }); })()`);
+    none(found.filter((x) => !x.name || x.long).map((x) => x.name), `${f}: a window with no name, or one that sends the person to “Show”`);
+    if (l === 'ru') for (const x of found) drawn.add(x.name);
+  }
+  const about = `t.until('the settings', () => t.$('.sx-nav')).then(() => t.press('.sx-nav .sx-ni', 7)).then(() => t.until('the row', () => t.$('#mv-load')))`, load1 = `t.press('#mv-load')`, home1 = `t.until('Home', () => t.$('.subsel'))`;
+  const apply = `${load1}.then(() => t.until('the file', () => t.$('.sheet.ex-mv'))).then(() => t.press('.ex-mv .cf-a .addb'))`;
+  const windows = new Map();
+  for (const [what, query, reach, before = ''] of [
+    ['a subscription is removed', main, `${home1}.then(() => t.menu(0)).then(() => t.press('.somenu .danger'))`],
+    ['a pause', main, `${home1}.then(() => t.press('.pz-b')).then(() => t.press('.pz-op'))`, `localStorage.setItem('check.pause', '1');`],
+    ['a subscription is added', main, `t.type(t.field, 'https://new.example.com/s/one').then(() => t.press('.onb-go')).then(() => t.until('what was found', () => t.$$('.sheet .addb').length))`, `sessionStorage.setItem('mg.add', '1');`],
+    ['a subscription is refused', main, `t.type(t.field, 'https://bad.example.com/s/two').then(() => t.press('.onb-go')).then(() => t.until('why not', () => t.$('.sheet .cf-ic')))`, `sessionStorage.setItem('mg.add', '1');`],
+    ['the QR code', main, `${home1}.then(() => t.menu(0)).then(() => t.press('.somenu [role=menuitem]', 3))`],
+    ['the QR code in Settings', settings, `t.press('.sx-nav .sx-ni', 1).then(() => t.until('the row', () => t.$('.sx-pg .sx-row rect'))).then((e) => e.closest('.sx-row').querySelector('.lsb').click())`],
+    ['"Active now"', '?screen=Routes&lang=ru', `t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.ex-lb')).then(() => t.until('the programs', () => t.$$('.ex-ap').length === 2))`],
+    ['about Bypass', main, `${home1}.then(() => t.go('Bypass', '.bp-det')).then(() => t.press('.bp-det'))`],
+    ['support asks', '?screen=Diag&lang=ru', `${ASK}.then(() => t.press('.aw-in')).then(() => t.until('the lines', () => t.$('.aw-ln')?.textContent))`],
+    ['the person asks for help', '?screen=Diag&lang=ru', `${HELP}.then(() => t.press('.sheet .lnk2')).then(() => t.until('the lines', () => t.$('.mg-lines')?.textContent))`],
+    ['the internet is closed without the VPN', settings, `t.until('the settings', () => t.$('.sx-nav')).then(() => t.$$('.sx-pg button').find((e) => e.textContent === 'Всегда').click())`],
+    ['a file: what changes', settings, `${about}.then(() => ${load1})`],
+    ['a file: not one of ours', settings, `(window.file = 'x', ${about}.then(() => ${load1}))`],
+    ['a file: a newer one', settings, `(window.file = '{"mistgate":"settings","version":99}', ${about}.then(() => ${load1}))`],
+    ['a file: nothing to change', settings, `(window.file = '{"mistgate":"settings","version":1,"dns":"auto"}', ${about}.then(() => ${load1}))`],
+    ['a file: refused', settings, `(Object.assign(refuse, { 'settings.set': 'x', 'routes.set': 'x' }), ${about}.then(() => ${apply}))`],
+    ['a file: a part is refused', settings, `(Object.assign(refuse, { 'routes.set': 'x' }), ${about}.then(() => ${apply}))`],
+  ]) {
+    await load(query, true, before);
+    await act(reach);
+    await act(`t.until(${Q('the window: ' + what)}, () => t.$('.scrim + .sheet')).then(() => t.rest(100)).then(() => t.still())`);
+    const x = await evaluate(`(() => { const e = t.$('.scrim + .sheet'), b = t.$('.ex-hb button').getBoundingClientRect(), top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return { names: [e.getAttribute('aria-label') ?? document.getElementById(e.getAttribute('aria-labelledby'))?.textContent, ...[...e.classList].map((c) => '.sheet.' + c)], short: e.textContent.includes(${Q(SAID.ru)}), out: !!top?.closest('.scrim, .scrim + *'), wrong: t.honest().wrong, look: look() }; })()`);
+    is(x.out, `${what}: “Show” is not under the window: the words there may be the long ones`);
+    none([...x.wrong, ...x.look], `the window: ${what}`);
+    for (const name of x.names) drawn.delete(name);
+    windows.set(what, x);
+  }
+  none([...drawn], 'windows that are not opened here');
+  none([...windows].filter(([what, x]) => x.short !== /QR|support|help/.test(what)).map(([what]) => what), 'windows that say that something is hidden where nothing is closed, or do not say it');
 
   // ---- the header in the smallest window (it has one size), in five languages and in every state there is, beside each of 50 countries, as a
   // first server and as a second one. "VPN / Bypass" and the buttons of the window stand where they do with the mode off and the VPN off, the
@@ -594,7 +658,8 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
 
   for (const lang of LANGS) {
     // every hint can be read to its end: each line of it is inside of its menu, its place or its row, and is what is seen where it stands
-    const whole = async (what, s, words = FIRST) => is(await evaluate(`(async () => {
+    const whole = async (what, s, words = FIRST) => {
+      is(await evaluate(`(async () => {
       for (let i = 0; i < 25; i++) { // a menu and a sheet open with a movement
         await t.rest(100);
         const e = t.$('${s}'), r = document.createRange();
@@ -607,6 +672,8 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
       }
       return false;
     })()`), `${lang}: the hint is not seen whole ${what}`);
+      none(await evaluate('t.honest().wrong'), `${lang}: ${what}: “Show” cannot be pressed`);
+    };
     await load(`?screen=Settings&lang=${lang}`, true, `sessionStorage.setItem('mg.sec', 'sub');`);
     await act(`t.until('the subscription', () => t.$('.sb-act a'))`);
     await whole('by the page of the subscription', '.sb-top small');
@@ -653,7 +720,7 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
     // what goes out to support, opened: dots, and that they are dots. In both windows; with the mode off, and with the lines shut, nothing is said
     for (const [what, reach, flips, lines, id] of [
       ['the window that support asks for', ASK, `t.press('.aw-in')`, '.aw-ln', 'aw-hf'],
-      ['the window for help', `t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => list(subs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u)))).then(() => t.until('the help', () => t.$('.dg-l .help .lsb'))).then(() => t.press('.dg-l .help .lsb')).then(() => t.until('its window', () => t.$('.sheet .lnk2')))`, `t.press('.sheet .lnk2')`, '.mg-lines', 'ln-hf'],
+      ['the window for help', HELP, `t.press('.sheet .lnk2')`, '.mg-lines', 'ln-hf'],
     ]) {
       const says = (when, want) => evaluate(`t.rest(60).then(() => [t.$$('.sheet small').map((e) => e.textContent).filter((x) => x === ${Q(SAID[lang])}).length, t.$(${Q(lines)})?.getAttribute('aria-describedby') ?? '', t.$(${Q(lines)})?.textContent.includes(${Q(DOTS)}) ?? null])`)
         .then((x) => is(Q(x) === Q(want), `${lang}: ${what}, ${when}: ${Q(x)}, not ${Q(want)}`));
