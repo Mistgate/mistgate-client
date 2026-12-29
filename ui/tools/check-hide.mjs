@@ -80,7 +80,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
     'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
     'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
-    'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => ({ ...proxy, ...window.px }), 'proxy.password': () => ({ ...proxy, ...(window.px = { ...window.px, password: P.password + ' two' }) }), 'bypass.get': () => bypass,
+    'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => ({ ...proxy, ...window.px }), 'proxy.password': () => ({ ...proxy, ...(window.px = { ...window.px, password: P.password + ' two' }) }), 'bypass.get': () => window.bp ?? bypass,
     'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: [{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }] }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
     'report.set': () => window.subs[0],
   };
@@ -635,6 +635,88 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   is(await evaluate(named1) === `true,${DOTS}`, `Steam that was taken again is ${await evaluate(named1)}`);
   await until('the rules with it', `calls.some(([m]) => m === 'routes.set')`);
   is(Q(await asked('routes.set')).includes('geosite:steam'), `the rules do not have it: ${Q(await asked('routes.set'))}`);
+
+  // the services of "Bypass", on both its screens: dots, the one icon and the state. Each says by itself which one it is: by its parts, by
+  // what is said of one of them ("video goes over TCP"), by its note, and by what is being checked now
+  const WAYS = [['yt', 'YouTube', ['site', 'bypass'], ['video', 'self'], ['quic', 'quic_off']], ['dc', 'Discord', ['chat', 'self'], ['voice', 'unchecked']], ['tg', 'Telegram', ['messages', 'bypass'], ['calls', 'self']], ['wa', 'WhatsApp', ['service', 'address_closed']], ['zz', 'Zz Music', ['service', 'stalls']], ['ig', 'Instagram']];
+  const ways = (check) => `(window.rules ??= { ...rulesNow().rules, bypass: { collections: ${Q(WAYS.slice(0, 5).map(([id]) => 'service:' + id))}, sites: [] } }, window.bp = { active: true, set: { seq: 3, date_unix: 1 }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: ${Q({ running: false, first: false, done: 1, total: 9, last_unix: 1, ...check })}, sites: [],
+    services: ${Q(WAYS.slice(0, 5).map(([id, , ...parts]) => ({ id, on: true, parts: parts.map(([id2, outcome], i) => ({ id: id2, outcome, strategy: 4, checking: !!check.running && (id === 'dc' || (id === 'yt' && i > 0)) })) })))}, catalog: { categories: ['popular'], services: ${Q(WAYS.map(([id, name]) => ({ id, name, icon: 'media-video', categories: ['popular'], ways: true })))} } },
+    now({ ...st, state: 'connected', route: 'bypass', server: '', server_id: '' }), tell('mg://routes', { ...rulesNow(), rules }), t.rest(80))`;
+  const partsNow = (box) => `[...${box}.querySelectorAll('.bp-p')].map((p) => [p.className, p.querySelector('.bp-pn').textContent, p.querySelector('.bp-po').textContent, p.querySelector('.bp-pm').textContent])`;
+  const rows = `t.$$('.bp-list > .bp-s').map((e) => ({ name: e.querySelector('.bp-sh .nm b').textContent, said: e.querySelector('.bp-sh .nm b mg-dots')?.getAttribute('aria-label'), icon: e.querySelector('.mono').className + ' ' + e.querySelector('.mono .gl').className, chip: e.querySelector('.vchip')?.textContent, under: e.querySelector('.bp-one, .bp-mini')?.textContent, parts: ${partsNow('e')}, html: e.outerHTML }))`;
+  const cards = `t.$$('.bp-card .grid > .tile').map((e) => ({ on: e.getAttribute('aria-pressed') === 'true', name: e.querySelector('.tx b').textContent, said: e.querySelector('.tx b mg-dots')?.getAttribute('aria-label'), icon: e.querySelector('.mono').className + ' ' + e.querySelector('.mono .gl').className, state: e.className, way: e.querySelector('.tm').textContent, html: e.outerHTML }))`;
+  const inside = `[t.$('.bp-dt')].map((e) => ({ name: e.querySelector('.nm b').textContent, said: e.getAttribute('aria-label'), icon: e.querySelector('.mono').className + ' ' + e.querySelector('.mono .gl').className, chip: e.querySelector('.vchip')?.textContent, parts: ${partsNow('e')}, html: e.outerHTML }))[0]`;
+  const NEU = 'g-app-window';
+  for (const lang of LANGS) {
+    const names = [...WAYS.map((x) => x[1]), 'YT', 'QUIC', 'TCP'];
+    // the texts that would name it: of the parts, but not those of a service that is one whole ("Service")
+    const tells = (html, was) => [...names, ...was.parts.length > 1 ? was.parts.map((p) => p[1]) : []].filter((x) => html.includes(x));
+    const same = (at, x, was) => {
+      is(x.name === DOTS && x.said === SAID[lang], `${at} is called ${x.name}, a screen reader hears ${x.said}`);
+      is(x.icon.includes(NEU) && x.icon.includes('neu'), `${at} has the icon ${x.icon}`);
+      none(tells(x.html, was), `${at} is told by`);
+      is(was.chip && x.chip === was.chip, `${at} says ${x.chip}, not ${was.chip}`);
+      is(Q(x.parts.map(([c, , o, m]) => [c, o, m])) === Q(was.parts.map(([c, , o, m]) => [c, o.split(/[,،，]/)[0], m])) && x.parts.every((p) => p[1] === DOTS), `${at} has the parts ${Q(x.parts)}, not ${Q(was.parts)}`);
+    };
+    for (const [phase, check] of [['on', {}], ['being checked', { running: true }], ['checked for the first time', { running: true, first: true }]].slice(0, lang === 'ru' ? 3 : 1)) {
+      await load(`?screen=Main&lang=${lang}`, false);
+      await act(`t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st')).then(() => ${ways(check)}).then(async () => { for (let x; x = t.$('.bp-sh[aria-expanded=false]');) { x.click(); await t.rest(20); } await t.rest(60); })`);
+      const at = `${lang}: "Bypass", ${phase}`, was = await evaluate(rows), step = `t.$('.cstep .shim')?.textContent ?? ''`, stepWas = await evaluate(step);
+      is(was.length === 5 && was.every((x, i) => x.name === WAYS[i][1] && x.parts.length === WAYS[i].length - 2), `${at}: ${was.map((x) => x.name + ' ' + x.parts.length)}`);
+      is((phase !== 'checked for the first time') || names.some((n) => stepWas.startsWith(n)), `${at}: it checks "${stepWas}"`);
+      const mixed = was.map((x) => x.under);
+      await evaluate('t.flip()');
+      const now = await evaluate(`t.rest(40).then(() => ${rows})`);
+      is(now.length === was.length, `${at}: ${now.length} services`);
+      now.forEach((x, i) => {
+        same(`${at}: ${was[i].name}`, x, was[i]);
+        is(x.under && !x.under.includes('•') && (was[i].parts.length > 1 || x.under === mixed[i]), `${at}: under ${was[i].name} there is "${x.under}", not "${mixed[i]}"`);
+      });
+      const stepNow = await evaluate(step);
+      is(names.some((n) => stepWas.startsWith(n)) ? stepNow === DOTS : stepNow === stepWas, `${at}: now it checks "${stepNow}", not "${stepWas}"`);
+      await evaluate('t.flip()');
+      is(Q((await evaluate(`t.rest(40).then(() => ${rows})`)).map((x) => x.name + x.under)) === Q(was.map((x) => x.name + x.under)), `${at}: the names do not come back`);
+
+      const rs = `${lang}: the catalogue of "Bypass", ${phase}`;
+      await act(`t.go('RoutesBypass', '.bp-card').then(() => t.rest(60))`);
+      const tw = await evaluate(cards);
+      is(tw.length === 6 && tw.filter((x) => x.on).length === 5 && !tw[5].on, `${rs}: ${tw.map((x) => x.name + x.on)}`);
+      await evaluate('t.flip()');
+      const tn = await evaluate(`t.rest(40).then(() => ${cards})`);
+      is(tn.length === tw.length, `${rs}: ${tn.length} services`);
+      tn.forEach((x, i) => {
+        const a = `${rs}: ${tw[i].name}`;
+        if (!tw[i].on) return is(x.html === tw[i].html, `${a}, which is not chosen, is another`);
+        is(x.on && x.name === DOTS && x.said === SAID[lang], `${a} is called ${x.name}, a screen reader hears ${x.said}`);
+        is(x.icon.includes(NEU) && x.icon.includes('neu'), `${a} has the icon ${x.icon}`);
+        is(x.way && x.way === tw[i].way && x.state === tw[i].state, `${a} says ${x.way}, not ${tw[i].way}`);
+        none(names.filter((n) => x.html.includes(n)), `${a} is told by`);
+      });
+      for (let i = 0; i < 5; i++) {
+        await act(`t.press('.bp-card .grid > .tile', ${i}).then(() => t.until('what is known of it', () => t.$('.bp-dt')))`);
+        const hid = await evaluate(inside);
+        await evaluate('t.flip()');
+        const open1 = await evaluate(`t.rest(40).then(() => ${inside})`);
+        is(open1.name === tw[i].name && open1.said === tw[i].name, `${rs}: ${tw[i].name}, opened with the mode off, is ${open1.name}, ${open1.said}`);
+        same(`${rs}: ${tw[i].name}, opened,`, hid, open1);
+        await evaluate('t.flip()');
+        same(`${rs}: ${tw[i].name}, opened as the mode goes on,`, await evaluate(`t.rest(40).then(() => ${inside})`), open1);
+        await act(`t.press('.bp-dt .icb').then(() => t.rest(30))`);
+      }
+    }
+  }
+  // it is let go and taken again as ever: the service hears of the real one
+  const way = `t.rest(60).then(() => [t.$$('.bp-card .grid > .tile')].map((x) => [x.filter((e) => e.getAttribute('aria-pressed') === 'true').length, ...x.map((e) => e.querySelector('.tx b').textContent).filter((n) => n !== '${DOTS}')].join())[0])`;
+  const chosen = async () => (await asked('routes.set')).at(-1)?.bypass.collections.join();
+  is(await evaluate(way) === '5,Instagram', `the catalogue of "Bypass" shows ${await evaluate(way)}`);
+  await evaluate('calls.length = 0');
+  await act(`t.press('.bp-card .grid > .tile', 0).then(() => t.until('what is known of it', () => t.$('.bp-dt'))).then(() => t.press('.bp-dt .bp-a.ghost'))`);
+  await until('the services without it', `calls.some(([m]) => m === 'routes.set')`);
+  is(await evaluate(way) === '4,YouTube,Instagram' && await chosen() === 'service:dc,service:tg,service:wa,service:zz', `YouTube was let go: ${await evaluate(way)}, ${await chosen()}`);
+  await evaluate('calls.length = 0');
+  await act(`t.$$('.bp-card .grid > .tile').find((e) => e.textContent.includes('YouTube')).click()`);
+  await until('the services with it', `calls.some(([m]) => m === 'routes.set')`);
+  is(await evaluate(way) === '5,Instagram' && await chosen() === 'service:dc,service:tg,service:wa,service:yt,service:zz', `YouTube was taken again: ${await evaluate(way)}, ${await chosen()}`);
 
   // no renaming, and none that goes on; no QR code, and none that stays
   await load(main, true);

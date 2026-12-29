@@ -6,7 +6,7 @@
 // put in its place. What the service has no data for is not shown (shell.css), and what the design has no state
 // for is the nearest one of its own, listed for the designer where it is used (D1-D8 of the plan).
 import type { DCLogic } from './dc';
-import { fill, invoke, listen, mask, valueOf } from './live-hide';
+import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
@@ -175,6 +175,14 @@ function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
   return { r, text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
 }
 
+// Which services a person opens this way says something about them: while personal things are hidden one that is chosen has dots and the
+// one icon of all such, as on Routes, and keeps its state. Its parts tell it too ("Video", "Voice"), and so do the notes of these two
+const COVER = { g: 'app-window', ic: 'app-window', tone: 'neu', name: DOTS }, TOLD = ['tg', 'dc'];
+const covered = (id: string, s: any) => ({
+  ...s, ...COVER, parts: s.parts.map((p: any) => ({ ...p, n: DOTS, o: String(p.o).split(/[,،，]/)[0] })), // "disabled, video goes over TCP"
+  ...(TOLD.includes(id) && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+});
+
 // ---- what both screens have: the store, the states of the design from it, the power button, the check
 function withStore(Base: any) {
   return class WithStore extends (withStrip(Base) as any) {
@@ -223,7 +231,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
     prev = '';
     seen = -1;
     wv = 0;
-    rows: { id: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
+    rows: { id: string; name: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
     componentDidMount() { super.componentDidMount(); this.prev = phase(); }
     componentWillUnmount() { super.componentWillUnmount(); window.clearTimeout(this.wv); }
     // the design's motion: a pulse for each part done, and the wave when the first search ends
@@ -246,7 +254,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         const meta = S.cat?.services.find((x) => x.id === s.id), parts = partsOf(sm, s);
         if (!s.on || !meta || !parts.length) continue;
         out.push({ id: s.id, name: meta.name, ic: meta.icon, tone: sm.tone[s.id] ?? 'neu', parts });
-        this.rows.push({ id: s.id, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
+        this.rows.push({ id: s.id, name: meta.name, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
       }
       this.rows = readyFirst(this.rows, (r) => r.parts);
       return readyFirst(out, (d) => d.parts);
@@ -280,9 +288,13 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
         ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
-      const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service
-      v.svcs = own.map((i) => v.svcs[i]);
-      v.segs = own.map((i) => v.segs[i]);
+      const back = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // in the order of the service
+      v.svcs = back.map((i) => v.svcs[i]);
+      v.segs = back.map((i) => v.segs[i]);
+      if (hidden()) {
+        v.svcs = v.svcs.map((s: any, k: number) => ({ ...covered(this.rows[back[k]].id, s), multi: false, single: true })); // under the name, the state in place of the parts
+        if (this.rows.some((r) => String(v.stepT).startsWith(r.name))) v.stepT = DOTS; // what is being checked
+      }
       v.sites = (b?.sites ?? []).map((s) => {
         const { r, text, none } = siteRow(sm, s, running(), at);
         return { ...r, host: mask(s.site), sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
@@ -399,6 +411,11 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
         v.dt = { ...v.dt, when: when(v.dt.when), hasAct: false, ...(cut && v.dt.noteI === 'info-circle' ? { hasNote: false } : {}) };
         const parts: P[] = this.parts(this.state?.dt);
         v.dt = { ...v.dt, parts: drawn(readyRows(v.dt.parts, this.settled()?.dt.parts, parts), parts), ...(parts[0].froze && v.dt.chipC === 'bad' ? { chipT: words().stalls[0], ...frozenNote() } : {}) };
+      }
+      own(Object.keys(ids)); // our catalogue, even where a program of the person's goes by the same name
+      if (hidden()) {
+        v.tiles = v.tiles.map((t: any) => (t.on === 'true' ? { ...t, ...COVER } : t));
+        if (v.dt.open) v.dt = covered(this.state?.dt, v.dt);
       }
       // the person's sites with what the service found; an exception has no row of its own yet (D6), only the count
       v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {
