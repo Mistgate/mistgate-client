@@ -34,6 +34,9 @@ export function hide(to: boolean) {
   share();
 }
 
+// Ctrl+Shift+H, by the place of the key: "H" is another letter in another layout
+export const isHideKey = (e: KeyboardEvent) => e.code === 'KeyH' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
+
 // The window's start, before anything is drawn
 export function startHide() {
   if (inTray()) {
@@ -41,9 +44,9 @@ export function startHide() {
     window.addEventListener('focus', () => put(read())); // it was opened: the word of the change may still be on its way
   } else {
     share(); // after a restart it is off, and the panel is to know
-    // by the place of the key: "H" is another letter in another layout. The row that waits for a hotkey stops the event before
+    // the row that waits for a hotkey stops the event before, and does not take these keys
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyH' || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.isComposing) return;
+      if (!isHideKey(e) || e.isComposing) return;
       e.preventDefault();
       if (!e.repeat) hide(!on);
     });

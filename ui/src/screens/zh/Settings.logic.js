@@ -202,11 +202,12 @@ class Component extends DCLogic {
       groups: mvPick ? MV.g.map((g, i) => mvRow(i, !!mvOff[i], ['12', '5', '9.9.9.9', '', ''][i], i === 3 && mvK === 'ks' ? [2, 0] : null, () => this.setState({ mvOff: Object.assign({}, mvOff, { [i]: !mvOff[i] }) }))) : MV.g.map((g, i) => mvRes(i, i !== 2)),
       apps: mvOff[1] ? '' : MV.apps(2), dis: MV.g.every((g, i) => mvOff[i]), save: mvGo('none'), load: mvGo('pick'), apply: mvGo('done'), undo: mvGo('undone'), shut: mvGo(mvK === 'part' ? 'partdone' : mvK === 'ask' ? 'done' : 'none'), upd: () => this.setState({ mv: 'none', sec: 'upd' }) };
     // ---- the hotkey (a sample; in the app live-hotkey.ts gives the real state). wait: for the keys; mod: they had no Ctrl, Alt or Shift; need: other
-    // programs live by them, so we do not take them; busy: another program has them already
-    const HKE = { mod: '请加上 Ctrl、Alt 或 Shift', need: '其他程序需要此组合键', busy: '该组合键已被其他程序占用' };
-    const hkOf = (k, keys, waits) => ({ row: true, none: k === 'none', wait: k === 'wait' || k === 'mod', set: k === 'set' || k === 'need' || k === 'busy', bad: HKE[k] ? 'bad' : '', er: HKE[k] || '',
+    // programs live by them, so we do not take them; busy: another program has them already; hide: they
+    // put the mode on that hides personal info
+    const HKE = { mod: '请加上 Ctrl、Alt 或 Shift', need: '其他程序需要此组合键', busy: '该组合键已被其他程序占用', hide: '该组合键用于隐藏个人信息' };
+    const hkOf = (k, keys, waits) => ({ row: true, none: k === 'none', wait: k === 'wait' || k === 'mod', set: k === 'set' || k === 'need' || k === 'busy' || k === 'hide', bad: HKE[k] ? 'bad' : '', er: HKE[k] || '',
       x: k === 'none' ? '' : waits ? '取消' : '移除快捷键', keys: keys.map((x, i) => ({ k: x, p: i < keys.length - 1 ? '+' : '' })) });
-    const hkK = s0.hk || pr.hot || 'none', hk = Object.assign(hkOf(hkK, hkK === 'need' ? ['Ctrl', 'C'] : ['Ctrl', 'Alt', 'M'], hkK !== 'set'), { of: hkOf, go: () => this.setState({ hk: 'wait' }), drop: () => this.setState({ hk: 'none' }) });
+    const hkK = s0.hk || pr.hot || 'none', hk = Object.assign(hkOf(hkK, hkK === 'need' ? ['Ctrl', 'C'] : hkK === 'hide' ? ['Ctrl', 'Shift', 'H'] : ['Ctrl', 'Alt', 'M'], hkK !== 'set'), { of: hkOf, go: () => this.setState({ hk: 'wait' }), drop: () => this.setState({ hk: 'none' }) });
     const repOn = ON.rep && !basic && sb !== 'old';
     const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {

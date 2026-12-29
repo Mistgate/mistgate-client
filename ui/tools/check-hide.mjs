@@ -425,10 +425,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await key(...HIDE);
   is(!await isOn(), 'the same key does not put it off');
   for (const [what, ...k] of [['held down', ...HIDE, { autoRepeat: true }], ['with Alt', 'KeyH', 'Р', 11], ['without Shift', 'KeyH', 'р', 2], ['another key with that letter', 'KeyP', 'H', 10]]) { await key(...k); is(!await isOn(), `the key works also ${what}`); }
+  // the row that waits for a hotkey does not take them and says why; the mode stays as it was
+  for (const on of [false, true]) {
+    await load(settings, on);
+    await act(`t.press('.ex-hk button')`);
+    await key(...HIDE);
+    await act('t.rest(60)');
+    is(await isOn() === on && !await evaluate(`shell.some(([cmd, a]) => cmd === 'set_hotkey' && a.keys)`) && await evaluate(`t.$('.ex-hk .ex-wn')?.textContent`) === 'Это сочетание скрывает персональную информацию',
+      `the row that waits for a hotkey, the mode ${on ? 'on' : 'off'}: it is ${await isOn()} then, Windows is asked for ${await evaluate(`JSON.stringify(shell.filter(([cmd]) => cmd === 'set_hotkey').map(([, a]) => a.keys))`)}, the row says ${await evaluate(`t.$('.ex-hk .ex-wn')?.textContent`)}`);
+  }
   await load(settings, false);
-  await act(`t.press('.ex-hk button')`);
-  await key(...HIDE);
-  is(!await isOn() && await evaluate(`shell.some(([cmd, a]) => cmd === 'set_hotkey' && a.keys === 'Ctrl+Shift+H')`), 'the row that waits for a hotkey does not get the same keys');
   // the row and the bar
   await act(`t.press('.sx-nav .sx-ni', 3).then(() => t.press('.ex-hd .sw'))`);
   is(await isOn() && await evaluate(`t.$('.ex-hd .sw').getAttribute('aria-checked') === 'true'`), 'the switch in Settings does not put it on');
