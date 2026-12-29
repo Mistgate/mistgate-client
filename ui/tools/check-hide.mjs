@@ -892,6 +892,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       await act(out);
       await again(how);
     }
+    // the proxy is switched off with its password open: the rows stay on the page, out of sight, and come back with the proxy
+    if (s.own === 6) {
+      const turn = (on) => `(window.px = { on: ${on} }, t.$('.sw[aria-label="Локальный прокси"]').click(), t.until('the proxy, ${on}', () => t.$('.sx-uses').classList.contains('hide') === ${on}).then(() => t.rest(40)))`;
+      await show('before the proxy is switched off');
+      await act(turn(false));
+      is(await evaluate(s.hidden), 'the password is open while the proxy is off');
+      none(await evaluate('look()'), 'the password was open, then the proxy was switched off: the page has');
+      await act(turn(true));
+      await again('the proxy being switched off and on');
+    }
     // another language: the page is loaded anew
     await load('?screen=Settings', true, `localStorage.setItem('lang', 'ru');`);
     await act(`t.until('Settings', () => t.$('.sx-nav')).then(() => ${s.back})`);

@@ -206,7 +206,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
     pwSeen = ''; // where its eye was pressed while personal info is hidden. Apart from the eye's own state, for neither opens the other's
-    pwHere() { return `${this.state?.sec} ${this.sub()?.id}`; }
+    pwHere() { return `${this.state?.sec} ${this.sub()?.id} ${this.proxy?.on}`; } // off, its rows are only out of sight
     pwOpen() { return this.pwSeen === this.pwHere(); }
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
     loadProxy = async () => {
