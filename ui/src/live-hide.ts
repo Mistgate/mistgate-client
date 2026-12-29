@@ -256,9 +256,8 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
 const real = new WeakMap<Field, string>();
 export const valueOf = (field?: Field | null) => (field ? real.get(field) ?? field.value : '');
 export function fill(field: Field, text: string) {
-  real.delete(field);
+  if (real.delete(field)) field.removeAttribute('aria-description'); // it had dots
   field.value = text;
-  field.removeAttribute('aria-description');
   if (on) cover(field);
 }
 function cover(field: Field) {
