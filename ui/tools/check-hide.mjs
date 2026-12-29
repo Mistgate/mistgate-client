@@ -403,13 +403,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const hint = `shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1].tooltip`;
   await until('the server in the hint of the tray icon', `within(${hint} ?? '').length > 0`);
   is(await evaluate(`f.contentWindow.look().length > 0`), 'the panel shows nothing');
+  const follows = (shows) => evaluate(`(async () => { for (let i = 0; i < 6; i++) { if (f.contentWindow.look().length > 0 === ${shows}) return true; await new Promise((r) => requestAnimationFrame(r)); } return false; })()`); // another window hears of it some frames later
   await evaluate('shell.length = 0');
   await key(...HIDE);
-  is(await evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(f.contentWindow.look().length === 0))))`), 'the panel still shows it');
+  is(await follows(false), 'the panel still shows it');
   if (await until('another hint of the tray icon', `!!${hint}`)) is(await evaluate(`within(${hint}).length === 0`), 'the hint of the tray icon still shows it');
   await key(...HIDE);
   await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
-  is(await evaluate(`f.contentWindow.look().length > 0`), 'the panel does not show it again');
+  is(await follows(true), 'the panel does not show it again');
 
   // no renaming, and none that goes on; no QR code, and none that stays
   await load(main, true);
