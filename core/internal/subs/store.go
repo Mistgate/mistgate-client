@@ -53,6 +53,7 @@ type Subscription struct {
 	TotalBytes  int64    `json:"total_bytes"`
 	Error       string   `json:"error"`
 	Notice      string   `json:"notice"`
+	Stopped     string   `json:"stopped,omitempty"` // with the error "inactive": the panel's status, whatever Notice holds
 	Unsupported int      `json:"unsupported"`
 	Managed     bool     `json:"managed"`
 	Servers     []Server `json:"servers"`
@@ -1502,6 +1503,7 @@ func publicCopy(sub Subscription) Subscription {
 	sub.Host = shortText(sub.Host)
 	sub.Error = shortText(sub.Error)
 	sub.Notice = shortTextN(sub.Notice, maxNotice)
+	sub.Stopped = shortText(sub.Stopped)
 	if sub.Debug != nil { // a copy of its own; a request past its time is not shown
 		d := *sub.Debug
 		if d.Request != nil && d.Request.ExpiresUnix <= time.Now().Unix() {

@@ -18,6 +18,7 @@ import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
+import { whyStopped } from './what';
 import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
@@ -41,7 +42,7 @@ export type Server = { id: string; name: string; protocol: string; node?: string
   label?: string; node_label?: string; via_country?: string; ipv6_egress?: boolean; insecure?: boolean; purpose?: string }; // the owner's names, where a relay enters, IPv6 out
 export type Sub = {
   id: string; kind: 'url' | 'links' | 'awg'; managed?: boolean; name: string; host: string; updated_unix: number; expire_unix: number;
-  used_bytes: number; total_bytes: number; error: string; notice?: string; unsupported: number; servers: Server[];
+  used_bytes: number; total_bytes: number; error: string; notice?: string; stopped?: string; unsupported: number; servers: Server[];
   removed?: boolean; // the owner removed this device: only a person's press asks the panel for it again
   unsupported_kinds?: Record<string, number>; // what the servers that were not read are, by kind
   // a Mistgate panel only: MTProto proxies as links Telegram opens, and this person's devices
@@ -912,8 +913,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sel: string = this.st().sel || 'auto';
       const now = realNow();
 
-      // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive puts its status, or its own text, in the notice)
-      const trouble = (u: Sub, err: string) => w.subErr[err === 'inactive' ? u.notice ?? '' : err] || (err === 'inactive' && mask(u.notice)) || w.stale(w.time(u.updated_unix), w.keep[err]);
+      // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive gives its status, and the owner's own text after it)
+      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err]) || w.stale(w.time(u.updated_unix), w.keep[err]);
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
         const ended = u.expire_unix > 0 && u.expire_unix <= now;

@@ -16,6 +16,7 @@ import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
 import { withHotkey } from './live-hotkey';
 import { withQr } from './live-qr';
+import { whyStopped } from './what';
 import { withTransfer } from './live-transfer';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
@@ -418,7 +419,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const w = words(), now = Date.now() / 1000, DAY = 86400;
       const daysLeft = Math.ceil((u.expire_unix - now) / DAY), forever = u.expire_unix === 0, ended = !forever && u.expire_unix <= now;
       const capped = u.total_bytes > 0, left = Math.max(0, u.total_bytes - u.used_bytes);
-      const why = u.error ? w.subErr[u.error === 'inactive' ? u.notice ?? '' : u.error] || (u.error === 'inactive' && mask(u.notice)) || '' : '';
+      const why = u.error === 'inactive' ? whyStopped(u, w.subErr, mask) : u.error && w.subErr[u.error] || '';
       const stale = u.error && !why; // the last update failed: the saved copy is in use
       Object.assign(v.S, {
         name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), logoC: 'hide', iniC: '', host: u.host,

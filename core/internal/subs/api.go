@@ -801,7 +801,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.Name = name
 	}
 	st.ExpireUnix, st.TotalBytes, st.UsedBytes = b.Plan.ExpiresUnix, b.Plan.QuotaBytes, b.Plan.UsedBytes
-	st.Notice = shortTextN(b.Notice.Text, maxNotice)
+	st.Notice, st.Stopped = shortTextN(b.Notice.Text, maxNotice), ""
 	st.DNS, st.DNSSplit, st.DNSIPv4Only = panelDNS(b.DNS) // absent unless active: the old resolvers go with the old answer
 	st.DNSBlockAds = b.DNS != nil && b.DNS.BlockAds
 	st.DNSDoH, st.DNSDoHIPs = panelDoH(b.DNS)
@@ -824,7 +824,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.DevicesUsed, st.DevicesLimit = min(b.Devices.Used, 1000), b.Devices.Limit
 	}
 	if b.Status != "active" {
-		st.Error = "inactive"
+		st.Error, st.Stopped = "inactive", shortText(b.Status)
 		if st.Notice == "" {
 			st.Notice = shortTextN(b.Status, maxNotice)
 		}

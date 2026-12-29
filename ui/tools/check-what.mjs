@@ -44,7 +44,7 @@ process.on('unhandledRejection', (err) => lost.push(err));
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_766_620_000_000 });
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise(setImmediate); };
 
-const { what, isCause } = await import('../src/what.ts');
+const { what, isCause, whyStopped } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
 const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
 const { connectVPN } = await import('../src/live-settings.ts'), { disconnectVPN, noteAsk } = await import('../src/asks.ts'), { unblock } = await import('../src/unblock.ts');
@@ -84,6 +84,20 @@ for (const [i, id] of order.entries()) {
 for (const id of ['silent', 'nothing', 'ok', 'old', '']) assert.ok(!isCause(id));
 is('expired', 'ended, and no date is told', err('auth_rejected'), sub({ error: 'inactive', notice: 'expired' }), diag()); assert.equal(see(err('auth_rejected'), sub({ error: 'inactive', notice: 'expired' }), diag()).unix, 0);
 is('traffic', 'the panel says it is used up', err('auth_rejected'), sub({ error: 'inactive', notice: 'limited' }), diag());
+// the owner's announcement does not hide why the subscription has stopped, neither here nor in the subscription's own line
+is('expired', 'ended, with an announcement', err('auth_rejected'), sub({ error: 'inactive', stopped: 'expired', notice: 'Pay by Friday' }), diag());
+is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error: 'inactive', stopped: 'limited', notice: 'Pay by Friday' }), diag());
+{
+  const says = { limited: 'The traffic is used up' }, open = (x) => x ?? '';
+  const why = (more, mask = open) => whyStopped({ error: 'inactive', ...more }, says, mask);
+  assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }), 'The traffic is used up · Pay by Friday');
+  assert.equal(why({ stopped: 'limited', notice: 'limited' }), 'The traffic is used up');
+  assert.equal(why({ notice: 'limited' }), 'The traffic is used up', 'an older service');
+  assert.equal(why({ notice: 'Pay by Friday' }), 'Pay by Friday', 'an older service with an announcement');
+  assert.equal(why({ stopped: 'paused', notice: 'Pay by Friday' }), 'Pay by Friday', 'a status without words');
+  assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }, () => '•••'), 'The traffic is used up · •••', 'hidden');
+  for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
+}
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());
 is('expired', 'the check did not start for it', OFF, sub({ expire_unix: now - 5, servers: [] }), failed('no_subscription'));
 is('offline', 'the check did not start with no internet', OFF, sub(), failed('offline'));

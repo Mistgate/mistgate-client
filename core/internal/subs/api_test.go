@@ -510,6 +510,16 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		if err != nil || got.Error != "inactive" || got.Notice != "expired" || len(got.Servers) != 0 || !got.Managed {
 			t.Fatalf("expired = %#v, %v", got, err)
 		}
+		// the owner's announcement stands beside the reason, not in its place; and the reason goes with the stop
+		for status, stopped := range map[string]string{"expired": "expired", "disabled": "disabled", "limited": "limited", "active": ""} {
+			panel.set(func() {
+				panel.syncBody = strings.Replace(syncDoc(status), `"v":1`, `"v":1,"notice":{"id":"n","text":"Pay by Friday"}`, 1)
+			})
+			got, err = store.Refresh(ctx, sub.ID)
+			if err != nil || got.Stopped != stopped || got.Notice != "Pay by Friday" || (got.Error == "inactive") != (stopped != "") {
+				t.Fatalf("%s with an announcement = %#v, %v", status, got, err)
+			}
+		}
 	})
 
 	t.Run("telegram, devices, labels, relay country, ipv6 egress", func(t *testing.T) {
