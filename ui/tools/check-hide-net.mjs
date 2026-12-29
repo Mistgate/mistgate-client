@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 globalThis.document = { documentElement: { lang: 'en' }, querySelectorAll: () => [] };
 let answer; // of the service, to the one method that is asked at the moment
 globalThis.window = { __TAURI_INTERNALS__: { invoke: async () => answer() } };
-const { DOTS, hide, invoke, lastSubs, seal, take } = await import('../src/live-hide.ts');
+const { DOTS, hide, invoke, lastSubs, Opened, seal, take } = await import('../src/live-hide.ts');
 const ask = (method, say) => { answer = say; return invoke('rpc', { method }).catch(() => {}); };
 const hides = (text, why = text) => assert.equal(seal(text), DOTS, `is not hidden: ${why}`), stays = (text) => assert.equal(seal(text), text, `is hidden: ${text}`);
 let cleared = 0;
@@ -75,6 +75,12 @@ for (const x of ['line 19999 of the log', 'entry 19999 of the log', 'sent 19999 
 // lines of another answer are no log
 take('some.report', { lines: ['Zq wrote this', { msg: 'and Zq said that', kv: { to: 'zqsaid.example' } }] });
 for (const x of ['Zq wrote this', 'and Zq said that', 'zqsaid.example']) hides(x, 'the lines of another answer');
+
+// ---- a secret that is open in its own place: dots in any other use, and the net knows nothing of it
+take('proxy.get', { password: 'zq-7Rf-29qd' });
+const open = new Opened('zq-7Rf-29qd');
+assert.deepEqual([open.value, `${open}`, seal(String(open))], ['zq-7Rf-29qd', DOTS, DOTS]);
+hides('zq-7Rf-29qd', 'the same value in another place');
 
 // ---- words of the service that are words of the screens too, and the same fields with something else
 take('damaged.get', { settings: false, routes: 'part', subs: false });

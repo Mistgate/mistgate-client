@@ -228,7 +228,7 @@ class Component extends DCLogic {
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
       pxSub: pxOn ? (pEr[0] && pEr[1] ? 'Не работает · смените порты' : pxLan ? 'Вкл · открыт устройствам в вашей сети Wi-Fi по паролю' : 'Вкл · доступен только приложениям на этом ПК') : 'Выкл · на этом ПК ничего не слушает порт',
       pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? 'Любой в этой сети Wi-Fi, кто знает пароль, сможет пользоваться вашей подпиской' : 'Выкл · только этот ПК', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdC: '', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
+      lanSub: pxLan ? 'Любой в этой сети Wi-Fi, кто знает пароль, сможет пользоваться вашей подпиской' : 'Выкл · только этот ПК', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdOn: String(!!s0.pwdShow), pwdHid: hdOn && !s0.pwdShow, pwdNo: String(hdOn && !s0.pwdShow), pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
       tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Скопировано' : 'Скопировать сведения о версии', copyVer: () => this.setState({ verCopied: true })
     };

@@ -6,7 +6,7 @@
 // time and reused on every render, so React skips it: a screen that ticks once a second only rebuilds what can change.
 import React from 'react';
 import { NAMES } from './attrs';
-import { DOT, DOTS, hidden, seal, spoken } from './live-hide';
+import { DOT, DOTS, hidden, Opened, seal, spoken } from './live-hide';
 
 type Scope = Record<string, unknown>;
 export type Navigate = (screen: string) => void;
@@ -47,6 +47,7 @@ const text = (v: unknown) => (v == null || v === false ? '' : String(v));
 // "Hide personal info" (live-hide.ts): what comes out of a hole and can be read goes through its net; the design's own words
 // do not, nor does what the person types (value). A link or a picture with something personal in its address is left out.
 const net = (v: unknown) => seal(text(v));
+const read = (v: unknown) => (v instanceof Opened ? v.value : net(v)); // in the text of the page, and in no attribute
 const NET: Record<string, (v: unknown) => string> = {
   src: (v) => (net(v) === text(v) ? text(v) : ''), href: (v) => (net(v) === text(v) ? text(v) : ''),
   ...Object.fromEntries(['title', 'alt', 'placeholder', 'aria-label', 'aria-description', 'aria-valuetext'].map((name) => [name, (v: unknown) => spoken(net(v))])),
@@ -140,7 +141,7 @@ function compileElement(el: Element, key: number): Compiled {
 function compile(n: ChildNode, key: number): Compiled {
   if (n.nodeType === Node.TEXT_NODE) {
     const s = n.nodeValue ?? '';
-    const fill = filler(s, net), plain = /^(option|textarea|title)$/.test(n.parentElement?.localName ?? ''); // these hold nothing but text
+    const fill = filler(s, read), plain = /^(option|textarea|title)$/.test(n.parentElement?.localName ?? ''); // these hold nothing but text
     return fill ? { render: plain ? fill : (scope) => shown(fill(scope)) } : { fixed: s, render: () => s };
   }
   if (n.nodeType !== Node.ELEMENT_NODE) return { fixed: null, render: () => null };

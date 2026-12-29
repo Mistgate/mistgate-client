@@ -6,7 +6,8 @@ import { updates } from './updates';
 import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { coverServer, diagDot, type Sub } from './live';
-import { DOT, DOTS, hidden, invoke, listen, mask, onHide, type UnlistenFn } from './live-hide';
+import { onAway } from './live-away';
+import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
 import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
@@ -203,6 +204,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
   return class LiveSettings extends (liveChip(withHotkey(withTransfer(withQr(Base)))) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
+    pwSeen = false; // the eye was pressed while personal info is hidden: apart from the eye's own state, for neither opens the other's
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
     loadProxy = async () => {
       if (this.left) return; // a moment later another screen may be open
@@ -311,7 +313,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     chosen = () => this.forceUpdate(); // a server was chosen in the tray's panel
     mounted() {
       this.askStartup();
-      this.off.push(Promise.resolve(onHide(() => this.setState({ pwdShow: false })))); // once the mode is off, the password is shown by its own button again
+      // the password is hidden whenever the mode goes on or off, and while it is on, also when nobody sees the window
+      this.off.push(Promise.resolve(onHide(() => { this.pwSeen = false; this.setState({ pwdShow: false }); })), Promise.resolve(onAway(() => { this.pwSeen = false; this.forceUpdate(); })));
       window.addEventListener('focus', this.askStartup);
       document.addEventListener('visibilitychange', this.askStartup);
       window.addEventListener('storage', this.chosen);
@@ -353,6 +356,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     componentDidUpdate(...a: unknown[]) {
       super.componentDidUpdate?.(...a);
+      if (this.state?.sec !== 'proxy') this.pwSeen = false; // the person went on to another section
       // About: the design names the MIT licence; the code is under AGPL-3.0
       const text = document.querySelector('.sx-row:has(.g-code-brackets) .tx > span');
       if (text?.textContent?.includes('MIT')) {
@@ -380,11 +384,12 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     onPage = (e: MouseEvent) => {
       const t = e.target as Element | null;
       // Local proxy: "Copy" and "New" are plain buttons in the design. A row's Copy takes what the row shows, or would show if it
-      // were not hidden, the password's takes the password itself, shown or not. Hidden with the rest, it cannot be shown, nor copied.
+      // were not hidden, the password's takes the password itself, shown or not. Hidden with the rest, it is first to be shown, and so is "New".
       const row = t?.closest?.('.sx-row.ad'), button = t?.closest?.('.sx-row.ad .lsb');
       if (row && button && this.proxy) {
+        if (row.querySelector('.g-key') && hidden() && !this.pwSeen) return;
         if (button.querySelector('.g-refresh')) this.changeProxy(() => rpc<Proxy>('proxy.password'));
-        else if (button.querySelector('.g-copy') && !(row.querySelector('.g-key') && hidden())) {
+        else if (button.querySelector('.g-copy')) {
           const at = row.querySelector('.g-server-connection') ? 0 : row.querySelector('.g-globe') ? 1 : -1;
           void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : this.addrs[at] ?? row.querySelector('.mo')?.textContent ?? '').catch(() => {});
         }
@@ -543,8 +548,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       if (p) {
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),
-          pwd: hidden() ? DOTS : this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12), pwdC: hidden() ? 'hide' : '',
-          ...(hidden() ? { pwdTog: () => {} } : {}), // the row says why
+          pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12), pwdHid: false, pwdNo: 'false',
+          ...(hidden() ? { pwd: this.pwSeen ? new Opened(p.password) : DOTS, pwdHid: !this.pwSeen, pwdNo: String(!this.pwSeen), pwdOn: String(this.pwSeen), pwdTog: () => { this.pwSeen = !this.pwSeen; this.forceUpdate(); } } : {}),
         });
         // The ports: the design's fields, words and checks; what they do is the service's
         const pp = v.pp, fields = [pp.s, pp.h];

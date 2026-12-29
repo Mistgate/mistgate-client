@@ -3,8 +3,8 @@
 // attribute a screen reader or a tooltip reads, not as the value of a field, and not for a moment while something opens or the
 // service answers. A text of the service that no screen knows yet is hidden by itself. With the mode off the same walk sees every one of them.
 // Dots never go to the service. The person's own field keeps what they type, "Copy" gives the real value but for the summary of the check
-// and the password of the local proxy, which cannot be shown either, no QR code before it is asked for, no renaming, and the mode outlives a reload
-// of the page, not a restart.
+// and the password of the local proxy. That one and the QR code are first to be opened in their own places, each by itself, and stay open only
+// there and until the person leaves. There is no renaming, and the mode outlives a reload of the page, not a restart.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-hide.mjs
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { inBrowser } from './browser.mjs';
 const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'];
 const SAID = { en: 'Personal info hidden', ru: 'Персональная информация скрыта', zh: '个人信息已隐藏', fa: 'اطلاعات شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
 const FIRST = { en: 'Personal info is hidden. Press “Show” at the top', ru: 'Персональная информация скрыта. Нажмите «Показать» вверху', zh: '个人信息已隐藏。请点击顶部的“显示”', fa: 'اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید', tr: 'Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın' };
-const DOTS = '•'.repeat(8);
+const DOTS = '•'.repeat(8), EYE = 'password in span.mo'; // the one place where the password may be, once its eye was pressed
 
 // ---- what is personal: a value for every such field of the service. "long": they look like real ones, and each has its mark.
 // "short": one rare letter each. The net of live-hide.ts remembers no text that short, so here each screen has to cover them itself
@@ -79,7 +79,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
     'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
     'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
-    'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => proxy, 'proxy.password': () => proxy, 'bypass.get': () => bypass,
+    'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => ({ ...proxy, ...window.px }), 'proxy.password': () => ({ ...proxy, ...(window.px = { ...window.px, password: P.password + ' two' }) }), 'bypass.get': () => bypass,
     'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: [{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }] }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
     'report.set': () => window.subs[0],
   };
@@ -353,9 +353,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
         is(s.line, `${at}: ${screen}, ${name}: no line above "Hide personal info"`);
         none(s.firsts, `${at}: ${screen}, ${name}: the first server of a country has a number`);
         if (on) {
-          none(s.seen, `${at}: ${screen}, ${name} shows`);
+          none(s.seen.filter((x) => name !== 'password' || x !== EYE), `${at}: ${screen}, ${name} shows`);
           is(screen === 'Tray' || s.bar.startsWith(SAID[lang]), `${at}: ${screen}, ${name} has no bar`);
-          if (['menu', 'code', 'section 7', 'password'].includes(name)) is(s.first.join() === (name === 'code' ? SAID : FIRST)[lang], `${at}: ${screen}, ${name} says ${s.first}`);
+          if (['menu', 'code', 'section 7', 'password'].includes(name)) is(s.first.join() === (name === 'menu' ? FIRST[lang] : name === 'password' ? '' : SAID[lang]), `${at}: ${screen}, ${name} says ${s.first}`);
           continue;
         }
         for (const x of s.seen) seen.add(x.replace(/ (in|to|not) .*/, ''));
@@ -365,7 +365,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
         none(s.gone, `${at}: ${screen}, ${name} hides what is no secret`);
         if (name !== 'password') none(s.lost, `${at}: ${screen}, ${name} does not show again`); // that one waits for its own button
       }
-      none(flashes, `${at}: shown for a moment`);
+      none(flashes.filter((x) => x !== 'Settings, password: ' + EYE), `${at}: shown for a moment`);
       none(dotted, `${at}: ${screen}: dots went to the service in`);
       none(said, `${at}: ${screen}: an error`);
       if (screen === 'Main' && on) is(told.every((x) => !/[02-9۰۲-۹]/.test(x.title + x.body)), `${at}: Windows was told a term: ${JSON.stringify(told)}`);
@@ -480,7 +480,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     is(await evaluate(`t.$('.ex-qh button').textContent === t.$('.ex-hb button').textContent`), `${lang}: the button in the place of the QR code has another word than the bar`);
     await load(`?screen=Settings&lang=${lang}`, true, `sessionStorage.setItem('mg.sec', 'proxy');`);
     await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
-    await whole('under the password', '.sx-row.ad small');
+    await whole('under the password', '.sx-row.ad small', SAID);
   }
 
   // a screen reader hears of it: from a place that is there all the time, on every screen
@@ -641,35 +641,86 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const copy = (glyph) => evaluate(`(copied.length = 0, t.$('.sx-row.ad .${glyph}').closest('.sx-row').querySelector('.g-copy').closest('button').click(), t.rest().then(() => copied[0] ?? ''))`);
   is(await copy('g-server-connection') === 'Zqlanip.10:1080', 'the address of the proxy is not copied as it is');
 
-  // the password of the local proxy, on the screen and in the clipboard: not while the mode is on, whatever was open before it, and once it
-  // is off not before the person asks. At once: by the time the key's event is over (flip), and not with some later drawing
-  const pwd = `t.$('.sx-row.ad .g-key').closest('.sx-row').querySelector('.mo').textContent`, eye = '.sx-row.ad .lsb.ico';
-  const word = await evaluate('P.password'), shut = async (what, at = pwd) => { const x = await evaluate(at); is(/^•+$/.test(x), `the password, ${what}: ${x}`); }, closed = async (what) => { await shut(what); is(await copy('g-key') === '', `the password is copied, ${what}`); };
-  await closed('the mode is on');
-  const press = async (how) => {
-    await click(...await evaluate(`t.at('${eye}')`));
-    await closed(`its button is pressed ${how}`);
-    await evaluate(`t.$('${eye}').focus()`);
-    await key('Enter', 'Enter', 0, { text: '\r' });
-    await closed(`its button is pressed by a key ${how}`);
-    is(await evaluate(`t.$('${eye}').getAttribute('aria-disabled') === 'true' && document.getElementById(t.$('${eye}').getAttribute('aria-describedby'))?.textContent === ${Q(FIRST.ru)}`), `the button of the password does not say why, ${how}`);
+  // The password of the local proxy. While the mode is on its eye opens it in its own place, and nowhere else; "Copy" and "New" wait for
+  // that. It is hidden again once the mode goes on or off, at once: by the time the key's event is over (flip), not with some later drawing
+  const row = `t.$('.sx-row.ad .g-key').closest('.sx-row')`, pwd = `${row}.querySelector('.mo').textContent`, eye = '.sx-row.ad .lsb.ico', word = await evaluate('P.password');
+  const at = (glyph) => `${row}.querySelector('.${glyph}').closest('button')`;
+  const by = { mouse: async (glyph) => click(...await evaluate(`(() => { const b = ${at(glyph)}; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)),
+    key: async (glyph) => { await evaluate(`${at(glyph)}.focus()`); await key('Enter', 'Enter', 0, { text: '\r' }); } };
+  const shut = async (what, at = pwd) => { const x = await evaluate(at); is(/^•+$/.test(x), `the password, ${what}: ${x}`); };
+  const closed = async (what) => {
+    await shut(what);
+    none(await evaluate('look()'), `the password, ${what}: the screen shows`);
+    for (const [how, press] of Object.entries(by)) for (const glyph of ['g-copy', 'g-refresh']) {
+      await evaluate('(copied.length = 0, calls.length = 0)');
+      await press(glyph);
+      is(await evaluate(`t.rest(30).then(() => !copied.length && !calls.some(([m]) => m === 'proxy.password'))`), `${glyph} works by ${how} while the password is hidden, ${what}`);
+    }
+    is(await evaluate(`['g-copy', 'g-refresh'].every((g) => { const b = ${row}.querySelector('.' + g).closest('button'); return b.getAttribute('aria-disabled') === 'true' && document.getElementById(b.getAttribute('aria-describedby'))?.textContent === ${Q(SAID.ru)}; })`), `the buttons of a hidden password do not say why they do nothing, ${what}`);
   };
-  await press('while the mode is on');
-  await shut('the mode is put off after its button was pressed', `(t.flip(), ${pwd})`);
+  const opened1 = async (what, value = word) => {
+    is(await evaluate(`t.rest(30).then(() => ${pwd})`) === value, `the password is not opened, ${what}: ${await evaluate(pwd)}`);
+    is(await isOn(), `the mode is off once the password was opened, ${what}`);
+    none((await evaluate('look()')).filter((x) => x !== EYE), `with the password opened, ${what}, the screen shows`);
+    is(await evaluate(`!t.$('.sx-row.ad small') && ${at('g-eye')}.getAttribute('aria-pressed') === 'true' && ['g-copy', 'g-refresh'].every((g) => ${row}.querySelector('.' + g).closest('button').getAttribute('aria-disabled') === 'false')`), `the row says that the password is hidden while it is open, ${what}`);
+    is(await copy('g-key') === value, `an open password is not copied, ${what}`);
+  };
+  await evaluate('shell.length = 0');
+  await closed('the mode is on');
+  const eyeTop = `${at('g-eye')}.getBoundingClientRect().top`, top = await evaluate(eyeTop);
+  await by.mouse('g-eye');
+  is(Math.abs(await evaluate(eyeTop) - top) < 1, `the eye moves from under the pointer by ${await evaluate(eyeTop) - top}`);
+  await opened1('by a press');
+  await by.mouse('g-eye');
+  await closed('after a second press');
+  await by.key('g-eye');
+  await opened1('by a key');
+  // the same value in another place, which only the net covers: here in the place of a port
+  await evaluate(`(window.px = { socks_port: P.password }, tell('mg://service', { up: true }), t.rest(80))`);
+  const port = `t.$('.sx-row.ad .g-server-connection').closest('.sx-row').querySelector('.mo').textContent`;
+  is(await evaluate(port) === `${DOTS}:${DOTS}` && await evaluate(pwd) === word, `the open password is in another place too: ${await evaluate(port)}`);
+  await evaluate(`(window.px = {}, tell('mg://service', { up: true }), t.rest(80))`);
+  await by.mouse('g-refresh');
+  await until('the new password', `${pwd} === ${Q(word + ' two')}`);
+  await opened1('after "New"', word + ' two');
+  await evaluate(`(window.px = {}, tell('mg://service', { up: true }), t.rest(80))`);
+  // each way off, and then it is asked for again. The QR code and the password: one does not open the other
+  const section = (i) => `t.press('.sx-nav .sx-ni', ${i})`, back = `${section(6)}.then(() => t.until('the proxy', () => t.$('.sx-row.ad .g-key')))`;
+  for (const [how, out] of [['another section', section(3)], ['another screen', `t.go('Main', '.subsel').then(() => t.go('Settings', '.sx-nav'))`], ['the window being minimized', `Promise.resolve(tell('tauri://resize')).then(() => t.rest())`],
+    ['the window being hidden', `Promise.resolve(tell('tauri://close-requested')).then(() => t.rest())`]]) {
+    await act(out);
+    if (!how.startsWith('the window')) await act(back);
+    await closed(`after ${how}`);
+    await by.mouse('g-eye');
+    await opened1(`again after ${how}`);
+  }
+  await act(`${section(1)}.then(() => t.$$('.sx-pg .lsb').find((x) => x.closest('.sx-row')?.querySelector('rect')).click()).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
+  await hides1('after the password was opened');
+  await settled();
+  await click(...await evaluate(`t.at('.ex-qh button')`));
+  await opened('in Settings');
+  await act(`t.press('.ex-qr .back').then(() => ${back})`);
+  await closed('after the QR code was opened');
+  is(!Q(await evaluate(`[shell.map(([c, a]) => [c, { ...a, rgba: 0 }]), calls, said]`)).includes(word), 'the password went to Windows, to the service or to the console');
+  await by.mouse('g-eye');
+  await shut('the mode is put off over an open one', `(t.flip(), ${pwd})`);
   for (const [order, query] of [['Settings came first', settings], ['another screen came first', main]]) {
     await load(query, false, `sessionStorage.setItem('mg.sec', 'proxy');`);
     if (query === main) await act(`t.until('Home', () => t.$('.subsel')).then(() => t.go('Settings', '.sx-nav'))`);
     await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
     await shut(`${order}, the mode is off and nobody asked`);
+    is(await copy('g-key') === word, `${order}: with the mode off a password that is not shown is not copied`);
     await act(`t.press('${eye}')`);
     is(await evaluate(pwd) === word && await copy('g-key') === word, `${order}: with the mode off the password is not shown, or not copied`);
     await shut(`${order}, the mode is put on`, `(shell.length = 0, t.flip(), ${pwd})`);
-    none(await evaluate('look()'), `${order}, the mode is put on over an open password: the screen shows`);
     await closed(`${order}, the mode is on over an open password`);
-    await press(`over an open password, ${order}`);
+    await by.mouse('g-eye');
+    await opened1(`${order}, by its own eye`);
     await shut(`${order}, the mode is put off`, `(t.flip(), ${pwd})`);
     await shut(`${order}, the mode is off again`, `t.rest(60).then(() => ${pwd})`);
-    is(!await evaluate(`t.$('${eye}').getAttribute('aria-disabled') === 'true' || !!t.$('.sx-row.ad small')`), `${order}: the row still says that it cannot be shown`);
+    await shut(`${order}, the mode is put on anew`, `(t.flip(), ${pwd})`);
+    await shut(`${order}, the mode is off for the third time`, `(t.flip(), t.rest(60).then(() => ${pwd}))`);
+    is(await evaluate(`!t.$('.sx-row.ad small') && !t.$('.sx-row.ad [aria-disabled=true]')`), `${order}: the row still says that it is hidden`);
     await act(`t.press('${eye}')`);
     is(await evaluate(pwd) === word && await copy('g-key') === word, `${order}: the password is not shown again, or not copied`);
     await shut(`${order}, the mode is put on and off at once`, `(t.flip(), t.flip(), ${pwd})`);
@@ -677,6 +728,15 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
 
   const summary = async (on) => { await load('?screen=Diag&lang=ru', on); await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => t.press('.dg-l .g-copy').catch(() => {}))`); await evaluate(`t.$('.dg-l .g-copy')?.closest('button').click()`); await until('the summary', 'copied.length > 0'); return evaluate(`({ text: copied.at(-1), shows: within(copied.at(-1)) })`); };
   const real = await summary(false), dotted = await summary(true);
+  // the summary after both secrets were opened, in the same life of the page
+  await load(settings, true, `sessionStorage.setItem('mg.sec', 'proxy');`);
+  await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
+  await by.mouse('g-eye');
+  await opened1('before the summary');
+  await act(`t.go('Diag', '.dres, .ck').then(() => t.until('the results', () => t.$$('.dres .dr-b').length > 5))`);
+  await evaluate(`(copied.length = 0, t.$('.dg-l .g-copy').closest('button').click())`);
+  await until('the summary after the password', 'copied.length > 0');
+  none(await evaluate(`within(copied.at(-1))`), 'the summary after the password was opened has');
   is(real.shows.length > 0, 'the summary has nothing of the person with the mode off');
   none(dotted.shows, 'the summary has');
   is(dotted.text.includes(DOTS), 'the summary has no dots');

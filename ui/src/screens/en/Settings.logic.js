@@ -228,7 +228,7 @@ class Component extends DCLogic {
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
       pxSub: pxOn ? (pEr[0] && pEr[1] ? 'Not working · change the ports' : pxLan ? 'On · open to devices on your Wi-Fi with the password' : 'On · only apps on this PC can use it') : 'Off · nothing is listening on this PC',
       pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? 'Anyone on this Wi-Fi with the password can use your subscription' : 'Off · only this PC', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdC: '', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
+      lanSub: pxLan ? 'Anyone on this Wi-Fi with the password can use your subscription' : 'Off · only this PC', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdOn: String(!!s0.pwdShow), pwdHid: hdOn && !s0.pwdShow, pwdNo: String(hdOn && !s0.pwdShow), pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
       tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'Copied' : 'Copy version info', copyVer: () => this.setState({ verCopied: true })
     };

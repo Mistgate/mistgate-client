@@ -82,6 +82,14 @@ export function putText(at: Element, text: string) {
   at.replaceChildren(dots);
 }
 
+// A secret that the person has opened in its own place while the mode is on. The one text of the page that is given this shows it
+// (dc.tsx). Used in any other way it is dots, and the same value that comes to another place by itself is hidden there as ever
+export class Opened {
+  readonly value: string;
+  constructor(value: string) { this.value = value; }
+  toString() { return DOTS; }
+}
+
 // ---- the net: the texts of the service, but for those that say nothing of the person
 // States, reasons, countries, ids: safe as long as it is a code, like "ru-blocked", for the id of a person's own list is its address.
 // A new field of the service is hidden until it is written here
