@@ -606,7 +606,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         const srvSum = noKey ? T.accepted.replace('{n}', nums(I.R.srvSum, 0, srv.length).match(/^\d+\D+\d+/)?.[0] ?? '0') : nums(I.R.srvSum, okSrv, srv.length);
         v.R = {
           ...v.R, title: worst ? `${worst.name}: ${worst.alt || (look[worst.v] ?? look.ok).vt}` : fine.title, sub: worst ? worst.meta : fine.sub, tone: worst ? v.R.tone : fine.tone,
-          srvSum, netSum: badNet.length ? nums(I.R.netSum, badNet.length) : fell ? '' : G.R.netSum, best: '',
+          srvSum, netSum: badNet.length ? words().found(badNet.length) : fell ? '' : G.R.netSum, best: '',
         };
         v.netCls = badNet.length ? 'warn' : fell ? 'hide' : 'okc';
         v.facts = [

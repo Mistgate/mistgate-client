@@ -68,6 +68,7 @@ type Words = {
     since: (date: string) => string; sinceTime: string; week: string;
     home: { to: string; proto: string; path: string }; when: [today: string, yesterday: string, other: string];
   };
+  found: (n: number) => string; // Diagnostics, over the network's list and in the summary that is copied: how many problems there are
   // Diagnostics, the row about crashes of the service: how many in 7 days and when the last one was (`when`); today: `mv.when` has no such word
   crash: { today: string; line: (n: number, when: string) => string };
   conns: (vpn: number, direct: number, bypass: number) => string; // "Active now" on Routes: a program's open connections, by their way
@@ -133,6 +134,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `The server hasn’t changed since ${d}`, sinceTime: 'The server hasn’t changed since {t}', week: 'The server hasn’t changed in 7 days',
       home: { to: 'Switched to {n} {w}: {y}', proto: 'Changed protocol {w}: {y}', path: 'Changed path {w}: {y}' }, when: ['at\u00a0{t}', 'yesterday at\u00a0{t}', 'on {d} at\u00a0{t}'],
     },
+    found: (n) => `${n} ${enForm(n, 'problem', 'problems')}`,
     crash: { today: 'today at\u00a0{t}', line: (n, w) => (n === 1 ? `Once in 7 days, ${w}` : `${n} times in 7 days, last ${w}`) },
     tgAdd: (p) => `Add proxy ${p && p + ' '}to Telegram`,
     ask: { title: 'The VPN owner asks for diagnostics', why: 'It helps fix your connection', view: 'Review', later: 'Not now', you: 'You', go: 'Goes only to the VPN owner', no: 'Never included', parts: [['System', 'App, service and Windows versions, settings, service crashes'], ['Checks', 'Latest diagnostics results'], ['Service log', 'Last 24 h, secrets already removed']], never: ['Computer name', 'Sites you open', 'Keys', 'Your IP'], inside: 'Show contents', size: (n) => `About ${n} KB`, ph: 'What happened? Optional', send: 'Send', sending: 'Sending…', okT: 'Sent to the VPN owner', nil: 'Nothing to do', code: 'If the VPN owner asks for a code, give this one', copy: 'Copy', done: 'Done', noT: 'Couldn’t send', soon: 'Try again later', unrun: 'No recent checks. Tick System or Service log', again: 'Try again', close: 'Close' },
@@ -195,6 +197,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `Сервер не менялся ${/^2\D/.test(d) ? 'со' : 'с'} ${d}`, sinceTime: 'Сервер не менялся с {t}', week: 'За 7 дней сервер не менялся',
       home: { to: 'Перешли на {n} {w}: {y}', proto: 'Сменили протокол {w}: {y}', path: 'Сменили путь {w}: {y}' }, when: ['в\u00a0{t}', 'вчера в\u00a0{t}', '{d} в\u00a0{t}'],
     },
+    found: (n) => `${n} ${ruForm(n, 'проблема', 'проблемы', 'проблем')}`,
     crash: { today: 'сегодня в\u00a0{t}', line: (n, w) => `${n} ${ruForm(n, 'раз', 'раза', 'раз')} за 7 дней, ${n === 1 ? '' : 'последний '}${w}` },
     tgAdd: (p) => `Добавить прокси ${p && p + ' '}в Telegram`,
     ask: { title: 'Владелец VPN просит диагностику', why: 'Это поможет починить подключение', view: 'Посмотреть', later: 'Не сейчас', you: 'Вы', go: 'Уйдёт только владельцу VPN', no: 'Никогда не включаем', parts: [['Система', 'Версии приложения, службы и Windows, настройки, сбои службы'], ['Проверки', 'Последние результаты диагностики'], ['Журнал службы', 'Последние 24 ч, секреты уже удалены']], never: ['Имя компьютера', 'Сайты, которые вы открываете', 'Ключи', 'Ваш IP'], inside: 'Что внутри', size: (n) => `Около ${n} КБ`, ph: 'Что случилось? Необязательно', send: 'Отправить', sending: 'Отправляем…', okT: 'Отправлено владельцу VPN', nil: 'Ничего делать не нужно', code: 'Если владелец VPN спросит код, назовите этот', copy: 'Копировать', done: 'Готово', noT: 'Не удалось отправить', soon: 'Попробуйте позже', unrun: 'Свежих проверок нет. Отметьте «Систему» или «Журнал службы»', again: 'Повторить', close: 'Закрыть' },
@@ -257,6 +260,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `Sunucu ${d} tarihinden beri değişmedi`, sinceTime: '{t} saatinden beri sunucu değişmedi', week: '7 gündür sunucu değişmedi',
       home: { to: '{n} sunucusuna geçildi ({w}): {y}', proto: 'Protokol değişti ({w}): {y}', path: 'Yol değişti ({w}): {y}' }, when: ['{t}', 'dün {t}', '{d} {t}'],
     },
+    found: (n) => `${n} sorun`,
     crash: { today: 'bugün {t}', line: (n, w) => `7 günde ${n} kez, ${n === 1 ? '' : 'sonuncusu '}${w}` },
     tgAdd: (p) => (p ? `${p} proxy’sini Telegram’a ekle` : 'Proxy’yi Telegram’a ekle'),
     ask: { title: 'VPN sahibi tanılama istiyor', why: 'Bağlantınızı düzeltmeye yardımcı olur', view: 'İncele', later: 'Şimdi değil', you: 'Siz', go: 'Yalnızca VPN sahibine gider', no: 'Asla eklenmez', parts: [['Sistem', 'Uygulama, hizmet ve Windows sürümleri, ayarlar, hizmet çökmeleri'], ['Denetimler', 'Son tanılama sonuçları'], ['Hizmet günlüğü', 'Son 24 saat, gizli bilgiler çıkarıldı']], never: ['Bilgisayar adı', 'Açtığınız siteler', 'Anahtarlar', 'IP’niz'], inside: 'İçeriği göster', size: (n) => `Yaklaşık ${n} KB`, ph: 'Ne oldu? İsteğe bağlı', send: 'Gönder', sending: 'Gönderiliyor…', okT: 'VPN sahibine gönderildi', nil: 'Bir şey yapmanız gerekmiyor', code: 'VPN sahibi kod sorarsa bunu söyleyin', copy: 'Kopyala', done: 'Bitti', noT: 'Gönderilemedi', soon: 'Daha sonra deneyin', unrun: 'Yakın zamanda denetim yapılmadı. Sistem veya Hizmet günlüğü kutusunu işaretleyin', again: 'Tekrar dene', close: 'Kapat' },
@@ -319,6 +323,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `自 ${d}以来服务器未切换过`, sinceTime: '自 {t} 以来服务器未切换过', week: '7 天内服务器未切换过',
       home: { to: '{w} 已切换到 {n}：{y}', proto: '{w} 已更换协议：{y}', path: '{w} 已更换线路：{y}' }, when: ['{t}', '昨天 {t}', '{d} {t}'],
     },
+    found: (n) => `${n} 个问题`,
     crash: { today: '今天 {t}', line: (n, w) => `7 天内 ${n} 次，${n === 1 ? '' : '最近一次'}${w}` },
     tgAdd: (p) => (p ? `将代理 ${p} 添加到 Telegram` : '将代理添加到 Telegram'),
     ask: { title: 'VPN 所有者请求诊断信息', why: '这有助于修复您的连接', view: '查看', later: '暂不', you: '您', go: '只发送给 VPN 所有者', no: '绝不包含', parts: [['系统', '应用、服务和 Windows 版本，设置，服务崩溃'], ['检查', '最新诊断结果'], ['服务日志', '最近 24 小时，敏感信息已移除']], never: ['电脑名称', '访问的网站', '密钥', '您的 IP'], inside: '查看内容', size: (n) => `约 ${n} KB`, ph: '发生了什么？（选填）', send: '发送', sending: '正在发送…', okT: '已发送给 VPN 所有者', nil: '无需任何操作', code: '如果 VPN 所有者询问代码，请提供此代码', copy: '复制', done: '完成', noT: '发送失败', soon: '请稍后再试', unrun: '近期没有检查结果。请勾选“系统”或“服务日志”', again: '重试', close: '关闭' },
@@ -373,6 +378,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `سرور از ${d} عوض نشده است`, sinceTime: 'سرور از ساعت {t} عوض نشده است', week: 'سرور در 7 روز گذشته عوض نشده است',
       home: { to: '{w} به {n} جابه‌جا شد: {y}', proto: '{w} پروتکل عوض شد: {y}', path: '{w} مسیر عوض شد: {y}' }, when: ['ساعت {t}', 'دیروز ساعت {t}', '{d} ساعت {t}'],
     },
+    found: (n) => `${n} مشکل`,
     crash: { today: 'امروز {t}', line: (n, w) => `${n} بار در 7 روز، ${n === 1 ? '' : 'آخرین بار '}${w}` },
     tgAdd: (p) => `افزودن پروکسی ${p && p + ' '}به Telegram`,
     ask: { title: 'صاحب VPN درخواست عیب‌یابی کرده است', why: 'به رفع مشکل اتصال شما کمک می‌کند', view: 'مشاهده', later: 'الان نه', you: 'شما', go: 'فقط برای صاحب VPN ارسال می‌شود', no: 'هرگز شامل نمی‌شود', parts: [['سیستم', 'نسخه‌های برنامه، سرویس و ویندوز، تنظیمات، خرابی‌های سرویس'], ['بررسی‌ها', 'آخرین نتایج عیب‌یابی'], ['گزارش سرویس', '۲۴ ساعت اخیر، اطلاعات محرمانه حذف شده']], never: ['نام رایانه', 'سایت‌هایی که باز می‌کنید', 'کلیدها', 'IP شما'], inside: 'نمایش محتوا', size: (n) => `حدود ${n} KB`, ph: 'چه اتفاقی افتاد؟ اختیاری', send: 'ارسال', sending: 'در حال ارسال…', okT: 'برای صاحب VPN ارسال شد', nil: 'نیازی به کاری نیست', code: 'اگر صاحب VPN کد خواست، این را بگویید', copy: 'کپی', done: 'تمام', noT: 'ارسال نشد', soon: 'بعداً دوباره تلاش کنید', unrun: 'بررسی تازه‌ای وجود ندارد. «سیستم» یا «گزارش سرویس» را علامت بزنید', again: 'تلاش دوباره', close: 'بستن' },
