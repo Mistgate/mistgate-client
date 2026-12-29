@@ -206,7 +206,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
   return class LiveSettings extends (liveChip(withHotkey(withTransfer(withQr(Base)))) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
-    pwSeen = false; // the eye was pressed while personal info is hidden: apart from the eye's own state, for neither opens the other's
+    pwSeen = ''; // where its eye was pressed while personal info is hidden. Apart from the eye's own state, for neither opens the other's
+    pwHere() { return `${this.state?.sec} ${this.sub()?.id}`; }
+    pwOpen() { return this.pwSeen === this.pwHere(); }
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
     loadProxy = async () => {
       if (this.left) return; // a moment later another screen may be open
@@ -316,7 +318,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     mounted() {
       this.askStartup();
       // the password is hidden whenever the mode goes on or off, and while it is on, also when nobody sees the window
-      this.off.push(Promise.resolve(onHide(() => { this.pwSeen = false; this.setState({ pwdShow: false }); })), Promise.resolve(onAway(() => { this.pwSeen = false; this.forceUpdate(); })));
+      this.off.push(Promise.resolve(onHide(() => { this.pwSeen = ''; this.setState({ pwdShow: false }); })), Promise.resolve(onAway(() => { this.pwSeen = ''; this.forceUpdate(); })));
       window.addEventListener('focus', this.askStartup);
       document.addEventListener('visibilitychange', this.askStartup);
       window.addEventListener('storage', this.chosen);
@@ -358,7 +360,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     componentDidUpdate(...a: unknown[]) {
       super.componentDidUpdate?.(...a);
-      if (this.state?.sec !== 'proxy') this.pwSeen = false; // the person went on to another section
+      if (!this.pwOpen()) this.pwSeen = ''; // the person went on to another section, or subscription: coming back does not open it
       // About: the design names the MIT licence; the code is under AGPL-3.0
       const text = document.querySelector('.sx-row:has(.g-code-brackets) .tx > span');
       if (text?.textContent?.includes('MIT')) {
@@ -389,7 +391,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // were not hidden, the password's takes the password itself, shown or not. Hidden with the rest, it is first to be shown, and so is "New".
       const row = t?.closest?.('.sx-row.ad'), button = t?.closest?.('.sx-row.ad .lsb');
       if (row && button && this.proxy) {
-        if (row.querySelector('.g-key') && hidden() && !this.pwSeen) return;
+        if (row.querySelector('.g-key') && hidden() && !this.pwOpen()) return;
         if (button.querySelector('.g-refresh')) this.changeProxy(() => rpc<Proxy>('proxy.password'));
         else if (button.querySelector('.g-copy')) {
           const at = row.querySelector('.g-server-connection') ? 0 : row.querySelector('.g-globe') ? 1 : -1;
@@ -551,7 +553,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),
           pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12), pwdHid: false, pwdNo: 'false',
-          ...(hidden() ? { pwd: this.pwSeen ? new Opened(p.password) : DOTS, pwdHid: !this.pwSeen, pwdNo: String(!this.pwSeen), pwdOn: String(this.pwSeen), pwdTog: () => { this.pwSeen = !this.pwSeen; this.forceUpdate(); } } : {}),
+          ...(hidden() ? { pwd: this.pwOpen() ? new Opened(p.password) : DOTS, pwdHid: !this.pwOpen(), pwdNo: String(!this.pwOpen()), pwdOn: String(this.pwOpen()), pwdTog: () => { this.pwSeen = this.pwOpen() ? '' : this.pwHere(); this.forceUpdate(); } } : {}),
         });
         // The ports: the design's fields, words and checks; what they do is the service's
         const pp = v.pp, fields = [pp.s, pp.h];

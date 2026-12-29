@@ -303,7 +303,7 @@ const tools = () => {
     stops.push(at);
   };
   window.t = {
-    $, $$, rest, until, press, type, esc, menu, field, flip, go,
+    $, $$, subs, rest, until, press, type, esc, menu, field, flip, go,
     at: (s, i = 0) => { const r = $$(s)[i].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     walk: async (screen, only) => {
       const all = {};
@@ -629,7 +629,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   is(await evaluate(place) === before, `something moved when the QR code came: ${before} | ${await evaluate(place)}`);
   // each way out of the window, and then it is asked for again
   for (const [how, out] of [['its button', `t.press('.ex-qr .back')`], ['Escape', `t.esc()`], ['a press beside it', `t.press('.scrim')`], ['the window being minimized', `Promise.resolve(tell('tauri://resize')).then(() => t.rest())`],
-    ['the window being hidden', `Promise.resolve(tell('tauri://close-requested')).then(() => t.rest())`], ['another screen', `t.go('Settings', '.sx-nav').then(() => t.go('Main', '.subsel'))`]]) {
+    ['the window being hidden', `Promise.resolve(tell('tauri://close-requested')).then(() => t.rest())`], ['another screen', `t.go('Settings', '.sx-nav').then(() => t.go('Main', '.subsel'))`],
+    ['another subscription and the first one again', `t.press('.ex-qr .back').then(() => t.subs()).then(() => t.press('.subpop .so-b', 1)).then(() => t.subs()).then(() => t.press('.subpop .so-b', 0))`],
+    ['the other theme', `t.go('Settings', '.sx-nav').then(() => t.press('.sx-nav .sx-ni', 3)).then(() => t.press('.pick [role=radio]', 1)).then(() => t.go('Main', '.subsel'))`]]) {
     await act(out);
     is(await evaluate(`!t.$('.ex-qr') && !document.documentElement.outerHTML.includes(${Q(drawn1.slice(0, 200))})`), `the QR code is on the page after ${how}`);
     await sheet();
@@ -768,17 +770,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await until('the new password', `${pwd} === ${Q(word + ' two')}`);
   await opened1('after "New"', word + ' two');
   await evaluate(`(window.px = {}, tell('mg://service', { up: true }), t.rest(80))`);
-  // each way off, and then it is asked for again. The QR code and the password: one does not open the other
+  // the QR code and the password: one does not open the other
   const section = (i) => `t.press('.sx-nav .sx-ni', ${i})`, back = `${section(6)}.then(() => t.until('the proxy', () => t.$('.sx-row.ad .g-key')))`;
-  for (const [how, out] of [['another section', section(3)], ['another screen', `t.go('Main', '.subsel').then(() => t.go('Settings', '.sx-nav'))`], ['the window being minimized', `Promise.resolve(tell('tauri://resize')).then(() => t.rest())`],
-    ['the window being hidden', `Promise.resolve(tell('tauri://close-requested')).then(() => t.rest())`]]) {
-    await act(out);
-    if (!how.startsWith('the window')) await act(back);
-    await closed(`after ${how}`);
-    await by.mouse('g-eye');
-    await opened1(`again after ${how}`);
-  }
-  await act(`${section(1)}.then(() => t.$$('.sx-pg .lsb').find((x) => x.closest('.sx-row')?.querySelector('rect')).click()).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
+  const toCode = `${section(1)}.then(() => t.until('the row', () => t.$('.sx-pg .sx-row rect'))).then((e) => e.closest('.sx-row').querySelector('.lsb').click()).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`;
+  await act(toCode);
   await hides1('after the password was opened');
   await settled();
   await click(...await evaluate(`t.at('.ex-qh button')`));
@@ -808,6 +803,51 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await act(`t.press('${eye}')`);
     is(await evaluate(pwd) === word && await copy('g-key') === word, `${order}: the password is not shown again, or not copied`);
     await shut(`${order}, the mode is put on and off at once`, `(t.flip(), t.flip(), ${pwd})`);
+    // the mode is put on and off while the person is in another section
+    await act(`t.press('${eye}')`);
+    is(await evaluate(pwd) === word, `${order}: the password is not shown before the person goes to another section`);
+    await act(`${section(3)}.then(() => { shell.length = 0; t.flip(); }).then(() => ${back})`);
+    await closed(`${order}, the mode was put on in another section`);
+    await by.mouse('g-eye');
+    await act(`${section(3)}.then(() => t.flip()).then(() => ${back})`);
+    await shut(`${order}, the mode was put off in another section`);
+  }
+
+  // Every way of leaving a secret that is open, and of coming back to where it was: it is hidden, with nobody pressing anything
+  const toMain = `t.go('Main', '.subsel')`, toSettings = `t.go('Settings', '.sx-nav')`, choose = (i) => `t.subs().then(() => t.press('.subpop .so-b', ${i}))`, light = `${section(3)}.then(() => t.press('.pick [role=radio]', 1))`;
+  const elsewhere = (i) => `(localStorage.setItem('sub', '${i}'), dispatchEvent(new StorageEvent('storage', { key: 'sub' })), t.rest(40))`; // chosen in another window
+  const gone = (event) => `Promise.resolve(tell('tauri://${event}')).then(() => t.rest(40)).then(() => { dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); return t.rest(40); })`;
+  const SECRETS = {
+    password: { own: 6, back, open: () => by.mouse('g-eye'), seen: `(${pwd}) === P.password`, hidden: `/^•+$/.test(${pwd})` },
+    'QR code': { own: 1, back: toCode, open: async () => { await settled(); await click(...await evaluate(`t.at('.ex-qh button')`)); }, seen: `!!(${code})`, hidden: `!t.$('.ex-q') && !!t.$('.ex-qh')`, away: `!t.$('.ex-qr') && !document.documentElement.outerHTML.includes(window.drawn)` },
+  };
+  for (const [name, s] of Object.entries(SECRETS)) {
+    const show = async (how) => { await s.open(); if (await until(`the ${name}, ${how}`, s.seen)) await evaluate(`window.drawn = (${code}).slice(0, 200)`); };
+    const again = async (how) => {
+      if (s.away) is(await evaluate(s.away), `the ${name} is on the page after ${how}`);
+      await act(s.back);
+      is(await evaluate(s.hidden) && await isOn(), `the ${name} is open, with nobody asking for it, after ${how}`);
+      none(await evaluate('look()'), `the ${name} was open, then came ${how}: the screen shows`);
+    };
+    await load(settings, true);
+    await act(`t.until('Settings', () => t.$('.sx-nav')).then(() => ${s.back})`);
+    for (const [how, out] of [...Array.from({ length: 8 }, (_, i) => [`the section ${i + 1} of Settings`, section(i)]).filter((_, i) => i !== s.own), ['another screen', `${toMain}.then(() => ${toSettings})`],
+      ['another subscription and the first one again', `${toMain}.then(() => ${choose(1)}).then(() => ${choose(0)}).then(() => ${toSettings})`], ['another subscription and the first one again, in the quick panel', `${elsewhere('u2')}.then(() => ${elsewhere('u1')})`],
+      ['the other theme', light], ['the window being minimized and shown', gone('resize')], ['the window being hidden and shown', gone('close-requested')], ...(s.own === 1 ? [['its window being closed', `t.press('.ex-qr .back')`]] : [])]) {
+      await show(`before ${how}`);
+      await act(out);
+      await again(how);
+    }
+    // another language: the page is loaded anew
+    await load('?screen=Settings', true, `localStorage.setItem('lang', 'ru');`);
+    await act(`t.until('Settings', () => t.$('.sx-nav')).then(() => ${s.back})`);
+    await show('before another language');
+    await act(`${section(3)}.then(() => t.press('.sx-row.lng .lsb')).then(() => t.until('the languages', () => t.$('.sx-pop [role=option]')))`);
+    await evaluate(`(window.before = 1, setTimeout(() => t.$('.sx-pop [role=option]').click(), 30), 0)`);
+    for (let i = 0; i < 100 && !await evaluate(`!window.before && !!window.t?.$('.sx-nav')`).catch(() => false); i++) await new Promise((f) => setTimeout(f, 50));
+    is(await evaluate(`!window.before && document.documentElement.lang === 'en'`), 'the language is not another one');
+    await evaluate(`window.drawn = '?'.repeat(9)`);
+    await again('another language');
   }
 
   const summary = async (on) => { await load('?screen=Diag&lang=ru', on); await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => t.press('.dg-l .g-copy').catch(() => {}))`); await evaluate(`t.$('.dg-l .g-copy')?.closest('button').click()`); await until('the summary', 'copied.length > 0'); return evaluate(`({ text: copied.at(-1), shows: within(copied.at(-1)) })`); };
