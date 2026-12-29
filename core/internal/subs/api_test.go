@@ -520,6 +520,9 @@ func TestClientAPISyncAnswers(t *testing.T) {
 				t.Fatalf("%s with an announcement = %#v, %v", status, got, err)
 			}
 		}
+		if got := publicCopy(Subscription{Error: "device_removed", Stopped: "expired"}); got.Stopped != "" {
+			t.Fatalf("the reason of an earlier stop is still told: %#v", got)
+		}
 	})
 
 	t.Run("telegram, devices, labels, relay country, ipv6 egress", func(t *testing.T) {

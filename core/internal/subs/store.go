@@ -1503,6 +1503,9 @@ func publicCopy(sub Subscription) Subscription {
 	sub.Host = shortText(sub.Host)
 	sub.Error = shortText(sub.Error)
 	sub.Notice = shortTextN(sub.Notice, maxNotice)
+	if sub.Error != "inactive" { // whatever came after the stop has its own code
+		sub.Stopped = ""
+	}
 	sub.Stopped = shortText(sub.Stopped)
 	if sub.Debug != nil { // a copy of its own; a request past its time is not shown
 		d := *sub.Debug
