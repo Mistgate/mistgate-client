@@ -9,14 +9,23 @@ import { qr } from './qr';
 
 // One line of round dots and the three eyes, with the 4 empty modules a reader needs around. The eyes are square outside: OpenCV
 // takes the corners of the code from them, and rounded there, as the board had them, it read none.
-export function draw(text: string) {
-  const m = qr(text), n = m?.length ?? 0, far = n - 7;
-  if (!m) return null;
-  const eye = (x: number, y: number) => (x < 7 || x >= far) && y < 7 || x < 7 && y >= far;
-  const dots = m.map((row, y) => row.map((dark, x) => (dark && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : '')).join('')).join('');
+function paint(n: number, dark: (x: number, y: number) => boolean) {
+  const far = n - 7, eye = (x: number, y: number) => (x < 7 || x >= far) && y < 7 || x < 7 && y >= far;
+  let dots = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (dark(x, y) && !eye(x, y)) dots += `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0`;
   const eyes = [[0, 0], [far, 0], [0, far]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
   return { box: `-4 -4 ${n + 8} ${n + 8}`, d: dots + eyes };
 }
+export function draw(text: string) {
+  const m = qr(text);
+  return m && paint(m.length, (x, y) => m[y][x]);
+}
+// What stands in the place of a hidden code is like a code and means nothing: the same dots for every link, around a clear middle
+const { d: LIKE } = paint(33, (x, y) => {
+  if (y < 8 && (x < 8 || x > 24) || x < 8 && y > 24 || Math.abs(x - 16) <= 10 && Math.abs(y - 16) <= 11) return false;
+  const v = ((x + 307) * 374761393 + y * 668265263) | 0, w = Math.imul(v ^ (v >>> 13), 1274126177); // any scatter would do: this one has neither blots nor stripes
+  return ((w ^ (w >>> 16)) & 1) === 1;
+});
 
 export function withQr(Base: any): any {
   return class WithQr extends Base {
@@ -96,7 +105,7 @@ export function withQr(Base: any): any {
     };
     renderVals() {
       const v = super.renderVals(), hid = hidden() && !this.qrSeen, code = hid ? null : this.qrCode; // the code is the link: hidden, it is not on the page at all
-      v.qr = { ...v.qr, name: mask(this.qrName(this.qrOf).trim()), box: '', d: '', ...code, on: !!this.qrLink, ok: !!code, hid, long: !!this.qrLink && !hid && !code, shut: this.qrShut, see: () => { this.qrSeen = true; this.forceUpdate(); },
+      v.qr = { ...v.qr, name: mask(this.qrName(this.qrOf).trim()), box: '', d: '', hd: LIKE, ...code, on: !!this.qrLink, ok: !!code, hid, long: !!this.qrLink && !hid && !code, shut: this.qrShut, see: () => { this.qrSeen = true; this.forceUpdate(); },
         copy: () => { const link = this.qrLink; void navigator.clipboard?.writeText(link).then(() => { if (link === this.qrLink) this.setState({ qrCp: true }); }, () => {}); } };
       return v;
     }

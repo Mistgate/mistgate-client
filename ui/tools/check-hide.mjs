@@ -493,6 +493,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await act(`t.press('.somenu [role=menuitem]', 3).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
     await whole('in the place of the QR code', '.ex-qh b', SAID);
     is(await evaluate(`t.$('.ex-qh button').textContent === t.$('.ex-hb button').textContent`), `${lang}: the button in the place of the QR code has another word than the bar`);
+    // the pale dots leave the middle to the words and the button
+    is(await evaluate(`(() => {
+      const svg = t.$('.ex-qe').getBoundingClientRect(), k = svg.width / 41, dot = [...t.$('.ex-qe path').getAttribute('d').matchAll(/M(\\d+) (\\d+)(\\.5a|h7)/g)].map(([, x, y, s]) => [svg.left + (+x + 4) * k, svg.top + (+y + 4) * k, s === 'h7' ? 7 * k : k]);
+      const r = document.createRange();
+      r.selectNodeContents(t.$('.ex-qh b'));
+      return dot.length > 200 && dot.filter(([, , side]) => side > k).length === 3 && t.$('.ex-qe').getAttribute('aria-hidden') === 'true'
+        && [t.$('.ex-qh .gl').getBoundingClientRect(), t.$('.ex-qh button').getBoundingClientRect(), ...r.getClientRects()].every((b) => !dot.some(([x, y, side]) => x < b.right + 3 && x + side > b.left - 3 && y < b.bottom + 3 && y + side > b.top - 3));
+    })()`), `${lang}: the likeness of a code lies on the words or on the button`);
     await load(`?screen=Settings&lang=${lang}`, true, `sessionStorage.setItem('mg.sec', 'proxy');`);
     await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
     await whole('under the password', '.sx-row.ad small', SAID);
@@ -599,7 +607,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   is((await asked('subs.rename')).length === 0, 'a name went to the service');
   // the QR code comes in its place once "Show" there is pressed, and nothing else does. It goes with its window, and is not on the page before
   const sheet = () => item(3).then(() => act(`t.until('the sheet', () => t.$('.ex-qr')).then(() => t.rest(60))`)), code = `t.$('.ex-q path')?.getAttribute('d') ?? ''`;
-  const place = `(() => { const r = (s) => { const { x, y, width, height } = t.$(s).getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); }; return [r('.sheet.ex-qr'), r('.ex-qr :is(.ex-q, .ex-qh)'), r('.ex-qp'), r('.ex-qr .addb')].join(' '); })()`;
+  const place = `(() => { const r = (s) => { const { x, y, width, height } = t.$(s).getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); }; return [r('.sheet.ex-qr'), r('.ex-qr :is(.ex-q, .ex-qh)'), getComputedStyle(t.$('.ex-qr :is(.ex-q, .ex-qh)')).borderRadius, r('.ex-qp'), r('.ex-qr .addb')].join(' '); })()`;
   const hides1 = async (how) => is(await evaluate(`!t.$('.ex-q') && !!t.$('.ex-qh')`), `the QR code is there ${how}`), settled = () => new Promise((f) => setTimeout(f, 500));
   const opened = async (how) => {
     if (!await until(`the QR code, ${how}`, `!!(${code})`)) return;
@@ -633,6 +641,20 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await key('Enter', 'Enter', 0, { text: '\r' });
     await opened(`by a key, after ${how}`);
   }
+  // what stands in the place of the code is not of the link: it is the same for another one
+  const like = `t.$('.ex-qe path').getAttribute('d')`, likes = [];
+  await act(`t.press('.ex-qr .back')`);
+  for (const i of [1, 0]) {
+    await act(`t.menu(${i}).then(() => t.$$('.somenu [role=menuitem]').find((x) => x.textContent.includes('QR')).click()).then(() => t.until('the sheet', () => t.$('.ex-qr')))`);
+    likes.push(await evaluate(like));
+    await settled();
+    await click(...await evaluate(`t.at('.ex-qh button')`));
+    await until(`the QR code ${i}`, `!!(${code})`);
+    likes.push(await evaluate(code));
+    if (i) await act(`t.press('.ex-qr .back')`);
+  }
+  is(likes[0].length > 5000 && likes[0] === likes[2] && likes[1] !== likes[3], 'the likeness of a code is another one for another link');
+  await evaluate(`t.$('.ex-q').focus()`);
   await key('Tab');
   is(await evaluate(`document.activeElement === t.$('.ex-qr .addb')`), 'Tab does not go on from the QR code to the button below it');
   // the mode is put off and on over the code: it is hidden again, and the focus stays in the window
