@@ -26,7 +26,7 @@ panel branches, not released yet). The client implements enrol, sync, the block 
 
 ## Capabilities
 
-`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2; dnstunnel=1; probe=1`
+`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2; dnstunnel=1`
 
 A list of `name=version`. The panel does not hand out what is not listed (Gecko obfuscation only to clients that
 announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`, DNS tunnel paths only to `dnstunnel=1`, which only the Windows client announces: it alone has the engine), so a new protocol or feature appears without a new format
