@@ -75,6 +75,9 @@ const (
 	deadLinkMost  = 24 * time.Hour
 )
 
+// syncReads goes up when this build reads something of a sync answer that the one before did not: see fillVersions.
+const syncReads = 1 // 1: dns.block_max
+
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
 	// Mirrors contains secret paths; it is never shown or logged and is replaced, not mutated.
@@ -82,6 +85,7 @@ type apiState struct {
 	Base      string        `json:"base,omitempty"`
 	Key       string        `json:"key,omitempty"`
 	ETag      string        `json:"etag,omitempty"`
+	Reads     int           `json:"reads,omitempty"` // syncReads of the build that took the answer of ETag
 	SyncEvery int64         `json:"sync_every_s,omitempty"`
 	NextUnix  int64         `json:"next_unix,omitempty"` // no automatic sync before this; without a key, see Dead
 	Halt      bool          `json:"halt,omitempty"`      // no automatic refresh at all
@@ -99,6 +103,8 @@ type apiState struct {
 	DNSIPv4Only bool `json:"dns_ipv4_only,omitempty"`
 	// The preset blocks the names of geosite:category-ads-all, before any other rule and in every route mode.
 	DNSBlockAds bool `json:"dns_block_ads,omitempty"`
+	// The preset blocks the messenger Max (geo.MaxDomains), as early and in every route mode.
+	DNSBlockMax bool `json:"dns_block_max,omitempty"`
 	// The preset's DoH resolver (its URL, and the addresses the panel gave for its host), for the tunnel's questions.
 	DNSDoH    string       `json:"dns_doh,omitempty"`
 	DNSDoHIPs []netip.Addr `json:"dns_doh_ips,omitempty"`
@@ -236,6 +242,7 @@ type syncDNS struct {
 	} `json:"split"`
 	SplitDirect bool `json:"split_direct"`
 	BlockAds    bool `json:"block_ads"`
+	BlockMax    bool `json:"block_max"`
 	IPv4Only    bool `json:"ipv4_only"`
 }
 
@@ -796,6 +803,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.Mirrors = list
 	}
 	st.Halt, st.Error, st.ETag, st.UpdatedUnix = false, "", r.header.Get("ETag"), now.Unix()
+	st.Reads = syncReads
 	st.schedule(now, b.SyncEvery)
 	if name := shortText(strings.Join(b.Brand.Parts, "")); name != "" {
 		st.Name = name
@@ -804,6 +812,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	st.Notice = shortTextN(b.Notice.Text, maxNotice)
 	st.DNS, st.DNSSplit, st.DNSIPv4Only = panelDNS(b.DNS) // absent unless active: the old resolvers go with the old answer
 	st.DNSBlockAds = b.DNS != nil && b.DNS.BlockAds
+	st.DNSBlockMax = b.DNS != nil && b.DNS.BlockMax
 	st.DNSDoH, st.DNSDoHIPs = panelDoH(b.DNS)
 	oldDNSTunnel := st.DNSTunnel
 	st.DNSTunnel = panelDNSTunnel(b.DNSTunnel)

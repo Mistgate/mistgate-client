@@ -130,7 +130,7 @@ func mirrorTestStore(t *testing.T, p *fakePanel, m *mirrorTestServer) *Store {
 	t.Helper()
 	s := p.openStore(t)
 	ipv6 := true
-	s.state.Subscriptions = []storedSubscription{{Subscription: Subscription{ID: "test", Kind: "url", Managed: true, UpdatedUnix: 1, Servers: []Server{{ID: "old", IPv6Egress: &ipv6}}}, apiState: apiState{Base: p.server.URL + "/client", Key: "device-key", ETag: `"old"`, SyncEvery: 3600, NextUnix: 123, ASN: 64500, Mirrors: &mirrors.List{Key: base64.RawURLEncoding.EncodeToString(m.key.PublicKey().Bytes()), Bases: []string{m.server.URL + "/secret-path-mark/client"}}}, URL: p.link("token")}}
+	s.state.Subscriptions = []storedSubscription{{Subscription: Subscription{ID: "test", Kind: "url", Managed: true, UpdatedUnix: 1, Servers: []Server{{ID: "old", IPv6Egress: &ipv6}}}, apiState: apiState{Base: p.server.URL + "/client", Key: "device-key", ETag: `"old"`, Reads: syncReads, SyncEvery: 3600, NextUnix: 123, ASN: 64500, Mirrors: &mirrors.List{Key: base64.RawURLEncoding.EncodeToString(m.key.PublicKey().Bytes()), Bases: []string{m.server.URL + "/secret-path-mark/client"}}}, URL: p.link("token")}}
 	if err := s.save(s.state); err != nil {
 		t.Fatal(err)
 	}

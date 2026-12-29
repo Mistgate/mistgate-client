@@ -214,8 +214,8 @@ func TestNameRouteSelectedWithProgramsKeepsDNSInTheTunnel(t *testing.T) {
 	}
 }
 
-// The panel's ad list blocks a name's DNS question in every mode, "all" included, and nothing else is decided there.
-func TestNameRouteBlocksThePanelAdListInEveryMode(t *testing.T) {
+// The panel's ad list, and Max where the panel blocks it, block a name's DNS question in every mode, "all" included, and nothing else is decided there.
+func TestNameRouteBlocksWhatThePanelBlocksInEveryMode(t *testing.T) {
 	dir := t.TempDir()
 	store, err := geo.Open(dir)
 	if err != nil {
@@ -224,7 +224,11 @@ func TestNameRouteBlocksThePanelAdListInEveryMode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "geo", "site-category-ads-all.list"), []byte("+.adnet.example\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	store.SetPanelSites(nil, true)
+	(&Real{geo: store}).takePanelRules(profile.Profile{PanelBlockAds: true})
+	if store.CheckName("all", "", "max.ru", false, false).Route == geo.NameBlock {
+		t.Error("Max is blocked where the panel blocks only ads")
+	}
+	(&Real{geo: store}).takePanelRules(profile.Profile{PanelBlockAds: true, PanelBlockMax: true})
 	for _, mode := range []string{"all", "smart", "selected"} {
 		r := &Real{geo: store, getSettings: func() settings.Settings {
 			s := settings.Defaults()
@@ -233,6 +237,9 @@ func TestNameRouteBlocksThePanelAdListInEveryMode(t *testing.T) {
 		}}
 		if block, _ := r.nameRoute("x.adnet.example"); !block {
 			t.Errorf("%s: an ad name was not blocked", mode)
+		}
+		if block, _ := r.nameRoute("api.oneme.ru"); !block {
+			t.Errorf("%s: Max was not blocked", mode)
 		}
 		if block, resolver := r.nameRoute("plain.example"); block || mode == "all" && resolver.IsValid() {
 			t.Errorf("%s: block=%t resolver=%v for a name outside the list", mode, block, resolver)

@@ -174,7 +174,7 @@ func TestAnotherWayCountsAtOnceForASiteList(t *testing.T) {
 func TestAPanelListIsAskedForWhenTheTunnelIsUp(t *testing.T) {
 	r := newPauseRig(t, "geosite:youtube")
 	r.goes("held home")
-	r.store.SetPanelSites([]string{r.id}, false)
+	r.store.SetPanelSites([]string{r.id}, false, false)
 	r.idle(t)
 	before := r.asked.Load()
 	r.goes("tunnel home")
@@ -306,7 +306,7 @@ func TestAnOlderDownloadDoesNotEndTheLooks(t *testing.T) {
 // The person's update downloads the lists of the rules. The panel's own go on waiting, and are not forgotten.
 func TestAnUpdateLeavesThePanelsListsWaiting(t *testing.T) {
 	r := newPauseRig(t, "geosite:youtube")
-	r.store.SetPanelSites([]string{r.id}, false)
+	r.store.SetPanelSites([]string{r.id}, false, false)
 	r.idle(t)
 	r.store.Update(context.Background(), "")
 	r.store.mu.Lock()

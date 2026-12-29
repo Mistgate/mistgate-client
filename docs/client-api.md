@@ -166,7 +166,7 @@ The body (stable key order; the client ignores fields it does not know):
   "dns": { "transport": "plain|dot|doh",
            "servers": [ { "transport": "plain|dot|doh", "address": "…", "ips": ["…"] } ],
            "split": [ { "suffixes": ["ru"], "geo": ["cn"], "servers": [ ] } ],
-           "split_direct": false, "block_ads": false, "ipv4_only": false },
+           "split_direct": false, "block_ads": false, "block_max": false, "ipv4_only": false },
   "dns_tunnel": { "ttl": 86400, "client_asn": 0, "resolvers": [ { "addr": "system" } ] },
   "servers": [
     { "id": "srv_…", "country": "DE", "city": "Frankfurt", "load": "low|medium|high",
@@ -197,7 +197,9 @@ The body (stable key order; the client ignores fields it does not know):
   `geosite:category-ads-all` (loaded like any list, from the cache, downloaded when stale) before every other rule and in
   every route mode: their DNS questions are answered with no address; in `smart` and `selected` the name inside a
   flow is read as well. In `all` only the DNS questions are checked, so a program that does not ask the system's DNS
-  gets nothing blocked there; AmneziaWG then also runs behind the client's forwarder. `dns` is absent when the status is not
+  gets nothing blocked there; AmneziaWG then also runs behind the client's forwarder. `block_max` true (absent from an older
+  panel: false) blocks `max.ru` and `oneme.ru`, the messenger Max, with every name under them, just as early and with the
+  same limits. No address is blocked. `dns` is absent when the status is not
   `active` or the panel has no usable preset.
 - `dns_tunnel` (**experimental**), for `dnstunnel` paths: `{ "ttl": 86400, "client_asn": 64496,
   "resolvers": [ { "addr": "system" }, { "addr": "192.0.2.53:53", "proto": "udp", "asn": [64496], "operator": "…" } ] }`.

@@ -261,6 +261,7 @@ func TestAWGStackForAPathWithoutIPv6(t *testing.T) {
 		{"IPv4 only, no IPv6 egress", false, profile.Profile{AWG: v4, NoIPv6: true}, true},
 		{"IPv6 address", false, profile.Profile{AWG: v6}, true},
 		{"ad block", false, profile.Profile{AWG: v4, PanelBlockAds: true}, true},
+		{"Max block", false, profile.Profile{AWG: v4, PanelBlockMax: true}, true},
 		{"smart routing", true, profile.Profile{AWG: v4}, true},
 	} {
 		if got := awgNeedsStack(c.forwarder, c.p); got != c.want {

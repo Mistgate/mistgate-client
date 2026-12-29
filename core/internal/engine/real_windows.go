@@ -458,7 +458,7 @@ func (r *Real) nameRoute(name string) (block bool, resolver dnsTarget) {
 		rules = r.geo.ActiveSiteRules()
 	}
 	region := r.routeRegion(configured)
-	// In "all" DecideName only blocks (the panel's ad list); nothing else applies there.
+	// In "all" DecideName only blocks (what the panel blocks); nothing else applies there.
 	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules, r.bypassOn.Load()); route {
 	case geo.NameBlock:
 		return true, dnsTarget{}
@@ -472,6 +472,13 @@ func (r *Real) nameRoute(name string) (block bool, resolver dnsTarget) {
 		return false, r.directResolver(name, region, rules)
 	}
 	return false, dnsTarget{}
+}
+
+// takePanelRules puts what the panel said about names, with the profile being started, in force.
+func (r *Real) takePanelRules(p profile.Profile) {
+	split := p.PanelSplit
+	r.panelSplit.Store(&split)
+	r.geo.SetPanelSites(panelSites(split), p.PanelBlockAds, p.PanelBlockMax)
 }
 
 // directResolver is nameResolver over the panel's split of the profile last started and the lists loaded so far.
@@ -712,9 +719,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	if r.verify != "" {
 		selected.Verify = r.verify
 	}
-	split := selected.PanelSplit
-	r.panelSplit.Store(&split)
-	r.geo.SetPanelSites(panelSites(split), selected.PanelBlockAds)
+	r.takePanelRules(selected)
 	run.tunnel.mu.Lock()
 	run.tunnel.noIPv6 = selected.NoIPv6 || selected.TT != nil && !selected.TT.HasIPv6
 	run.tunnel.mu.Unlock()
@@ -831,8 +836,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		case "selected":
 			return rules.HasVPN || rules.HasBlock
 		default:
-			// ponytail: the panel's ad list blocks DNS answers only in "all"; reading the name of every TCP flow there
-			// would cost each connection a round trip. Upgrade = return rules.Ads.Len() != 0 here.
+			// ponytail: what the panel blocks (ads, Max) is blocked by DNS answers only in "all"; reading the name of every TCP
+			// flow there would cost each connection a round trip. Upgrade = return rules.Ads.Len() != 0 || rules.BlockMax here.
 			return false
 		}
 	}
@@ -967,7 +972,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		// that the server routes no IPv6 and turns it away at once (see noVPN6). On the plain adapter Windows would
 		// send IPv6 into a path that carries nothing, and an app without an IPv4 fallback would hang.
 		// ponytail: costs the second stack's throughput; a probe on the plain adapter that drops its IPv6 route if this shows.
-		// The panel's ad block lives in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
+		// The panel's blocks (ads, Max) live in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
 		// So does a path the panel says carries no IPv6: only the forwarder answers its AAAA with no data and turns IPv6
 		// flows away; on the plain adapter they would run into the allowed ::/0 and wait.
 		awgStack = awgNeedsStack(useForwarder, selected)
@@ -2109,7 +2114,7 @@ func startAWGHandshake(ctx context.Context, tunDevice tun.Device, p *profile.AWG
 
 // awgNeedsStack says whether an AmneziaWG path runs its own stack behind the forwarder instead of on the plain adapter.
 func awgNeedsStack(useForwarder bool, p profile.Profile) bool {
-	return useForwarder || p.PanelBlockAds || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
+	return useForwarder || p.PanelBlockAds || p.PanelBlockMax || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
 }
 
 // dropIPv6 leaves out the paths a device without IPv6 cannot reach: those whose address is an IPv6 literal. The path

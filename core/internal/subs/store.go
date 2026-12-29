@@ -288,9 +288,9 @@ func (s *Store) LossSeen() error {
 func (s *Store) fillVersions() {
 	for i := range s.state.Subscriptions {
 		sub := &s.state.Subscriptions[i]
-		// A copy kept by a build that did not read ipv6_egress (the panel sends it on every path) is taken again in
-		// full: "not changed" would never bring the fields that build dropped.
-		if sub.Managed && sub.ETag != "" && !slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.IPv6Egress != nil }) {
+		// A copy kept by a build that did not read ipv6_egress (the panel sends it on every path), or what came after it
+		// (syncReads), is taken again in full: "not changed" would never bring the fields that build dropped.
+		if sub.Managed && sub.ETag != "" && (sub.Reads != syncReads || !slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.IPv6Egress != nil })) {
 			sub.ETag = ""
 		}
 		versions := make(map[string]string)
@@ -776,7 +776,7 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 	profiles := make([]profile.Profile, 0)
 	for _, sub := range s.state.Subscriptions {
 		for _, entry := range sub.Entries {
-			p := profile.Profile{ID: entry.Server.ID, Name: entry.Server.Name, Protocol: entry.Server.Protocol, Sub: sub.ID, Via: entry.Server.Via, Purpose: entry.Server.Purpose, PanelDNS: sub.DNS, PanelSplit: sub.DNSSplit, PanelBlockAds: sub.DNSBlockAds, PanelDoH: sub.DNSDoH, PanelDoHIPs: sub.DNSDoHIPs,
+			p := profile.Profile{ID: entry.Server.ID, Name: entry.Server.Name, Protocol: entry.Server.Protocol, Sub: sub.ID, Via: entry.Server.Via, Purpose: entry.Server.Purpose, PanelDNS: sub.DNS, PanelSplit: sub.DNSSplit, PanelBlockAds: sub.DNSBlockAds, PanelBlockMax: sub.DNSBlockMax, PanelDoH: sub.DNSDoH, PanelDoHIPs: sub.DNSDoHIPs,
 				NoIPv6: entry.Server.IPv6Egress != nil && !*entry.Server.IPv6Egress || sub.DNSIPv4Only}
 			var err error
 			switch {

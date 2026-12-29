@@ -812,7 +812,7 @@ loopback, link-local or multicast), the service's own left out. UDP is not count
 has no remote address.
 
 AmneziaWG in `all` runs directly on the adapter, without the forwarder, when the profile has no IPv6 address and neither
-blocks ads nor marks the path as without IPv6. `source` is `tunnel` then, the connections are counted by Windows' TCP
+blocks ads or Max nor marks the path as without IPv6. `source` is `tunnel` then, the connections are counted by Windows' TCP
 table as in `system`, but in `vpn`, and only those made from the adapter's own address: one that was open before the
 tunnel came up is not counted. UDP is not counted.
 
@@ -824,9 +824,9 @@ comes from another one, and the connection that leaves is the service's own).
 
 `routes.check {"site": "example.com"}` answers what the forwarder would do with that name now, by the same code
 as a flow (no lookup, no network): `route` is `direct`, `vpn` or `block`; `by` is `mode` (the `all` mode; always
-`vpn`; except a name of the panel's ad list, see below), `site` (an entry of the matching selection, named in `rule`),
+`vpn`; except a name the panel blocks, see below), `site` (an entry of the matching selection, named in `rule`),
 `collection` (the collection id in `rule`; for a name of the panel's ad list with `block_ads` it is
-`geosite:category-ads-all`, `route` is `block` in every mode, and the list counts once it has loaded),
+`geosite:category-ads-all`, `route` is `block` in every mode, and the list counts once it has loaded; a name of Max with `block_max` is `site` with `max.ru` or `oneme.ru`),
 `region` (the name is under the effective region's own top-level domain; `rule` is empty) or `default`; `dns` says
 where the question goes: `direct` when `route` is `direct` and a regional or panel resolver is known, otherwise `vpn` (a
 blocked name's question is answered by the service and reported as `vpn`). In `smart`, `vpn` with `default`
@@ -849,7 +849,7 @@ nothing usable, is dropped. DoT and DoH entries and other ports are skipped ther
 fragment, a host of DNS characters or an IP, an optional port, and its `ips` (at most 4 valid ones). `dns.ipv4_only` true makes the profiles of
 the subscription carry no IPv6, as a path whose `ipv6_egress` is false does. `dns.block_ads` true is kept as well: the
 names of `geosite:category-ads-all` are blocked before any other rule, in every route mode (in `all` through their DNS
-questions only; see `docs/client-api.md`). A sync without `dns`, or with a status
+questions only; see `docs/client-api.md`), and so is `dns.block_max` for the names of Max. A sync without `dns`, or with a status
 other than `active`, clears all of it. None of it is part of the `Subscription` object.
 The tunnel's DNS is the first that exists of: the user's `dns` setting, the profile's own servers (AmneziaWG), the panel's
 `dns.servers`, `1.1.1.1` and `1.0.0.1`. The panel does not decide which names go direct (the route rules and the region
@@ -865,7 +865,7 @@ next start). The answer must be a 200 of that type, up to 64 KiB, within 3 s; ot
 VPN as before and DoH rests for 30 s; after silence on a connection from before the question the next one goes over a new connection. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
 name that has such a resolver. A `geosite:` list the panel names is loaded like a collection of the rules (from the
 cache, downloaded when stale) when the tunnel starts and when the routes are read, and matched from memory only: a name is matched against a list once it
-has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts (a new `sync` applies to the next connect).
+has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts; a `sync` that changes it makes a tunnel of that subscription start again.
 
 The `bypass` selection names the sites and services that get a bypass strategy at once; it takes no programs, and
 rules saved before it existed read as an empty one. A name in it is read after every other rule: `block`, `direct`
