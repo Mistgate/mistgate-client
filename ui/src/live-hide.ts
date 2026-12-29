@@ -95,7 +95,6 @@ const safe = (key: string, x: string) => VERSIONS.has(key) || (WORDS.get(key)?.i
 // Known to be personal, and covered by the screens. A name of one word is often a word of ours too ("Telegram"): in the middle of a text it is left alone
 const NAMES = new Set('name label node node_label city server from_server engine host path message title user'.split(' '));
 const OURS = new Set(['catalog', 'targets']); // the app's own lists: YouTube is no secret
-const COVERED = new Set(['lines']); // of the log, for support: hidden as a whole where they are shown, and too many to remember
 const PLAIN = new Set(['auto', 'direct', 'system', 'mistgate', 'Mistgate', 'Servers', 'VPN', 'DNS', 'WARP', 'IPv4', 'IPv6', 'Windows', 'Telegram', 'Hysteria2', 'VLESS', 'AmneziaWG', 'TrustTunnel', 'expired', 'limited', 'disabled']);
 
 const whole = new Set<string>(); // a text that is one of these is covered. The one that came last is the last
@@ -148,9 +147,11 @@ function trim() {
   most = Math.max(MANY, whole.size * 2);
 }
 // Whatever the service, or a link from outside, brought in: also while the mode is off, for it can go on at any moment.
-// The log is covered as a whole where it is shown: nothing of it is remembered, or it would push out all the rest
+// The log is covered as a whole where it is shown: nothing of it is remembered, or it would push out all the rest. Nor of the
+// part of it that is made for support. Lines of any other answer are texts like all the rest
 export function take(what: string, x: unknown) {
   if (what === 'log.get' || what === 'mg://log') return;
+  if (what === 'debug.preview') x = { ...(x as object), lines: undefined };
   latest.set(what, x);
   const list = (x as { subs?: unknown } | null)?.subs;
   if (Array.isArray(list)) subs = list;
@@ -164,7 +165,7 @@ function learn(x: unknown, key = ''): void {
   else if (x && typeof x === 'object' && !(x instanceof ArrayBuffer)) {
     for (const [k, v] of Object.entries(x)) {
       if (!/^[\w-]*$/.test(k)) remember(k, false);
-      if (OURS.has(k)) own(v); else if (!COVERED.has(k)) learn(v, k);
+      if (OURS.has(k)) own(v); else learn(v, k);
     }
   }
 }

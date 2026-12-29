@@ -27,9 +27,9 @@ func TestTextFieldsAreSortedForHiding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lists := regexp.MustCompile(`(?s)const (?:CODES|WORDS|VERSIONS|NAMES|COVERED) = new (?:Set|Map)\(.*?\);`).FindAllString(string(source), -1)
-	if len(lists) != 5 {
-		t.Fatalf("found %d of the 5 lists in live-hide.ts", len(lists))
+	lists := regexp.MustCompile(`(?s)const (?:CODES|WORDS|VERSIONS|NAMES) = new (?:Set|Map)\(.*?\);`).FindAllString(string(source), -1)
+	if len(lists) != 4 {
+		t.Fatalf("found %d of the 4 lists in live-hide.ts", len(lists))
 	}
 	sorted := map[string]bool{}
 	for _, name := range regexp.MustCompile(`[a-z_]+`).FindAllString(strings.Join(lists, " ")+personal, -1) {

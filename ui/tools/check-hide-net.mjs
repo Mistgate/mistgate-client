@@ -67,8 +67,14 @@ take('flows.now', { apps: [{ name: 'Seen once Co' }] });
 take('flows.now', { apps: [] });
 for (let i = 0; i < 20_000; i++) take('mg://log', { level: 'info', src: 'engine', msg: `line ${i} of the log` });
 await ask('log.get', () => ({ entries: Array.from({ length: 20_000 }, (_, i) => ({ level: 'info', src: 'engine', msg: `entry ${i} of the log` })) }));
+await ask('debug.preview', () => ({ id: 'dbr_x', host: 'zqpreview.example', lines: Array.from({ length: 20_000 }, (_, i) => ({ ts: i, lvl: 'info', src: 'engine', msg: `sent ${i} of the log` })) }));
 hides('Seen once Co', 'a text from before a long log');
-for (const x of ['line 19999 of the log', 'entry 19999 of the log']) assert.equal(seal(x), x, 'the log is remembered');
+hides('zqpreview.example', 'what else came with the lines for support');
+for (const x of ['line 19999 of the log', 'entry 19999 of the log', 'sent 19999 of the log']) assert.equal(seal(x), x, 'the log is remembered');
+
+// lines of another answer are no log
+take('some.report', { lines: ['Zq wrote this', { msg: 'and Zq said that', kv: { to: 'zqsaid.example' } }] });
+for (const x of ['Zq wrote this', 'and Zq said that', 'zqsaid.example']) hides(x, 'the lines of another answer');
 
 // ---- words of the service that are words of the screens too, and the same fields with something else
 take('damaged.get', { settings: false, routes: 'part', subs: false });
