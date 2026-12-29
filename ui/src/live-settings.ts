@@ -7,7 +7,7 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { coverServer, diagDot, type Sub } from './live';
 import { onAway } from './live-away';
-import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, type UnlistenFn } from './live-hide';
+import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, openSubPage, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
 import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
@@ -68,8 +68,7 @@ export function startShell() {
     const a = (e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`);
     if (e.button > 1 || !a) return;
     e.preventDefault();
-    if (a.getAttribute('aria-disabled') === 'true') return; // its address is personal: while that is hidden the link says so, and where to show it
-    void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
+    openSubPage(pref.get('sub')).catch(() => {}); // not while personal things are hidden: the link says so, and where to show them
   };
   document.addEventListener('click', page, true);
   document.addEventListener('auxclick', page, true); // the middle button opens a link too

@@ -6,7 +6,7 @@ import { clock as hhmm, named as withName, reportOff, reportState, type ReportSu
 import type { DCLogic } from './dc';
 import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
-import { hidden, invoke, listen, mask, putText, valueOf } from './live-hide';
+import { hidden, invoke, listen, mask, openSubPage, putText, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
@@ -421,7 +421,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const put = (text: string, name: string) => text.replace(/\{[nt]\}/, () => name);
       const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean; then?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, then: this.raw?.state === 'blocked', ...more }, this.raw, this.diag); // held closed: only VPN opens it
       const later = (how: Job['how']) => () => askLater({ how, from: card.id, card, at: r?.at_unix ?? 0 });
-      const page = () => void rpc<{ url: string }>('subs.link', { id: cu?.id }).then((x) => invoke('open_url', { url: x.url })).then(later('sub'), () => {});
+      const page = () => void openSubPage(cu?.id).then((is) => { if (is) later('sub')(); }, () => {});
       const signIn = () => {
         if (['cpa', 'cpd'].includes(portalCard(this.raw))) {
           const newest = this.seq.ask();

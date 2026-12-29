@@ -8,7 +8,7 @@ import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
 import { damage } from './live-damaged';
-import { DOT, DOTS, fill, hidden, invoke, lastSubs, listen, mask, putText, spoken, valueOf, type UnlistenFn } from './live-hide';
+import { DOT, DOTS, fill, hidden, invoke, lastSubs, listen, mask, openOwn, openSubPage, putText, spoken, valueOf, type UnlistenFn } from './live-hide';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, order, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
@@ -440,7 +440,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const list = document.createElement('ol');
       for (const step of w.steps) list.append(Object.assign(document.createElement('li'), { textContent: step }));
       const open = Object.assign(document.createElement('button'), { className: 'lsb', textContent: w.open });
-      open.onclick = () => { if (!hidden()) void rpc<{ url: string }>('subs.link', { id: sub.id }).then((r) => invoke('open_url', { url: r.url }), () => {}); };
+      open.onclick = () => void openSubPage(sub.id).catch(() => {});
       const hid = Object.assign(document.createElement('small'), { id: 'tgp-hf', textContent: w.hid });
       open.setAttribute('aria-describedby', hid.id);
       box.append(head, list, open, hid);
@@ -489,12 +489,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     // a press on a proxy's button: Telegram's own "add this proxy" page, which hands the link to the app
     onTg = (e: MouseEvent) => {
-      if (hidden()) return; // the line under the proxies says where to show them
       const row = (e.target as Element | null)?.closest?.('.tgo')?.closest<HTMLElement>('.r.tgr');
       const link = row && this.sub()?.telegram?.[Number(row.dataset.tg)]?.link;
       // only Telegram's own page, whatever a subscription put in the link
       const url = link?.replace(/^tg:\/\/proxy\?/, 'https://t.me/proxy?') ?? '';
-      if (url.startsWith('https://t.me/proxy?')) void invoke('open_url', { url }).catch(() => {});
+      if (url.startsWith('https://t.me/proxy?')) openOwn(url).catch(() => {}); // hidden, the line under the proxies says where to show them
     };
 
     sync() {

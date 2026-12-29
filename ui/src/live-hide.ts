@@ -231,6 +231,17 @@ export const invoke: typeof call = (cmd, args, options) => {
 export const listen = <T>(event: string, heard: EventCallback<T>): Promise<UnlistenFn> =>
   hear<T>(event, (e) => { take(event, e.payload); heard(e); });
 
+// ---- the links that are personal: the page of a subscription, a proxy of Telegram. All of them are opened here
+// The mode may be put on while the service is still asked for the address: it is looked at once more right before the browser opens
+export async function openOwn(url: string): Promise<boolean> {
+  if (on) return false;
+  await invoke('open_url', { url });
+  return true;
+}
+export async function openSubPage(id: string | null | undefined): Promise<boolean> {
+  return !on && openOwn((await invoke<{ url: string }>('rpc', { method: 'subs.link', params: { id } })).url);
+}
+
 // ---- the fields: for a link, a site, an address or a program, every search, and the notes to support
 // The text is there while the person is in the field: a press, Tab or typing. Where the window put the cursor there by itself,
 // and once the person has left, there are dots; what is sent is the text.

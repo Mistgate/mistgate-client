@@ -334,6 +334,9 @@ const none = (found, what) => { if (found.length) wrong.push(`${what}: ${[...new
 // What a new module or screen could go around: the window's own way to the service, which remembers its texts, and a field that is filled by a hole
 const src = new URL('../src/', import.meta.url), text = (path) => readFileSync(new URL(path, src), 'utf8');
 const DIRECT = ['live-away.ts', 'live-hide.ts', 'live-setup.ts']; // the window's own events, which bring no texts; the way itself; the setup program, where there is no mode
+// a personal link is opened by live-hide.ts, which looks at the mode; beside it, "Download" and the rows of "About" open the project's own pages
+const PAGES = [`void invoke('open_url', { url: DOWNLOAD })`, `          void invoke('open_url', { url }).catch(() => {});`];
+none(readdirSync(src).filter((f) => /\.tsx?$/.test(f) && f !== 'live-hide.ts').flatMap((f) => text(f).split(/\r?\n/).filter((x) => x.includes('open_url') && !(f === 'live-settings.ts' && PAGES.some((p) => x.includes(p)))).map((x) => f + x)), 'an address is opened past the mode');
 none(readdirSync(src).filter((f) => /\.tsx?$/.test(f) && !DIRECT.includes(f) && /import(?! type)[^;]*\b(invoke|listen)\b[^;]*from '@tauri-apps\/api\/(core|event)'|import\('@tauri-apps\/api\/(core|event)'\)/.test(text(f))), 'the service is not to be asked but through live-hide.ts');
 const FILLED = ['ren.t', 'chk', 'hexTxt', 'pp.s.v', 'pp.h.v', 'prVal']; // the person's own typing, a colour, the ports
 none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).flatMap((f) => [...text(`screens/${l}/${f}`).matchAll(/<(?:input|textarea|select)[^>]*\svalue="\{\{([^}]*)\}\}"/g)].map((m) => m[1].trim()).filter((x) => !FILLED.includes(x)).map((x) => `${l}/${f} ${x}`))), 'a field with a value that nothing covers');
@@ -735,6 +738,32 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await openLink('the help about proxies', '.mg-tg-help .lsb', PAGE1);
   await evaluate('t.flip()');
   await shutLink('the help about proxies', '.mg-tg-help .lsb');
+  // pressed with the mode off, and it is put on before the service has told the address: nothing opens, and Diagnostics does not ask whether
+  // the subscription was renewed. With the mode off the same late answer opens the page
+  const over = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`;
+  const home = `t.until('Home', () => t.$('.subsel'))`, results = `t.until('the results', () => t.$$('.dres .dr-b').length > 5)`;
+  for (const [what, query, before, reach, s, asks] of [
+    ['the side menu', main, '', home, '.rb.sub'],
+    ['a card of the plan', main, '', home, '.plan .pl'],
+    ['"Renew subscription"', main, '', `${home}.then(() => (${over})).then(() => t.until('the button', () => t.$('.blk-b a.cta')))`, '.blk-b a.cta'],
+    ['Settings', settings, `sessionStorage.setItem('mg.sec', 'sub');`, `t.until('the subscription', () => t.$('.sb-act a'))`, '.sb-act a:last-child'],
+    ['the help about proxies', main, '', `${home}.then(() => { list(subs.map((u) => ({ ...u, telegram: [], debug: undefined }))); return t.press('.servers .seg [role=tab]', 1); }).then(() => t.until('the help', () => t.$('.mg-tg-help .lsb')))`, '.mg-tg-help .lsb'],
+    ['Diagnostics', '?screen=Diag&lang=ru', '', `${results}.then(() => (${over})).then(() => t.until('the button', () => t.$('.wd .wd-go')))`, '.wd .wd-go', true],
+  ]) for (const hides of [true, false]) {
+    await load(query, false, before);
+    await act(reach);
+    await act('t.rest(60)');
+    const title = () => evaluate(`t.$('.wd .wd-h b')?.textContent ?? ''`), said = await title();
+    await evaluate(`(calls.length = 0, shell.length = 0, window.hold = 'subs.link')`);
+    await click(...await evaluate(`(t.$(${Q(s)}).scrollIntoView({ block: 'nearest' }), t.at(${Q(s)}))`));
+    await until(`${what}: the address is asked for`, 'late.length > 0');
+    if (hides) await key(...HIDE);
+    is(await isOn() === hides, `${what}: the mode is not as this step needs it`);
+    await evaluate(`(window.hold = null, late.splice(0).forEach((tell) => tell()))`);
+    const opened = await evaluate(`t.rest(120).then(() => shell.filter(([cmd]) => cmd === 'open_url').map(([, a]) => a.url))`);
+    is(Q(opened) === Q(hides ? [] : [PAGE1]), `${what}: ${hides ? 'the mode is on by the time of the answer' : 'the mode is off'}, and it opens ${Q(opened)}`);
+    if (asks) is(/продлили/i.test(await title()) === !hides, `${what}: "${said}" is now "${await title()}", ${hides ? 'though nothing was opened' : 'and it does not ask whether it was renewed'}`);
+  }
   await load(main, true);
 
   // "Copy": as it is, but for a password that is not shown and the summary
