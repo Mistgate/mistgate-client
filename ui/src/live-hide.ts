@@ -110,16 +110,19 @@ const unseal = () => { if (sealed.size) sealed.clear(); }; // nothing to do whil
 function remember(text: string, name: boolean) {
   const s = text.trim();
   if (!s) return; // the mark of trim() is not to be moved by an answer
-  if (whole.delete(s)) { whole.add(s); return; } // here again
+  if (whole.delete(s)) whole.add(s); // here again
   // "Germany 2" is how a server is called while names are hidden, and may be a server's own name
-  if (s.length < (name ? 3 : 2) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return;
-  whole.add(s);
-  unseal();
-  if (s.length >= 4 && !(name && /^\p{L}+$/u.test(s))) {
-    const at = s.slice(0, 4), list = inside.get(at) ?? [], shorter = list.findIndex((x) => x.length < s.length);
-    list.splice(shorter < 0 ? list.length : shorter, 0, s);
-    inside.set(at, list);
+  else if (s.length < (name ? 3 : 2) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return;
+  else {
+    whole.add(s);
+    unseal();
+    if (s.length >= 4 && !(name && /^\p{L}+$/u.test(s))) {
+      const at = s.slice(0, 4), list = inside.get(at) ?? [], shorter = list.findIndex((x) => x.length < s.length);
+      list.splice(shorter < 0 ? list.length : shorter, 0, s);
+      inside.set(at, list);
+    }
   }
+  // a link brings its host each time: it is no older than the link
   if (/^[a-z][\w+.-]*:\/\//i.test(s) && URL.canParse(s)) {
     const { hostname } = new URL(s);
     if (/[.:]/.test(hostname)) remember(hostname, false); // "tg://proxy" names no host, and "proxy" is a word of ours

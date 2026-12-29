@@ -26,6 +26,8 @@ assert.ok(cleared <= 1, `one answer throws them away ${cleared} times`);
 
 // ---- a list of servers that came once, and then a long stream of other texts
 const list = (name) => ({ subs: [{ id: 'u1', name: name + ' family', servers: [{ id: 's1', name: name + ' Berlin 7' }] }] });
+// the last answer of its kind has a link: its host is no older than it, though it is written nowhere by itself
+take('subs.link', { url: 'https://zqlinkhost.example/s/one' });
 take('subs.list', list('Before'));
 take('mg://subs', list('Between'));
 await ask('subs.list', () => list('Zq'));
@@ -40,6 +42,8 @@ assert.equal(seal('Connected to Zq Berlin 7'), `Connected to ${DOTS}`, 'a server
 hides('Program 499 Co', 'a program of the list that came once');
 hides('No answer from zq.example.com', 'the last error');
 hides(`Flow ${stream - 1} Co`, 'the last program');
+hides('https://zqlinkhost.example/s/one', 'the link that came once');
+hides('zqlinkhost.example', 'the host of the link that came once');
 const kept = Array.from({ length: stream }, (_, i) => i).filter((i) => seal(`Flow ${i} Co`) === DOTS);
 assert.ok(kept.length < 5000, `${kept.length} texts of the stream are still remembered: there is no limit`);
 assert.ok(kept.length > 500 && kept.every((x, i) => x === stream - kept.length + i), 'those that are remembered are not the last ones');
