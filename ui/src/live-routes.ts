@@ -9,7 +9,7 @@ import { paintIcon } from './app-icon';
 import type { DCLogic } from './dc';
 import { coverServer, flagOf, PROTO, type Sub } from './live';
 import { appKey, withFlows } from './live-flows';
-import { fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
+import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { liveChip } from './live-settings';
 
@@ -362,7 +362,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       // a service's own logo instead of the design's symbol, where an open one exists
       const brands = BRANDS as Record<string, string>;
       own(v.tiles.map((t: any) => t.name)); // our catalogue, even where a program or a list of the person's goes by the same name
-      v.tiles = v.tiles.map((t: any) => (brands[t.name] ? { ...t, g: 'b-' + brands[t.name] } : t));
+      // what of it a person has chosen says something about them: while personal things are hidden, such a tile keeps its state alone
+      v.tiles = v.tiles.map((t: any) => (hidden() && t.on === 'true' ? { ...t, name: DOTS, g: 'app-window', tone: 'neu', meta: '', mcls: 'hide', wayC: t.wayC.replace(' sep', '') }
+        : brands[t.name] ? { ...t, g: 'b-' + brands[t.name] } : t));
 
       // the test line: what the service would do with the typed name (the design cycles three samples)
       const w = words(), x = this.verdict;

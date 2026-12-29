@@ -63,7 +63,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
   });
   const rules = { direct: { collections: lists, sites: [site(P.site), site(P.site2)], apps: [paths.app] }, vpn: { collections: [lists[1]], sites: [site(P.site3)], apps: [paths.flow] }, block: { collections: [], sites: [] }, bypass: { collections: ['service:youtube'], sites: [site(P.bypass), site(P.bypass2)] } };
   const suggest = { direct: [{ site: site(P.suggest), count: 7 }], vpn: [{ site: site(P.suggest2), count: 7 }] };
-  const routes = () => ({ mode: window.mode ?? 'smart', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules, suggest });
+  const routes = () => ({ mode: window.mode ?? 'smart', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules: window.rules ?? rules, suggest });
   const settings = { kill_switch: 'off', lan: true, protocol: 'auto', game: false, autoconnect: false, mode: 'vpn' };
   const proxy = { on: true, lan: true, local_login: true, host: short ? P.lanip : P.lanip.split(' ')[0] + '.10', socks_port: 1080, http_port: 8080, user: 'mistgate', password: P.password, socks_error: '', http_error: '', clients: 3 };
   const bypass = { active: false, set: { seq: 3, date_unix: now }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: now }, services: [kinds('bypass')],
@@ -75,7 +75,8 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     'subs.link': ({ id }) => ({ url: url(id === 'u1' ? P.host : P.host2, 's/one') }), 'subs.refresh': ({ id }) => window.subs.find((u) => u.id === id), 'subs.remove': () => ({}), 'subs.rename': ({ id }) => window.subs.find((u) => u.id === id),
     'subs.preview': ({ text }) => { if (text.includes('bad')) throw { code: 'refused', message: P.refusal }; return { ...subs[0], id: '', name: P.newsub, host: site(P.newhost), servers: [{ id: 'n1', name: 'x', protocol: 'vless' }] }; },
     'servers.ping': () => ({ rtt: Object.fromEntries(servers.map((x, i) => [x.id, 30 + i])) }), 'servers.hosts': () => ({ hosts: Object.fromEntries(servers.map((x, i) => [x.id, { host: site(i % 2 ? P.entry2 : P.entry), ips: [P.ip, 'x'] }])) }),
-    'routes.get': routes, 'routes.set': () => routes(), 'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
+    'routes.get': routes, 'routes.set': (p) => { if (window.rules) window.rules = { ...window.rules, ...p }; return routes(); }, // once window.rules is there, it keeps them
+    'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
     'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
     'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
     'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => proxy, 'proxy.password': () => proxy, 'bypass.get': () => bypass,
@@ -271,12 +272,12 @@ const tools = () => {
     if (location.search.includes('screen=Tray')) { localStorage.setItem('hide', window.isOn() ? '' : '1'); dispatchEvent(new StorageEvent('storage', { key: 'hide' })); }
     else (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH', key: 'Р', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   };
-  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk and the words under a QR code
+  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk, the words under a QR code and the collections that are chosen
   const plain = () => {
     const all = new Set(), at = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (at.nextNode()) {
       const { data, parentElement: e } = at.currentNode, x = data.trim();
-      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
+      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp, .grid:not(.apps) > .tile.on') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
     }
     return all;
   };
@@ -533,6 +534,41 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await act(`t.until('the servers', () => t.$$('.fy-r').length > 1).then(() => t.rest(60))`);
   await drawn('the panel', '.fy-r', /Германия(?! \d).*Германия 2/s);
   is(!(await evaluate('firsts()')).length, `the panel gives a first server a number: ${await evaluate('firsts()')}`);
+
+  // the collections a person has chosen: dots and one icon for all, and how they go; those not chosen are the catalogue
+  const tiles = `t.$$('.lcard .grid:not(.apps) .tile').map((e) => ({ on: e.getAttribute('aria-pressed') === 'true', name: e.querySelector('.tx b').textContent, html: e.outerHTML, way: e.querySelector('.way').textContent, icon: e.querySelector('.mono').className + ' ' + e.querySelector('.mono .gl').className, more: [...e.querySelectorAll('.tm > span')].filter((x) => x.checkVisibility()).map((x) => x.textContent).join(), said: e.querySelector('.tx b mg-dots')?.getAttribute('aria-label') }))`;
+  for (const lang of LANGS) {
+    await load(`?screen=Routes&lang=${lang}`, false);
+    await act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.rest(60))`);
+    const was = await evaluate(tiles);
+    await evaluate('t.flip()');
+    const at = `${lang}: the collections`, list = await evaluate(`t.rest(40).then(() => ${tiles})`), own1 = was.filter((x) => x.on);
+    is(own1.length > 1 && was.some((x) => !x.on) && list.length === was.length, `${at}: ${own1.length} of ${was.length} are chosen, then ${list.length}`);
+    list.forEach((x, i) => {
+      const { name, way, html, on } = was[i];
+      if (!on) return is(x.html === html, `${at}: ${name}, which is not chosen, is another`);
+      is(x.on && x.name === DOTS && x.said === SAID[lang], `${at}: ${name} is called ${x.name}, a screen reader hears ${x.said}`);
+      is(way && x.way === way && !x.more, `${at}: ${name} says ${x.way} ${x.more}, not ${way}`);
+      is(x.icon === list.find((y) => y.on).icon && x.icon.includes('g-app-window') && x.icon.includes('neu'), `${at}: ${name} has the icon ${x.icon}`);
+      is(!x.html.includes(name) && !/g-b-|title=/.test(x.html), `${at}: ${name} is in ${x.html}`);
+    });
+  }
+  // such a tile is let go and taken again as ever, and the field over the tiles does not find it by its name
+  await load('?screen=Routes&lang=ru', true);
+  await act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.rest(60))`);
+  const all1 = await evaluate(tiles), steam = `t.$$('.lcard .grid:not(.apps) .tile')[${await evaluate(`(t.flip(), t.rest(40).then(() => { const i = t.$$('.lcard .grid:not(.apps) .tile').findIndex((e) => e.textContent.includes('Steam')); t.flip(); return i; }))`)}]`;
+  const named1 = `t.rest(60).then(() => [${steam}.getAttribute('aria-pressed'), ${steam}.querySelector('b').textContent].join())`;
+  is(await evaluate(named1) === `true,${DOTS}`, `Steam is ${await evaluate(named1)}`);
+  await act(`t.type('.lcard .search input', 'steam')`);
+  is(Q((await evaluate(`t.rest(60).then(() => ${tiles})`)).map((x) => x.html)) === Q(all1.map((x) => x.html)), 'the field over the collections changes them for the name of a chosen one');
+  await evaluate(`(window.rules = rulesNow().rules, calls.length = 0, ${steam}.click())`);
+  is(await evaluate(named1) === 'false,Steam', `Steam that was let go is ${await evaluate(named1)}`);
+  await until('the rules without it', `calls.some(([m]) => m === 'routes.set')`);
+  is(!Q(await asked('routes.set')).includes('geosite:steam'), `the rules still have it: ${Q(await asked('routes.set'))}`);
+  await evaluate(`(calls.length = 0, ${steam}.click())`);
+  is(await evaluate(named1) === `true,${DOTS}`, `Steam that was taken again is ${await evaluate(named1)}`);
+  await until('the rules with it', `calls.some(([m]) => m === 'routes.set')`);
+  is(Q(await asked('routes.set')).includes('geosite:steam'), `the rules do not have it: ${Q(await asked('routes.set'))}`);
 
   // no renaming, and none that goes on; no QR code, and none that stays
   await load(main, true);
