@@ -72,13 +72,15 @@ function show(e?: { detail?: number }) {
 export const mask = (v?: string | null) => (on && v ? DOTS : v ?? '');
 // The bar's word, in place of the dots, for a screen reader and for a hint: neither shows the real value
 const SAID: Record<string, string> = { en: 'Personal info hidden', ru: 'Персональная информация скрыта', zh: '个人信息已隐藏', fa: 'اطلاعات شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
-// Why something is closed while the mode is on, and what opens it: beside whatever is closed
+// Also what stands by something closed in a window that dims all the rest: "Show" at the top cannot be pressed from there
+export const said = () => SAID[document.documentElement.lang] ?? SAID.en;
+// Why something is closed while the mode is on, and what opens it: beside whatever is closed on a screen
 const HOW: Record<string, string> = {
   en: 'Personal info is hidden. Press “Show” at the top', ru: 'Персональная информация скрыта. Нажмите «Показать» вверху', zh: '个人信息已隐藏。请点击顶部的“显示”',
   fa: 'اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید', tr: 'Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın',
 };
 export const how = () => HOW[document.documentElement.lang] ?? HOW.en;
-export const spoken = (s: string) => (s.includes(DOTS) ? s.replaceAll(DOTS, SAID[document.documentElement.lang] ?? SAID.en) : s);
+export const spoken = (s: string) => (s.includes(DOTS) ? s.replaceAll(DOTS, said()) : s);
 // The same for a text that a module puts into the page by itself
 export function putText(at: Element, text: string) {
   const had = at.firstElementChild?.localName === 'mg-dots';

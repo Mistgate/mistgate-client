@@ -6,7 +6,7 @@ import { clock as hhmm, named as withName, reportOff, reportState, type ReportSu
 import type { DCLogic } from './dc';
 import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
-import { hidden, how, invoke, listen, mask, openSubPage, putText, valueOf } from './live-hide';
+import { hidden, how, invoke, listen, mask, openSubPage, putText, said, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
@@ -277,8 +277,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         sheet.querySelector('.sh-f')?.after(box);
       }
       putText(box, asText(snap.lines));
-      if (hidden() && !hint) { // the lines are dots: how to see what goes out
-        hint = Object.assign(document.createElement('small'), { id: 'ln-hf', className: 'ln-hf', textContent: how() });
+      if (hidden() && !hint) { // the lines are dots
+        hint = Object.assign(document.createElement('small'), { id: 'ln-hf', className: 'ln-hf', textContent: said() });
         box.after(hint);
         box.setAttribute('aria-describedby', hint.id);
       }

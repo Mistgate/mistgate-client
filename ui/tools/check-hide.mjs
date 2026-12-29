@@ -650,12 +650,12 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
     await load(`?screen=Diag&lang=${lang}`, true);
     await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => (${OVER}))`);
     await whole('under the button of Diagnostics', '#wd-hf');
-    // what goes out to support, opened: dots, and how to see it. In both windows; with the mode off, and with the lines shut, nothing is said
+    // what goes out to support, opened: dots, and that they are dots. In both windows; with the mode off, and with the lines shut, nothing is said
     for (const [what, reach, flips, lines, id] of [
       ['the window that support asks for', ASK, `t.press('.aw-in')`, '.aw-ln', 'aw-hf'],
       ['the window for help', `t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => list(subs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u)))).then(() => t.until('the help', () => t.$('.dg-l .help .lsb'))).then(() => t.press('.dg-l .help .lsb')).then(() => t.until('its window', () => t.$('.sheet .lnk2')))`, `t.press('.sheet .lnk2')`, '.mg-lines', 'ln-hf'],
     ]) {
-      const says = (when, want) => evaluate(`t.rest(60).then(() => [t.$$('.sheet small').map((e) => e.textContent).filter((x) => x === ${Q(FIRST[lang])}).length, t.$(${Q(lines)})?.getAttribute('aria-describedby') ?? '', t.$(${Q(lines)})?.textContent.includes(${Q(DOTS)}) ?? null])`)
+      const says = (when, want) => evaluate(`t.rest(60).then(() => [t.$$('.sheet small').map((e) => e.textContent).filter((x) => x === ${Q(SAID[lang])}).length, t.$(${Q(lines)})?.getAttribute('aria-describedby') ?? '', t.$(${Q(lines)})?.textContent.includes(${Q(DOTS)}) ?? null])`)
         .then((x) => is(Q(x) === Q(want), `${lang}: ${what}, ${when}: ${Q(x)}, not ${Q(want)}`));
       // the window stays inside the app with a journal of any length, and nothing in it goes over another
       const fits = (when) => evaluate(`(() => { const s = t.$('.sheet').getBoundingClientRect(), all = [...t.$(${Q(lines)}).parentElement.children].map((e) => e.getBoundingClientRect()).filter((b) => b.height); return [s.top >= 0 && s.bottom <= innerHeight, all.every((b, i) => !i || b.top >= all[i - 1].bottom - 1 || b.left >= all[i - 1].right - 1 || b.right <= all[i - 1].left + 1), t.$(${Q(lines)}).clientHeight >= 60]; })()`)
@@ -666,7 +666,7 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
       await says('the lines are shut', [0, '', null]);
       await act(`${flips}.then(() => t.until('the lines', () => t.$(${Q(lines)})?.textContent))`);
       await says('opened', [1, id, true]);
-      await whole(`under the lines of ${what}`, '#' + id);
+      await whole(`under the lines of ${what}`, '#' + id, SAID);
       await fits('opened');
       await key(...HIDE);
       await says('the mode is put off', [0, '', false]);
