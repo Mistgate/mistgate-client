@@ -562,7 +562,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
           if (${screen !== 'Main'} && (!!nb !== at.startsWith('strip') || pill.checkVisibility() === !!nb)) wrong.push(at + ': it is not in the header');
           for (const [e, box] of nb ? [...nb.querySelectorAll('.nb-m > span:not(.gl), .nb-x')].map((e) => [e, nb]) : pill ? [[$('.tbs-s > span'), $('.tbs-s')]] : bn ? [[$('.bn-m b'), bn]] : []) if (!seen(e, box)) wrong.push(at + ': "' + e.textContent + '" is cut');
           const more = bn && !nb && $('.bn-s:not(.hide)');
-          if (more && r(more).top < r($('.bn-m')).bottom && r(more).width < 90) wrong.push(at + ': of "' + more.textContent + '" there are ' + r(more).width + ' px');
+          if (more) { // what is said after the title is there from 90 px on, and is not there at all with less
+            const there = r(more).top < r($('.bn-m')).bottom, room = there ? r(more).width : r($('.bn-m')).right - 12 - r($('.bn-m b')).right - 8;
+            if (there !== room >= 90) wrong.push(at + ': "' + more.textContent + '" is ' + (there ? '' : 'not ') + 'there with ' + room + ' px for it');
+          }
           if (!nb && pill && (!$('.tbs-m').classList.contains('hide') || $('.tbs-s').title !== home)) wrong.push(at + ': it says ' + $('.tbs-s').textContent + ', ' + $('.tbs-s').title);
         }
         return wrong;
