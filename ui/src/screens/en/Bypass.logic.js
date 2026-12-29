@@ -121,8 +121,9 @@ class Component extends DCLogic {
     dv.s_yes = dvOn(hasSub); dv.s_no = dvOn(!hasSub); dvSet.s_yes = () => this.setState({ sub: 'yes' }); dvSet.s_no = () => this.setState({ sub: 'no', vpn: {} });
     dv.t_no = dvOn(!tg); dv.t_yes = dvOn(tg); dvSet.t_no = () => this.setState({ tg: 'no', tgAsk: false, done: null }); dvSet.t_yes = () => this.setState({ tg: 'yes', tgAsk: false, done: null });
     dv.th_dark = dvOn(theme === 'dark'); dv.th_light = dvOn(theme === 'light'); dvSet.th_dark = () => this.setState({ theme: 'dark' }); dvSet.th_light = () => this.setState({ theme: 'light' });
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
+      hd: hd, nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
       phase: busy ? 'ing' : mode === 'on' ? 'on' : 'off', stCls: (dead ? 'bp-dead ' : '') + (mode === 'err' ? 'bp-err cs-err' : ''),
       isOff: mode === 'off', isBusy: busy, isOn: mode === 'on' && !dead, isDead: dead, isErr: mode === 'err', isRe: mode === 're',
       busyT: mode === 'start' ? 'Turning bypass on' : mode === 're' ? 'Rechecking the network' : 'Finding a method',

@@ -1,10 +1,9 @@
 // Windows notifications, shown by the main window while it runs (in the tray too): only when something needs the
 // user's attention. The switches are the window's own (Settings > Notifications); the service knows nothing of them.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { asks } from './asks';
 import { askMark, askOf, askSeen, renewedNow, type Sub, type Switched } from './live';
 import { tellDamage } from './live-damaged';
+import { invoke, listen, mask } from './live-hide';
 import { words } from './live-i18n';
 import { switchLine } from './live-moves';
 import { pauseEnded, type Pause } from './live-pause';
@@ -150,11 +149,12 @@ export function startNotify() {
       const days = Math.ceil((u.expire_unix - now) / 86400);
       if (u.expire_unix > 0 && days >= 1 && days <= 3 && get('ntf.end.' + u.id) !== today) {
         set('ntf.end.' + u.id, today);
-        show('n2', w.notify.ends[0](w.days(days), days), w.notify.ends[1](u.name, w.date(u.expire_unix)));
+        // while personal things are hidden, neither whose it is nor how long it lasts: they are on the screen like the rest
+        show('n2', w.notify.ends[0](mask(w.days(days)), mask(String(days))), w.notify.ends[1](mask(u.name), mask(w.date(u.expire_unix))));
       }
       const gone = u.error === 'device_removed';
       // not at start: the window already says so, and it happened while nobody watched
-      if (gone && !removed.has(u.id) && !first) show('n3', w.notify.removed[0], w.notify.removed[1](u.name));
+      if (gone && !removed.has(u.id) && !first) show('n3', w.notify.removed[0], w.notify.removed[1](mask(u.name)));
       if (gone) removed.add(u.id); else removed.delete(u.id);
       // support asked for diagnostics: once for each request, and only for the subscription on the screen, where the
       // message is. Never support's own words: anyone near the screen reads a notification. It has no switch of its own

@@ -2,14 +2,13 @@
 // sample subscriptions); in the app window this subclass takes its place: the power button calls the service, and the
 // phase, the step, the timer, the traffic, the subscriptions and their servers come from the service (docs/ipc.md).
 // Where the design computes a text itself (titles, hints, button labels) its text is kept and only the data changes.
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
 import { damage } from './live-damaged';
+import { DOT, DOTS, fill, hidden, how, invoke, lastSubs, listen, mask, openOwn, openSubPage, putText, spoken, valueOf, type UnlistenFn } from './live-hide';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, order, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
@@ -72,7 +71,7 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
 export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; since_unix?: number; portal?: Portal; clock_off_s?: number } | null) =>
   askOf(u) || (s?.state === 'error' && !portalCard(s) && !clockOff(s) && !clockSet(s) && !['offline', 'no_subscription'].includes(s.error ?? '') && ['error', 'addr', 'nodata'].includes(whyOf(s.error))) ? '' : 'hide';
 // the message about it (its markup is in screens/index.ts): support's own words when there are some
-export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: q.note?.trim() || why, view, later }; };
+export const askSay = (q: Ask) => { const { title, why, view, later } = words().ask; return { on: true, title, why: mask(q.note?.trim()) || why, view, later }; };
 
 const rpc = <T = Status>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 // The design words four steps; its second ("UDP looks blocked") is a detector's line, not a step of ours.
@@ -87,7 +86,7 @@ export const PROTO: Record<string, [fam: string, label: string, full: string]> =
 Object.setPrototypeOf(PROTO, null); // a protocol of any name is looked up here: only our own words are found
 // The servers a panel marks as its channel for allowlists: a slow last resort, never a row of the list.
 export const wlOf = (servers: Server[]) => servers.filter((x) => x.purpose === 'whitelist');
-export const wlName = (x: Server) => countryName((x.country ?? '').toLowerCase()) || x.node_label || x.city || flagOf(x.name).text;
+export const wlName = (x: Server, covered = hidden()) => (covered ? numbered(landOf(x), wlAt(x)) || DOTS : countryName((x.country ?? '').toLowerCase()) || x.node_label || x.city || flagOf(x.name).text);
 export const wlFlag = (x: Server) => FLAG[(x.country ?? '').toLowerCase()] ?? flagOf(x.name).flag;
 // The server the running attempt goes to. The status names it by its id, or says "auto": then there is no name yet.
 // While it reconnects, the status may still have the server before the last choice (its name after a lost connection, else
@@ -104,9 +103,9 @@ const DAY = 86400;
 // gives it; a flag appears only when the name carries one the design has.
 export function flagOf(name: string) {
   const m = name.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
-  if (!m) return { flag: '', text: name };
+  if (!m) return { flag: '', cc: '', text: name };
   const cc = [...m[0]].map((c) => String.fromCharCode(c.codePointAt(0)! - 0x1f1e6 + 97)).join('');
-  return { flag: FLAG[cc] ?? '', text: name.replace(m[0], '').trim() || name };
+  return { flag: FLAG[cc] ?? '', cc, text: name.replace(m[0], '').trim() || name };
 }
 
 // One row per node, with its protocols in the menu. A plain subscription names its entries for people
@@ -114,18 +113,43 @@ export function flagOf(name: string) {
 // ponytail: grouped by the first part of the name; an entry that does not parse is a row of its own. The client
 // API's servers[].paths (protocol, via, ipv6) replace this guess when the panel has it switched on.
 type Entry = { s: Server; fam: string; label: string; full: string };
-type Node = { key: string; name: string; flag: string; via: string; extra: string; entries: Entry[] };
+type Node = { key: string; name: string; flag: string; via: string; extra: string; entries: Entry[]; was?: Node }; // was: the real one of a covered one
 const PROTO_WORD = /^(hy2|hysteria ?2?|awg( ?[\d.]+)?|amneziawg( ?[\d.]+)?)$/i;
 const VIA_WORD = /^(через|via)\s+\S/i;
 // The rows of one list of servers are built once: a screen asks several times a render, and the list is the same
 // array until the service sends another. The result is only read.
-const builtNodes = new WeakMap<Server[], { lang: string; tt: string; nodes: Node[] }>();
-export function nodesOf(servers: Server[]): Node[] {
-  const lang = document.documentElement.lang, tt = PROTO.trusttunnel[0], had = builtNodes.get(servers);
-  if (had?.lang === lang && had.tt === tt) return had.nodes;
-  const nodes = buildNodes(servers);
-  builtNodes.set(servers, { lang, tt, nodes });
-  return nodes;
+const builtNodes = new WeakMap<Server[], { lang: string; tt: string; nodes: Node[]; covered?: Node[] }>();
+export function nodesOf(servers: Server[], covered = hidden()): Node[] {
+  const lang = document.documentElement.lang, tt = PROTO.trusttunnel[0];
+  let had = builtNodes.get(servers);
+  if (had?.lang !== lang || had.tt !== tt) builtNodes.set(servers, (had = { lang, tt, nodes: buildNodes(servers) }));
+  return covered ? (had.covered ??= coverNodes(had.nodes)) : had.nodes;
+}
+// While personal things are hidden a server is its country, from the second of that country on with its number among them ("Germany",
+// "Germany 2"); without a country it is dots. A name, a city and the owner's words stay out; how it is reached stays, but for the
+// words after "via".
+const numbered = (name: string, k: number) => (name && k > 1 ? name + ' ' + k : name);
+const landOf = (s: Server) => countryName((s.country || flagOf(s.name).cc).toLowerCase());
+const coverNodes = (nodes: Node[]) => {
+  const seen = new Map<string, number>();
+  return nodes.map((n) => {
+    const name = landOf(n.entries[0].s), way = /^(через|via)\s+(.*)$/i.exec(n.via), k = (seen.get(name) ?? 0) + 1;
+    seen.set(name, k);
+    return {
+      ...n, was: n, name: name || DOTS, extra: name && k > 1 ? String(k) : '', via: way ? `${way[1]} ${land(way[2], DOTS)}` : '',
+      entries: n.entries.map((e) => ({ ...e, full: e.s.label ? e.full.slice(0, -(' · ' + e.s.label).length) : e.full })),
+    };
+  });
+};
+const wlAt = (x: Server) => {
+  const u = lastSubs<Sub>().find((u) => u.servers.some((y) => y.id === x.id)), name = landOf(x);
+  return u && name ? wlOf(u.servers).filter((y) => landOf(y) === name).findIndex((y) => y.id === x.id) + 1 : 0;
+};
+// A server the service calls by its name, as it is called while names are hidden. id: when it is known
+export function coverServer(name: string, id?: string): string {
+  const all = lastSubs<Sub>(), is = (s: Server) => (id ? s.id === id : s.name === name), list = (all.find((u) => u.servers.some(is)) ?? all.find((u) => u.servers.some((s) => s.name === name)))?.servers ?? [];
+  const x = list.find(is) ?? list.find((s) => s.name === name), n = x && nodesOf(list, true).find((n) => n.entries.some((e) => e.s === x));
+  return n ? n.name + sufOf(n) : x ? wlName(x, true) : countryName(flagOf(name).cc) || DOTS;
 }
 function buildNodes(servers: Server[]): Node[] {
   const out = new Map<string, Node>();
@@ -174,6 +198,7 @@ function buildNodes(servers: Server[]): Node[] {
 }
 // a number follows the name; a city comes after the design's dot
 export const sufOf = (n: Node) => (!n.extra ? '' : /^\d+$/.test(n.extra) ? ' ' + n.extra : ' · ' + n.extra);
+const land = (cc: string, other = mask(cc)) => (/^[a-z]{2}$/i.test(cc) ? cc : other); // a country's code, and nothing else, may be shown
 // "DE" -> "Germany", in the window's language
 const regionNames = new Map<string, string>(); // "locale|cc" -> name: one formatter call per country, not per render
 function countryName(cc: string) {
@@ -268,6 +293,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     lastText = '';
     noAnswer = ''; // the code of what gave no answer when a link was added
     refusal = ''; // why the add sheet's link failed, in words: the panel's own when it refuses (device limit, expired…), else ours
+    refused = false; // they are the panel's
     offered = ''; // a link from a mistgate:// link, waiting to be put into the link field
     pasted = ''; // what was pasted into the link field, with its line breaks (the field itself drops them)
     onPaste = (e: ClipboardEvent) => {
@@ -289,7 +315,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // the search field is plain markup in the design: what is typed narrows the list
     onSearch = (e: Event) => {
       const t = e.target as HTMLInputElement | null;
-      if (t?.matches?.('.servers input[type=search]')) this.setState({ q: t.value });
+      if (t?.matches?.('.servers input[type=search]')) this.setState({ q: valueOf(t) });
     };
     onClickAway = (e: MouseEvent) => {
       // by the path: a press that redrew the list (a menu's item, "Cancel") has taken its own button away by now
@@ -297,6 +323,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     };
     closeSubs(then?: () => void) { if (this.st().subsPop) this.setState({ subsPop: false, mFor: undefined }, then); }
     tipLast: unknown = null; // the card keeps its last content while it fades out
+    tipHid = false;
     route: { mode: string; effective: string } | null = seen.route ?? null; // the route mode, for the chip beside the state
     rmId = '';
 
@@ -374,7 +401,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.paint();
       if (onMsg && !document.querySelector('.ak-m')) document.querySelector<HTMLElement>('.subsel')?.focus();
       const field = this.offered ? document.querySelector<HTMLInputElement>('.onb-in input') : null;
-      if (field) { field.value = this.pasted = this.offered; this.offered = ''; field.focus(); }
+      if (field) { fill(field, this.pasted = this.offered); this.offered = ''; field.focus(); }
     }
     // Words the design has as plain markup: the route chip (always "all except RU sites" there) and the link field's hint.
     paint() {
@@ -405,7 +432,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sub = this.sub();
       const old = empty?.querySelector('.mg-tg-help');
       if (!empty || !sub?.managed || (sub.telegram?.length ?? 0) > 0) return void old?.remove();
-      if (old) return;
+      if (old) return this.paintTgOpen(old);
       const w = TG_HELP[document.documentElement.lang] ?? TG_HELP.en;
       const box = document.createElement('div');
       box.className = 'mg-tg-help';
@@ -413,9 +440,16 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const list = document.createElement('ol');
       for (const step of w.steps) list.append(Object.assign(document.createElement('li'), { textContent: step }));
       const open = Object.assign(document.createElement('button'), { className: 'lsb', textContent: w.open });
-      open.onclick = () => void rpc<{ url: string }>('subs.link', { id: sub.id }).then((r) => invoke('open_url', { url: r.url }), () => {});
-      box.append(head, list, open);
+      open.onclick = () => void openSubPage(sub.id).catch(() => {});
+      const hid = Object.assign(document.createElement('small'), { id: 'tgp-hf', textContent: how() });
+      open.setAttribute('aria-describedby', hid.id);
+      box.append(head, list, open, hid);
       empty.append(box);
+      this.paintTgOpen(box);
+    }
+    paintTgOpen(box: Element) {
+      box.querySelector('.lsb')?.setAttribute('aria-disabled', String(hidden()));
+      box.querySelector('small')?.toggleAttribute('hidden', !hidden());
     }
     // The Telegram tab: the design draws three sample rows as plain markup. They are filled with the subscription's
     // proxies; more proxies than rows get copies of the first row, fewer hide the rest. No latency: nothing measures it yet.
@@ -439,10 +473,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         row.dataset.tg = String(i);
         const cc = (p.country ?? '').toLowerCase(), img = row.querySelector('img'), name = row.querySelector('.nm b'), meta = row.querySelector('.mt');
         if (img) { if (FLAG[cc]) img.setAttribute('src', FLAG[cc]); else img.removeAttribute('src'); img.setAttribute('alt', ''); }
-        const title = (countryName(cc) || p.city || 'Telegram') + (countryName(cc) && p.city ? ' · ' + p.city : '');
-        if (name && name.textContent !== title) name.textContent = title;
-        row.querySelector('.tgo')?.setAttribute('aria-label', words().tgAdd(title === 'Telegram' ? '' : title)); // the design's label names its sample place
-        const note = 'MTProto' + (p.via === 'relay' && p.via_country ? ` · ${this.viaWord} ${p.via_country}` : '') + (p.ipv6 ? ' · IPv6' : '');
+        const title = hidden() ? numbered(countryName(cc), proxies.filter((x) => (x.country ?? '').toLowerCase() === cc).indexOf(p) + 1) || DOTS
+          : (countryName(cc) || p.city || 'Telegram') + (countryName(cc) && p.city ? ' · ' + p.city : '');
+        if (name) putText(name, title);
+        const add = row.querySelector('.tgo');
+        add?.setAttribute('aria-disabled', String(hidden())); // a copy has it from the row it was made of
+        add?.setAttribute('aria-label', spoken(words().tgAdd(title === 'Telegram' ? '' : title))); // the design's label names its sample place
+        const note = 'MTProto' + (p.via === 'relay' && p.via_country ? ` · ${this.viaWord} ${land(p.via_country)}` : '') + (p.ipv6 ? ' · IPv6' : '');
         const text = meta && [...meta.childNodes].reverse().find((n) => n.nodeType === Node.TEXT_NODE);
         if (text && text.nodeValue !== note) text.nodeValue = note;
         const sig = row.querySelector<HTMLElement>('.sig');
@@ -456,7 +493,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const link = row && this.sub()?.telegram?.[Number(row.dataset.tg)]?.link;
       // only Telegram's own page, whatever a subscription put in the link
       const url = link?.replace(/^tg:\/\/proxy\?/, 'https://t.me/proxy?') ?? '';
-      if (url.startsWith('https://t.me/proxy?')) void invoke('open_url', { url }).catch(() => {});
+      if (url.startsWith('https://t.me/proxy?')) openOwn(url).catch(() => {}); // hidden, the line under the proxies says where to show them
     };
 
     sync() {
@@ -640,7 +677,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const w = words(), code = String(err?.code ?? '');
       const kinds = kindList(err?.unsupported_kinds);
       this.noAnswer = code;
-      this.refusal = code === 'refused' ? String(err.message ?? '')
+      this.refused = code === 'refused';
+      this.refusal = this.refused ? String(err.message ?? '')
         : code === 'no_servers' ? (kinds && kinds !== KIND.other ? w.onlyKinds(kinds) : w.addErr.no_servers)
         : w.addErr[code] ?? w.subErr[code] ?? '';
       this.setState({ add: ['offline', 'fetch_failed', 'server_error', 'service_down', 'timeout'].includes(code) ? 'offline' : 'badlink' });
@@ -693,7 +731,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         () => this.setState({ add: 'badlink', subsPop: false }));
     }
     addFromField() {
-      const typed = (document.querySelector('.onb-in input') as HTMLInputElement | null)?.value ?? '';
+      const typed = valueOf(document.querySelector<HTMLInputElement>('.onb-in input'));
       const same = (a: string, b: string) => a.replace(/\s/g, '') === b.replace(/\s/g, '');
       if (typed.trim()) this.startAdd(this.pasted && same(typed, this.pasted) ? this.pasted : typed);
       else this.fromClipboard();
@@ -768,7 +806,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       v.csUnblock = () => void unblock(s).catch(() => this.ask('status')); // refused: show what is true
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {
-        const o = words().otherVpn(s.other_vpn);
+        const o = words().otherVpn(s.other_vpn, mask);
         v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
       }
       // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or a line of its own says
@@ -875,7 +913,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const now = realNow();
 
       // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive puts its status, or its own text, in the notice)
-      const trouble = (u: Sub, err: string) => w.subErr[err === 'inactive' ? u.notice ?? '' : err] || (err === 'inactive' && u.notice) || w.stale(w.time(u.updated_unix), w.keep[err]);
+      const trouble = (u: Sub, err: string) => w.subErr[err === 'inactive' ? u.notice ?? '' : err] || (err === 'inactive' && mask(u.notice)) || w.stale(w.time(u.updated_unix), w.keep[err]);
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
         const ended = u.expire_unix > 0 && u.expire_unix <= now;
@@ -885,6 +923,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const capped = u.total_bytes > 0;
         const left = Math.max(0, u.total_bytes - u.used_bytes);
         const file = u.kind === 'awg'; // pasted links are links; an AmneziaWG config is a file
+        // Hidden, the card says neither the term nor the traffic, and its bars and tones give away neither. That it has ended is a state: it stays
+        const covered = !hidden() ? {} : {
+          name: DOTS, ini: DOT, host: mask(u.host), st: ended ? w.expired : DOTS, stCls: ended ? 'bad' : '', ...(u.error ? {} : { meta: `${w.servers(nodesOf(u.servers).length)} · ${ended ? w.expiredMeta(DOTS) : DOTS}` }),
+          tV: ended ? w.expired : DOTS, tS: ended ? w.expiredOn(DOTS) : '\u00a0', tP: '0%', tG: ended ? 'bad' : '', tInf: false, tFin: true,
+          dV: ended ? '—' : DOTS, dS: ended ? w.renew : '\u00a0', dP: '0%', dG: '', dInf: false, dFin: true,
+        };
         return {
           name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), tone: 'lav', host: u.host, st, stCls: tone,
           meta: u.error ? trouble(u, u.error) : `${w.servers(nodesOf(u.servers).length)} · ${forever ? w.noEnd : ended ? w.expiredMeta(w.date(u.expire_unix)) : w.left(w.days(daysLeft))}`,
@@ -897,6 +941,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
           vV: u.devices_limit ? `${u.devices_used ?? 0} / ${u.devices_limit}` : '—', vS: '', vP: u.devices_limit ? `${Math.min(100, Math.round(((u.devices_used ?? 0) / u.devices_limit) * 100))}%` : '0%',
           vG: u.devices_limit && (u.devices_used ?? 0) >= u.devices_limit ? 'warn' : '', vN: 1, vInf: false, vFin: true,
           src: file ? 'file' : 'link', srcT: file ? w.file : w.link, srcCls: file ? 'src-file' : 'src-link',
+          ...covered,
         };
       };
 
@@ -913,7 +958,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       }));
       v.ren = this.renVals();
       if (v.rmOpen) {
-        const name = list.find((u) => u.id === this.rmId)?.name ?? '';
+        const name = mask(list.find((u) => u.id === this.rmId)?.name);
         v.rmTitle = v.rmTitle.replace(v.rmName, name);
         v.rmName = name;
         v.rmDo = () => { void rpc('subs.remove', { id: this.rmId }).catch(() => {}); this.setState({ rmAsk: null, subsPop: false }); };
@@ -931,7 +976,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       v.refreshSub = () => void this.refresh();
       // Telegram proxies come from a Mistgate panel only; their rows are plain markup, filled in paintTg
       const tgN = sub?.telegram?.length ?? 0;
-      Object.assign(v, { tgN, noTg: tgN === 0, hasTg: tgN > 0, tgOpen: () => {} });
+      Object.assign(v, { tgN, noTg: tgN === 0, hasTg: tgN > 0, tgOpen: () => {}, ...(hidden() && { tgFootCls: 'hide' }) }); // pressed, a hidden proxy does not open Telegram
 
       // ---- servers: one row per node
       const servers = sub?.servers ?? [];
@@ -954,7 +999,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       }
       this.viaWord = viaWord;
       // the panel names the relay's country; an older panel does not, and the entry address tells
-      const through = (x: Server) => { const cc = x.via === 'relay' ? x.via_country || entryAt.get(HOSTS[x.id]?.host ?? '') : ''; return cc ? `${viaWord} ${cc}` : ''; };
+      const through = (x: Server) => { const cc = x.via === 'relay' ? x.via_country || entryAt.get(HOSTS[x.id]?.host ?? '') : ''; return cc ? `${viaWord} ${land(cc)}` : ''; };
       for (const x of servers) { const t = through(x); if (t) VIA[x.id] = t; else delete VIA[x.id]; }
       // a node reached only through relays says so on its row
       const viaOf = (n: Node) => n.via || (n.entries.every((e) => e.s.via === 'relay') ? through(n.entries[0].s) : '');
@@ -968,8 +1013,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const plain = n.entries.some((e) => !e.s.via || e.s.via === 'direct');
         const load = LOAD[n.entries[0].s.load ?? ''] ?? 0; // 0: the panel did not say, the line is hidden
         return {
-          flag: n.flag, title: n.name + sufOf(n), city: n.entries[0].s.node ? n.entries[0].s.city ?? '' : '',
-          host: at?.host ?? '—', ip: at ? (at.ips[0] ?? (/^[\d.:a-f]+$/i.test(at.host) ? at.host : '—')) + (at.ips.length > 1 ? ` +${at.ips.length - 1}` : '') : '—',
+          flag: n.flag, title: n.name + sufOf(n), city: n.entries[0].s.node ? mask(n.entries[0].s.city) : '',
+          host: mask(at?.host) || '—', ip: at && hidden() ? DOTS : at ? (at.ips[0] ?? (/^[\d.:a-f]+$/i.test(at.host) ? at.host : '—')) + (at.ips.length > 1 ? ` +${at.ips.length - 1}` : '') : '—',
           route: viaOf(n) || (plain || !kinds.length ? direct : kinds.map((k) => (k === 'warp' ? 'WARP' : k)).join(' · ')),
           pl: [...new Map(n.entries.map((e) => [e.fam, { c: e.fam, t: PROTO[e.s.protocol]?.[2] ?? e.s.protocol }])).values()],
           load, loadC: load > 70 ? 'hi' : '', ms, msC: ms === '—' ? 'nov' : '', isWl: false, notWl: true, kc: '',
@@ -999,9 +1044,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
           sigX: best === Infinity ? 'nov' : '', sig: (best === Infinity ? '' : quality(best)) + (busy ? ' busy' : '') + (ids.some((id) => flash[id]) ? ' flash' : ''), ping: () => this.ping(probe(n)), ms: best === Infinity ? '—' : String(best),
         };
       };
-      // the search: a country, a city, the panel's own wording, or a piece of the address
+      // the search: a server as the list calls it, a country, a city, the panel's own wording, or a piece of the address
       const q = String(this.st().q ?? '').trim().toLowerCase();
-      const found = (n: Node) => !q || [n.name, n.extra, n.via, ...n.entries.flatMap((e) => [e.s.name, e.s.city, e.s.country, HOSTS[e.s.id]?.host])].some((x) => x?.toLowerCase().includes(q));
+      const found = (r: Node) => { const n = r.was ?? r; return !q || [r.name + sufOf(r), n.name, n.extra, n.via, ...n.entries.flatMap((e) => [e.s.name, e.s.city, e.s.country, HOSTS[e.s.id]?.host])].some((x) => x?.toLowerCase().includes(q)); };
       const allIds = servers.map((n) => n.id);
       const bestAll = Math.min(Infinity, ...allIds.map((id) => pings[id] || Infinity));
       Object.assign(v, {
@@ -1009,12 +1054,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         isAuto: sel === 'auto' && !wlSel, autoCls: sel === 'auto' && !wlSel ? 'on' : '', pickAuto: () => this.choose('auto'),
         pingAll: () => this.pingNodes(servers), allBusy: allIds.some((id) => checking[id]) ? 'busy' : '',
       });
+      if (this.tipHid !== hidden()) this.tipLast = null; // what it kept is of before
+      this.tipHid = hidden();
       const tipRow = (v.rows as any[]).find((x) => x.key === this.st().tipId);
       const wlTip = this.st().tipId === 'wl' && wls.length > 0 && !!v.tip?.isWl; // the design's own card for the channel
       if (wlTip) {
         const c = this.wlCur(wls), at = HOSTS[c.id];
         // no UDP through the channel, on any panel so far: the card says what that means
-        this.tipLast = { ...v.tip, flag: wlFlag(c), title: wlName(c), host: at?.host ?? '—', ip: at?.ips[0] ?? '—', noUdp: true };
+        this.tipLast = { ...v.tip, flag: wlFlag(c), title: wlName(c), host: mask(at?.host) || '—', ip: mask(at?.ips[0]) || '—', noUdp: true };
       } else if (tipRow) this.tipLast = tipRow.tipD;
       // a row that went away under the pointer (its subscription removed, the list redrawn) never says "pointer left":
       // without this its card stayed on screen, empty
@@ -1055,11 +1102,11 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
 
       // ---- the add sheet: the design's "from a file" variant is the basic mode's confirm
       const p = this.pending;
-      if (v.ad.isCheck) v.ad.host = /^https:\/\/[^\s]+$/.test(this.lastText) && URL.canParse(this.lastText) ? new URL(this.lastText).host : ''; // the host only: no user, password or query
+      if (v.ad.isCheck) v.ad.host = /^https:\/\/[^\s]+$/.test(this.lastText) && URL.canParse(this.lastText) ? mask(new URL(this.lastText).host) : ''; // the host only: no user, password or query
       if (v.ad.isConfirm && p) {
         const link = p.sub.kind !== 'awg'; // the design's "file on this PC" wording is for a config file only
         Object.assign(v.ad, {
-          name: p.sub.name, host: link ? p.sub.host : v.ad.host, srcT: link ? w.link : v.ad.srcT, srcI: link ? 'link' : v.ad.srcI,
+          name: mask(p.sub.name), host: link ? mask(p.sub.host) : v.ad.host, srcT: link ? w.link : v.ad.srcT, srcI: link ? 'link' : v.ad.srcI,
           f1: String(nodesOf(p.sub.servers).length), f2: String(new Set(p.sub.servers.map((n) => n.protocol)).size),
           goT: w.add(w.servers(nodesOf(p.sub.servers).length)),
           go: () => {
@@ -1076,10 +1123,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
             );
           },
         });
-        if (p.sub.expire_unix) Object.assign(v.ad, { f3: w.date(p.sub.expire_unix), f3s: w.validUntil });
+        if (p.sub.expire_unix) Object.assign(v.ad, { f3: mask(w.date(p.sub.expire_unix)), f3s: w.validUntil });
       }
       if (v.ad.isErr) {
-        if (this.refusal) v.ad.ep = this.refusal;
+        if (this.refusal) v.ad.ep = this.refused ? mask(this.refusal) : this.refusal;
         const retry = this.st().add === 'offline';
         if (retry) v.ad.et = words().addTitle[this.noAnswer === 'timeout' ? 'service_down' : this.noAnswer] ?? v.ad.et; // the design's title blames the subscription's server; `timeout` is the service's own silence (bridge.rs)
         // "Paste another link" leads to the form, where a link can be typed, pasted or taken from a file

@@ -21,7 +21,7 @@
     <a class="rb" href="Routes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Routes</span></a>
     <a class="rb" href="Diag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Diagnostics</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="Settings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Settings</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Personal info is hidden. Press “Show” at the top</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -39,6 +39,9 @@
       <sc-if value="{{bn.hasAct}}" hint-placeholder-val="{{false}}"><a class="bn-a" href="{{bn.href}}">{{bn.act}}</a></sc-if>
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Hide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
+    </sc-if>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Personal info hidden</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Show</button></div>
     </sc-if>
     <div class="cap">
       <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
@@ -166,9 +169,10 @@
           <sc-if value="{{blk}}" hint-placeholder-val="{{false}}">
             <div class="blk-b rise">
               <sc-if value="{{isExpired}}" hint-placeholder-val="{{false}}">
-                <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">Renew subscription<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a></sc-if>
-                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">Renew subscription<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a><button class="cta ghost" onClick="{{csUnblock}}">Unblock internet</button></div></sc-if>
+                <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="rn-hf">Renew subscription<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a></sc-if>
+                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="rn-hf">Renew subscription<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a><button class="cta ghost" onClick="{{csUnblock}}">Unblock internet</button></div></sc-if>
                 <p class="cta-sub">Your servers and settings stay as they are</p>
+                <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><p class="cta-sub" id="rn-hf">Personal info is hidden. Press “Show” at the top</p></sc-if>
               </sc-if>
               <sc-if value="{{isRemoved}}" hint-placeholder-val="{{false}}">
                 <button class="cta" onClick="{{addSub}}">Add this PC again</button>
@@ -230,18 +234,19 @@
       </section>
       <sc-if value="{{hasPlan}}" hint-placeholder-val="{{true}}">
       <div class="plan" aria-label="Subscription">
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Subscription: {{sub.tV}} {{sub.tS}}. Open subscription page">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Subscription: {{sub.tV}} {{sub.tS}}. Open subscription page">
           <span class="gauge lav {{sub.tG}}" style="--p:{{sub.tP}};--n:{{sub.tN}}" aria-hidden="true"><sc-if value="{{sub.tInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.tFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></sc-if></span>
           <span class="tx"><span class="k">Subscription</span><b>{{sub.tV}}</b><span class="s {{sub.tG}}">{{sub.tS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Data: {{sub.dV}} {{sub.dS}}. Open subscription page">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Data: {{sub.dV}} {{sub.dS}}. Open subscription page">
           <span class="gauge sky {{sub.dG}}" style="--p:{{sub.dP}};--n:{{sub.dN}}" aria-hidden="true"><sc-if value="{{sub.dInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.dFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg></sc-if></span>
           <span class="tx"><span class="k">Data</span><b>{{sub.dV}}</b><span class="s {{sub.dG}}">{{sub.dS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Devices: {{sub.vV}} {{sub.vS}}. Open subscription page">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Devices: {{sub.vV}} {{sub.vS}}. Open subscription page">
           <span class="gauge mint slots {{sub.vG}}" style="--p:{{sub.vP}};--n:{{sub.vN}}" aria-hidden="true"><sc-if value="{{sub.vInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.vFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1.8 18h10.4"/><rect x="16.5" y="8.5" width="5.5" height="11" rx="1.6"/></svg></sc-if></span>
           <span class="tx"><span class="k">Devices</span><b>{{sub.vV}}</b><span class="s {{sub.vG}}">{{sub.vS}}</span></span>
         </a>
+        <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><sc-if value="{{plOwn}}" hint-placeholder-val="{{true}}"><small id="pl-hf">Personal info is hidden. Press “Show” at the top</small></sc-if></sc-if>
       </div>
       </sc-if>
       </div>
@@ -290,7 +295,7 @@
                   <sc-if value="{{u.mOpen}}" hint-placeholder-val="{{false}}">
                     <div class="somenu" role="menu">
                       <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button class="{{u.rfC}}" role="menuitem" aria-disabled="{{u.rf}}" onClick="{{u.rfGo}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>Update now</button></sc-if>
-                      <button role="menuitem" onClick="{{u.rnGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>Rename</button>
+                      <button role="menuitem" aria-disabled="{{hd.a}}" onClick="{{u.rnGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Rename<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Personal info is hidden. Press “Show” at the top</small></sc-if></span></button>
                       <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button class="{{u.cpC}}" role="menuitem" onClick="{{u.cpGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span aria-live="polite"><sc-if value="{{u.cp}}" hint-placeholder-val="{{false}}">Copied</sc-if><sc-if value="{{u.cpNo}}" hint-placeholder-val="{{true}}">Copy link</sc-if></span></button></sc-if>
                       <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button role="menuitem" onClick="{{u.qrGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.6"/><rect x="14" y="4" width="6" height="6" rx="1.6"/><rect x="4" y="14" width="6" height="6" rx="1.6"/><path d="M14 14h2v2h-2zM20 14v.01M20 20v-2.5M17 20h-.01"/></svg>Show QR code</button></sc-if>
                       <span class="sm-sep" role="separator"></span>
@@ -400,19 +405,19 @@
           <span class="fl"><img src="/_blob/858b6a863219a306c2c367366862ba62" alt="Flag of Finland"></span>
           <span class="nm"><b><span class="nmt">Finland<span class="c"> · Helsinki</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · port 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">39<small>ms</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Add proxy Finland, Helsinki to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Add proxy Finland, Helsinki to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/_blob/36a15227713f5fed7fa96d99b57f5075" alt="Flag of Netherlands"></span>
           <span class="nm"><b><span class="nmt">Netherlands<span class="c"> · Amsterdam</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · port 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">48<small>ms</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Add proxy Netherlands, Amsterdam to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Add proxy Netherlands, Amsterdam to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/_blob/b9d142e1783ba5a3056edc5da7cdd20f" alt="Flag of Germany"></span>
           <span class="nm"><b>Germany</b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · port 443</span></span>
           <span class="sig q2"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">52<small>ms</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Add proxy Germany to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Add proxy Germany to Telegram" title="Open in Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
       </div>
       <sc-if value="{{tgWarn}}" hint-placeholder-val="{{false}}">
@@ -422,6 +427,7 @@
         <p class="tgok rise"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>Opening Telegram — confirm the proxy there</p>
       </sc-if>
       <p class="tg-foot {{tgFootCls}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>Telegram opens and asks to confirm</p>
+      <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><p class="tg-foot" id="tg-hf"><span class="gl g-eye-closed" aria-hidden="true"></span>Personal info is hidden. Press “Show” at the top</p></sc-if>
       </sc-if>
       </sc-if>
     </section>
@@ -503,8 +509,9 @@
     <div class="scrim" onClick="{{qr.shut}}"></div>
     <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="Subscription on another device" aria-describedby="qr-n" tabindex="-1">
       <div class="sh-h"><div class="tx"><b>Subscription on another device</b><sc-if value="{{qr.name}}" hint-placeholder-val="{{true}}"><span class="ex-qn" id="qr-n" dir="auto" title="{{qr.name}}">{{qr.name}}</span></sc-if><span>This code is personal: anyone who has it can use your subscription</span></div><button class="back" onClick="{{qr.shut}}" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
-      <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="QR code"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/_blob/6ef4c77f36aa9977e02df940710cd927" alt=""></div><p class="ex-qp">Point your phone camera at it or scan it in a VPN app</p></sc-if>
-      <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>The link is too long for a QR code</b><span>Copy it instead</span></div></sc-if>
+      <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="QR code" aria-describedby="qr-p" tabindex="-1"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/_blob/6ef4c77f36aa9977e02df940710cd927" alt=""></div><p class="ex-qp" id="qr-p">Point your phone camera at it or scan it in a VPN app</p></sc-if>
+      <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql" tabindex="-1"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>The link is too long for a QR code</b><span>Copy it instead</span></div></sc-if>
+      <sc-if value="{{qr.hid}}" hint-placeholder-val="{{false}}"><div class="ex-qh"><svg class="ex-qe" viewBox="-4 -4 41 41" aria-hidden="true"><path d="{{qr.hd}}" fill="currentColor" fill-rule="evenodd"/></svg><span class="gl g-eye-off" aria-hidden="true"></span><b id="qr-h">Personal info hidden</b><button class="lsb" onClick="{{qr.see}}" aria-describedby="qr-h">Show</button></div><p class="ex-qp">Point your phone camera at it or scan it in a VPN app</p></sc-if>
       <button class="addb ex-w {{qr.cpC}}" onClick="{{qr.copy}}"><span class="gl g-copy" aria-hidden="true"></span><span aria-live="polite">{{qr.cpT}}</span></button>
     </div>
   </sc-if>
@@ -523,7 +530,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["on","off","ing","sw"],"default":"on","section":"State"},"wl":{"editor":"enum","options":["none","yes","down"],"default":"none","section":"State"},"wln":{"editor":"enum","options":["1","3","5"],"default":"1","section":"State"},"wltip":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"udp":{"editor":"enum","options":["no","yes"],"default":"no","section":"State"},"prof":{"editor":"enum","options":["auto","h2","vt","awg","tt"],"default":"auto","section":"State"},"sel":{"editor":"enum","options":["auto","de","nl","ru","wl"],"default":"auto","section":"State"},"list":{"editor":"enum","options":["top","end"],"default":"top","section":"State"},"tab":{"editor":"enum","options":["vpn","telegram"],"default":"vpn","section":"State"},"pop":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"subs":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"sub":{"editor":"enum","options":["mine","work","family","test","expired","none"],"default":"mine","section":"State"},"srv":{"editor":"enum","options":["0","2","8","24"],"default":"8","section":"State"},"telegram":{"editor":"enum","options":["ok","missing"],"default":"ok","section":"State"},"add":{"editor":"enum","options":["none","check","confirm","consent","badlink","limit","expired","offline","drop","basic"],"default":"none","section":"State"},"banner":{"editor":"enum","options":["none","news","debug","update","newver"],"default":"none","section":"State"},"det":{"editor":"enum","options":["udp","dpi","mv","none"],"default":"udp","section":"State"},"subst":{"editor":"enum","options":["ok","removed","stale"],"default":"ok","section":"State"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"conn":{"editor":"enum","options":["none","rec","offline","error","ks","svc","rf","rfnew","rfsame","wlerr","key","addr","nodata","start","cert","ipv6","proto","clock","kskey","svcask","svcdeny","svcfail","cpa","cpb","cpc","cpd","cpe","cpf","pz","pzday","pzks"],"default":"none","section":"State"},"pause":{"editor":"enum","options":["none","open","ask","busy","fail","gone"],"default":"none","section":"State"},"pzend":{"editor":"enum","options":["no","wait","yes","shut"],"default":"no","section":"State"},"why":{"editor":"enum","options":["net","sleep"],"default":"net","section":"State"},"cppage":{"editor":"enum","options":["yes","no"],"default":"yes","section":"State"},"net":{"editor":"enum","options":["closed","stuck","maybe"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"qr":{"editor":"enum","options":["none","menu","ok","long"],"default":"none","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["on","off","ing","sw"],"default":"on","section":"State"},"wl":{"editor":"enum","options":["none","yes","down"],"default":"none","section":"State"},"wln":{"editor":"enum","options":["1","3","5"],"default":"1","section":"State"},"wltip":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"udp":{"editor":"enum","options":["no","yes"],"default":"no","section":"State"},"prof":{"editor":"enum","options":["auto","h2","vt","awg","tt"],"default":"auto","section":"State"},"sel":{"editor":"enum","options":["auto","de","nl","ru","wl"],"default":"auto","section":"State"},"list":{"editor":"enum","options":["top","end"],"default":"top","section":"State"},"tab":{"editor":"enum","options":["vpn","telegram"],"default":"vpn","section":"State"},"pop":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"subs":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"sub":{"editor":"enum","options":["mine","work","family","test","expired","none"],"default":"mine","section":"State"},"srv":{"editor":"enum","options":["0","2","8","24"],"default":"8","section":"State"},"telegram":{"editor":"enum","options":["ok","missing"],"default":"ok","section":"State"},"add":{"editor":"enum","options":["none","check","confirm","consent","badlink","limit","expired","offline","drop","basic"],"default":"none","section":"State"},"banner":{"editor":"enum","options":["none","news","debug","update","newver"],"default":"none","section":"State"},"det":{"editor":"enum","options":["udp","dpi","mv","none"],"default":"udp","section":"State"},"subst":{"editor":"enum","options":["ok","removed","stale"],"default":"ok","section":"State"},"brand":{"editor":"enum","options":["mistgate","polar","sunline","onyx"],"default":"mistgate","section":"Look"},"conn":{"editor":"enum","options":["none","rec","offline","error","ks","svc","rf","rfnew","rfsame","wlerr","key","addr","nodata","start","cert","ipv6","proto","clock","kskey","svcask","svcdeny","svcfail","cpa","cpb","cpc","cpd","cpe","cpf","pz","pzday","pzks"],"default":"none","section":"State"},"pause":{"editor":"enum","options":["none","open","ask","busy","fail","gone"],"default":"none","section":"State"},"pzend":{"editor":"enum","options":["no","wait","yes","shut"],"default":"no","section":"State"},"why":{"editor":"enum","options":["net","sleep"],"default":"net","section":"State"},"cppage":{"editor":"enum","options":["yes","no"],"default":"yes","section":"State"},"net":{"editor":"enum","options":["closed","stuck","maybe"],"default":"closed","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"qr":{"editor":"enum","options":["none","menu","ok","long"],"default":"none","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   componentDidMount() { this.mxBoot();
     if (this.props.list === 'end') setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 700);
@@ -758,10 +765,14 @@ class Component extends DCLogic {
     const subsOpen = this.st().subsPop !== undefined ? this.st().subsPop : this.props.subs === 'open';
     const gone = this.st().gone || [];
     // ---- the subscription's link as a QR code (a sample; in the app live-qr.ts draws the real one)
-    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21;
-    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0` : ''))).join('')
-      + [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
-    const qr = { name: SUBS[this.st().qrI || 0].name, on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok', long: qrK === 'long', box: '-4 -4 37 37', d: qrD, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Copied' : 'Copy link', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false }) };
+    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21, dot = (x, y) => `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0`;
+    const qrE = (far) => [[0, 0], [far, 0], [0, far]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
+    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? dot(x, y) : ''))).join('') + qrE(22);
+    const qrHid = qrK === 'ok' && (this.st().hide || this.props.hide) === 'on' && !this.st().qrSee;
+    // what stands in the place of a hidden one is like a code and means nothing: always these dots, around a clear middle
+    const qrH = !qrHid ? '' : Array.from({ length: 1089 }, (_, i) => [i % 33, i / 33 | 0]).filter(([x, y]) => !(y < 8 && (x < 8 || x > 24) || x < 8 && y > 24) && (Math.abs(x - 16) > 10 || Math.abs(y - 16) > 11)
+      && ((v) => (v = Math.imul(v ^ (v >>> 13), 1274126177), (v ^ (v >>> 16)) & 1))((x + 307) * 374761393 + y * 668265263 | 0)).map(([x, y]) => dot(x, y)).join('') + qrE(26);
+    const qr = { name: SUBS[this.st().qrI || 0].name, on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok' && !qrHid, long: qrK === 'long', hid: qrHid, see: () => this.setState({ qrSee: true }), box: '-4 -4 37 37', d: qrD, hd: qrH, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Copied' : 'Copy link', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false, qrSee: false }) };
     const mFor = this.st().mFor, { rfI, cpI, rnI, rnT } = this.st();
     const ren = { t: rnT, set: (e) => this.setState({ rnT: e.target.value }), c: '', bad: false, busy: false, bc: '', no: () => this.setState({ rnI: undefined }), go: () => this.setState({ rnI: undefined }) };
     const subs = SUBS.slice(0, 4).map((u, i) => Object.assign({}, u, { i: i, cls: i === si ? 'on' : '', on: i === si ? 'true' : 'false', pick: () => this.setState({ si: i, subsPop: false, mFor: undefined }),
@@ -897,6 +908,7 @@ class Component extends DCLogic {
       b1Go: () => { if (adK === 'offline') this.openAdd('confirm'); else this.setState({ add: 'none' }); },
       b2Go: () => { if (adK === 'limit') this.openAdd('confirm'); else this.setState({ add: 'none' }); } };
 
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Switching server' : 'Connecting',
@@ -908,11 +920,13 @@ class Component extends DCLogic {
       theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
       isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !stg && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: (cs === 'rec' || cs === 'cpc' || rfIng) && !pzEnd ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : csSt === 'pz' && stg ? 'pause' : 'closed', cpL), pz: pz,
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: (cs === 'rec' || cs === 'cpc' || rfIng) && !pzEnd ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, hd: hd, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : csSt === 'pz' && stg ? 'pause' : 'closed', cpL), pz: pz,
       csCls: cs === 'offline' ? 's-blk' : cs === 'rec' && pzEnd ? 'pz-e' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : cs === 'pz' ? ' pz-on' : '') + (pzNote ? ' pz-e' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
       showBar: !stg && !fl.on, csNote: cs === 'rec' && !pzEnd || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Nothing to do' : cs === 'rec' || cs === 'rf' ? 'Usually takes a few seconds' : 'Checking the connection every few seconds',
       csUnblock: open,
       blk: !!stg, notBlk: !stg, blkKs: !!stg && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: stg ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
+      // why a card of the plan does not open is said once: under the button that renews, when it is there
+      plOwn: stg !== 'expired', plBy: stg === 'expired' ? 'rn-hf' : 'pl-hf',
       isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'No proxies yet' : 'This subscription has no Telegram proxies', tgeS: blk === 'none' ? 'They appear here as soon as you add a subscription' : 'The VPN owner hasn’t added any yet', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s with trouble'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
@@ -935,7 +949,7 @@ class Component extends DCLogic {
       tabVpn: () => this.setState({ tab: 'vpn' }), tabTg: () => this.setState({ tab: 'telegram' }),
       pickAuto: () => pickSrv('auto'),
       rcls: rcls, rOn: rOn, pickN: pickN, nowN: nowN,
-      tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok ? 'hide' : '',
+      tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok || hdOn ? 'hide' : '',
       tgOpen: () => { if (tgMissing) this.setState({ tgw: true, tgCopied: false }); else { this.setState({ tgok: true }); setTimeout(() => this.setState({ tgok: false }), 2200); } },
       tgCopy: () => this.setState({ tgCopied: true }), tgCopyCls: this.st().tgCopied ? 'done' : '', tgCopyTxt: this.st().tgCopied ? 'Copied' : 'Copy link',
       sub: subV, subs: subs, ren: ren, qr: qr,

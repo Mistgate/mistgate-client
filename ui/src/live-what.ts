@@ -1,7 +1,6 @@
 // What the button of "What to do" does (Diagnostics): the action, the wait for its end, and what is left of it when the
 // person goes to another screen and comes back. what.ts says whether it helped; live-diag.ts draws it.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, listen } from './live-hide';
 import { asks } from './asks';
 import { connectVPN, pref } from './live-settings';
 import type { Card, Cause, Diag, Result } from './what';

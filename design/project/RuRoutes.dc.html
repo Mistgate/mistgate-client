@@ -21,7 +21,7 @@
     <a class="rb on" href="RuRoutes.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Маршруты</span></a>
     <a class="rb" href="RuDiag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Диагностика</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="RuSettings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Настройки</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Страница подписки</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Страница подписки<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Персональная информация скрыта. Нажмите «Показать» вверху</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -41,9 +41,12 @@
     <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="RuMain.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
     </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="RuMain.dc.html" title="Открыть главную"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="RuMain.dc.html" title="{{tbs.w}}"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}"><span>{{tbs.m}}</span><b>{{tbs.n}}</b></span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Персональная информация скрыта</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Показать</button></div>
+    </sc-if>
     <div class="cap">
       <button aria-label="Свернуть в трей"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
       <button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
@@ -299,7 +302,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"live":{"editor":"enum","options":["closed","list","row","rule","system","empty"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"live":{"editor":"enum","options":["closed","list","row","rule","system","empty"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   st() { return this.state || {}; }
   // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
@@ -352,7 +355,7 @@ class Component extends DCLogic {
     const s0 = this.st();
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'Подключено' : (vp === 'ing' ? 'Подключаемся…' : 'VPN выключен'), m: vp === 'on' ? 'Германия' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'Подключить VPN' : 'Отключить VPN',
+    const tbs = { w: 'Открыть главную', n: '', c: 'v-' + vp, t: vp === 'on' ? 'Подключено' : (vp === 'ing' ? 'Подключаемся…' : 'VPN выключен'), m: vp === 'on' ? 'Германия' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'Подключить VPN' : 'Отключить VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const mode = s0.mode || this.props.mode || 'except';
@@ -459,12 +462,13 @@ class Component extends DCLogic {
     [0, 1].forEach((v) => devOpt('si', v, siN === v && !s0.sites, () => this.setState({ siN: v, sites: undefined, sugGone: undefined, view: 'sites' })));
     ['ru', 'cn', 'other'].forEach((v) => devOpt('rg', v, reg === v, () => this.setState({ reg: v, mode: 'except', view: 'col' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet,
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'Только выбранное' : 'Умный режим',
-      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),

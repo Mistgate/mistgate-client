@@ -2,11 +2,10 @@
 // its results, or hiding the window ends it. The card itself and its words are the design's (spCard in RuDiag.dc.html); here is what it shows.
 // The service gives a result only while it is of the server and the network in use, and no event tells that it is not any more:
 // so it is asked for again wherever Diagnostics looks at the rest anew.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { onAway } from './live-away';
-import { flagOf, nodesOf, PROTO, sufOf, wlName, type Server } from './live';
+import { coverServer, flagOf, nodesOf, PROTO, sufOf, wlName, type Server } from './live';
+import { hidden, invoke, listen } from './live-hide';
 import { words } from './live-i18n';
 import { once, order } from './live-portal';
 
@@ -97,7 +96,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
     spServer() {
       const list: Server[] = this.subs.find((u: { servers: Server[] }) => u.servers.some((x) => x.id === this.serverId))?.servers ?? [];
       const node = nodesOf(list).find((n) => n.entries.some((e) => e.s.id === this.serverId)), one = list.find((x) => x.id === this.serverId);
-      return node ? node.name + sufOf(node) : one ? wlName(one) : flagOf(this.server).text;
+      return node ? node.name + sufOf(node) : one ? wlName(one) : hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text;
     }
     // a measurement that was stopped leaves what was there before it
     spMode(on: boolean) {
@@ -114,7 +113,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
     wd(card: unknown, job: { phase: string; how: string } | null, now: unknown) {
       const W = super.wd(card, job, now), T = words().wd;
       const dis = this.spBusy() && (W.b === T.again || W.b === T.check || job?.phase === 'fail' && job.how === 'check');
-      return { ...W, dis: String(dis), ...(dis ? { go: () => {} } : {}) };
+      return { ...W, dis: String(dis || !!W.shut), ...(dis ? { go: () => {} } : {}) };
     }
     renderVals() {
       const v = super.renderVals(), vp = this.state?.vp, on = !this.raw || vp === 'on', via = result(S.via), busy = this.spBusy();

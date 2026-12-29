@@ -1,5 +1,5 @@
 // What this checks: the hotkey that turns the VPN on and off. Its row in Settings > Connection: not set, waiting for the keys, without
-// Ctrl, Alt or Shift, keys that other programs need, keys that another program has, set; the board's words in five languages, nothing cut
+// Ctrl, Alt or Shift, keys that other programs need, keys that another program has, the keys of "Hide personal info", set; the board's words in five languages, nothing cut
 // or over its neighbour, real keys and the focus, Escape, the cross, another layout. The combination before stays until a new one is
 // taken, and does nothing while the row waits. At the start it is asked for again, and one that is not free is said in the row only.
 // A press, with any screen open: what the button of the tray's panel does, one thing for each answer of the service, and the one
@@ -8,12 +8,12 @@
 import assert from 'node:assert/strict';
 import { inBrowser } from './browser.mjs';
 
-const WORDS = { // t, s: the row; none, set; wait; x, cancel: the cross; mod, need, busy: what it says of the keys; said: on, off, closed
-  en: { t: 'Hotkey', s: 'Turns VPN on and off even when the window is closed', none: 'Not set', set: 'Set', wait: 'Press the keys…', x: 'Remove hotkey', cancel: 'Cancel', mod: 'Add Ctrl, Alt or Shift', need: 'Other programs need this hotkey', busy: 'Another program already uses this hotkey', said: ['VPN is on', 'VPN is off', 'VPN is off, the internet is blocked'] },
-  ru: { t: 'Горячая клавиша', s: 'Включает и выключает VPN, даже когда окно закрыто', none: 'Не задана', set: 'Задать', wait: 'Нажмите сочетание…', x: 'Убрать сочетание', cancel: 'Отмена', mod: 'Добавьте Ctrl, Alt или Shift', need: 'Такое сочетание нужно другим программам', busy: 'Сочетание занято другой программой', said: ['VPN включён', 'VPN выключен', 'VPN выключен, интернет закрыт'] },
-  zh: { t: '快捷键', s: '即使窗口已关闭，也能开关 VPN', none: '未设置', set: '设置', wait: '请按下组合键…', x: '移除快捷键', cancel: '取消', mod: '请加上 Ctrl、Alt 或 Shift', need: '其他程序需要此组合键', busy: '该组合键已被其他程序占用', said: ['VPN 已开启', 'VPN 已关闭', 'VPN 已关闭，网络已阻断'] },
-  fa: { t: 'کلید میان‌بر', s: '‏VPN را روشن و خاموش می‌کند، حتی وقتی پنجره بسته است', none: 'تنظیم نشده', set: 'تنظیم', wait: 'کلیدها را بزنید…', x: 'حذف کلید', cancel: 'لغو', mod: '‏Ctrl، Alt یا Shift را اضافه کنید', need: 'برنامه‌های دیگر به این کلیدها نیاز دارند', busy: 'برنامه دیگری از این کلیدها استفاده می‌کند', said: ['‏VPN روشن شد', '‏VPN خاموش شد', '‏VPN خاموش شد، اینترنت مسدود است'] },
-  tr: { t: 'Kısayol tuşu', s: 'Pencere kapalıyken bile VPN’i açıp kapatır', none: 'Ayarlanmadı', set: 'Ayarla', wait: 'Tuşlara basın…', x: 'Kısayolu kaldır', cancel: 'İptal', mod: 'Ctrl, Alt ya da Shift ekleyin', need: 'Bu kısayol başka programlara gerekli', busy: 'Bu kısayolu başka program kullanıyor', said: ['VPN açıldı', 'VPN kapatıldı', 'VPN kapatıldı, internet engelli'] },
+const WORDS = { // t, s: the row; none, set; wait; x, cancel: the cross; mod, need, busy, hide: what it says of the keys; said: on, off, closed
+  en: { t: 'Hotkey', s: 'Turns VPN on and off even when the window is closed', none: 'Not set', set: 'Set', wait: 'Press the keys…', x: 'Remove hotkey', cancel: 'Cancel', mod: 'Add Ctrl, Alt or Shift', need: 'Other programs need this hotkey', busy: 'Another program already uses this hotkey', hide: 'This hotkey hides personal info', said: ['VPN is on', 'VPN is off', 'VPN is off, the internet is blocked'] },
+  ru: { t: 'Горячая клавиша', s: 'Включает и выключает VPN, даже когда окно закрыто', none: 'Не задана', set: 'Задать', wait: 'Нажмите сочетание…', x: 'Убрать сочетание', cancel: 'Отмена', mod: 'Добавьте Ctrl, Alt или Shift', need: 'Такое сочетание нужно другим программам', busy: 'Сочетание занято другой программой', hide: 'Это сочетание скрывает персональную информацию', said: ['VPN включён', 'VPN выключен', 'VPN выключен, интернет закрыт'] },
+  zh: { t: '快捷键', s: '即使窗口已关闭，也能开关 VPN', none: '未设置', set: '设置', wait: '请按下组合键…', x: '移除快捷键', cancel: '取消', mod: '请加上 Ctrl、Alt 或 Shift', need: '其他程序需要此组合键', busy: '该组合键已被其他程序占用', hide: '该组合键用于隐藏个人信息', said: ['VPN 已开启', 'VPN 已关闭', 'VPN 已关闭，网络已阻断'] },
+  fa: { t: 'کلید میان‌بر', s: '‏VPN را روشن و خاموش می‌کند، حتی وقتی پنجره بسته است', none: 'تنظیم نشده', set: 'تنظیم', wait: 'کلیدها را بزنید…', x: 'حذف کلید', cancel: 'لغو', mod: '‏Ctrl، Alt یا Shift را اضافه کنید', need: 'برنامه‌های دیگر به این کلیدها نیاز دارند', busy: 'برنامه دیگری از این کلیدها استفاده می‌کند', hide: 'این کلیدها اطلاعات شخصی را پنهان می‌کنند', said: ['‏VPN روشن شد', '‏VPN خاموش شد', '‏VPN خاموش شد، اینترنت مسدود است'] },
+  tr: { t: 'Kısayol tuşu', s: 'Pencere kapalıyken bile VPN’i açıp kapatır', none: 'Ayarlanmadı', set: 'Ayarla', wait: 'Tuşlara basın…', x: 'Kısayolu kaldır', cancel: 'İptal', mod: 'Ctrl, Alt ya da Shift ekleyin', need: 'Bu kısayol başka programlara gerekli', busy: 'Bu kısayolu başka program kullanıyor', hide: 'Bu kısayol kişisel bilgileri gizler', said: ['VPN açıldı', 'VPN kapatıldı', 'VPN kapatıldı, internet engelli'] },
 };
 
 // ---- the service and the shell. In localStorage, over a reload: the hotkey that is kept, `taken`: what another program has, `first`: the status, `unready`: how many
@@ -138,6 +138,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await is('needed by programs', { field: 'Ctrl+C', er: w.need, buttons: ['keys', w.cancel], focus: 1 });
     await type('F12', ['Ctrl', 'Alt', 'Shift']);
     await is('another program has it', { field: 'Ctrl+Alt+Shift+F12', er: w.busy, buttons: ['keys', w.cancel], focus: 1 });
+    await take();
+    await type('KeyH', ['Ctrl', 'Shift']);
+    await is('the keys of "Hide personal info"', { field: 'Ctrl+Shift+H', er: w.hide, buttons: ['keys', w.cancel], focus: 1 });
+    assert.deepEqual([(await take()).sent, await held(), await kept(), await evaluate(`!!document.querySelector('.ex-hb')`)], [[], '', null, false], `${lang}: Windows is not asked for them, and they do nothing here`);
     await type('KeyM', ['Ctrl', 'Alt'], { key: 'ь' }); // the Russian layout
     await is('set', { field: 'Ctrl+Alt+M', buttons: ['keys', w.x], focus: 0 });
     assert.deepEqual([await held(), await kept()], ['Ctrl+Alt+M', 'Ctrl+Alt+M'], lang);
@@ -177,6 +181,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   for (const [code, mods, tried, er] of [['F5', [], '', w.mod], ['Space', ['Ctrl', 'Alt'], 'Ctrl+Alt+Space', w.need], ['KeyV', ['Ctrl'], 'Ctrl+V', w.need], ['Digit1', ['Ctrl'], 'Ctrl+1', w.need], ['KeyA', ['Shift'], 'Shift+A', w.need], ['F4', ['Alt'], 'Alt+F4', w.need], ['Home', ['Shift'], 'Shift+Home', w.need]]) {
     await type(code, mods);
     assert.deepEqual(await field(), [tried || w.wait, er], `${mods.join('+')} ${code}`);
+  }
+  // the keys of "Hide personal info": by their place, whatever letter the layout has there, and by the letter, which is what Windows would hold
+  await take();
+  for (const [code, vk, tried] of [['KeyH', 72, 'Ctrl+Shift+H'], ['KeyH', 68, 'Ctrl+Shift+D'], ['KeyJ', 72, 'Ctrl+Shift+H']]) {
+    await type(code, ['Ctrl', 'Shift'], { vk });
+    assert.deepEqual([await field(), (await take()).sent], [[tried, w.hide], []], `${code} that is ${String.fromCharCode(vk)}`);
   }
   await page(`altgr('KeyQ', '@')`); // AltGr: the layout types a character with these keys
   assert.deepEqual(await field(), ['Ctrl+Alt+Q', w.need], 'AltGr with a character');
@@ -301,6 +311,13 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await evaluate(`localStorage.setItem('taken', '[]')`);
   await type('KeyM', ['Ctrl', 'Alt']);
   assert.deepEqual(await field(), ['Ctrl+Alt+M', ''], 'free now');
+
+  // the keys of "Hide personal info", chosen before they were refused: they stay what they were until the person changes them
+  await start('en', { hotkey: 'Ctrl+Shift+H' });
+  assert.deepEqual([await field(), await held(), await kept()], [['Ctrl+Shift+H', ''], 'Ctrl+Shift+H', 'Ctrl+Shift+H'], 'kept from before');
+  await click('.ex-hk .ex-f.ks');
+  await page('press()'); // Windows has them: it is not the window that hears them
+  assert.deepEqual([await field(), await held(), await kept()], [['Ctrl+Shift+H', ''], 'Ctrl+Shift+H', 'Ctrl+Shift+H'], 'kept from before, and pressed again');
 
   // ---- a press, with Home open: what the panel's button does
   const ON = { state: 'connected', server: 'Narnia', server_id: 's1', protocol: 'hysteria2' }, PORTAL = { state: 'found', held: true, found_unix: 7 }, PAUSE = { until_unix: 9999999999, open: true };

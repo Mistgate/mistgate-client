@@ -1,10 +1,10 @@
 // "Active now" on Routes: the programs that are online and the way each goes, by the service (flows.now). It is asked while the
 // sheet is open and the window is seen, and nothing of it is kept after. A rule set here is the rule of the Programs tab: it is
 // for new connections, so the numbers and the way are only what the service has counted, never what the rule will do.
-import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { paintIcon } from './app-icon';
 import { onAway } from './live-away';
+import { invoke, mask } from './live-hide';
 import { words } from './live-i18n';
 import { once } from './live-portal';
 
@@ -178,7 +178,7 @@ export function withFlows(Base: any): any {
           const ways = [r.vpn && 'V', r.direct && 'D', r.bypass && 'B'].filter(Boolean), way = ways.length > 1 ? 'M' : ways[0] || 'D';
           const open = this.fwOpen === r.path, did = !!r.path && ruled.has(appKey(r.path));
           return {
-            dcKey: r.path || '?', name: r.path ? r.name || r.path.split('\\').pop() : sys, g: r.path ? 'app-window' : 'settings', tone: r.tone,
+            dcKey: r.path || '?', name: r.path ? mask(r.name || r.path.split('\\').pop()) : sys, g: r.path ? 'app-window' : 'settings', tone: r.tone,
             way: W[way], wc: 'w' + way, open, oc: open ? 'open' : '', ox: open ? 'true' : 'false', tog: () => { this.fwOpen = open ? null : r.path; this.forceUpdate(); },
             cnt: words().conns(r.vpn, r.direct, r.bypass), did, rc: did ? '' : 'hide', can: !!rules && EXE.test(r.path) && !all && !did && (off || way !== to),
             note: did ? N[to] : r.path ? '' : N.no, nc: did ? 'on' : r.path ? 'hide' : '', ruT: A[to],

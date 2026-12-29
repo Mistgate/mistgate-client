@@ -3,14 +3,13 @@
 // with the service: what the service says is put into the design's own state, and what the user flips there is
 // sent to the service. What this build does not do yet is drawn but cannot be pressed (shell.css): the lists'
 // "update automatically" switch (the service refreshes a list older than a day by itself).
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import BRANDS from '../tools/brands.json';
 import './brands.css';
 import { paintIcon } from './app-icon';
 import type { DCLogic } from './dc';
-import { flagOf, PROTO, type Sub } from './live';
+import { coverServer, flagOf, PROTO, type Sub } from './live';
 import { appKey, withFlows } from './live-flows';
+import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { liveChip } from './live-settings';
 
@@ -72,6 +71,7 @@ const OFFER: Record<string, Record<string, string[]>> = {
 const TONES = ['lav', 'sky', 'mint', 'sand', 'rose'];
 // a list as its row names it: the public collection's id, or the host and path of a link
 const listName = (id: string) => id.replace(/^geosite:/, '').replace(/^list:https:\/\/(www\.)?/, '').replace(/^raw\.githubusercontent\.com\//, '');
+const theirs = (id: string) => id.startsWith('list:') && !BACK[id]; // a link of the person's
 // the links the user added and switched off: the window keeps them so their row stays (the service knows only lists in use)
 const OFF_KEY = 'mg.lists.off';
 const offLinks = (): string[] => { try { return JSON.parse(localStorage.getItem(OFF_KEY) ?? '[]'); } catch { return []; } };
@@ -117,11 +117,11 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     // "Check where a site goes": the service answers by the same code as a real flow
     onInput = (e: Event) => {
       const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
-      if (find && this.state?.view === 'apps') return this.setState({ appQ: find.value.trim().toLowerCase() });
+      if (find && this.state?.view === 'apps') return this.setState({ appQ: valueOf(find).trim().toLowerCase() });
       const input = (e.target as Element | null)?.closest?.('.chk-in input') as HTMLInputElement | null;
       if (!input) return;
       window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(() => this.check(input.value.trim()), 250);
+      this.timer = window.setTimeout(() => this.check(valueOf(input).trim()), 250); // the person may have left it by then
     };
     check(site: string) {
       this.asked = site;
@@ -181,9 +181,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     }
     addList() {
       const input = document.querySelector<HTMLInputElement>('.lcard .addrow .add-in input');
-      const link = (input?.value ?? '').trim();
+      const link = valueOf(input).trim();
       if (!input || !/^https:\/\/[^\s/]+\/\S+$/.test(link) || link.length > 512) return;
-      input.value = '';
+      fill(input, '');
       this.flipList('list:' + link, true);
     }
     componentWillUnmount() {
@@ -212,9 +212,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     };
     addSites(row: Element | null) {
       const input = row?.querySelector('input') as HTMLInputElement | null;
-      const names = siteNames(input?.value ?? '');
+      const names = siteNames(valueOf(input));
       if (!names.length) return;
-      input!.value = '';
+      fill(input!, '');
       this.addNames(names);
     }
     addNames(names: string[]) {
@@ -314,7 +314,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       if (v.schCls && !this.open) v.schCls += ' shut'; // no line for "goes direct" while the network is closed, or may be
       if (this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
       // the server in use instead of the design's sample (off, the design words it itself)
-      if (this.server) Object.assign(v, { srvName: flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
+      if (this.server) Object.assign(v, { srvName: hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
       v.setExc = () => this.save({ route_mode: 'smart' });
       v.setOnly = () => this.save({ route_mode: 'selected' });
       v.setAll = () => this.save({ route_mode: 'all' });
@@ -329,14 +329,14 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const today = !!r && r.available && new Date(r.updated_unix * 1000).toDateString() === new Date().toDateString();
       v.regUpCls = today ? '' : 'hide';
       if (today) v.regUp = String(v.regUp).replace(/\d{1,2}:\d{2}/, words().time(r!.updated_unix));
-      v.sites = v.sites.map((s: any) => ({ ...s, meta: String(s.meta).replace(/^\s*·\s*/, '') }));
+      v.sites = v.sites.map((s: any) => ({ ...s, name: mask(s.name), meta: String(s.meta).replace(/^\s*·\s*/, '') }));
       // "Suggested from your traffic": the service's list for this mode, in the design's words (its first sample's line)
       const m = this.state?.mode === 'only' ? 'only' : 'except';
       const line = String(v.sugs?.[0]?.meta ?? '');
       const listed = new Set(((this.state?.sites?.[m] ?? []) as string[][]).map((x) => x[0]));
       v.sugs = (this.state?.mode === 'all' ? [] : (m === 'only' ? r?.suggest?.vpn : r?.suggest?.direct) ?? [])
         .filter((x) => !listed.has(x.site))
-        .map((x) => ({ name: x.site, meta: line.replace(/\d+/, String(x.count)), add: () => this.addNames([x.site]) }));
+        .map((x) => ({ name: mask(x.site), meta: line.replace(/\d+/, String(x.count)), add: () => this.addNames([x.site]) }));
       // the Apps tab: the programs the service sees (running ones first), switched for the mode on screen. The design's
       // sample tiles lend their words: "Running" / "Installed" and the way a chosen one goes.
       const sample: any[] = v.apps ?? [];
@@ -346,7 +346,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       v.apps = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q) || a.file?.includes(q)).map((a, i) => {
         const on = chosen.has(a.path);
         return {
-          name: a.name, g: 'app-window', tone: TONES[i % TONES.length], meta: a.running ? runTile.meta ?? '' : idleTile.meta ?? '', mcls: a.running ? 'run' : '',
+          name: mask(a.name), g: 'app-window', tone: TONES[i % TONES.length], meta: a.running ? runTile.meta ?? '' : idleTile.meta ?? '', mcls: a.running ? 'run' : '',
           way: on ? onTile.way ?? '' : '', wayC: on ? onTile.wayC ?? '' : 'hide', cls: on ? onTile.cls ?? 'on' : '', on: on ? 'true' : 'false',
           flip: () => this.flipApp(a.path, !on),
         };
@@ -361,13 +361,16 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
 
       // a service's own logo instead of the design's symbol, where an open one exists
       const brands = BRANDS as Record<string, string>;
-      v.tiles = v.tiles.map((t: any) => (brands[t.name] ? { ...t, g: 'b-' + brands[t.name] } : t));
+      own(v.tiles.map((t: any) => t.name)); // our catalogue, even where a program or a list of the person's goes by the same name
+      // what of it a person has chosen says something about them: while personal things are hidden, such a tile keeps its state alone
+      v.tiles = v.tiles.map((t: any) => (hidden() && t.on === 'true' ? { ...t, name: DOTS, g: 'app-window', tone: 'neu', meta: '', mcls: 'hide', wayC: t.wayC.replace(' sep', '') }
+        : brands[t.name] ? { ...t, g: 'b-' + brands[t.name] } : t));
 
       // the test line: what the service would do with the typed name (the design cycles three samples)
       const w = words(), x = this.verdict;
       const [cVPN, cDir, cBlock, cAll, cOn, cNotSel, cDirect, cNotExc] = w.chk;
-      const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : listName(rule));
-      v.chk = this.asked;
+      const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : mask(listName(rule))); // a rule there is, is one the person has chosen
+      v.chk = hidden() ? '' : this.asked; // the field keeps what is typed: this is only an attribute of it
       v.nextChk = () => {};
       v.res = !x ? { cls: 'hide', short: '', why: '' }
         : x.route === 'block' ? { cls: 'dir', short: cBlock, why: cOn.replace('%s', named(x.rule)) }
@@ -388,10 +391,11 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const num = (n: number) => n.toLocaleString(w.locale);
       v.mSegs = [];
       v.srcRows = ids.map((id, i) => {
-        const l = this.seen.get(id), on = inUse.has(id), own = id.startsWith('list:') && !BACK[id], fixed = id.startsWith('region:');
+        const l = this.seen.get(id), on = inUse.has(id), own = theirs(id), fixed = id.startsWith('region:');
         const tone = TONES[i % TONES.length];
         if (on && l && !l.error) v.mSegs.push({ c: tone, w: Math.max(l.entries, 1) });
-        const name = fixed ? w.lists.region(id.slice(7).toUpperCase()) : listName(id);
+        // what is offered to everybody has its name while it is off. The rest is there because the person has chosen it, now or before
+        const name = fixed ? w.lists.region(id.slice(7).toUpperCase()) : on || !offered.includes(id) ? mask(listName(id)) : listName(id);
         const meta = !l ? (on ? w.lists.checking : '') : l.error && !l.entries ? w.lists.failed
           : [w.lists.entries(num(l.entries)), l.error ? w.lists.failed : l.updated_unix ? w.lists.updated(w.time(l.updated_unix)) : ''].filter(Boolean).join(' · ');
         return {

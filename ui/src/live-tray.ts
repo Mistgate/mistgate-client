@@ -1,13 +1,12 @@
 // The tray: the icon (drawn from the design's glyphs for the current state) and the quick panel's window.
 // As elsewhere, the design's logic stays as generated; the panel's subclass feeds it the service's state.
 import { FLAG } from './flags';
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import GLYPHS from './design/tray-icons.json';
 import { clockOff, clockSet, hearClock } from './live-clock';
+import { hidden, invoke, listen, mask, onHide, putText, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
-import { goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
+import { coverServer, goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Server } from './live';
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { asks, disconnectVPN } from './asks';
@@ -90,7 +89,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
     const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
-    const server = s?.route === 'bypass' ? words().bypass : s?.server ?? '';
+    const server = s?.route === 'bypass' ? words().bypass : s?.server && hidden() ? coverServer(s.server, s.server_id) : s?.server ?? '';
     const why = down ? 'svc' : portalCard(s) || reason(s, subs), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
     if (key === last) return;
     last = key;
@@ -106,6 +105,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   const list = () => { const newest = lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) took(r.subs); }, () => {}); };
   void listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); took(e.payload.subs); });
   watchProtocol(again);
+  onHide(again); // its hint names the server
   list();
   ask();
   // The hotkey is the panel's big button, pressed without the panel. The next press counts once the service has answered this one.
@@ -170,7 +170,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     wlNow = '';
     paintWl() {
       const n = document.querySelector('.fy-r.wl .n');
-      if (n && this.wlNow && n.textContent !== this.wlNow) n.textContent = this.wlNow;
+      if (n && this.wlNow) putText(n, this.wlNow);
     }
 
     onClick = (e: MouseEvent) => {
@@ -261,10 +261,11 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const sel: string = this.state?.liveSel || 'auto';
       const sample: string = v.rows?.[1]?.n ?? ''; // the design's sample server inside its own texts
       const goal = goalOf(s, servers, sel);
-      const name = s?.state === 'connected' ? flagOf(s.server).text : goal?.purpose === 'whitelist' ? wlName(goal) : flagOf(goal?.name ?? '').text;
+      const name = hidden() ? (s?.state === 'connected' ? coverServer(s.server, s.server_id) : goal ? coverServer(goal.name, goal.id) : '')
+        : s?.state === 'connected' ? flagOf(s.server).text : goal?.purpose === 'whitelist' ? wlName(goal) : flagOf(goal?.name ?? '').text;
 
       v.isFly = true; v.isMenu = v.isTip = v.isToast = false;
-      v.subName = sub?.name ?? '';
+      v.subName = mask(sub?.name);
       v.subMeta = sub ? words().servers(servers.length) : '';
       v.H = { ...v.H };
       const said: string = v.H.s;

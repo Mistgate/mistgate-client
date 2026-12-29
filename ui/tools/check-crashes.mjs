@@ -1,7 +1,8 @@
 // What this checks: the row "the service was started again after a crash" on Diagnostics (`crashes` of diag.get). When it is
 // there and where (one place: over the empty state until there is a result, then in the network), its words with the real number and time in five languages, today and yesterday by the calendar, that no event takes it
 // away, the button (none where nobody takes the diagnostics), and the summary: often is not "All good", a real reason stays
-// the main one, and what is copied says what the screen says. Also that support's window names the crashes. It runs the app's own code against a stand-in of the service.
+// the main one, and what is copied says what the screen says. Also that support's window names the crashes, and that the number of
+// problems over the network's list has the right form of its word, there and in what is copied. It runs the app's own code against a stand-in of the service.
 // Run: node --experimental-strip-types tools/check-crashes.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -115,6 +116,23 @@ for (const to of LANGS) {
   assert.deepEqual(sum(r), [note, noteS, 'warn'], `${to}: the summary`); assert.equal(r.renderVals().W.i, 'warning-circle');
   const text = await copy(r); assert.deepEqual([text[0], text[1], text.length], [note, noteS, 3], `${to}: the summary that is copied`); assert.ok(!text.includes(flat(netSum)));
   shut(r);
+}
+
+// ---- how many problems the network has: the word goes with its number
+const COUNT = { // 1, 2, 5, 21
+  en: ['1 problem', '2 problems', '5 problems', '21 problems'], ru: ['1 проблема', '2 проблемы', '5 проблем', '21 проблема'],
+  tr: ['1 sorun', '2 sorun', '5 sorun', '21 sorun'], zh: ['1 个问题', '2 个问题', '5 个问题', '21 个问题'], fa: ['1 مشکل', '2 مشکل', '5 مشکل', '21 مشکل'],
+};
+const BAD = { foreign: { verdict: 'cut', total: 10, open: 3 }, dns: { verdict: 'replaced', checked: 11, replaced: 4 }, udp: { verdict: 'blocked' }, nat: { verdict: 'limited' }, route: { verdict: 'blocked', hop: 3, total: 9 } };
+for (const to of LANGS) {
+  await speak(to);
+  assert.deepEqual([1, 2, 5, 21].map((n) => words().found(n)), COUNT[to], to);
+  for (const [i, n] of [1, 2, 5].entries()) {
+    const r = await open(diag(undefined, Object.fromEntries(Object.entries(BAD).slice(0, n))));
+    assert.equal(r.renderVals().R.netSum, COUNT[to][i], `${to}: over the list`);
+    assert.ok((await copy(r)).includes(COUNT[to][i]), `${to}: ${COUNT[to][i]} is not in the summary that is copied`);
+    shut(r);
+  }
 }
 
 // ---- no result yet: before the first check, while it runs and after one that failed. The same row, and the rest of the screen as without it

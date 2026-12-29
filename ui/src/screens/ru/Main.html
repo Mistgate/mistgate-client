@@ -7,7 +7,7 @@
     <a class="rb" href="Routes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Маршруты</span></a>
     <a class="rb" href="Diag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Диагностика</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="Settings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Настройки</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Страница подписки</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Страница подписки<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Персональная информация скрыта. Нажмите «Показать» вверху</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -25,6 +25,9 @@
       <sc-if value="{{bn.hasAct}}" hint-placeholder-val="{{false}}"><a class="bn-a" href="{{bn.href}}">{{bn.act}}</a></sc-if>
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Скрыть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
+    </sc-if>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Персональная информация скрыта</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Показать</button></div>
     </sc-if>
     <div class="cap">
       <button aria-label="Свернуть в трей"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
@@ -152,9 +155,10 @@
           <sc-if value="{{blk}}" hint-placeholder-val="{{false}}">
             <div class="blk-b rise">
               <sc-if value="{{isExpired}}" hint-placeholder-val="{{false}}">
-                <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">Продлить подписку<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a></sc-if>
-                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener">Продлить подписку<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a><button class="cta ghost" onClick="{{csUnblock}}">Снять блокировку</button></div></sc-if>
+                <sc-if value="{{blkOk}}" hint-placeholder-val="{{true}}"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="rn-hf">Продлить подписку<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a></sc-if>
+                <sc-if value="{{blkKs}}" hint-placeholder-val="{{false}}"><div class="cta-row"><a class="cta" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="rn-hf">Продлить подписку<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a><button class="cta ghost" onClick="{{csUnblock}}">Снять блокировку</button></div></sc-if>
                 <p class="cta-sub">Серверы и настройки сохранятся</p>
+                <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><p class="cta-sub" id="rn-hf">Персональная информация скрыта. Нажмите «Показать» вверху</p></sc-if>
               </sc-if>
               <sc-if value="{{isRemoved}}" hint-placeholder-val="{{false}}">
                 <button class="cta" onClick="{{addSub}}">Добавить этот ПК снова</button>
@@ -216,18 +220,19 @@
       </section>
       <sc-if value="{{hasPlan}}" hint-placeholder-val="{{true}}">
       <div class="plan" aria-label="Подписка">
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Подписка: {{sub.tV}} {{sub.tS}}. Открыть страницу подписки">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Подписка: {{sub.tV}} {{sub.tS}}. Открыть страницу подписки">
           <span class="gauge lav {{sub.tG}}" style="--p:{{sub.tP}};--n:{{sub.tN}}" aria-hidden="true"><sc-if value="{{sub.tInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.tFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></sc-if></span>
           <span class="tx"><span class="k">Подписка</span><b>{{sub.tV}}</b><span class="s {{sub.tG}}">{{sub.tS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Трафик: {{sub.dV}} {{sub.dS}}. Открыть страницу подписки">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Трафик: {{sub.dV}} {{sub.dS}}. Открыть страницу подписки">
           <span class="gauge sky {{sub.dG}}" style="--p:{{sub.dP}};--n:{{sub.dN}}" aria-hidden="true"><sc-if value="{{sub.dInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.dFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg></sc-if></span>
           <span class="tx"><span class="k">Трафик</span><b>{{sub.dV}}</b><span class="s {{sub.dG}}">{{sub.dS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-label="Устройства: {{sub.vV}} {{sub.vS}}. Открыть страницу подписки">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Устройства: {{sub.vV}} {{sub.vS}}. Открыть страницу подписки">
           <span class="gauge mint slots {{sub.vG}}" style="--p:{{sub.vP}};--n:{{sub.vN}}" aria-hidden="true"><sc-if value="{{sub.vInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.vFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1.8 18h10.4"/><rect x="16.5" y="8.5" width="5.5" height="11" rx="1.6"/></svg></sc-if></span>
           <span class="tx"><span class="k">Устройства</span><b>{{sub.vV}}</b><span class="s {{sub.vG}}">{{sub.vS}}</span></span>
         </a>
+        <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><sc-if value="{{plOwn}}" hint-placeholder-val="{{true}}"><small id="pl-hf">Персональная информация скрыта. Нажмите «Показать» вверху</small></sc-if></sc-if>
       </div>
       </sc-if>
       </div>
@@ -276,7 +281,7 @@
                   <sc-if value="{{u.mOpen}}" hint-placeholder-val="{{false}}">
                     <div class="somenu" role="menu">
                       <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button class="{{u.rfC}}" role="menuitem" aria-disabled="{{u.rf}}" onClick="{{u.rfGo}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg>Обновить сейчас</button></sc-if>
-                      <button role="menuitem" onClick="{{u.rnGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>Переименовать</button>
+                      <button role="menuitem" aria-disabled="{{hd.a}}" onClick="{{u.rnGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Переименовать<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Персональная информация скрыта. Нажмите «Показать» вверху</small></sc-if></span></button>
                       <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button class="{{u.cpC}}" role="menuitem" onClick="{{u.cpGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span aria-live="polite"><sc-if value="{{u.cp}}" hint-placeholder-val="{{false}}">Скопировано</sc-if><sc-if value="{{u.cpNo}}" hint-placeholder-val="{{true}}">Скопировать ссылку</sc-if></span></button></sc-if>
                       <sc-if value="{{u.qrCan}}" hint-placeholder-val="{{true}}"><button role="menuitem" onClick="{{u.qrGo}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.6"/><rect x="14" y="4" width="6" height="6" rx="1.6"/><rect x="4" y="14" width="6" height="6" rx="1.6"/><path d="M14 14h2v2h-2zM20 14v.01M20 20v-2.5M17 20h-.01"/></svg>Показать QR-код</button></sc-if>
                       <span class="sm-sep" role="separator"></span>
@@ -386,19 +391,19 @@
           <span class="fl"><img src="/blob/858b6a863219a306c2c367366862ba62.svg" alt="Флаг: Финляндия"></span>
           <span class="nm"><b><span class="nmt">Финляндия<span class="c"> · Хельсинки</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · порт 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">39<small>мс</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Добавить прокси Финляндия, Хельсинки в Telegram" title="Открыть в Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Добавить прокси Финляндия, Хельсинки в Telegram" title="Открыть в Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/blob/36a15227713f5fed7fa96d99b57f5075.svg" alt="Флаг: Нидерланды"></span>
           <span class="nm"><b><span class="nmt">Нидерланды<span class="c"> · Амстердам</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · порт 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">48<small>мс</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Добавить прокси Нидерланды, Амстердам в Telegram" title="Открыть в Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Добавить прокси Нидерланды, Амстердам в Telegram" title="Открыть в Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg" alt="Флаг: Германия"></span>
           <span class="nm"><b>Германия</b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · порт 443</span></span>
           <span class="sig q2"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">52<small>мс</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Добавить прокси Германия в Telegram" title="Открыть в Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Добавить прокси Германия в Telegram" title="Открыть в Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
       </div>
       <sc-if value="{{tgWarn}}" hint-placeholder-val="{{false}}">
@@ -408,6 +413,7 @@
         <p class="tgok rise"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>Открываем Telegram — подтвердите прокси там</p>
       </sc-if>
       <p class="tg-foot {{tgFootCls}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>Telegram откроется и попросит подтвердить</p>
+      <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><p class="tg-foot" id="tg-hf"><span class="gl g-eye-closed" aria-hidden="true"></span>Персональная информация скрыта. Нажмите «Показать» вверху</p></sc-if>
       </sc-if>
       </sc-if>
     </section>
@@ -489,8 +495,9 @@
     <div class="scrim" onClick="{{qr.shut}}"></div>
     <div class="sheet ex-qr" role="dialog" aria-modal="true" aria-label="Подписка на другом устройстве" aria-describedby="qr-n" tabindex="-1">
       <div class="sh-h"><div class="tx"><b>Подписка на другом устройстве</b><sc-if value="{{qr.name}}" hint-placeholder-val="{{true}}"><span class="ex-qn" id="qr-n" dir="auto" title="{{qr.name}}">{{qr.name}}</span></sc-if><span>Код личный: по нему подключаются к вашей подписке</span></div><button class="back" onClick="{{qr.shut}}" aria-label="Закрыть"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
-      <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="QR-код"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/blob/6ef4c77f36aa9977e02df940710cd927.svg" alt=""></div><p class="ex-qp">Наведите камеру телефона или отсканируйте код в приложении VPN</p></sc-if>
-      <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>Ссылка слишком длинная для QR-кода</b><span>Скопируйте её</span></div></sc-if>
+      <sc-if value="{{qr.ok}}" hint-placeholder-val="{{true}}"><div class="ex-q" role="img" aria-label="QR-код" aria-describedby="qr-p" tabindex="-1"><svg viewBox="{{qr.box}}" aria-hidden="true"><path d="{{qr.d}}" fill="#16161a" fill-rule="evenodd"/></svg><img src="/blob/6ef4c77f36aa9977e02df940710cd927.svg" alt=""></div><p class="ex-qp" id="qr-p">Наведите камеру телефона или отсканируйте код в приложении VPN</p></sc-if>
+      <sc-if value="{{qr.long}}" hint-placeholder-val="{{false}}"><div class="ex-ql" tabindex="-1"><span class="mono sand"><span class="gl g-warning-circle" aria-hidden="true"></span></span><b>Ссылка слишком длинная для QR-кода</b><span>Скопируйте её</span></div></sc-if>
+      <sc-if value="{{qr.hid}}" hint-placeholder-val="{{false}}"><div class="ex-qh"><svg class="ex-qe" viewBox="-4 -4 41 41" aria-hidden="true"><path d="{{qr.hd}}" fill="currentColor" fill-rule="evenodd"/></svg><span class="gl g-eye-off" aria-hidden="true"></span><b id="qr-h">Персональная информация скрыта</b><button class="lsb" onClick="{{qr.see}}" aria-describedby="qr-h">Показать</button></div><p class="ex-qp">Наведите камеру телефона или отсканируйте код в приложении VPN</p></sc-if>
       <button class="addb ex-w {{qr.cpC}}" onClick="{{qr.copy}}"><span class="gl g-copy" aria-hidden="true"></span><span aria-live="polite">{{qr.cpT}}</span></button>
     </div>
   </sc-if>

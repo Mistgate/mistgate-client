@@ -73,7 +73,7 @@ class Component extends DCLogic {
           else if (mode === 'probe' && i >= done) { o = 'chk'; m = ''; pend = true; if (!cur) cur = d[0] + (src.length > 1 ? ' · ' + p.n.toLowerCase() : ''); }
           else if (mode === 're' && i >= done) { c = ' p-re'; pend = true; if (!cur) cur = d[0] + (src.length > 1 ? ' · ' + p.n.toLowerCase() : ''); }
           else if (probing && i === done - 1) c = ' p-in'; }
-        return { n: p.n, o: OT[o], m: m, c: 'p-' + OC[o] + c };
+        return { n: p.n, o: OT[o], m: m, c: 'p-' + OC[o] + c, code: o };
       });
       const main = src[0].o, anySlow = src.some((p) => p.o === 'slow'), bad = main === 'ip' || main === 'wl' || main === 'ex', deep = main === 'deep', live = !off && !unl, chk = mode === 'probe' && pend;
       const opens = live && !inVpn && !bad && !deep && !chk; if (opens) okN++;
@@ -129,8 +129,9 @@ class Component extends DCLogic {
     dv.s_yes = dvOn(hasSub); dv.s_no = dvOn(!hasSub); dvSet.s_yes = () => this.setState({ sub: 'yes' }); dvSet.s_no = () => this.setState({ sub: 'no', vpn: {} });
     dv.t_no = dvOn(!tg); dv.t_yes = dvOn(tg); dvSet.t_no = () => this.setState({ tg: 'no', tgAsk: false, done: null }); dvSet.t_yes = () => this.setState({ tg: 'yes', tgAsk: false, done: null });
     dv.th_dark = dvOn(theme === 'dark'); dv.th_light = dvOn(theme === 'light'); dvSet.th_dark = () => this.setState({ theme: 'dark' }); dvSet.th_light = () => this.setState({ theme: 'light' });
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
+      hd: hd, nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
       phase: busy ? 'ing' : mode === 'on' ? 'on' : 'off', stCls: (dead ? 'bp-dead ' : '') + (mode === 'err' ? 'bp-err cs-err' : ''),
       isOff: mode === 'off', isBusy: busy, isOn: mode === 'on' && !dead, isDead: dead, isErr: mode === 'err', isRe: mode === 're',
       busyT: mode === 'start' ? 'در حال روشن کردن دور زدن' : mode === 're' ? 'بررسی دوبارهٔ شبکه' : 'در حال یافتن روش',
@@ -145,7 +146,7 @@ class Component extends DCLogic {
       isSvc: tab === 'svc', isSites: tab === 'sites', isExc: tab === 'exc', tab1C: dvOn(tab === 'svc'), tab2C: dvOn(tab === 'sites'), tab3C: dvOn(tab === 'exc'),
       tab1: () => this.setState({ tab: 'svc', dt: '' }), tab2: () => this.setState({ tab: 'sites', dt: '' }), tab3: () => this.setState({ tab: 'exc', dt: '' }),
       vpnLock: hasSub ? '' : 'lock', dirC: s.dir === false ? '' : 'on', dirOn: s.dir === false ? 'false' : 'true', dirTog: () => this.setState({ dir: s.dir === false }),
-      tbs: { c: mode === 'on' ? (dead ? 'bp-bad' : 'bp-on') : probing ? 'v-ing' : '', t: mode === 'off' || mode === 'err' ? 'دور زدن خاموش است' : probing ? 'در حال جست‌وجو' : dead ? 'دور زدن ناتوان است' : 'دور زدن فعال است', m: mode === 'on' && !dead ? okN + ' از ' + allN : '', mc: mode === 'on' && !dead ? '' : 'hide', a: mode === 'off' ? 'روشن کردن دور زدن' : 'خاموش کردن دور زدن', go: () => (mode === 'off' ? this.runProbe(false) : set({ mode: 'off' })()) },
+      tbs: { w: 'باز کردن خانه', n: '', c: mode === 'on' ? (dead ? 'bp-bad' : 'bp-on') : probing ? 'v-ing' : '', t: mode === 'off' || mode === 'err' ? 'دور زدن خاموش است' : probing ? 'در حال جست‌وجو' : dead ? 'دور زدن ناتوان است' : 'دور زدن فعال است', m: mode === 'on' && !dead ? okN + ' از ' + allN : '', mc: mode === 'on' && !dead ? '' : 'hide', a: mode === 'off' ? 'روشن کردن دور زدن' : 'خاموش کردن دور زدن', go: () => (mode === 'off' ? this.runProbe(false) : set({ mode: 'off' })()) },
       tiles: tiles, cats: cats, dt: dt, sites: sites, sitesN: sites.length, excN: 2, addSite: () => {},
     };
   }

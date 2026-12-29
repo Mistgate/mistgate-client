@@ -1,8 +1,8 @@
 // Support asks for diagnostics: the window that shows what goes out and sends it at the first press. The markup is the
 // design's board (RuAskWin) with its words taken from live-i18n; Diagnostics opens it (screens/index.ts places it).
-import { invoke } from '@tauri-apps/api/core';
 import { DCLogic, register } from './dc';
 import { askDraft, askMark, type Ask } from './live';
+import { DOT, DOTS, fill, hidden, invoke, mask, said, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import './ask.css';
 
@@ -10,9 +10,9 @@ export type Line = { ts: number; lvl: string; src: string; msg: string; kv?: Rec
 // the lines the service made and keeps: exactly these are sent
 export type Snap = { key: string; at: number; id: string; bytes: number; count: number; lines: Line[] };
 export const SNAP_MS = 9 * 60_000; // the service keeps them for 10 minutes
-// a line as it is sent
+// a line as it is sent; while personal things are hidden, only when it is of and how grave
 export const asText = (lines: Line[]) => lines.map((l) =>
-  `${new Date(l.ts).toTimeString().slice(0, 8)} ${l.lvl} ${l.src} ${l.msg}${l.kv ? ' ' + Object.entries(l.kv).map(([k, x]) => `${k}=${x}`).join(' ') : ''}`).join('\n');
+  `${new Date(l.ts).toTimeString().slice(0, 8)} ${l.lvl} ${hidden() ? DOTS : `${l.src} ${l.msg}${l.kv ? ' ' + Object.entries(l.kv).map(([k, x]) => `${k}=${x}`).join(' ') : ''}`}`).join('\n');
 // why it was not sent, by the panel's or the service's code
 export function whyNot(r: { code?: string; retry_s?: number }, other: string) {
   const w = words(), d = w.dbg;
@@ -43,7 +43,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     this.behind = [...(sheet?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement && !x.inert && x !== sheet && !x.matches('.scrim'));
     for (const x of this.behind) x.inert = true;
     const box = sheet?.querySelector('textarea');
-    if (box) box.value = this.note;
+    if (box) fill(box, this.note);
     sheet?.focus();
     sheet?.addEventListener('input', this.typed);
     // the person's own words are one of the lines. Not with the lines open: they would change under the press of "Send"
@@ -64,7 +64,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
   }
   typed = (e: Event) => {
     if (!(e.target instanceof HTMLTextAreaElement)) return;
-    askDraft.set(this.props.a.q.id, this.note = e.target.value);
+    askDraft.set(this.props.a.q.id, this.note = valueOf(e.target));
     clearTimeout(this.soon);
     if (this.state.full) this.soon = window.setTimeout(this.fresh, 400); // the open lines keep up with the words
   };
@@ -124,7 +124,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
 
   renderVals() {
     const w = words().ask, { st, full, off, copied, why, look } = this.state, { q, host, ini } = this.props.a;
-    const form = st === 'ask' || st === 'sending' || st === 'fail', busy = st === 'sending', note = st === 'fail' ? '' : q.note?.trim() ?? '';
+    const form = st === 'ask' || st === 'sending' || st === 'fail', busy = st === 'sending', note = st === 'fail' ? '' : mask(q.note?.trim());
     const s = st === 'fail' ? why : look && full ? words().dbg.look : st === 'ask' || busy ? (note ? '' : w.why) : w.nil;
     const parts = w.parts.map(([n, sub], i) => ({
       g: PARTS[i][1], n, s: sub, c: off[i] ? '' : 'on', on: String(!off[i]),
@@ -132,11 +132,12 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     }));
     const going = parts.filter((_, i) => !off[i]);
     return {
-      w, st, s, host, ini, form, full, busy, copied, note: form && note,
+      w, st, s, host: mask(host), ini: hidden() ? DOT : ini, form, full, busy, copied, note: form && note,
       t: st === 'sent' ? w.okT : st === 'fail' ? w.noT : st === 'gone' ? words().dbg.gone : w.title,
       brief: !full, fullX: String(full), flip: () => { if (!busy) this.setState({ full: !full }, this.fresh); },
       parts, going, none: !going.length, // nothing ticked: nothing to send
       size: this.snap ? w.size(Math.max(1, Math.round(this.snap.bytes / 1024))) : '', lines: this.snap ? asText(this.snap.lines) : this.bad, lnDir: this.snap ? 'ltr' : 'auto',
+      hid: this.snap && hidden() ? said() : '', by: this.snap && hidden() ? 'aw-hf' : undefined, // the lines are dots
       ready: st === 'ask' || st === 'fail', sent: st === 'sent', gone: st === 'gone', goT: st === 'fail' ? w.again : w.send, goI: st === 'fail' ? 'refresh' : 'send-diagonal',
       send: this.send, close: this.close,
       // not now: Home does not show this request again, nobody is told, it stays on Diagnostics
@@ -167,7 +168,8 @@ register('AskWin', AskWin as unknown as typeof DCLogic, `
       </div></sc-if>
       <sc-if value="{{full}}"><div class="aw-f">
         <div class="aw-p"><sc-for list="{{parts}}" as="p"><button class="{{p.c}}" role="checkbox" aria-checked="{{p.on}}" onClick="{{p.flip}}"><span class="cb">${CHECK}</span>{{p.n}}</button></sc-for></div>
-        <pre class="aw-ln mo" role="group" aria-label="{{w.inside}}" tabindex="0" dir="{{lnDir}}">{{lines}}</pre>
+        <pre class="aw-ln mo" role="group" aria-label="{{w.inside}}" aria-describedby="{{by}}" tabindex="0" dir="{{lnDir}}">{{lines}}</pre>
+        <sc-if value="{{hid}}"><small class="ln-hf" id="aw-hf">{{hid}}</small></sc-if>
       </div></sc-if>
       <button class="aw-in" aria-expanded="{{fullX}}" onClick="{{flip}}">{{w.inside}}<span>{{size}}</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     </div>

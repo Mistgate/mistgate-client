@@ -5,14 +5,13 @@
 // real number or time goes in, the design's sample text is read once (in the window's language) and the number is
 // put in its place. What the service has no data for is not shown (shell.css), and what the design has no state
 // for is the nearest one of its own, listed for the designer where it is used (D1-D8 of the plan).
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
+import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { disconnectVPN, noteAsk } from './asks';
-import { pref } from './live-settings';
+import { pillHint, pref } from './live-settings';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -176,6 +175,18 @@ function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
   return { r, text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
 }
 
+// Which services a person opens this way says something about them: while personal things are hidden one that is chosen has dots and the
+// one icon of all such, as on Routes, and keeps its state. Its parts tell it too ("Video", "Voice"), and so do the notes of these two
+const COVER = { g: 'app-window', ic: 'app-window', tone: 'neu', name: DOTS }, TOLD = ['tg', 'dc'];
+const covered = (id: string, s: any) => {
+  const quic = s.parts.find((p: any) => p.code === 'tcp')?.o; // "disabled, video goes over TCP": only YouTube has it
+  const state = (o: unknown) => (quic && o === quic ? words().quicOff : o);
+  return {
+    ...s, ...COVER, parts: s.parts.map((p: any) => ({ ...p, n: DOTS, o: state(p.o) })), sub: state(s.sub),
+    ...(TOLD.includes(id) && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+  };
+};
+
 // ---- what both screens have: the store, the states of the design from it, the power button, the check
 function withStore(Base: any) {
   return class WithStore extends (withStrip(Base) as any) {
@@ -224,7 +235,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
     prev = '';
     seen = -1;
     wv = 0;
-    rows: { id: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
+    rows: { id: string; name: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
     componentDidMount() { super.componentDidMount(); this.prev = phase(); }
     componentWillUnmount() { super.componentWillUnmount(); window.clearTimeout(this.wv); }
     // the design's motion: a pulse for each part done, and the wave when the first search ends
@@ -247,7 +258,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         const meta = S.cat?.services.find((x) => x.id === s.id), parts = partsOf(sm, s);
         if (!s.on || !meta || !parts.length) continue;
         out.push({ id: s.id, name: meta.name, ic: meta.icon, tone: sm.tone[s.id] ?? 'neu', parts });
-        this.rows.push({ id: s.id, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
+        this.rows.push({ id: s.id, name: meta.name, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
       }
       this.rows = readyFirst(this.rows, (r) => r.parts);
       return readyFirst(out, (d) => d.parts);
@@ -281,12 +292,16 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
         ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
-      const own = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // back in the order of the service
-      v.svcs = own.map((i) => v.svcs[i]);
-      v.segs = own.map((i) => v.segs[i]);
+      const back = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // in the order of the service
+      v.svcs = back.map((i) => v.svcs[i]);
+      v.segs = back.map((i) => v.segs[i]);
+      if (hidden()) {
+        v.svcs = v.svcs.map((s: any, k: number) => ({ ...covered(this.rows[back[k]].id, s), multi: false, single: true })); // under the name, the state in place of the parts
+        if (this.rows.some((r) => String(v.stepT).startsWith(r.name))) v.stepT = DOTS; // what is being checked
+      }
       v.sites = (b?.sites ?? []).map((s) => {
         const { r, text, none } = siteRow(sm, s, running(), at);
-        return { ...r, host: s.site, sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
+        return { ...r, host: mask(s.site), sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
       });
       v.sitesN = v.sites.length;
       return v;
@@ -367,7 +382,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     // the plain markup of the design: the search field, "add a site" and the cross of a site
     onInput = (e: Event) => {
       const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
-      if (find) this.setState({ q: find.value.trim().toLowerCase() });
+      if (find) this.setState({ q: valueOf(find).trim().toLowerCase() });
     };
     onClick = (e: MouseEvent) => {
       const t = e.target as Element, rm = t.closest('.slist .site .rm');
@@ -378,9 +393,9 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     };
     onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') this.add((e.target as Element | null)?.closest?.('.addrow') ?? null); };
     add(row: Element | null) {
-      const input = row?.querySelector('input'), names = siteNames(input?.value ?? '');
+      const input = row?.querySelector('input'), names = siteNames(valueOf(input));
       if (!input || !names.length) return;
-      input.value = '';
+      fill(input, '');
       const key = this.state?.tab === 'exc' ? 'ex' : 'bs', cur: string[] = this.state?.[key] ?? [];
       this.setState({ [key]: [...cur, ...[...new Set(names)].filter((x) => !cur.includes(x)).slice(0, Math.max(0, 500 - cur.length))] }); // the service's cap
     }
@@ -390,7 +405,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
       v.reS = when(v.reS);
-      v.tbs = { ...v.tbs, go: () => this.toggle() };
+      v.tbs = { ...v.tbs, go: () => this.toggle(), ...(hidden() && v.tbs.mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
       const ids = Object.fromEntries(Object.entries(this.cat().S as Record<string, string[]>).map(([id, x]) => [x[0], id]));
@@ -401,11 +416,16 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
         const parts: P[] = this.parts(this.state?.dt);
         v.dt = { ...v.dt, parts: drawn(readyRows(v.dt.parts, this.settled()?.dt.parts, parts), parts), ...(parts[0].froze && v.dt.chipC === 'bad' ? { chipT: words().stalls[0], ...frozenNote() } : {}) };
       }
+      own(Object.keys(ids)); // our catalogue, even where a program of the person's goes by the same name
+      if (hidden()) {
+        v.tiles = v.tiles.map((t: any) => (t.on === 'true' ? { ...t, ...COVER } : t));
+        if (v.dt.open) v.dt = covered(this.state?.dt, v.dt);
+      }
       // the person's sites with what the service found; an exception has no row of its own yet (D6), only the count
       v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {
         const s = b?.sites.find((x) => x.site === host) ?? { site: host, outcome: 'unchecked' };
         const { r, text, none } = siteRow(sm, s, running(), at);
-        return { ...r, host, meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
+        return { ...r, host: mask(host), meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
       });
       v.sitesN = v.sites.length;
       v.excN = ((this.state?.ex ?? []) as string[]).length + (S.routes?.rules?.direct.apps?.length ?? 0);

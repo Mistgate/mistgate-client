@@ -21,7 +21,7 @@
     <a class="rb" href="FaRoutesBypass.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">مسیرها</span></a>
     <a class="rb" href="FaDiag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">عیب‌یابی</span></a>
     <a class="rb" href="FaSettings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">تنظیمات</span></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">صفحه اشتراک</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">صفحه اشتراک<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -32,6 +32,9 @@
     </sc-if>
     <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
     <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="FaMain.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>اطلاعات شخصی پنهان است</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">نمایش</button></div>
     </sc-if>
     <div class="cap">
       <button aria-label="کوچک کردن به سینی سیستم"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
@@ -249,7 +252,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"strip": {"editor": "enum", "options": ["closed", "open", "bad","pause","pauseday","pausenight"], "default": "closed", "section": "State"}, "mode": {"editor": "enum", "options": ["off", "start", "probe", "on", "re", "err"], "default": "on", "section": "State"}, "net": {"editor": "enum", "options": ["home", "slow", "deep", "mobile"], "default": "home", "section": "State"}, "sub": {"editor": "enum", "options": ["yes", "no"], "default": "yes", "section": "State"}, "tg": {"editor": "enum", "options": ["no", "yes"], "default": "no", "section": "State"}, "tab": {"editor": "enum", "options": ["svc", "sites", "exc"], "default": "svc", "section": "State"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Look"}, "accent": {"editor": "enum", "options": ["lavender", "mint", "sand", "rose"], "default": "lavender", "section": "Look"}}'>
+<script type="text/x-dc" data-dc-script data-props='{"strip": {"editor": "enum", "options": ["closed", "open", "bad","pause","pauseday","pausenight"], "default": "closed", "section": "State"}, "mode": {"editor": "enum", "options": ["off", "start", "probe", "on", "re", "err"], "default": "on", "section": "State"}, "net": {"editor": "enum", "options": ["home", "slow", "deep", "mobile"], "default": "home", "section": "State"}, "sub": {"editor": "enum", "options": ["yes", "no"], "default": "yes", "section": "State"}, "tg": {"editor": "enum", "options": ["no", "yes"], "default": "no", "section": "State"}, "tab": {"editor": "enum", "options": ["svc", "sites", "exc"], "default": "svc", "section": "State"}, "hide": {"editor": "enum", "options": ["off", "on"], "default": "off", "section": "State"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Look"}, "accent": {"editor": "enum", "options": ["lavender", "mint", "sand", "rose"], "default": "lavender", "section": "Look"}}'>
 class Component extends DCLogic {
   componentDidMount() { this.mxBoot(); }
   componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearInterval(this.tp); if (this._mxOff) this._mxOff(); }
@@ -371,8 +374,9 @@ class Component extends DCLogic {
     dv.s_yes = dvOn(hasSub); dv.s_no = dvOn(!hasSub); dvSet.s_yes = () => this.setState({ sub: 'yes' }); dvSet.s_no = () => this.setState({ sub: 'no', vpn: {} });
     dv.t_no = dvOn(!tg); dv.t_yes = dvOn(tg); dvSet.t_no = () => this.setState({ tg: 'no', tgAsk: false, done: null }); dvSet.t_yes = () => this.setState({ tg: 'yes', tgAsk: false, done: null });
     dv.th_dark = dvOn(theme === 'dark'); dv.th_light = dvOn(theme === 'light'); dvSet.th_dark = () => this.setState({ theme: 'dark' }); dvSet.th_light = () => this.setState({ theme: 'light' });
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
+      hd: hd, nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
       phase: busy ? 'ing' : mode === 'on' ? 'on' : 'off', stCls: (dead ? 'bp-dead ' : '') + (mode === 'err' ? 'bp-err cs-err' : ''),
       isOff: mode === 'off', isBusy: busy, isOn: mode === 'on' && !dead, isDead: dead, isErr: mode === 'err', isRe: mode === 're',
       busyT: mode === 'start' ? 'در حال روشن کردن دور زدن' : mode === 're' ? 'بررسی دوبارهٔ شبکه' : 'در حال یافتن روش',

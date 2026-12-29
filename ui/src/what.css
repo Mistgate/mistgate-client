@@ -20,6 +20,7 @@
 .wd-go bdi{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* a line that starts with a name in Latin letters is still a line in Farsi (app.fa.css goes by the first letter) */
 [dir=rtl] .wd .wd-h .tx>*,[dir=rtl] .wd .wd-n>span,[dir=rtl] .wd .wd-tip>span{unicode-bidi:isolate}
+.wd-hf{color:var(--muted);font:500 12px/16px var(--sans,Onest,sans-serif);text-align:center;text-wrap:balance}
 .wd-tip{display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border-radius:12px;background:var(--accent-soft);font-size:12.5px;line-height:18px;color:color-mix(in oklab,var(--text) 88%,transparent)}
 .wd-tip .gl{width:16px;height:16px;flex:none;margin-top:1px;color:var(--accent-text)}
 .wd-tip>span{text-wrap:pretty}

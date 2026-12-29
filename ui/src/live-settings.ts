@@ -3,11 +3,11 @@
 // choices to the service. What the service has no setting for yet stays the design's local switch.
 import { clock as hhmm, named as withName, reportOff, reportState, type ReportSub } from './report';
 import { updates } from './updates';
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { version } from '../package.json';
-import { diagDot, type Sub } from './live';
+import { coverServer, diagDot, type Sub } from './live';
+import { onAway } from './live-away';
+import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, openSubPage, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
 import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
@@ -65,9 +65,10 @@ export function startShell() {
   // design links its sample address. The page of the subscription shown is opened in the browser; a subscription
   // without a page (pasted servers, a config) has none. "Where do I get a link?" has its own answer (live.ts).
   const page = (e: MouseEvent) => {
-    if (e.button > 1 || !(e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`)) return;
+    const a = (e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`);
+    if (e.button > 1 || !a) return;
     e.preventDefault();
-    void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
+    openSubPage(pref.get('sub')).catch(() => {}); // not while personal things are hidden: the link says so, and where to show them
   };
   document.addEventListener('click', page, true);
   document.addEventListener('auxclick', page, true); // the middle button opens a link too
@@ -127,6 +128,9 @@ export async function connectVPN(params: { server: string; sub: string }, may = 
   return rpc('connect', params);
 }
 
+// All that the pill in the title bar says, and what a press of it does. Beside the bar "Personal info hidden" there may be no room for all of it
+export const pillHint = (tbs: { t: string; m: string; n: string; w: string }) => `${tbs.t} · ${tbs.m}${tbs.n}`.replace(/\d+/g, (x) => (+x).toLocaleString(document.documentElement.lang)) + '\n' + tbs.w;
+
 // The chip in the title bar of every screen but Home: connected or not, where to, and a button for it.
 export function liveChip(Base: typeof DCLogic): typeof DCLogic {
   return class LiveChip extends (withStrip(Base) as any) {
@@ -169,10 +173,12 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       if (v.rdDiag === '') v.rdDiag = diagDot(this.sub(), this.last); // Diagnostics itself has none
       if (v.tbs) {
         const off = (this.state?.vp ?? 'on') === 'off';
+        const name = this.server && hidden() ? coverServer(this.server, this.serverId) : this.server, n = (hidden() && / \p{Nd}+$/u.exec(name)?.[0]) || '';
         Object.assign(v.tbs, {
-          m: this.server, mc: this.server ? '' : 'hide',
+          m: name.slice(0, name.length - n.length), n, mc: this.server ? '' : 'hide', // the number is by itself: it is there even where the country is cut (app.css)
           go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
+        if (hidden() && this.server) v.tbs.w = pillHint(v.tbs);
       }
       return v;
     }
@@ -204,6 +210,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
   return class LiveSettings extends (liveChip(withHotkey(withTransfer(withQr(Base)))) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
+    pwSeen = ''; // where its eye was pressed while personal info is hidden. Apart from the eye's own state, for neither opens the other's
+    pwHere() { return `${this.state?.sec} ${this.sub()?.id} ${this.proxy?.on}`; } // off, its rows are only out of sight
+    pwOpen() { return this.pwSeen === this.pwHere(); }
     pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
     loadProxy = async () => {
       if (this.left) return; // a moment later another screen may be open
@@ -312,6 +321,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     chosen = () => this.forceUpdate(); // a server was chosen in the tray's panel
     mounted() {
       this.askStartup();
+      // the password is hidden whenever the mode goes on or off, and while it is on, also when nobody sees the window
+      this.off.push(Promise.resolve(onHide(() => { this.pwSeen = ''; this.setState({ pwdShow: false }); })), Promise.resolve(onAway(() => { this.pwSeen = ''; this.forceUpdate(); })));
       window.addEventListener('focus', this.askStartup);
       document.addEventListener('visibilitychange', this.askStartup);
       window.addEventListener('storage', this.chosen);
@@ -353,6 +364,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     componentDidUpdate(...a: unknown[]) {
       super.componentDidUpdate?.(...a);
+      if (!this.pwOpen()) this.pwSeen = ''; // the person went on to another section, or subscription: coming back does not open it
       // About: the design names the MIT licence; the code is under AGPL-3.0
       const text = document.querySelector('.sx-row:has(.g-code-brackets) .tx > span');
       if (text?.textContent?.includes('MIT')) {
@@ -379,12 +391,16 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     onPage = (e: MouseEvent) => {
       const t = e.target as Element | null;
-      // Local proxy: "Copy" and "New" are plain buttons in the design. A row's Copy takes what the row shows, the
-      // password's takes the password itself, shown or not.
+      // Local proxy: "Copy" and "New" are plain buttons in the design. A row's Copy takes what the row shows, or would show if it
+      // were not hidden, the password's takes the password itself, shown or not. Hidden with the rest, it is first to be shown, and so is "New".
       const row = t?.closest?.('.sx-row.ad'), button = t?.closest?.('.sx-row.ad .lsb');
       if (row && button && this.proxy) {
+        if (row.querySelector('.g-key') && hidden() && !this.pwOpen()) return;
         if (button.querySelector('.g-refresh')) this.changeProxy(() => rpc<Proxy>('proxy.password'));
-        else if (button.querySelector('.g-copy')) void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : row.querySelector('.mo')?.textContent ?? '').catch(() => {});
+        else if (button.querySelector('.g-copy')) {
+          const at = row.querySelector('.g-server-connection') ? 0 : row.querySelector('.g-globe') ? 1 : -1;
+          void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : this.addrs[at] ?? row.querySelector('.mo')?.textContent ?? '').catch(() => {});
+        }
         return;
       }
       // About: the design links its sample address; the rows lead to the project's own pages
@@ -396,12 +412,13 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         }
       }
     };
+    addrs: string[] = []; // of the two proxies, as they are
     // The Subscription section: the subscription shown on Home, with the service's numbers.
     subVals(v: any, u: Sub) {
       const w = words(), now = Date.now() / 1000, DAY = 86400;
       const daysLeft = Math.ceil((u.expire_unix - now) / DAY), forever = u.expire_unix === 0, ended = !forever && u.expire_unix <= now;
       const capped = u.total_bytes > 0, left = Math.max(0, u.total_bytes - u.used_bytes);
-      const why = u.error ? w.subErr[u.error === 'inactive' ? u.notice ?? '' : u.error] || (u.error === 'inactive' && u.notice) || '' : '';
+      const why = u.error ? w.subErr[u.error === 'inactive' ? u.notice ?? '' : u.error] || (u.error === 'inactive' && mask(u.notice)) || '' : '';
       const stale = u.error && !why; // the last update failed: the saved copy is in use
       Object.assign(v.S, {
         name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), logoC: 'hide', iniC: '', host: u.host,
@@ -415,6 +432,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         v: u.devices_limit ? `${u.devices_used ?? 0} / ${u.devices_limit}` : '—', vS: '',
         vP: u.devices_limit ? `${Math.min(100, Math.round(((u.devices_used ?? 0) / u.devices_limit) * 100))}%` : '0%',
         vC: !u.devices_limit ? 'na' : (u.devices_used ?? 0) >= u.devices_limit ? 'warn' : '',
+        // as on Home: no term and no traffic, only that it has ended
+        ...(hidden() ? { name: DOTS, ini: DOT, host: mask(u.host), e: DOTS, eS: ended ? w.expired : '\u00a0', eP: '0%', eC: ended ? 'bad' : '', d: DOTS, dS: '\u00a0', dP: '0%', dC: '' } : {}),
       });
       v.B = { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
       const busy = !!this.state?.syncing;
@@ -519,7 +538,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         repCls: rs.can ? '' : 'dis', repLs: rs.can ? '' : 'hide',
         // a link subscription has no panel to send to; a panel that says nothing of reports is too old; one that says
         // "no" has them switched off by its owner
-        repSub: rs.link ? repText(Base, 'basic') : rs.can ? withName(repText(Base, 'ok'), u!.name) : (u as ReportSub | null)?.probe ? reportOff() : repText(Base, 'old'),
+        repSub: rs.link ? repText(Base, 'basic') : rs.can ? withName(repText(Base, 'ok'), mask(u!.name)) : (u as ReportSub | null)?.probe ? reportOff() : repText(Base, 'old'),
         // "Last sent today at 13:58 · 4 times this week": the time is the real one, the week's count is not kept
         repLast: rs.on && rs.at ? repText(Base, 'ok', 'repLast', true).split(' · ')[0].replace(/\d{1,2}[:.]\d{2}/, hhmm(rs.at)) : repText(Base, 'ok', 'repLast', false),
         clearLog: () => void rpc('log.clear').then(() => this.setState({ logCleared: true }), () => {}),
@@ -537,10 +556,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       if (p) {
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),
-          pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12),
+          pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12), pwdHid: false, pwdNo: 'false',
+          ...(hidden() ? { pwd: this.pwOpen() ? new Opened(p.password) : DOTS, pwdHid: !this.pwOpen(), pwdNo: String(!this.pwOpen()), pwdOn: String(this.pwOpen()), pwdTog: () => { this.pwSeen = this.pwOpen() ? '' : this.pwHere(); this.forceUpdate(); } } : {}),
         });
         // The ports: the design's fields, words and checks; what they do is the service's
-        const pp = v.pp, fields = [pp.s, pp.h], typed = fields.map((f: { v: string }, i) => (f.v === String(p[PORTS[i][1]]) ? null : Number(f.v)));
+        const pp = v.pp, fields = [pp.s, pp.h];
+        this.addrs = fields.map((f) => f.addr);
+        if (hidden()) for (const f of fields) f.addr = f.addr.replace(this.state?.pHost ?? '', DOTS); // where the address is; its words stay
+        const typed = fields.map((f: { v: string }, i) => (f.v === String(p[PORTS[i][1]]) ? null : Number(f.v)));
         const first = Math.max(0, typed.findIndex((n) => n !== null)), { undo } = pp;
         pp.save = (e?: { detail?: number }) => { if (pp.ok) { this.toPort(e, first); this.savePorts(typed); } };
         pp.undo = (e?: { detail?: number }) => { this.toPort(e, first); undo(); };

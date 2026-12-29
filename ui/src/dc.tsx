@@ -6,6 +6,7 @@
 // time and reused on every render, so React skips it: a screen that ticks once a second only rebuilds what can change.
 import React from 'react';
 import { NAMES } from './attrs';
+import { DOT, DOTS, hidden, Opened, seal, spoken } from './live-hide';
 
 type Scope = Record<string, unknown>;
 export type Navigate = (screen: string) => void;
@@ -43,8 +44,23 @@ function getter(path: string): (scope: Scope) => unknown {
 
 const text = (v: unknown) => (v == null || v === false ? '' : String(v));
 
+// "Hide personal info" (live-hide.ts): what comes out of a hole and can be read goes through its net; the design's own words
+// do not, nor does what the person types (value). A link or a picture with something personal in its address is left out.
+const net = (v: unknown) => seal(text(v));
+const read = (v: unknown) => (v instanceof Opened ? v.value : net(v)); // as the whole of a text on the page: in no attribute, and beside no other words
+const NET: Record<string, (v: unknown) => string> = {
+  src: (v) => (net(v) === text(v) ? text(v) : ''), href: (v) => (net(v) === text(v) ? text(v) : ''),
+  ...Object.fromEntries(['title', 'alt', 'placeholder', 'aria-label', 'aria-description', 'aria-valuetext'].map((name) => [name, (v: unknown) => spoken(net(v))])),
+};
+// The dots in a text: one word for a screen reader. The first letter of a name is a picture for it as it is
+function shown(s: string) {
+  if (!hidden()) return s;
+  if (s.trim() === DOT) return <mg-dots aria-hidden="true">{s}</mg-dots>;
+  return s.includes(DOTS) ? <mg-dots role="img" aria-label={spoken(s)}>{s}</mg-dots> : s;
+}
+
 // "a {{p}} b" → a function of the scope; a string without holes → undefined (it is a constant).
-function filler(s: string): ((scope: Scope) => string) | undefined {
+function filler(s: string, of = text): ((scope: Scope) => string) | undefined {
   const parts: (string | ((scope: Scope) => unknown))[] = [];
   let last = 0;
   for (const m of s.matchAll(HOLE)) {
@@ -56,7 +72,7 @@ function filler(s: string): ((scope: Scope) => string) | undefined {
   if (last < s.length) parts.push(s.slice(last));
   return (scope) => {
     let out = '';
-    for (const p of parts) out += typeof p === 'string' ? p : text(p(scope));
+    for (const p of parts) out += typeof p === 'string' ? p : of(p(scope));
     return out;
   };
 }
@@ -86,7 +102,8 @@ function compileElement(el: Element, key: number): Compiled {
     if (a.name.startsWith('hint-')) continue;
     const name = propName(a.name);
     const whole = a.value.match(WHOLE);
-    const get = whole ? getter(whole[1]) : filler(a.value);
+    const cover = Object.hasOwn(NET, name) ? NET[name] : undefined, raw = whole ? getter(whole[1]) : filler(a.value, cover);
+    const get = whole && raw && cover ? (scope: Scope) => { const v = raw(scope); return hidden() && (typeof v === 'string' || v instanceof Opened) ? cover(v) : v; } : raw;
     if (name === 'style') {
       if (get) live.push([name, (scope) => styleOf(text(get(scope)))]);
       else fixed.style = styleOf(a.value);
@@ -124,8 +141,8 @@ function compileElement(el: Element, key: number): Compiled {
 function compile(n: ChildNode, key: number): Compiled {
   if (n.nodeType === Node.TEXT_NODE) {
     const s = n.nodeValue ?? '';
-    const fill = filler(s);
-    return fill ? { render: fill } : { fixed: s, render: () => s };
+    const fill = filler(s, WHOLE.test(s.trim()) ? read : net), plain = /^(option|textarea|title)$/.test(n.parentElement?.localName ?? ''); // these hold nothing but text
+    return fill ? { render: plain ? fill : (scope) => shown(fill(scope)) } : { fixed: s, render: () => s };
   }
   if (n.nodeType !== Node.ELEMENT_NODE) return { fixed: null, render: () => null };
   const el = n as Element;
@@ -173,6 +190,10 @@ export function compileTemplate(html: string): Render {
   t.innerHTML = html;
   const kids = Array.from(t.content.childNodes).map(compile);
   return (scope, nav) => React.createElement(React.Fragment, null, ...kids.map((k) => k.render(scope, nav)));
+}
+
+declare module 'react' {
+  namespace JSX { interface IntrinsicElements { 'mg-dots': React.HTMLAttributes<HTMLElement> } }
 }
 
 // What a design `class Component extends DCLogic` expects: props, state, the React lifecycle, and renderVals().

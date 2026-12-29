@@ -9,6 +9,7 @@ type Words = {
   locale: string;
   bypass: string; // the Bypass tab's word on Main.html: the quick panel names the mode with it until the design has the mode's own state
   stalls: [string, string, string]; // a download that freezes, on the Bypass: the mark, the line of a site, the note of a service
+  quicOff: string; // QUIC of YouTube on the Bypass while personal things are hidden: the design's words for it say that it is a video
   ethernet: string; // a wired network on the Bypass screen (the design draws Wi-Fi and mobile only)
   days: (n: number) => string;
   left: (days: string) => string;
@@ -56,7 +57,7 @@ type Words = {
   modes: [only: string, all: string, smart: string]; // the route modes on Home's chip, worded as on the Routes screen
   // the Routes test line, in the design's own words: the three verdicts, then why (%s: the rule's name)
   // Windows notifications, after the design's samples: a title and a text each
-  notify: { hotkey: { on: string; off: string; closed: string }; lost: [string, string]; backup: [string, (way: string, note: string) => string]; moved: [string, (way: string) => string]; ends: [(days: string, n: number) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string]; pause: { title: string; open: string; closed: string; maybe: string } };
+  notify: { hotkey: { on: string; off: string; closed: string }; lost: [string, string]; backup: [string, (way: string, note: string) => string]; moved: [string, (way: string) => string]; ends: [(days: string, n: string) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string]; pause: { title: string; open: string; closed: string; maybe: string } };
   // the VPN came back by itself, the subscription is good again (Status.renewed_unix): the line on Home, then the notification's title and text
   renewed: [line: string, title: string, text: string];
   // The moves between servers (live-moves.ts): the tab "Server changes" and the line on Home. {n}: a server or a protocol, {y}: why, {w}: when.
@@ -68,6 +69,7 @@ type Words = {
     since: (date: string) => string; sinceTime: string; week: string;
     home: { to: string; proto: string; path: string }; when: [today: string, yesterday: string, other: string];
   };
+  found: (n: number) => string; // Diagnostics, over the network's list and in the summary that is copied: how many problems there are
   // Diagnostics, the row about crashes of the service: how many in 7 days and when the last one was (`when`); today: `mv.when` has no such word
   crash: { today: string; line: (n: number, when: string) => string };
   conns: (vpn: number, direct: number, bypass: number) => string; // "Active now" on Routes: a program's open connections, by their way
@@ -101,7 +103,7 @@ const byWay = (names: [vpn: string, direct: string, bypass: string], first: (n: 
 const WORDS: Record<string, Words> = {
   en: {
     conns: byWay(['through VPN', 'direct', 'through bypass'], (n, w) => `${n} ${enForm(n, 'connection', 'connections')} ${w}`, (n, w) => `${n} ${w}`),
-    locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', stalls: ["downloads freeze", "opens, but downloads freeze", "Your internet provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN"], wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
+    locale: 'en-US', bypass: 'Bypass', ethernet: 'Ethernet', quicOff: 'disabled', stalls: ["downloads freeze", "opens, but downloads freeze", "Your internet provider cuts downloads off after the first kilobytes. The bypass did not help, try the VPN"], wl: ["For allowlists","answers","no answer"], trayMenu: ["Open Mistgate", "Quit"], noCert: 'no cert check', noCertFull: 'certificate not checked', days: (n) => `${n} ${enForm(n, 'day', 'days')}`, left: (d) => `${d} left`, until: (d) => `until ${d}`,
     lifetime: 'Lifetime', noEnd: 'no end date', noEndCap: 'No end date', expired: 'Expired', expiredOn: (d) => `on ${d}`,
     expiredMeta: (d) => `expired ${d}`, servers: (n) => `${n} ${enForm(n, 'server', 'servers')}`, gb: 'GB',
     leftOf: (t) => `left of ${t}`, used: 'used · no cap', renew: 'renew to use', link: 'Link', file: 'File',
@@ -133,6 +135,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `The server hasn’t changed since ${d}`, sinceTime: 'The server hasn’t changed since {t}', week: 'The server hasn’t changed in 7 days',
       home: { to: 'Switched to {n} {w}: {y}', proto: 'Changed protocol {w}: {y}', path: 'Changed path {w}: {y}' }, when: ['at\u00a0{t}', 'yesterday at\u00a0{t}', 'on {d} at\u00a0{t}'],
     },
+    found: (n) => `${n} ${enForm(n, 'problem', 'problems')}`,
     crash: { today: 'today at\u00a0{t}', line: (n, w) => (n === 1 ? `Once in 7 days, ${w}` : `${n} times in 7 days, last ${w}`) },
     tgAdd: (p) => `Add proxy ${p && p + ' '}to Telegram`,
     ask: { title: 'The VPN owner asks for diagnostics', why: 'It helps fix your connection', view: 'Review', later: 'Not now', you: 'You', go: 'Goes only to the VPN owner', no: 'Never included', parts: [['System', 'App, service and Windows versions, settings, service crashes'], ['Checks', 'Latest diagnostics results'], ['Service log', 'Last 24 h, secrets already removed']], never: ['Computer name', 'Sites you open', 'Keys', 'Your IP'], inside: 'Show contents', size: (n) => `About ${n} KB`, ph: 'What happened? Optional', send: 'Send', sending: 'Sending…', okT: 'Sent to the VPN owner', nil: 'Nothing to do', code: 'If the VPN owner asks for a code, give this one', copy: 'Copy', done: 'Done', noT: 'Couldn’t send', soon: 'Try again later', unrun: 'No recent checks. Tick System or Service log', again: 'Try again', close: 'Close' },
@@ -163,7 +166,7 @@ const WORDS: Record<string, Words> = {
   },
   ru: {
     conns: byWay(['через VPN', 'напрямую', 'через обход'], (n, w) => `${n} ${ruForm(n, 'соединение', 'соединения', 'соединений')} ${w}`, (n, w) => `${n} ${w}`),
-    locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
+    locale: 'ru-RU', bypass: 'Обход', ethernet: 'Ethernet', quicOff: 'отключён', stalls: ["загрузка обрывается", "открывается, но загрузка обрывается", "Интернет-провайдер обрывает загрузку после первых килобайт. Обход не помог, попробуйте VPN"], wl: ["Для белых списков","отвечает","не отвечает"], trayMenu: ["Открыть Mistgate", "Выход"], noCert: 'без проверки', noCertFull: 'без проверки сертификата', days: (n) => `${n} ${ruForm(n, 'день', 'дня', 'дней')}`, left: (d) => `осталось ${d}`, until: (d) => `до ${d}`,
     lifetime: 'Бессрочно', noEnd: 'бессрочно', noEndCap: 'Бессрочно', expired: 'Истекла', expiredOn: (d) => d,
     expiredMeta: (d) => `истекла ${d}`, servers: (n) => `${n} ${ruForm(n, 'сервер', 'сервера', 'серверов')}`, gb: 'ГБ',
     leftOf: (t) => `осталось из ${t}`, used: 'израсходовано · без лимита', renew: 'продлите, чтобы пользоваться', link: 'Ссылка', file: 'Файл',
@@ -195,6 +198,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `Сервер не менялся ${/^2\D/.test(d) ? 'со' : 'с'} ${d}`, sinceTime: 'Сервер не менялся с {t}', week: 'За 7 дней сервер не менялся',
       home: { to: 'Перешли на {n} {w}: {y}', proto: 'Сменили протокол {w}: {y}', path: 'Сменили путь {w}: {y}' }, when: ['в\u00a0{t}', 'вчера в\u00a0{t}', '{d} в\u00a0{t}'],
     },
+    found: (n) => `${n} ${ruForm(n, 'проблема', 'проблемы', 'проблем')}`,
     crash: { today: 'сегодня в\u00a0{t}', line: (n, w) => `${n} ${ruForm(n, 'раз', 'раза', 'раз')} за 7 дней, ${n === 1 ? '' : 'последний '}${w}` },
     tgAdd: (p) => `Добавить прокси ${p && p + ' '}в Telegram`,
     ask: { title: 'Владелец VPN просит диагностику', why: 'Это поможет починить подключение', view: 'Посмотреть', later: 'Не сейчас', you: 'Вы', go: 'Уйдёт только владельцу VPN', no: 'Никогда не включаем', parts: [['Система', 'Версии приложения, службы и Windows, настройки, сбои службы'], ['Проверки', 'Последние результаты диагностики'], ['Журнал службы', 'Последние 24 ч, секреты уже удалены']], never: ['Имя компьютера', 'Сайты, которые вы открываете', 'Ключи', 'Ваш IP'], inside: 'Что внутри', size: (n) => `Около ${n} КБ`, ph: 'Что случилось? Необязательно', send: 'Отправить', sending: 'Отправляем…', okT: 'Отправлено владельцу VPN', nil: 'Ничего делать не нужно', code: 'Если владелец VPN спросит код, назовите этот', copy: 'Копировать', done: 'Готово', noT: 'Не удалось отправить', soon: 'Попробуйте позже', unrun: 'Свежих проверок нет. Отметьте «Систему» или «Журнал службы»', again: 'Повторить', close: 'Закрыть' },
@@ -225,7 +229,7 @@ const WORDS: Record<string, Words> = {
   },
   tr: {
     conns: byWay(['VPN ile', 'doğrudan', 'atlatma ile'], (n, w) => `${n} bağlantı ${w}`, (n, w) => `${n} ${w}`),
-    locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "İnternet sağlayıcısı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
+    locale: 'tr-TR', bypass: 'Atlatma', ethernet: 'Ethernet', quicOff: 'kapalı', stalls: ["indirme kesiliyor", "açılıyor, ama indirme kesiliyor", "İnternet sağlayıcısı indirmeyi ilk kilobaytlardan sonra kesiyor. Atlatma işe yaramadı, VPN deneyin"], wl: ["Beyaz listeler için","yanıt veriyor","yanıt yok"], trayMenu: ["Mistgate’i aç", "Çıkış"], noCert: 'doğrulamasız', noCertFull: 'sertifika doğrulanmıyor', days: (n) => `${n} gün`, left: (d) => `${d} kaldı`, until: (d) => `bitiş: ${d}`,
     lifetime: 'Süresiz', noEnd: 'süresiz', noEndCap: 'Süresiz', expired: 'Süresi doldu', expiredOn: (d) => d,
     expiredMeta: (d) => `${d} tarihinde bitti`, servers: (n) => `${n} sunucu`, gb: 'GB',
     leftOf: (t) => `kalan / ${t}`, used: 'kullanıldı · sınırsız', renew: 'kullanmak için yenileyin', link: 'Bağlantı', file: 'Dosya',
@@ -257,6 +261,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `Sunucu ${d} tarihinden beri değişmedi`, sinceTime: '{t} saatinden beri sunucu değişmedi', week: '7 gündür sunucu değişmedi',
       home: { to: '{n} sunucusuna geçildi ({w}): {y}', proto: 'Protokol değişti ({w}): {y}', path: 'Yol değişti ({w}): {y}' }, when: ['{t}', 'dün {t}', '{d} {t}'],
     },
+    found: (n) => `${n} sorun`,
     crash: { today: 'bugün {t}', line: (n, w) => `7 günde ${n} kez, ${n === 1 ? '' : 'sonuncusu '}${w}` },
     tgAdd: (p) => (p ? `${p} proxy’sini Telegram’a ekle` : 'Proxy’yi Telegram’a ekle'),
     ask: { title: 'VPN sahibi tanılama istiyor', why: 'Bağlantınızı düzeltmeye yardımcı olur', view: 'İncele', later: 'Şimdi değil', you: 'Siz', go: 'Yalnızca VPN sahibine gider', no: 'Asla eklenmez', parts: [['Sistem', 'Uygulama, hizmet ve Windows sürümleri, ayarlar, hizmet çökmeleri'], ['Denetimler', 'Son tanılama sonuçları'], ['Hizmet günlüğü', 'Son 24 saat, gizli bilgiler çıkarıldı']], never: ['Bilgisayar adı', 'Açtığınız siteler', 'Anahtarlar', 'IP’niz'], inside: 'İçeriği göster', size: (n) => `Yaklaşık ${n} KB`, ph: 'Ne oldu? İsteğe bağlı', send: 'Gönder', sending: 'Gönderiliyor…', okT: 'VPN sahibine gönderildi', nil: 'Bir şey yapmanız gerekmiyor', code: 'VPN sahibi kod sorarsa bunu söyleyin', copy: 'Kopyala', done: 'Bitti', noT: 'Gönderilemedi', soon: 'Daha sonra deneyin', unrun: 'Yakın zamanda denetim yapılmadı. Sistem veya Hizmet günlüğü kutusunu işaretleyin', again: 'Tekrar dene', close: 'Kapat' },
@@ -287,7 +292,7 @@ const WORDS: Record<string, Words> = {
   },
   zh: {
     conns: byWay(['经过 VPN', '直连', '走绕过'], (n, w) => `${n} 个连接${w}`, (n, w) => `${n} 个${w}`, '，'),
-    locale: 'zh-CN', bypass: '绕过', ethernet: '以太网', stalls: ["下载中断", "能打开，但下载中断", "运营商在传输最初几 KB 后中断下载。绕过没有帮助，请尝试 VPN"], wl: ["白名单专用","有响应","无响应"], trayMenu: ["打开 Mistgate", "退出"], noCert: '未验证', noCertFull: '不验证证书', days: (n) => `${n} 天`, left: (d) => `剩余 ${d}`, until: (d) => `至 ${d}`,
+    locale: 'zh-CN', bypass: '绕过', ethernet: '以太网', quicOff: '已禁用', stalls: ["下载中断", "能打开，但下载中断", "运营商在传输最初几 KB 后中断下载。绕过没有帮助，请尝试 VPN"], wl: ["白名单专用","有响应","无响应"], trayMenu: ["打开 Mistgate", "退出"], noCert: '未验证', noCertFull: '不验证证书', days: (n) => `${n} 天`, left: (d) => `剩余 ${d}`, until: (d) => `至 ${d}`,
     lifetime: '永久', noEnd: '无到期日', noEndCap: '无到期日', expired: '已到期', expiredOn: (d) => d,
     expiredMeta: (d) => `已于 ${d}到期`, servers: (n) => `${n} 个服务器`, gb: 'GB',
     leftOf: (t) => `剩余 / 共 ${t}`, used: '已用 · 无上限', renew: '续订后可用', link: '链接', file: '文件',
@@ -319,6 +324,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `自 ${d}以来服务器未切换过`, sinceTime: '自 {t} 以来服务器未切换过', week: '7 天内服务器未切换过',
       home: { to: '{w} 已切换到 {n}：{y}', proto: '{w} 已更换协议：{y}', path: '{w} 已更换线路：{y}' }, when: ['{t}', '昨天 {t}', '{d} {t}'],
     },
+    found: (n) => `${n} 个问题`,
     crash: { today: '今天 {t}', line: (n, w) => `7 天内 ${n} 次，${n === 1 ? '' : '最近一次'}${w}` },
     tgAdd: (p) => (p ? `将代理 ${p} 添加到 Telegram` : '将代理添加到 Telegram'),
     ask: { title: 'VPN 所有者请求诊断信息', why: '这有助于修复您的连接', view: '查看', later: '暂不', you: '您', go: '只发送给 VPN 所有者', no: '绝不包含', parts: [['系统', '应用、服务和 Windows 版本，设置，服务崩溃'], ['检查', '最新诊断结果'], ['服务日志', '最近 24 小时，敏感信息已移除']], never: ['电脑名称', '访问的网站', '密钥', '您的 IP'], inside: '查看内容', size: (n) => `约 ${n} KB`, ph: '发生了什么？（选填）', send: '发送', sending: '正在发送…', okT: '已发送给 VPN 所有者', nil: '无需任何操作', code: '如果 VPN 所有者询问代码，请提供此代码', copy: '复制', done: '完成', noT: '发送失败', soon: '请稍后再试', unrun: '近期没有检查结果。请勾选“系统”或“服务日志”', again: '重试', close: '关闭' },
@@ -341,7 +347,7 @@ const WORDS: Record<string, Words> = {
   },
   fa: {
     conns: byWay(['از VPN\u200f', 'مستقیم', 'از مسیر دور زدن'], (n, w) => `${n} اتصال ${w}`, (n, w) => `${n} اتصال ${w}`, '، '),
-    locale: 'fa-IR-u-ca-gregory-nu-latn', bypass: 'دور زدن', ethernet: 'اترنت', stalls: ["دانلود قطع می‌شود", "باز می‌شود، اما دانلود قطع می‌شود", "اپراتور دانلود را پس از چند کیلوبایت اول قطع می‌کند. دور زدن کمکی نکرد، VPN را امتحان کنید"], wl: ["برای لیست‌های سفید","پاسخ می‌دهد","پاسخ نمی‌دهد"], trayMenu: ["بازکردن Mistgate", "خروج"], noCert: 'بدون بررسی', noCertFull: 'بدون بررسی گواهی', days: (n) => `${n} روز`, left: (d) => `${d} مانده`, until: (d) => `تا ${d}`,
+    locale: 'fa-IR-u-ca-gregory-nu-latn', bypass: 'دور زدن', ethernet: 'اترنت', quicOff: 'غیرفعال', stalls: ["دانلود قطع می‌شود", "باز می‌شود، اما دانلود قطع می‌شود", "اپراتور دانلود را پس از چند کیلوبایت اول قطع می‌کند. دور زدن کمکی نکرد، VPN را امتحان کنید"], wl: ["برای لیست‌های سفید","پاسخ می‌دهد","پاسخ نمی‌دهد"], trayMenu: ["بازکردن Mistgate", "خروج"], noCert: 'بدون بررسی', noCertFull: 'بدون بررسی گواهی', days: (n) => `${n} روز`, left: (d) => `${d} مانده`, until: (d) => `تا ${d}`,
     lifetime: 'مادام‌العمر', noEnd: 'بدون تاریخ پایان', noEndCap: 'بدون تاریخ پایان', expired: 'منقضی‌شده', expiredOn: (d) => d,
     expiredMeta: (d) => `انقضا در ${d}`, servers: (n) => `${n} سرور`, gb: 'گیگابایت',
     leftOf: (t) => `مانده از ${t}`, used: 'مصرف‌شده · بدون سقف', renew: 'برای استفاده تمدید کنید', link: 'لینک', file: 'فایل',
@@ -373,6 +379,7 @@ const WORDS: Record<string, Words> = {
       since: (d) => `سرور از ${d} عوض نشده است`, sinceTime: 'سرور از ساعت {t} عوض نشده است', week: 'سرور در 7 روز گذشته عوض نشده است',
       home: { to: '{w} به {n} جابه‌جا شد: {y}', proto: '{w} پروتکل عوض شد: {y}', path: '{w} مسیر عوض شد: {y}' }, when: ['ساعت {t}', 'دیروز ساعت {t}', '{d} ساعت {t}'],
     },
+    found: (n) => `${n} مشکل`,
     crash: { today: 'امروز {t}', line: (n, w) => `${n} بار در 7 روز، ${n === 1 ? '' : 'آخرین بار '}${w}` },
     tgAdd: (p) => `افزودن پروکسی ${p && p + ' '}به Telegram`,
     ask: { title: 'صاحب VPN درخواست عیب‌یابی کرده است', why: 'به رفع مشکل اتصال شما کمک می‌کند', view: 'مشاهده', later: 'الان نه', you: 'شما', go: 'فقط برای صاحب VPN ارسال می‌شود', no: 'هرگز شامل نمی‌شود', parts: [['سیستم', 'نسخه‌های برنامه، سرویس و ویندوز، تنظیمات، خرابی‌های سرویس'], ['بررسی‌ها', 'آخرین نتایج عیب‌یابی'], ['گزارش سرویس', '۲۴ ساعت اخیر، اطلاعات محرمانه حذف شده']], never: ['نام رایانه', 'سایت‌هایی که باز می‌کنید', 'کلیدها', 'IP شما'], inside: 'نمایش محتوا', size: (n) => `حدود ${n} KB`, ph: 'چه اتفاقی افتاد؟ اختیاری', send: 'ارسال', sending: 'در حال ارسال…', okT: 'برای صاحب VPN ارسال شد', nil: 'نیازی به کاری نیست', code: 'اگر صاحب VPN کد خواست، این را بگویید', copy: 'کپی', done: 'تمام', noT: 'ارسال نشد', soon: 'بعداً دوباره تلاش کنید', unrun: 'بررسی تازه‌ای وجود ندارد. «سیستم» یا «گزارش سرویس» را علامت بزنید', again: 'تلاش دوباره', close: 'بستن' },
@@ -432,8 +439,9 @@ function build() {
     keep: w.keep as Record<string, string>,
     addErr: w.addErr as Record<string, string>,
     // the banner's two texts for what the service found ({engine, state}); a line begins with a capital where the language has them
-    otherVpn: (found: { engine: string; state: string }) => {
-      const o = w.otherVpn, name = VPN_NAMES[found.engine] ?? o.unknown;
+    // cover: what is done with the VPN's own name
+    otherVpn: (found: { engine: string; state: string }, cover = (name: string) => name) => {
+      const o = w.otherVpn, known = VPN_NAMES[found.engine], name = known ? cover(known) : o.unknown;
       const text = (found.state === 'default_route' ? o.hard : o.soft)(name);
       return { title: o.title, text: text.charAt(0).toLocaleUpperCase(w.locale) + text.slice(1) };
     },

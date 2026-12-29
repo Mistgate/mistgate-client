@@ -101,6 +101,7 @@ jobs:
       - run: node --experimental-strip-types tools/check-why.mjs
       - run: node --experimental-strip-types tools/check-no-protocol.mjs
       - run: node --experimental-strip-types tools/check-moves.mjs
+      - run: node --experimental-strip-types tools/check-hide-net.mjs
       - run: node --experimental-strip-types tools/check-crashes.mjs
       - run: node --experimental-strip-types tools/check-portal.mjs
       - run: node --experimental-strip-types tools/check-pause.mjs
@@ -133,6 +134,8 @@ jobs:
       - run: node tools/check-card-gap.mjs
         timeout-minutes: 5
       - run: node tools/check-hotkey.mjs
+        timeout-minutes: 5
+      - run: node tools/check-hide.mjs
         timeout-minutes: 5
       - run: node tools/prepare-bundle.mjs
       - run: node tools/check-killswitch-note.mjs

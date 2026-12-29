@@ -3,12 +3,10 @@
 // the window's language) are read once, by position, and real numbers are put into them. Only what this build
 // really checks is shown; the design's other rows (route hops, speed limits, Wi-Fi) come with their detectors.
 import { clock as hhmm, named as withName, reportOff, reportState, type ReportSub } from './report';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
-import { FLAG } from './flags';
-import { askMark, askOf, askSay, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
+import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
+import { hidden, how, invoke, listen, mask, openSubPage, putText, said, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
@@ -46,12 +44,6 @@ const PART: Record<number, string> = { 0: 'system', 3: 'checks', 5: 'log' };
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 const nums = (text: string, ...values: number[]) => { let i = 0; return text.replace(/\d+/g, (d) => (i < values.length ? String(values[i++]) : d)); };
 const firstSentence = (text: string) => text.match(/^.*?[.。](\s|$)/)?.[0].trim() ?? text;
-function flagOf(name: string) {
-  const m = name.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
-  if (!m) return { flag: '', text: name };
-  const cc = [...m[0]].map((c) => String.fromCharCode(c.codePointAt(0)! - 0x1f1e6 + 97)).join('');
-  return { flag: FLAG[cc] ?? '', text: name.replace(m[0], '').trim() || name };
-}
 
 // The design's own sample results, rendered by its logic without mounting it: the source of every phrase below.
 function samples(Base: typeof DCLogic) {
@@ -205,7 +197,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     };
     want() {
       const poff = this.state?.poff ?? {};
-      const note = (document.querySelector<HTMLTextAreaElement>('.sheet .ta textarea')?.value ?? '').trim().slice(0, 1000);
+      const note = valueOf(document.querySelector<HTMLTextAreaElement>('.sheet .ta textarea')).trim().slice(0, 1000);
       const q = this.ask();
       return { sub: this.cur()?.id ?? '', parts: Object.keys(PART).filter((i) => !poff[i]).map((i) => PART[Number(i)]), note, ...(q ? { request: q.id } : {}) };
     }
@@ -274,6 +266,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       if (text && this.state?.dbgErr && text.nodeValue !== this.state.dbgErr) text.nodeValue = this.state.dbgErr;
       let box = sheet.querySelector<HTMLElement>('.mg-lines');
       const snap = this.state?.showC && this.state?.rep === 'open' ? this.snap : null;
+      let hint = sheet.querySelector<HTMLElement>('#ln-hf');
+      if (!snap || !hidden()) { hint?.remove(); box?.removeAttribute('aria-describedby'); }
       if (!snap) { box?.remove(); return; }
       if (!box) {
         box = document.createElement('pre');
@@ -282,8 +276,12 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         box.tabIndex = 0;
         sheet.querySelector('.sh-f')?.after(box);
       }
-      const lines = asText(snap.lines);
-      if (box.textContent !== lines) box.textContent = lines;
+      putText(box, asText(snap.lines));
+      if (hidden() && !hint) { // the lines are dots
+        hint = Object.assign(document.createElement('small'), { id: 'ln-hf', className: 'ln-hf', textContent: said() });
+        box.after(hint);
+        box.setAttribute('aria-describedby', hint.id);
+      }
     }
     applyDiag(s: State, asked = false) {
       this.known.diag = true;
@@ -333,7 +331,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
           const m = n.verdict === 'ok' ? w.wl[1] : w.wl[2];
           return { id: n.id, kind: 'srv', flag: wlFlag(channel), name: `${w.wl[0]} · ${wlName(channel)}`, v: n.verdict, alt: '', meta: m, paths: [{ n: w.wl[0], v: n.verdict, m }], lines: [] as string[], hops: [] as any[], g: '', tone: '', term: '', act: [] as string[], hasFlag: true };
         }
-        const { flag, text } = named.get(n.id) ?? flagOf(n.name);
+        const { flag, text } = named.get(n.id) ?? { ...flagOf(n.name), ...(hidden() ? { text: coverServer(n.name, n.id) } : {}) };
         // (by id; the result names the server, and a name is shared by the servers of one country)
         const fast = sp && (sp.server === n.id || (this.serverId ? this.serverId === n.id : sp.server === n.name)) ? ` · ${sp.down_mbps.toFixed(1)} ${unit}` : ''; // the server the VPN is on
         const m = n.verdict === 'ok' ? `${n.rtt_ms} ms${fast}` : why[n.reason] ?? '';
@@ -359,7 +357,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         // the names as the design shows them: www. and a name under one already shown folded in, three, then "+N"
         const names = [...new Set(sd.map((d) => d.name.replace(/^www\./, '')))].filter((n, _, a) => !a.some((m) => m !== n && n.endsWith('.' + m))).sort();
         const chips: Record<string, string> = { cm: names.length > 3 ? '+' + (names.length - 3) : '', cmc: names.length > 3 ? '' : 'hide' };
-        [0, 1, 2].forEach((k) => { chips['c' + k] = names[k] ?? ''; chips['c' + k + 'c'] = names[k] ? '' : 'hide'; });
+        [0, 1, 2].forEach((k) => { chips['c' + k] = mask(names[k]); chips['c' + k + 'c'] = names[k] ? '' : 'hide'; });
         const has = (k: string) => sd.some((d) => d.signs.includes(k));
         // the service counts stub answers but does not name them: no chips for them, their count in the row's line
         row(G.netRows[3], { v: D.v, alt: D.alt, meta: r.dns.verdict === 'replaced' ? w.dnsReplaced : D.meta, lines: [], dx: {
@@ -384,17 +382,17 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       if (pm?.verdict === 'ok') pmRow({ meta: w.pathMtu.ok(pm.mtu) });
       else if (pm?.verdict === 'warn') pmRow({ v: 'slow', alt: '', meta: w.pathMtu.warn(pm.mtu) });
       else if (pm?.verdict === 'unknown' && pm.reason === 'no_reply') pmRow({ alt: '—', meta: w.pathMtu.unknown });
-      if (r.neighbours?.length) row(I.netRows[3], { is: 'other', name: w.neighbours[0], v: 'slow', alt: w.neighbours[1], meta: w.neighbours[2], lines: [r.neighbours.map((n) => n.name).join(' · ')], g: I.netRows[6].g, tone: 'neu' });
+      if (r.neighbours?.length) row(I.netRows[3], { is: 'other', name: w.neighbours[0], v: 'slow', alt: w.neighbours[1], meta: w.neighbours[2], lines: [r.neighbours.map((n) => mask(n.name)).join(' · ')], g: I.netRows[6].g, tone: 'neu' });
       return [...servers, ...net];
     }
 
     // ---- "What to do": the reason (what.ts), what was done about it (live-what.ts), in words
     // a server in a sentence: its city where that is enough to tell it, else as Home names it; way: with the protocol
-    nameOf(id: string, way = false) {
+    nameOf(id: string, way = false, covered = hidden()) {
       const list = this.cur()?.servers ?? [], x = list.find((q) => q.id === id);
-      if (!x) return flagOf(this.raw?.server ?? '').text;
-      const nodes = nodesOf(list), node = nodes.find((n) => n.entries.some((e) => e.s.id === id));
-      const name = !node ? wlName(x) : x.node && x.city && nodes.filter((n) => n.entries.some((e) => e.s.city === x.city)).length === 1 ? x.city : node.name + sufOf(node);
+      if (!x) return covered ? coverServer(this.raw?.server ?? '', id) : flagOf(this.raw?.server ?? '').text;
+      const nodes = nodesOf(list, covered), node = nodes.find((n) => n.entries.some((e) => e.s.id === id));
+      const name = !node ? wlName(x, covered) : !covered && x.node && x.city && nodes.filter((n) => n.entries.some((e) => e.s.city === x.city)).length === 1 ? x.city : node.name + sufOf(node);
       return way ? `${name} · ${PROTO[x.protocol]?.[2] ?? x.protocol}` : name;
     }
     card(clean: boolean): Card {
@@ -429,7 +427,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const put = (text: string, name: string) => text.replace(/\{[nt]\}/, () => name);
       const act = (how: Job['how'], more?: { to?: string; name?: string; refresh?: boolean; then?: boolean }) => () => void startWork({ how, from: card.id, card, at: r?.at_unix ?? 0, then: this.raw?.state === 'blocked', ...more }, this.raw, this.diag); // held closed: only VPN opens it
       const later = (how: Job['how']) => () => askLater({ how, from: card.id, card, at: r?.at_unix ?? 0 });
-      const page = () => void rpc<{ url: string }>('subs.link', { id: cu?.id }).then((x) => invoke('open_url', { url: x.url })).then(later('sub'), () => {});
+      const page = () => void openSubPage(cu?.id).then((is) => { if (is) later('sub')(); }, () => {});
       const signIn = () => {
         if (['cpa', 'cpd'].includes(portalCard(this.raw))) {
           const newest = this.seq.ask();
@@ -442,16 +440,16 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const paged = cu?.kind === 'url' ? T.page : ''; // pasted servers and a config have no page
       type Say = [icon: string, tone: string, title: string, line: string, button?: string, go?: () => void];
       const SAY: Record<Card['id'], () => Say> = {
-        expired: () => ['calendar', 'warn', card.unix ? put(T.endedAt, ago(card.unix)) : T.ended, T.endedS, paged, page],
+        expired: () => ['calendar', 'warn', card.unix && !hidden() ? put(T.endedAt, ago(card.unix)) : T.ended, T.endedS, paged, page],
         traffic: () => ['hard-drive', 'warn', T.traffic, T.trafficS, paged, page],
         removed: () => ['laptop', 'warn', T.removed, T.removedS, T.add, toHome('mg.add')],
         portal: () => ['wifi', 'warn', T.portal, T.portalS, T.signIn, signIn],
         ks: () => ['lock', 'bad', T.ks, T.ksS, T.connect, act('connect')],
         offline: () => ['wifi-off', 'warn', T.offline, T.offlineS, T.again, act('check')],
         clock: () => ['clock', 'warn', put(card.off! < 0 ? T.behind : T.ahead, w.long(Math.abs(card.off!))), T.clockS, T.time, () => void invoke('open_time_settings').then(later('check'), () => {})],
-        other: () => ['network', 'warn', card.name ? put(T.other, card.name) : T.otherAny, T.otherS, T.again, act('check', { then: true })],
+        other: () => ['network', 'warn', card.name ? put(T.other, mask(card.name)) : T.otherAny, T.otherS, T.again, act('check', { then: true })],
         key: () => ['key', 'warn', T.key, T.keyS, T.refresh, act('connect', { refresh: true })],
-        server: () => ['server', 'warn', put(T.server, from), put(T.serverS, to), put(T.to, to), act('connect', { to: card.to, name: to })],
+        server: () => ['server', 'warn', put(T.server, from), put(T.serverS, to), put(T.to, to), act('connect', { to: card.to, name: card.to && this.nameOf(card.to, card.sameNode, false) })],
         start: () => ['warning-circle', 'warn', T.start, T.startS, T.retry, act('connect')],
         noflow: () => ['internet', 'warn', T.noflow, T.noflowS, T.pick, toHome()],
         cert: () => ['shield-xmark', 'warn', T.cert, T.certS, T.pick, toHome()],
@@ -475,10 +473,11 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       } else if (phase === 'fail') {
         [i, tone, t, s, b] = ['warning-circle', 'warn', T.fail, '', T.retry];
         go = () => void startWork(j!, this.raw, this.diag);
-      } else if (phase === 'done') note = j!.to && work.tried.includes(j!.to) && (isCause(card.id) || card.id === 'old') ? put(T.also, j!.name ?? '') : isCause(card.id) || card.id === 'old' ? T.no : T.nomore;
+      } else if (phase === 'done') note = j!.to && work.tried.includes(j!.to) && (isCause(card.id) || card.id === 'old') ? put(T.also, (hidden() ? this.nameOf(j!.to, j!.card.sameNode) : j!.name) ?? '') : isCause(card.id) || card.id === 'old' ? T.no : T.nomore;
+      const shut = hidden() && !!b && go === page; // the page of the subscription is personal: the button says so, and where to show it
       const named = !!to && b === put(T.to, to), [b0, b1 = ''] = named ? T.to.split('{n}') : [b];
       return {
-        on: true, i, tone, t, s, b, b0, bn: named ? to : '', b1, note, tip: card.id === 'silent' && (!phase || phase === 'done') && !helped ? T.tip : '', bC: wait ? 'ghost' : '', bT: named ? b : undefined,
+        on: true, i, tone, t, s, b, b0, bn: named ? to : '', b1, note, tip: card.id === 'silent' && (!phase || phase === 'done') && !helped ? T.tip : '', bC: wait ? 'ghost' : shut ? 'shut' : '', shut, hid: shut ? how() : '', by: shut ? 'wd-hf' : undefined, bT: named ? b : undefined,
         go: once(() => { this.held = true; go(); }), ftC: wait ? 'hide' : '', reC: b === T.again ? 'hide' : '', re: T.recheck, sumC: card.old && !helped ? 'was' : '', when: r ? w.time(r.at_unix) : '',
       };
     }
@@ -502,7 +501,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       // "Help find blocks": the switch of the subscription on screen, the design's sentence for its state
       const cu = this.cur(), rs = reportState(cu);
       v.toggleAnon = () => { if (rs.can && cu) void rpc('report.set', { sub: cu.id, on: !rs.on }).catch(() => {}); };
-      if (!rs.can) { if (cu?.probe) v.anonTxt = reportOff(); } else v.anonTxt = withName(rs.on && rs.at ? String(v.anonTxt).replace(/\d{1,2}[:.]\d{2}/, hhmm(rs.at)) : v.anonTxt, cu!.name);
+      if (!rs.can) { if (cu?.probe) v.anonTxt = reportOff(); } else v.anonTxt = withName(rs.on && rs.at ? String(v.anonTxt).replace(/\d{1,2}[:.]\d{2}/, hhmm(rs.at)) : v.anonTxt, mask(cu!.name));
       // ---- the Log tab: the service's own log. One rule for the list, its number and the numbers at the filters; the
       // list draws the last 200 of them
       const inLog = (f: string) => this.log.filter((e) => f === 'all' || (f === 'warn' ? e.level !== 'info' && e.level !== 'debug' : e.level === 'error'));
@@ -510,7 +509,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 8);
       const rows = inLog(this.state?.lf || 'all');
       v.logRows = rows.slice(-200).reverse()
-        .map((e) => ({ t: clock(e.t_unix_ms), lv: LV[e.level] ? e.level : 'info', lvT: LV[e.level] ?? 'INFO', src: e.src ?? 'service', msg: e.msg }));
+        .map((e) => ({ t: clock(e.t_unix_ms), lv: LV[e.level] ? e.level : 'info', lvT: LV[e.level] ?? 'INFO', src: mask(e.src ?? 'service'), msg: mask(e.msg) }));
       v.logN = rows.length;
       v.lfN = { warn: inLog('warn').length, error: inLog('error').length };
       if (!S) return v;
@@ -528,7 +527,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         showHelp: v.showHelp && can && !q, asked: false, bestCls: 'hide', // support's request has its own message and window
         ask: can && q ? { ...askSay(q), c: 'flat', open: this.openAsk } : undefined,
         askFor: this.state?.askFor, askClose: () => { this.snap = null; this.setState({ askFor: undefined }); }, // the service keeps the window's lines now, not the sheet's
-        shSub: String(v.shSub).replace('vpn.example.com', u?.host || u?.name || ''),
+        shSub: String(v.shSub).replace('vpn.example.com', mask(u?.host || u?.name)),
         parts: v.parts.filter((_: any, i: number) => PART[i]).map((p: any) => ({ ...p, flip: () => { p.flip(); setTimeout(this.resize); } })),
         repSize: this.snap ? nums(v.repSize, Math.max(1, Math.round(this.snap.bytes / 1024))) : '',
         openRep: () => { this.setState({ rep: 'open', dbgErr: '', showC: false }); setTimeout(this.resize); },
@@ -614,7 +613,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         const srvSum = noKey ? T.accepted.replace('{n}', nums(I.R.srvSum, 0, srv.length).match(/^\d+\D+\d+/)?.[0] ?? '0') : nums(I.R.srvSum, okSrv, srv.length);
         v.R = {
           ...v.R, title: worst ? `${worst.name}: ${worst.alt || (look[worst.v] ?? look.ok).vt}` : fine.title, sub: worst ? worst.meta : fine.sub, tone: worst ? v.R.tone : fine.tone,
-          srvSum, netSum: badNet.length ? nums(I.R.netSum, badNet.length) : fell ? '' : G.R.netSum, best: '',
+          srvSum, netSum: badNet.length ? words().found(badNet.length) : fell ? '' : G.R.netSum, best: '',
         };
         v.netCls = badNet.length ? 'warn' : fell ? 'hide' : 'okc';
         v.facts = [

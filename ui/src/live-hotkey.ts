@@ -1,7 +1,6 @@
 // The hotkey that turns the VPN on and off (Settings > Connection): the combination this window remembers, and the row where
 // it is chosen. Windows holds it for the shell (hotkey.rs); what a press does is live-tray.ts's.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, isHideKey, listen } from './live-hide';
 import { once } from './live-portal';
 import { pref } from './live-settings';
 import { isMacOS } from './updates';
@@ -42,7 +41,7 @@ export function startHotkey(press: () => void) {
 
 export function withHotkey(Base: any): any {
   return class WithHotkey extends Base {
-    hkAt: '' | 'wait' | 'mod' | 'need' | 'busy' = ''; // the row waits for the keys, and what it says of the last ones
+    hkAt: '' | 'wait' | 'mod' | 'need' | 'busy' | 'hide' = ''; // the row waits for the keys, and what it says of the last ones
     hkTried: string[] = []; // those keys, when they are not taken
     hkAsked: object | null = null; // the keys Windows is being asked for: others come after its answer. null: none, or they were called off
     componentDidMount() {
@@ -90,6 +89,8 @@ export function withHotkey(Base: any): any {
       // F24: these are the same key in every layout and move no cursor
       const n = e.keyCode, key = n === 229 ? /^(?:Key|Digit)?([A-Z]|\d|F\d+)$/.exec(code)?.[1] : n >= 112 && n <= 135 ? 'F' + (n - 111) : /^[A-Z\d]$/.exec(String.fromCharCode(n))?.[0];
       this.hkTried = [...mods, key ?? (/^\S$/.test(e.key) ? e.key.toUpperCase() : code)];
+      // "Hide personal info" has them, on or off: Windows would keep them from the window. In another layout its place has another letter
+      if (isHideKey(e) || this.hkTried.join('+') === 'Ctrl+Shift+H') return this.hkShow('hide');
       if (!key || types) return this.hkShow('need');
       const asked = this.hkAsked = {}, wanted = () => this.hkAsked === asked;
       const is = await take(this.hkTried.join('+'), wanted);
