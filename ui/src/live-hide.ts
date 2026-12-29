@@ -83,11 +83,12 @@ export function putText(at: Element, text: string) {
 }
 
 // ---- the net: the texts of the service, but for those that say nothing of the person
-// Codes, states, versions and countries. A new field of the service is hidden until it is written here
-const SAFE = new Set(('state step stage error code reason by route mode effective protocol from_protocol purpose kind type level lvl verdict outcome kept source '
-  + 'resync load version service client event via country via_country signs parts categories kill_switch on_server_down bypass port http_error socks_error file').split(' '));
-// Safe when it is a code, like "ru-blocked": the id of a person's own list is its address
-const CODES = new Set('id sub server_id rule collections region request dns notice direct vpn'.split(' '));
+// States, reasons, countries, ids: safe as long as it is a code, like "ru-blocked", for the id of a person's own list is its address.
+// A new field of the service is hidden until it is written here
+const CODES = new Set(('state step stage error code reason by route mode route_mode effective protocol from_protocol purpose kind type level lvl verdict outcome kept source '
+  + 'resync load event via country via_country signs parts categories kill_switch on_server_down bypass port http_error socks_error '
+  + 'id sub server_id rule collections region route_region request dns notice direct vpn').split(' '));
+const VERSIONS = new Set(['version', 'service', 'client']);
 // Known to be personal, and covered by the screens. A name of one word is often a word of ours too ("Telegram"): in the middle of a text it is left alone
 const NAMES = new Set('name label node node_label city server from_server engine host path message title user'.split(' '));
 const OURS = new Set(['catalog', 'targets']); // the app's own lists: YouTube is no secret
@@ -119,7 +120,7 @@ function remember(text: string, name: boolean) {
 // Whatever the service, or a link from outside, brought in: also while the mode is off, for it can go on at any moment
 export function learn(x: unknown, key = ''): void {
   if (typeof x === 'string') {
-    if (!SAFE.has(key) && !(CODES.has(key) && /^[\w-]*$/.test(x))) remember(x, NAMES.has(key));
+    if (!VERSIONS.has(key) && !(CODES.has(key) && /^[\w-]*$/.test(x))) remember(x, NAMES.has(key));
   } else if (Array.isArray(x)) for (const one of x) learn(one, key);
   else if (x && typeof x === 'object' && !(x instanceof ArrayBuffer)) {
     for (const [k, v] of Object.entries(x)) {

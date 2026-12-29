@@ -434,7 +434,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const paged = cu?.kind === 'url' ? T.page : ''; // pasted servers and a config have no page
       type Say = [icon: string, tone: string, title: string, line: string, button?: string, go?: () => void];
       const SAY: Record<Card['id'], () => Say> = {
-        expired: () => ['calendar', 'warn', card.unix ? put(T.endedAt, ago(card.unix)) : T.ended, T.endedS, paged, page],
+        expired: () => ['calendar', 'warn', card.unix && !hidden() ? put(T.endedAt, ago(card.unix)) : T.ended, T.endedS, paged, page],
         traffic: () => ['hard-drive', 'warn', T.traffic, T.trafficS, paged, page],
         removed: () => ['laptop', 'warn', T.removed, T.removedS, T.add, toHome('mg.add')],
         portal: () => ['wifi', 'warn', T.portal, T.portalS, T.signIn, signIn],
