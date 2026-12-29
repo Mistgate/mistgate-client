@@ -369,7 +369,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       // the test line: what the service would do with the typed name (the design cycles three samples)
       const w = words(), x = this.verdict;
       const [cVPN, cDir, cBlock, cAll, cOn, cNotSel, cDirect, cNotExc] = w.chk;
-      const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : theirs(rule) || x!.by === 'site' ? mask(listName(rule)) : listName(rule));
+      const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : mask(listName(rule))); // a rule there is, is one the person has chosen
       v.chk = hidden() ? '' : this.asked; // the field keeps what is typed: this is only an attribute of it
       v.nextChk = () => {};
       v.res = !x ? { cls: 'hide', short: '', why: '' }
@@ -394,7 +394,8 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
         const l = this.seen.get(id), on = inUse.has(id), own = theirs(id), fixed = id.startsWith('region:');
         const tone = TONES[i % TONES.length];
         if (on && l && !l.error) v.mSegs.push({ c: tone, w: Math.max(l.entries, 1) });
-        const name = fixed ? w.lists.region(id.slice(7).toUpperCase()) : own ? mask(listName(id)) : listName(id);
+        // what is offered to everybody has its name while it is off. The rest is there because the person has chosen it, now or before
+        const name = fixed ? w.lists.region(id.slice(7).toUpperCase()) : on || !offered.includes(id) ? mask(listName(id)) : listName(id);
         const meta = !l ? (on ? w.lists.checking : '') : l.error && !l.entries ? w.lists.failed
           : [w.lists.entries(num(l.entries)), l.error ? w.lists.failed : l.updated_unix ? w.lists.updated(w.time(l.updated_unix)) : ''].filter(Boolean).join(' · ');
         return {

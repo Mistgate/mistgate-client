@@ -64,7 +64,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
   });
   const rules = { direct: { collections: lists, sites: [site(P.site), site(P.site2)], apps: [paths.app] }, vpn: { collections: [lists[1]], sites: [site(P.site3)], apps: [paths.flow] }, block: { collections: [], sites: [] }, bypass: { collections: ['service:youtube'], sites: [site(P.bypass), site(P.bypass2)] } };
   const suggest = { direct: [{ site: site(P.suggest), count: 7 }], vpn: [{ site: site(P.suggest2), count: 7 }] };
-  const routes = () => ({ mode: window.mode ?? 'smart', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules: window.rules ?? rules, suggest });
+  const routes = () => ({ mode: window.mode ?? 'smart', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules: window.rules ?? rules, suggest, ...window.where });
   const settings = { kill_switch: 'off', lan: true, protocol: 'auto', game: false, autoconnect: false, mode: 'vpn' };
   const proxy = { on: true, lan: true, local_login: true, host: short ? P.lanip : P.lanip.split(' ')[0] + '.10', socks_port: 1080, http_port: 8080, user: 'mistgate', password: P.password, socks_error: '', http_error: '', clients: 3 };
   const bypass = { active: false, set: { seq: 3, date_unix: now }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: now }, services: [kinds('bypass')],
@@ -77,7 +77,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     'subs.preview': ({ text }) => { if (text.includes('bad')) throw { code: 'refused', message: P.refusal }; return { ...subs[0], id: '', name: P.newsub, host: site(P.newhost), servers: [{ id: 'n1', name: 'x', protocol: 'vless' }] }; },
     'servers.ping': () => ({ rtt: Object.fromEntries(servers.map((x, i) => [x.id, 30 + i])) }), 'servers.hosts': () => ({ hosts: Object.fromEntries(servers.map((x, i) => [x.id, { host: site(i % 2 ? P.entry2 : P.entry), ips: [P.ip, 'x'] }])) }),
     'routes.get': routes, 'routes.set': (p) => { if (window.rules) window.rules = { ...window.rules, ...p }; return routes(); }, // once window.rules is there, it keeps them
-    'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
+    'routes.lists': () => ({ lists: [...lists, ...(window.where ? ['geosite:category-ru', 'region:ru'] : [])].map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => window.verdict ?? { route: 'direct', by: 'site', rule: site(P.site) },
     'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
     'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
     'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => ({ ...proxy, ...window.px }), 'proxy.password': () => ({ ...proxy, ...(window.px = { ...window.px, password: P.password + ' two' }) }), 'bypass.get': () => window.bp ?? bypass,
@@ -635,6 +635,58 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   is(await evaluate(named1) === `true,${DOTS}`, `Steam that was taken again is ${await evaluate(named1)}`);
   await until('the rules with it', `calls.some(([m]) => m === 'routes.set')`);
   is(Q(await asked('routes.set')).includes('geosite:steam'), `the rules do not have it: ${Q(await asked('routes.set'))}`);
+
+  // the same collections in the window of the lists, and in what is said of a site that one of them decides for. What is only offered there
+  // is the catalogue; the addresses of a region go with the region, which is on the same screen
+  const srcs = `t.$$('.lcard .src').map((e) => ({ name: e.querySelector('.rn').textContent, said: e.querySelector('.rn mg-dots')?.getAttribute('aria-label'), on: e.querySelector('.sw').getAttribute('aria-checked') === 'true', use: e.querySelector('.sw').getAttribute('aria-label'), more: [...e.querySelectorAll('.tx > span')].map((x) => x.textContent).join(), html: e.outerHTML }))`;
+  for (const lang of LANGS) {
+    await load(`?screen=Routes&lang=${lang}`, false);
+    await act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => { window.where = { region: 'auto', effective: 'ru', available: true }; const { rules } = rulesNow(); window.rules = { ...rules, direct: { ...rules.direct, collections: [...rules.direct.collections, 'geosite:category-ru'] } }; tell('mg://routes', { mode: 'smart', entries: 0, updated_unix: 1, rules: window.rules, ...window.where }); return t.rest(60); })`);
+    for (const [route, by, rule] of [['direct', 'collection', 'geosite:steam'], ['vpn', 'collection', 'geosite:netflix'], ['block', 'collection', 'geosite:category-ads-all'], ['direct', 'region', '']]) {
+      const why = `t.rest(320).then(() => [t.$('.cwhy').textContent, t.$('.cres').title])`, word = rule.slice(8);
+      await evaluate(`window.verdict = ${Q({ route, by, rule })}`);
+      await act(`t.type('.chk-in input', '${route}.example')`);
+      const [was, title] = await evaluate(why);
+      is(was === title && was.includes(word || 'RU'), `${lang}: of ${by} ${rule} it says "${was}", ${title}`);
+      await evaluate('t.flip()');
+      const [now, title2] = await evaluate(why);
+      is(word ? now === was.replace(word, DOTS) && !title2.includes(word) : now === was, `${lang}: of ${by} ${rule} it says "${now}", ${title2}`);
+      await evaluate('t.flip()');
+    }
+    await act(`t.press('.lcard .lsb', 1).then(() => t.until('the lists', () => t.$('.lcard .add-in .g-link'))).then(() => t.rest(60))`);
+    const was = await evaluate(srcs), at = `${lang}: the lists`;
+    await evaluate('t.flip()');
+    const now = await evaluate(`t.rest(40).then(() => ${srcs})`);
+    is(now.length === was.length && was.filter((x) => x.on).length === 4 && was.filter((x) => !x.on).length === 4, `${at}: ${was.map((x) => x.name + ' ' + x.on)}`);
+    now.forEach((x, i) => {
+      const { name, on, html, more } = was[i];
+      if (!on || /\bRU\b/.test(name)) return is(x.html === html, `${at}: ${name}, which is offered to all, is another`);
+      is(x.on && x.name === DOTS && x.said === SAID[lang] && x.more === more, `${at}: ${name} is called ${x.name}, a screen reader hears ${x.said}, it says ${x.more}`);
+      is(!x.html.includes(name) && x.use && !x.use.includes('•'), `${at}: ${name} is in ${x.html}`);
+    });
+    if (lang !== 'ru') continue;
+    // switched off and on there; one that is offered to all has its name while it is off, any other was the person's and still says nothing
+    const flips = async (id, i, off) => {
+      const press = async (on, name) => {
+        await evaluate('calls.length = shell.length = 0');
+        await act(`t.press('.lcard .src .sw', ${i})`);
+        await until(`the rules, ${id} is ${on}`, `calls.some(([m]) => m === 'routes.set')`);
+        const list = await evaluate(`t.rest(40).then(() => ${srcs})`), sent = (await asked('routes.set')).at(-1).direct.collections;
+        is(sent.includes(id) === on && sent.length === (on ? 3 : 2), `${id} is ${on}: the service has ${sent}`);
+        is(list.some((x) => x.on === on && x.name === name), `${id} is ${on}: ${list.map((x) => x.name + ' ' + x.on)}`);
+        none(await evaluate('look()'), `${id} is ${on}: the screen shows`);
+        is(on || name !== DOTS || !list.some((x) => x.html.includes(id.slice(8))), `${id} is off, and named`);
+      };
+      await press(false, off);
+      i = await evaluate(`${srcs}.findIndex((x) => !x.on && x.name === ${Q(off)})`);
+      await press(true, DOTS);
+    };
+    const at2 = (name) => was.findIndex((x) => x.name === name);
+    await flips('geosite:steam', at2('steam'), DOTS);
+    await flips('geosite:category-ru', await evaluate(`(t.flip(), t.rest(40).then(() => { const i = ${srcs}.findIndex((x) => x.name === 'category-ru'); t.flip(); return t.rest(40).then(() => i); }))`), 'category-ru');
+    await evaluate('t.flip()');
+    is((await evaluate(`t.rest(40).then(() => ${srcs})`)).map((x) => x.name).sort().join() === was.map((x) => x.name).sort().join(), `${at}: the names do not come back`);
+  }
 
   // the services of "Bypass", on both its screens: dots, the one icon and the state. Each says by itself which one it is: by its parts, by
   // what is said of one of them ("video goes over TCP"), by its note, and by what is being checked now
