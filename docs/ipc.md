@@ -812,7 +812,7 @@ loopback, link-local or multicast), the service's own left out. UDP is not count
 has no remote address.
 
 AmneziaWG in `all` runs directly on the adapter, without the forwarder, when the profile has no IPv6 address and neither
-blocks ads nor marks the path as without IPv6. `source` is `tunnel` then, the connections are counted by Windows' TCP
+blocks ads or Max nor marks the path as without IPv6. `source` is `tunnel` then, the connections are counted by Windows' TCP
 table as in `system`, but in `vpn`, and only those made from the adapter's own address: one that was open before the
 tunnel came up is not counted. UDP is not counted.
 
@@ -865,7 +865,7 @@ next start). The answer must be a 200 of that type, up to 64 KiB, within 3 s; ot
 VPN as before and DoH rests for 30 s; after silence on a connection from before the question the next one goes over a new connection. Nothing of it (name, URL, host, address) is logged. `routes.check` reports `dns` as `direct` for a
 name that has such a resolver. A `geosite:` list the panel names is loaded like a collection of the rules (from the
 cache, downloaded when stale) when the tunnel starts and when the routes are read, and matched from memory only: a name is matched against a list once it
-has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts (a new `sync` applies to the next connect).
+has loaded. These lists are not in `routes.lists`. All of it is read when the tunnel starts; a `sync` that changes it makes a tunnel of that subscription start again.
 
 The `bypass` selection names the sites and services that get a bypass strategy at once; it takes no programs, and
 rules saved before it existed read as an empty one. A name in it is read after every other rule: `block`, `direct`

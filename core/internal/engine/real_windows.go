@@ -458,7 +458,7 @@ func (r *Real) nameRoute(name string) (block bool, resolver dnsTarget) {
 		rules = r.geo.ActiveSiteRules()
 	}
 	region := r.routeRegion(configured)
-	// In "all" DecideName only blocks (the panel's ad list); nothing else applies there.
+	// In "all" DecideName only blocks (what the panel blocks); nothing else applies there.
 	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules, r.bypassOn.Load()); route {
 	case geo.NameBlock:
 		return true, dnsTarget{}
@@ -972,7 +972,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		// that the server routes no IPv6 and turns it away at once (see noVPN6). On the plain adapter Windows would
 		// send IPv6 into a path that carries nothing, and an app without an IPv4 fallback would hang.
 		// ponytail: costs the second stack's throughput; a probe on the plain adapter that drops its IPv6 route if this shows.
-		// The panel's ad block lives in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
+		// The panel's blocks (ads, Max) live in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
 		// So does a path the panel says carries no IPv6: only the forwarder answers its AAAA with no data and turns IPv6
 		// flows away; on the plain adapter they would run into the allowed ::/0 and wait.
 		awgStack = awgNeedsStack(useForwarder, selected)

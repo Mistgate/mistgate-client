@@ -17,6 +17,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/netcfg"
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 )
 
@@ -29,6 +30,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	if !hasDefaultRoute() {
 		return Info{}, failure("offline", "bypass: no default route")
 	}
+	r.takePanelRules(profile.Profile{}) // no subscription is in use: what the last one's panel said does not outlive it
 	configured := r.settings()
 	// the country of the set: the route settings' region, else the one the public address is in, found before the
 	// adapter takes the machine's DNS

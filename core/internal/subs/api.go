@@ -75,6 +75,9 @@ const (
 	deadLinkMost  = 24 * time.Hour
 )
 
+// syncReads goes up when this build reads something of a sync answer that the one before did not: see fillVersions.
+const syncReads = 1 // 1: dns.block_max
+
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
 	// Mirrors contains secret paths; it is never shown or logged and is replaced, not mutated.
@@ -82,6 +85,7 @@ type apiState struct {
 	Base      string        `json:"base,omitempty"`
 	Key       string        `json:"key,omitempty"`
 	ETag      string        `json:"etag,omitempty"`
+	Reads     int           `json:"reads,omitempty"` // syncReads of the build that took the answer of ETag
 	SyncEvery int64         `json:"sync_every_s,omitempty"`
 	NextUnix  int64         `json:"next_unix,omitempty"` // no automatic sync before this; without a key, see Dead
 	Halt      bool          `json:"halt,omitempty"`      // no automatic refresh at all
@@ -799,6 +803,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.Mirrors = list
 	}
 	st.Halt, st.Error, st.ETag, st.UpdatedUnix = false, "", r.header.Get("ETag"), now.Unix()
+	st.Reads = syncReads
 	st.schedule(now, b.SyncEvery)
 	if name := shortText(strings.Join(b.Brand.Parts, "")); name != "" {
 		st.Name = name

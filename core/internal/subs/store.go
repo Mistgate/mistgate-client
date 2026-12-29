@@ -288,9 +288,9 @@ func (s *Store) LossSeen() error {
 func (s *Store) fillVersions() {
 	for i := range s.state.Subscriptions {
 		sub := &s.state.Subscriptions[i]
-		// A copy kept by a build that did not read ipv6_egress (the panel sends it on every path) is taken again in
-		// full: "not changed" would never bring the fields that build dropped.
-		if sub.Managed && sub.ETag != "" && !slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.IPv6Egress != nil }) {
+		// A copy kept by a build that did not read ipv6_egress (the panel sends it on every path), or what came after it
+		// (syncReads), is taken again in full: "not changed" would never bring the fields that build dropped.
+		if sub.Managed && sub.ETag != "" && (sub.Reads != syncReads || !slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.IPv6Egress != nil })) {
 			sub.ETag = ""
 		}
 		versions := make(map[string]string)

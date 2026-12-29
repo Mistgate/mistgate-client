@@ -165,6 +165,38 @@ func TestOldStoredSplitStillReads(t *testing.T) {
 	}
 }
 
+// A build that did not read block_max kept the answer's ETag: the panel would say "not changed" for as long as it is so.
+func TestAnAnswerOfAnOlderBuildIsTakenAgain(t *testing.T) {
+	ctx := context.Background()
+	panel, store, sub := managedStore(t)
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(panel.syncBody), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["servers"].([]any)[0].(map[string]any)["paths"].([]any)[0].(map[string]any)["ipv6_egress"] = true // it did read this one
+	doc["dns"] = map[string]any{"servers": []any{map[string]any{"transport": "plain", "address": "9.9.9.9"}}, "block_max": true}
+	body, _ := json.Marshal(doc)
+	panel.set(func() { panel.syncBody, panel.etag = string(body), `"v1"` })
+	if _, err := store.Refresh(ctx, sub.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, older := range []bool{false, true} {
+		if older { // as such a build leaves it
+			store.state.Subscriptions[0].DNSBlockMax, store.state.Subscriptions[0].Reads = false, 0
+		}
+		store.fillVersions()
+		if kept := store.state.Subscriptions[0].ETag != ""; kept == older {
+			t.Fatalf("older build %t: the ETag is kept %t", older, kept)
+		}
+		if _, err := store.Refresh(ctx, sub.ID); err != nil {
+			t.Fatal(err)
+		}
+		if profiles, err := store.Profiles(); err != nil || len(profiles) != 1 || !profiles[0].PanelBlockMax {
+			t.Fatalf("older build %t: Max is not blocked, %v", older, err)
+		}
+	}
+}
+
 func TestSyncStoresPanelDNSAndSurvivesRestartAndClears(t *testing.T) {
 	ctx := context.Background()
 	panel, store, sub := managedStore(t)

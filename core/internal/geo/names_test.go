@@ -254,6 +254,12 @@ func TestPanelBlocksMaxInEveryModeBeforeEveryRule(t *testing.T) {
 	if store.ActiveSiteRules().HasBlock || store.CheckName("all", "ru", "max.ru", true, false).Route != NameVPN {
 		t.Error("still blocked after the preset dropped it")
 	}
+	if _, _, err := store.SetRules(Rules{Block: Selection{Sites: []string{"api.max.ru"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.CheckName("smart", "ru", "api.max.ru", true, false); got.Rule != "api.max.ru" {
+		t.Errorf("the person's own block is shown as the panel's: %+v", got)
+	}
 }
 
 func TestBlockRulesAreStoredValidatedAndReported(t *testing.T) {
