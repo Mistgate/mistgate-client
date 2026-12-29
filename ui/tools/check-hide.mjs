@@ -341,6 +341,10 @@ none(readdirSync(src).filter((f) => /\.tsx?$/.test(f) && !DIRECT.includes(f) && 
 const FILLED = ['ren.t', 'chk', 'hexTxt', 'pp.s.v', 'pp.h.v', 'prVal']; // the person's own typing, a colour, the ports
 none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).flatMap((f) => [...text(`screens/${l}/${f}`).matchAll(/<(?:input|textarea|select)[^>]*\svalue="\{\{([^}]*)\}\}"/g)].map((m) => m[1].trim()).filter((x) => !FILLED.includes(x)).map((x) => `${l}/${f} ${x}`))), 'a field with a value that nothing covers');
 
+// every link to the page of the subscription says that it is closed, and which words tell why; "Where do I get a link?" leads elsewhere, and so does the help of the setup program
+none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html') && f !== 'Setup.html').flatMap((f) => [...text(`screens/${l}/${f}`).replace(/<p class="onb-alt.*/g, '').matchAll(/<a [^>]*href="https:\/\/vpn\.example\.com"[^>]*>/g)].map((m) => m[0])
+  .filter((x) => !x.includes('aria-disabled="{{hd.a}}"') || !x.includes('class="rb sub"') && !x.includes('aria-describedby="')).map((x) => `${l}/${f} ${x}`))), 'a link to the page of the subscription that is not closed');
+
 // one name for the mode everywhere: the setting, what its switch says, the bar on every screen that has one, and no word of an older name
 const NAMED = { en: 'Hide personal info', ru: 'Скрыть персональную информацию', zh: '隐藏个人信息', fa: 'پنهان کردن اطلاعات شخصی', tr: 'Kişisel bilgileri gizle' };
 none(LANGS.flatMap((l) => {
@@ -411,6 +415,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const Q = JSON.stringify, isOn = () => evaluate(`!!t.$('.ex-hb') && isOn()`), asked = (method) => evaluate(`calls.filter(([m]) => m === ${Q(method)}).map(([, p]) => p)`);
   const act = (what) => evaluate(`Promise.resolve(${what}).then(() => {})`); // the elements stay there
   const until = async (what, expression) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return true; await new Promise((f) => setTimeout(f, 30)); } wrong.push(`never came: ${what}`); return false; };
+  const OVER = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`; // the subscription has ended
   const main = '?screen=Main&lang=ru', settings = '?screen=Settings&lang=ru';
 
   // the key, by its place on the keyboard
@@ -497,7 +502,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
         e.scrollIntoView({ block: 'nearest' });
         e.style.pointerEvents = 'auto'; // a label of the side menu lets the pointer through
         r.selectNodeContents(e);
-        const at = e.closest('.somenu, .ex-qh, .sx-row, .rbl, .tg-foot, .sb-top, .mg-tg-help').getBoundingClientRect();
+        const at = e.closest('.somenu, .ex-qh, .sx-row, .rbl, .tg-foot, .sb-top, .mg-tg-help, .plan, .blk-b, .wd').getBoundingClientRect();
         if (e.textContent === ${Q(words[lang])} && [...r.getClientRects()].every((b) => b.left >= at.left && b.right <= at.right && [b.left + 1, b.right - 1].every((x) => e.contains(document.elementFromPoint(x, b.top + b.height / 2))))) return true;
       }
       return false;
@@ -518,6 +523,15 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await load(`?screen=Main&lang=${lang}`, true);
     await act(`t.until('Home', () => t.$('.subsel')).then(() => t.menu(0))`);
     await whole('in the menu', '.somenu small');
+    await act(`t.esc()`);
+    await whole('under the cards of the plan', '#pl-hf');
+    await act(OVER);
+    await whole('under "Renew subscription"', '#rn-hf');
+    await load(`?screen=Diag&lang=${lang}`, true);
+    await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => (${OVER}))`);
+    await whole('under the button of Diagnostics', '#wd-hf');
+    await load(`?screen=Main&lang=${lang}`, true);
+    await act(`t.until('Home', () => t.$('.subsel')).then(() => t.menu(0))`);
     await act(`t.press('.somenu [role=menuitem]', 3).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
     await whole('in the place of the QR code', '.ex-qh b', SAID);
     is(await evaluate(`t.$('.ex-qh button').textContent === t.$('.ex-hb button').textContent`), `${lang}: the button in the place of the QR code has another word than the bar`);
@@ -738,17 +752,37 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await openLink('the help about proxies', '.mg-tg-help .lsb', PAGE1);
   await evaluate('t.flip()');
   await shutLink('the help about proxies', '.mg-tg-help .lsb');
+  // the cards of the plan, "Renew subscription" alone and beside "Unblock", and the button of Diagnostics, which goes on saying what is wrong
+  for (const [what, query, reach, s, n] of [
+    ['a card of the plan', main, `t.until('Home', () => t.$('.subsel'))`, '.plan .pl', 3],
+    ['"Renew subscription"', main, `t.until('Home', () => t.$('.subsel')).then(() => (${OVER})).then(() => t.until('the button', () => t.$('.blk-b a.cta')))`, '.blk-b a.cta', 1],
+    ['"Renew subscription" beside "Unblock"', main, `t.until('Home', () => t.$('.subsel')).then(() => (${OVER}, now({ ...st, state: 'blocked', reason: 'error', error: 'auth_rejected', server: '', server_id: '' }))).then(() => t.until('the buttons', () => t.$('.cta-row a.cta')))`, '.cta-row a.cta', 1],
+    ['Diagnostics', '?screen=Diag&lang=ru', `t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => (${OVER})).then(() => t.until('the button', () => t.$('.wd .wd-go')))`, '.wd .wd-go', 1],
+  ]) {
+    await load(query, true);
+    await act(reach);
+    await act('t.rest(60)');
+    is(await evaluate(`t.$$(${Q(s)}).length`) === n, `${what}: ${await evaluate(`t.$$(${Q(s)}).length`)} of them`);
+    for (let i = 0; i < n; i++) {
+      await shutLink(`${what} ${i + 1}`, s, i);
+      is(await evaluate(`document.getElementById(t.$$(${Q(s)})[${i}].getAttribute('aria-describedby'))?.textContent`) === FIRST.ru, `${what} ${i + 1} does not say how to open it`);
+    }
+    if (s === '.wd .wd-go') is(await evaluate(`t.$('.wd .wd-h b').textContent`) === 'Подписка закончилась', `Diagnostics says ${await evaluate(`t.$('.wd .wd-h b').textContent`)} once its closed button is pressed`);
+    await evaluate('t.flip()');
+    await act('t.rest(60)');
+    is(await evaluate(`![...document.querySelectorAll('small, p')].some((x) => x.textContent === ${Q(FIRST.ru)})`), `${what}: with the mode off it still says that personal info is hidden`);
+    await openLink(what, s, PAGE1);
+  }
   // pressed with the mode off, and it is put on before the service has told the address: nothing opens, and Diagnostics does not ask whether
   // the subscription was renewed. With the mode off the same late answer opens the page
-  const over = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`;
   const home = `t.until('Home', () => t.$('.subsel'))`, results = `t.until('the results', () => t.$$('.dres .dr-b').length > 5)`;
   for (const [what, query, before, reach, s, asks] of [
     ['the side menu', main, '', home, '.rb.sub'],
     ['a card of the plan', main, '', home, '.plan .pl'],
-    ['"Renew subscription"', main, '', `${home}.then(() => (${over})).then(() => t.until('the button', () => t.$('.blk-b a.cta')))`, '.blk-b a.cta'],
+    ['"Renew subscription"', main, '', `${home}.then(() => (${OVER})).then(() => t.until('the button', () => t.$('.blk-b a.cta')))`, '.blk-b a.cta'],
     ['Settings', settings, `sessionStorage.setItem('mg.sec', 'sub');`, `t.until('the subscription', () => t.$('.sb-act a'))`, '.sb-act a:last-child'],
     ['the help about proxies', main, '', `${home}.then(() => { list(subs.map((u) => ({ ...u, telegram: [], debug: undefined }))); return t.press('.servers .seg [role=tab]', 1); }).then(() => t.until('the help', () => t.$('.mg-tg-help .lsb')))`, '.mg-tg-help .lsb'],
-    ['Diagnostics', '?screen=Diag&lang=ru', '', `${results}.then(() => (${over})).then(() => t.until('the button', () => t.$('.wd .wd-go')))`, '.wd .wd-go', true],
+    ['Diagnostics', '?screen=Diag&lang=ru', '', `${results}.then(() => (${OVER})).then(() => t.until('the button', () => t.$('.wd .wd-go')))`, '.wd .wd-go', true],
   ]) for (const hides of [true, false]) {
     await load(query, false, before);
     await act(reach);

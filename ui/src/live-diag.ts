@@ -6,7 +6,7 @@ import { clock as hhmm, named as withName, reportOff, reportState, type ReportSu
 import type { DCLogic } from './dc';
 import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
-import { hidden, invoke, listen, mask, openSubPage, putText, valueOf } from './live-hide';
+import { hidden, how, invoke, listen, mask, openSubPage, putText, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
@@ -468,9 +468,10 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         [i, tone, t, s, b] = ['warning-circle', 'warn', T.fail, '', T.retry];
         go = () => void startWork(j!, this.raw, this.diag);
       } else if (phase === 'done') note = j!.to && work.tried.includes(j!.to) && (isCause(card.id) || card.id === 'old') ? put(T.also, (hidden() ? this.nameOf(j!.to, j!.card.sameNode) : j!.name) ?? '') : isCause(card.id) || card.id === 'old' ? T.no : T.nomore;
+      const shut = hidden() && !!b && go === page; // the page of the subscription is personal: the button says so, and where to show it
       const named = !!to && b === put(T.to, to), [b0, b1 = ''] = named ? T.to.split('{n}') : [b];
       return {
-        on: true, i, tone, t, s, b, b0, bn: named ? to : '', b1, note, tip: card.id === 'silent' && (!phase || phase === 'done') && !helped ? T.tip : '', bC: wait ? 'ghost' : '', bT: named ? b : undefined,
+        on: true, i, tone, t, s, b, b0, bn: named ? to : '', b1, note, tip: card.id === 'silent' && (!phase || phase === 'done') && !helped ? T.tip : '', bC: wait ? 'ghost' : shut ? 'shut' : '', shut, hid: shut ? how() : '', by: shut ? 'wd-hf' : undefined, bT: named ? b : undefined,
         go: once(() => { this.held = true; go(); }), ftC: wait ? 'hide' : '', reC: b === T.again ? 'hide' : '', re: T.recheck, sumC: card.old && !helped ? 'was' : '', when: r ? w.time(r.at_unix) : '',
       };
     }

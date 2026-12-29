@@ -3778,7 +3778,7 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .rbl small{color:var(--muted);font:500 12px/1 Onest,Vazirmatn,sans-serif;letter-spacing:0}
 .rb.sub:hover .rbl:has(small),.rb.sub:focus-visible .rbl:has(small){max-width:460px}
 .tgo[aria-disabled=true],.tgo[aria-disabled=true]:hover{background:var(--surface-2);box-shadow:none;color:var(--muted);opacity:.55;cursor:default;transform:none}
-.sb-act .lsb[aria-disabled=true],.mg-tg-help .lsb[aria-disabled=true]{background:var(--surface-2);color:var(--muted);opacity:.55;cursor:default}
+.sb-act .lsb[aria-disabled=true],.mg-tg-help .lsb[aria-disabled=true],a.cta[aria-disabled=true],.ck .cta.shut{background:var(--surface-2);color:var(--muted);opacity:.55;cursor:default}
 .sheet.ex-qr{width:400px;gap:16px;padding:20px;outline:none}
 .ex-qr .sh-h .tx{min-width:0}
 .ex-qr .sh-h .tx span{text-wrap:pretty}
@@ -3963,6 +3963,11 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .ex-hb button:hover{background:color-mix(in oklab,var(--text) 8%,transparent)}
 .tb:has(.ex-hb) .tbs,.tb:has(.ex-hb) .bp-mode,.tb:has(.ex-hb) .nb,.tb:has(.ex-hb) .bn{margin-inline-end:0}
 /* what cannot be done while they are hidden says so in its own row */
+a.cta[aria-disabled=true],.cta.shut{filter:none!important;transform:none!important}
+.pl[aria-disabled=true]{cursor:default}
+.pl[aria-disabled=true]:hover{background:none}
+.pl[aria-disabled=true]:hover::before,.pl[aria-disabled=true]:hover+.pl::before{opacity:1}
+.plan small{grid-column:1/-1;padding:2px 10px 8px;color:var(--muted);font:500 12px/16px Onest,Vazirmatn,sans-serif;text-align:center;text-wrap:pretty}
 .somenu button[aria-disabled=true]:has(small){height:auto;min-height:36px;padding-block:9px;color:var(--muted);cursor:default}
 .somenu button[aria-disabled=true]:has(small):hover{background:none}
 .somenu small{display:block;margin-top:5px;font:500 12px/16px Onest,Vazirmatn,sans-serif;text-wrap:pretty}

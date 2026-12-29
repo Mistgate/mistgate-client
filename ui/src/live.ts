@@ -8,7 +8,7 @@ import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
 import { damage } from './live-damaged';
-import { DOT, DOTS, fill, hidden, invoke, lastSubs, listen, mask, openOwn, openSubPage, putText, spoken, valueOf, type UnlistenFn } from './live-hide';
+import { DOT, DOTS, fill, hidden, how, invoke, lastSubs, listen, mask, openOwn, openSubPage, putText, spoken, valueOf, type UnlistenFn } from './live-hide';
 import { switchLine } from './live-moves';
 import { endPause, paused, pauseEnded, pauseError, pauseLost, withPause, type Pause } from './live-pause';
 import { closeNet, netOpen, once, openNet, openPage, order, portalCard, pressStrip, putAway, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
@@ -213,24 +213,24 @@ const quality = (ms: number) => (ms <= 50 ? 'q3' : ms <= 90 ? 'q2' : 'q1'); // t
 
 // Latency numbers outlive the screen: Home is built again on every visit, the numbers stay until the window closes.
 // How Telegram proxies are switched on, for the empty Telegram tab. The names in quotes are the panel's own.
-const TG_HELP: Record<string, { head: string; steps: string[]; open: string; hid: string }> = {
-  en: { head: 'How to turn them on', open: 'Open subscription page', hid: 'Personal info is hidden. Press “Show” at the top', steps: [
+const TG_HELP: Record<string, { head: string; steps: string[]; open: string }> = {
+  en: { head: 'How to turn them on', open: 'Open subscription page', steps: [
     'Whoever runs your server opens the Mistgate panel: “Profiles” → “New profile” → “MTProto”, puts the profile on servers and adds it to your group',
     'In “Users”, on your card, they switch “Telegram Proxy” on',
     'The proxies appear here after the next update of the subscription' ] },
-  ru: { head: 'Как их включить', open: 'Открыть страницу подписки', hid: 'Персональная информация скрыта. Нажмите «Показать» вверху', steps: [
+  ru: { head: 'Как их включить', open: 'Открыть страницу подписки', steps: [
     'Тот, кто держит ваш сервер, открывает панель Mistgate: «Profiles» → «New profile» → «MTProto», ставит профиль на серверы и добавляет его в вашу группу',
     'В «Users», в вашей карточке, включает «Telegram-прокси»',
     'Прокси появятся здесь после следующего обновления подписки' ] },
-  zh: { head: '如何开启', open: '打开订阅页面', hid: '个人信息已隐藏。请点击顶部的“显示”', steps: [
+  zh: { head: '如何开启', open: '打开订阅页面', steps: [
     '由管理您服务器的人打开 Mistgate 面板：“Profiles” → “New profile” → “MTProto”，把配置放到服务器上并加入您的分组',
     '在“Users”中您的卡片里打开“Telegram Proxy”',
     '订阅下次更新后，代理会显示在这里' ] },
-  fa: { head: 'چطور روشن می‌شوند', open: 'باز کردن صفحهٔ اشتراک', hid: 'اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید', steps: [
+  fa: { head: 'چطور روشن می‌شوند', open: 'باز کردن صفحهٔ اشتراک', steps: [
     'کسی که سرور شما را اداره می‌کند پنل Mistgate را باز می‌کند: «Profiles» ← «New profile» ← «MTProto»، پروفایل را روی سرورها می‌گذارد و به گروه شما اضافه می‌کند',
     'در «Users»، در کارت شما، «Telegram Proxy» را روشن می‌کند',
     'پس از به‌روزرسانی بعدی اشتراک، پروکسی‌ها اینجا دیده می‌شوند' ] },
-  tr: { head: 'Nasıl açılır', open: 'Abonelik sayfasını aç', hid: 'Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın', steps: [
+  tr: { head: 'Nasıl açılır', open: 'Abonelik sayfasını aç', steps: [
     'Sunucunuzu yöneten kişi Mistgate panelini açar: “Profiles” → “New profile” → “MTProto”, profili sunuculara koyar ve grubunuza ekler',
     '“Users” içinde, kartınızda “Telegram Proxy” anahtarını açar',
     'Vekiller, aboneliğin bir sonraki güncellemesinden sonra burada görünür' ] },
@@ -441,7 +441,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       for (const step of w.steps) list.append(Object.assign(document.createElement('li'), { textContent: step }));
       const open = Object.assign(document.createElement('button'), { className: 'lsb', textContent: w.open });
       open.onclick = () => void openSubPage(sub.id).catch(() => {});
-      const hid = Object.assign(document.createElement('small'), { id: 'tgp-hf', textContent: w.hid });
+      const hid = Object.assign(document.createElement('small'), { id: 'tgp-hf', textContent: how() });
       open.setAttribute('aria-describedby', hid.id);
       box.append(head, list, open, hid);
       empty.append(box);

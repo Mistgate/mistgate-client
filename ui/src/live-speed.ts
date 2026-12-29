@@ -113,7 +113,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
     wd(card: unknown, job: { phase: string; how: string } | null, now: unknown) {
       const W = super.wd(card, job, now), T = words().wd;
       const dis = this.spBusy() && (W.b === T.again || W.b === T.check || job?.phase === 'fail' && job.how === 'check');
-      return { ...W, dis: String(dis), ...(dis ? { go: () => {} } : {}) };
+      return { ...W, dis: String(dis || !!W.shut), ...(dis ? { go: () => {} } : {}) };
     }
     renderVals() {
       const v = super.renderVals(), vp = this.state?.vp, on = !this.raw || vp === 'on', via = result(S.via), busy = this.spBusy();
