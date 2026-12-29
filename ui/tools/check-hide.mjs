@@ -414,6 +414,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
   is(await follows(true), 'the panel does not show it again');
 
+  // a screen reader hears of it: from a place that is there all the time, on every screen
+  await load(main, false);
+  await act(`t.until('Home', () => t.$('.subsel')).then(() => { window.said1 = [...document.querySelectorAll('[role=status]')].filter((x) => !x.textContent); })`);
+  await key(...HIDE);
+  is(await evaluate(`said1.filter((x) => x.isConnected && x.textContent === ${Q(SAID.ru)}).length === 1 && !t.$('.ex-hb[role], .ex-hb [role=status]')`), 'nothing tells a screen reader that the mode is on');
+  await act(`t.go('Routes', '.lcard .tile')`);
+  is(await evaluate(`said1.some((x) => x.isConnected && x.textContent === ${Q(SAID.ru)})`), 'the place that tells a screen reader is not the same on another screen');
+  await key(...HIDE);
+  is(await evaluate(`said1.some((x) => x.isConnected && !x.textContent) && !document.body.textContent.includes(${Q(SAID.ru)})`), 'it is still told that the mode is on');
+
   // servers whose own names are a country and a number: each has its number among those of the country, and is not hidden once more
   await load(main, true);
   await evaluate(`list([{ ...subs[0], servers: ['Германия 3', 'Германия 1', 'Zq & Co', 'Германия'].map((name, i) => ({ id: 'd' + i, name, protocol: 'vless', node: 'd' + i, node_label: name, country: i === 2 ? 'NL' : 'DE' })) }])`);

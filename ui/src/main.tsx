@@ -11,7 +11,7 @@ import '@fontsource/jetbrains-mono/600.css';
 import '@fontsource/jetbrains-mono/700.css';
 import './shell.css';
 import { NavContext } from './dc';
-import { listen, onHide, startHide, withHide } from './live-hide';
+import { DOTS, hidden, listen, onHide, spoken, startHide, withHide } from './live-hide';
 import { LANGS, loadScreens, type Lang } from './screens';
 
 // ?screen=Tray&state=off… opens one screen with the props of the design: the mock mode the screenshots are taken from.
@@ -92,7 +92,10 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
     const [, redraw] = React.useReducer((n: number) => n + 1, 0);
     React.useEffect(() => onHide(() => flushSync(redraw)), []); // personal things go, or come back, all at once
     const Screen = screens[screen] ?? screens.Main;
-    return <NavContext.Provider value={setScreen}><Screen key={screen} {...props} {...(theme ? { theme } : {})} /></NavContext.Provider>;
+    return <NavContext.Provider value={setScreen}><Screen key={screen} {...props} {...(theme ? { theme } : {})} />
+      {/* a screen reader tells of a change in a place that was there before it: the bar comes and goes, and each screen has its own */}
+      {inApp && !inTray && !inSetup && <p className="mg-said" role="status">{hidden() ? spoken(DOTS) : ''}</p>}
+    </NavContext.Provider>;
   }
   createRoot(document.getElementById('root')!).render(<App />);
 });
