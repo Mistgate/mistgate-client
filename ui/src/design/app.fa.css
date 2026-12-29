@@ -3097,7 +3097,7 @@ a.det{text-decoration:none}
 /* end rtl */
 /* правки зеркальной версии по итогам просмотра */
 /* номер сервера после названия остаётся частью строки: «آلمان 2» */
-[dir=rtl] .nmt .c,[dir=rtl] .fy-n .c,[dir=rtl] .cb-srv b span{unicode-bidi:normal}
+[dir=rtl] .nmt .c,[dir=rtl] .fy-n .c,[dir=rtl] .cb-srv .tx b span{unicode-bidi:normal}
 [dir=rtl] .n>.c{unicode-bidi:normal}
 /* стрелки «дальше» и «назад» смотрят в обратную сторону */
 [dir=rtl] svg:has(>path[d="m9 6 6 6-6 6"]),[dir=rtl] svg:has(>path[d="m15 6-6 6 6 6"]){scale:-1 1}
