@@ -275,12 +275,12 @@ const tools = () => {
     if (location.search.includes('screen=Tray')) { localStorage.setItem('hide', window.isOn() ? '' : '1'); dispatchEvent(new StorageEvent('storage', { key: 'hide' })); }
     else (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH', key: 'Р', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   };
-  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk, the words under a QR code, the line under the Telegram proxies, which says another thing then, and the collections that are chosen
+  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk, the words under a QR code, the line under the Telegram proxies, which says another thing then, and what is chosen: the collections, the lists in use, the services of Bypass and their parts
   const plain = () => {
     const all = new Set(), at = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (at.nextNode()) {
       const { data, parentElement: e } = at.currentNode, x = data.trim();
-      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp, .tg-foot, .grid:not(.apps) > .tile.on') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
+      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp, .tg-foot, .grid:not(.apps) > .tile.on, .src:has(.sw[aria-checked=true]) .rn, .bp-list > .bp-s .nm > :is(b, .bp-mini), .bp-list .bp-pn') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
     }
     return all;
   };
