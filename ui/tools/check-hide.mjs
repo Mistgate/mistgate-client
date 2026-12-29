@@ -141,6 +141,12 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     while (all.nextNode()) { const x = all.currentNode; if (x.nodeType === 1) inElement(x, found); else look(x, found); }
     return found;
   };
+  // the first server of a country is the country alone: "Germany", "Germany 2". A name and its number may be two texts
+  window.firsts = () => {
+    const names = new Intl.DisplayNames([document.documentElement.lang], { type: 'region' }), one = new RegExp(`(${['DE', 'NL', 'FI', 'RU'].map((cc) => names.of(cc)).join('|')}) 1(?!\\d)`);
+    const told = [document.body.textContent, document.title, ...[...document.querySelectorAll('[aria-label], [title], [alt]')].flatMap((e) => ['aria-label', 'title', 'alt'].map((a) => e.getAttribute(a) ?? '')), ...window.shell.map(([, a]) => JSON.stringify({ ...a, rgba: 0 }))];
+    return told.flatMap((s) => { const m = one.exec(latin(s)); return m ? [m[0]] : []; });
+  };
   Object.assign(window, { within, latin });
   window.look = () => [...new Set([...look(document), ...(isOn() && document.querySelector('.ex-q') ? ['a QR code'] : []), ...within(document.title), ...window.shell.flatMap(([cmd, a]) => within(JSON.stringify({ ...a, rgba: 0 })).map((f) => `${f} to Windows by ${cmd}`))])];
   // what was on the page only for a moment
@@ -279,10 +285,11 @@ const tools = () => {
   window.also = () => {
     still();
     const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b, .sx-row.ad small').map((x) => x.textContent), line: !$('.ex-hd') || getComputedStyle($('.ex-hd')).boxShadow !== 'none' };
-    if (!window.isOn()) {
+    if (window.isOn()) at.firsts = window.firsts();
+    else {
       const told = window.shell.splice(0), words = plain();
       flip();
-      Object.assign(at, { on: window.isOn(), onBar: bar() });
+      Object.assign(at, { on: window.isOn(), onBar: bar(), firsts: window.firsts() });
       at.left = window.look();
       const left = plain();
       at.gone = [...words].filter((x) => !left.has(x));
@@ -343,6 +350,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       const { all, flashes, dotted, told, said } = await evaluate(`t.walk('${screen}')`);
       for (const [name, stops] of Object.entries(all)) for (const s of stops) {
         is(s.line, `${at}: ${screen}, ${name}: no line above "Hide personal info"`);
+        none(s.firsts, `${at}: ${screen}, ${name}: the first server of a country has a number`);
         if (on) {
           none(s.seen, `${at}: ${screen}, ${name} shows`);
           is(screen === 'Tray' || s.bar.startsWith(SAID[lang]), `${at}: ${screen}, ${name} has no bar`);
@@ -487,12 +495,44 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await load(main, true);
   await evaluate(`list([{ ...subs[0], servers: ['Германия 3', 'Германия 1', 'Zq & Co', 'Германия'].map((name, i) => ({ id: 'd' + i, name, protocol: 'vless', node: 'd' + i, node_label: name, country: i === 2 ? 'NL' : 'DE' })) }])`);
   const names = await evaluate(`t.rest(60).then(() => t.$$('.list .r .nmt').map((x) => x.textContent.trim()))`);
-  is(names.join() === 'Германия 1,Германия 2,Нидерланды 1,Германия 3', `the servers are called ${names}`);
+  is(names.join() === 'Германия,Германия 2,Нидерланды,Германия 3', `the servers are called ${names}`);
+  // the search knows them by these names, and by their own as before
+  for (const [q, want] of [['германия', 'Германия,Германия 2,Германия 3'], ['Германия 2', 'Германия 2'], ['zq & co', 'Нидерланды']]) {
+    const found = await evaluate(`t.type('.search input', ${Q(q)}).then((f) => t.rest(60).then(() => t.$$('.list .r .nmt').map((x) => x.textContent.trim()))).finally(() => t.type('.search input', ''))`);
+    is(q === 'Германия 2' ? found.includes(want) && found.length < 4 : found.join() === want, `the search for ${q} finds ${found}`);
+  }
+  const card = `[t.$('.cb-srv .tx b').textContent.trim(), t.$('.cb-srv').getAttribute('aria-label')].join()`;
+  await evaluate(`(shell.length = 0, now({ ...st, state: 'connected', server: 'Германия 3', server_id: 'd0' }))`);
+  await until('the hint of the tray icon for the first server', `!!${hint}`);
+  is(/Германия(?! \d)/.test(await evaluate(hint)), `the hint of the tray icon calls the first server ${await evaluate(hint)}`);
+  is(await evaluate(card) === 'Германия,Сервер Германия. Выбрать другой в списке', `the card of the first server: ${await evaluate(card)}`);
   await evaluate(`(shell.length = 0, now({ ...st, state: 'connected', server: 'Германия', server_id: 'd3' }))`);
   await until('the hint of the tray icon for a server of that name', `!!${hint}`);
   is((await evaluate(hint)).includes('Германия 3'), `the hint of the tray icon: ${await evaluate(hint)}`);
   await act(`t.go('Settings', '.sx-nav')`); // there both are one text
   is(await evaluate(`t.$('.tbs-m').textContent.trim()`) === 'Германия 3', `the bar of Settings calls the server ${await evaluate(`t.$('.tbs-m').textContent`)}`);
+  // Windows is told of a move by the same names, and so are the measurement of the speed, the moves and the results of the check
+  await evaluate(`(shell.length = 0, now({ ...st, state: 'connected', server: 'Германия 3', server_id: 'd0', switched: { from_protocol: 'vless', from_server: 'Германия', reason: 'session_lost', unix: Math.floor(Date.now() / 1000) } }))`);
+  if (await until('the notice of the move', `shell.some(([cmd]) => cmd === 'notify')`)) { const x = await evaluate(`shell.find(([cmd]) => cmd === 'notify')[1]`); is(/Германия(?! \d)/.test(x.body), `Windows is told ${Q(x)}`); }
+  await evaluate(`(moves = moves.map((m, i) => (i ? m : { ...m, from: { ...m.from, id: 'd3', name: 'Германия' }, to: { ...m.to, id: 'd0', name: 'Германия 3' } })), diag = { ...diag, result: { ...diag.result, server: 'Германия 3', servers: ['d0', 'd1', 'd3'].map((id, i) => ({ ...diag.result.servers[0], id, name: ['Германия 3', 'Германия 1', 'Германия'][i] })) } })`);
+  await act(`t.go('Diag', '.dres, .ck').then(() => tell('mg://diag', diag)).then(() => t.rest(80))`);
+  const drawn = async (what, s, want) => { const x = await evaluate(`t.$$(${Q(s)}).map((e) => e.textContent).join(' | ')`); is(want.test(x), `${what}: ${x.slice(0, 300)}`); };
+  await drawn('the results of the check', '.dres', /Германия(?! \d).*Германия 2.*Германия 3/s);
+  await drawn('the speed', '.ex-sp', /Германия(?! \d)/);
+  await act(`t.press('.dg-r [role=tab]', 2).then(() => t.until('the moves', () => t.$('.mv-r')))`);
+  await drawn('the moves', '.mv-r', /Перешли на Германия(?! \d).*сервером Германия 3/s);
+  is(!(await evaluate('firsts()')).length, `a first server has a number: ${await evaluate('firsts()')}`);
+  // the proxies of Telegram and the channels for allowlists are counted by themselves
+  await load(main, true);
+  await evaluate(`list([{ ...subs[0], telegram: ['DE', 'DE', 'FI'].map((country, i) => ({ ...subs[0].telegram[0], country, link: 'tg://proxy?server=x' + i })), servers: [...subs[0].servers.filter((x) => !x.purpose), ...['w1', 'w2'].map((id) => ({ id, name: 'Zq ' + id, protocol: 'vless', purpose: 'whitelist', country: 'DE' }))] }])`);
+  await act(`t.press('.servers .seg [role=tab]', 1).then(() => t.until('the proxies', () => t.$$('.tgo').length >= 3))`);
+  const proxies = await evaluate(`t.$$('[data-tg]').map((r) => r.querySelector('.nm b').textContent.trim())`);
+  is(proxies.join() === 'Германия,Германия 2,Финляндия', `the proxies of Telegram are called ${proxies}`);
+  await load('?screen=Tray&lang=ru', true);
+  await evaluate(`(list([{ ...subs[0], servers: ['Германия 3', 'Германия 1'].map((name, i) => ({ id: 'd' + i, name, protocol: 'vless', node: 'd' + i, node_label: name, country: 'DE' })) }]), now({ ...st, state: 'connected', server: 'Германия 3', server_id: 'd0' }))`);
+  await act(`t.until('the servers', () => t.$$('.fy-r').length > 1).then(() => t.rest(60))`);
+  await drawn('the panel', '.fy-r', /Германия(?! \d).*Германия 2/s);
+  is(!(await evaluate('firsts()')).length, `the panel gives a first server a number: ${await evaluate('firsts()')}`);
 
   // no renaming, and none that goes on; no QR code, and none that stays
   await load(main, true);

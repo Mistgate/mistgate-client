@@ -86,7 +86,7 @@ export const PROTO: Record<string, [fam: string, label: string, full: string]> =
 Object.setPrototypeOf(PROTO, null); // a protocol of any name is looked up here: only our own words are found
 // The servers a panel marks as its channel for allowlists: a slow last resort, never a row of the list.
 export const wlOf = (servers: Server[]) => servers.filter((x) => x.purpose === 'whitelist');
-export const wlName = (x: Server, covered = hidden()) => (covered ? landOf(x) + (wlAt(x) ? ' ' + wlAt(x) : '') || DOTS : countryName((x.country ?? '').toLowerCase()) || x.node_label || x.city || flagOf(x.name).text);
+export const wlName = (x: Server, covered = hidden()) => (covered ? numbered(landOf(x), wlAt(x)) || DOTS : countryName((x.country ?? '').toLowerCase()) || x.node_label || x.city || flagOf(x.name).text);
 export const wlFlag = (x: Server) => FLAG[(x.country ?? '').toLowerCase()] ?? flagOf(x.name).flag;
 // The server the running attempt goes to. The status names it by its id, or says "auto": then there is no name yet.
 // While it reconnects, the status may still have the server before the last choice (its name after a lost connection, else
@@ -125,8 +125,10 @@ export function nodesOf(servers: Server[], covered = hidden()): Node[] {
   if (had?.lang !== lang || had.tt !== tt) builtNodes.set(servers, (had = { lang, tt, nodes: buildNodes(servers) }));
   return covered ? (had.covered ??= coverNodes(had.nodes)) : had.nodes;
 }
-// While personal things are hidden a server is its country and its number among the rows of that country; without a country it is
-// dots. A name, a city and the owner's words stay out; how it is reached stays, but for the words after "via".
+// While personal things are hidden a server is its country, from the second of that country on with its number among them ("Germany",
+// "Germany 2"); without a country it is dots. A name, a city and the owner's words stay out; how it is reached stays, but for the
+// words after "via".
+const numbered = (name: string, k: number) => (name && k > 1 ? name + ' ' + k : name);
 const landOf = (s: Server) => countryName((s.country || flagOf(s.name).cc).toLowerCase());
 const coverNodes = (nodes: Node[]) => {
   const seen = new Map<string, number>();
@@ -134,7 +136,7 @@ const coverNodes = (nodes: Node[]) => {
     const name = landOf(n.entries[0].s), way = /^(через|via)\s+(.*)$/i.exec(n.via), k = (seen.get(name) ?? 0) + 1;
     seen.set(name, k);
     return {
-      ...n, was: n, name: name || DOTS, extra: name && String(k), via: way ? `${way[1]} ${land(way[2], DOTS)}` : '',
+      ...n, was: n, name: name || DOTS, extra: name && k > 1 ? String(k) : '', via: way ? `${way[1]} ${land(way[2], DOTS)}` : '',
       entries: n.entries.map((e) => ({ ...e, full: e.s.label ? e.full.slice(0, -(' · ' + e.s.label).length) : e.full })),
     };
   });
@@ -464,7 +466,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         row.dataset.tg = String(i);
         const cc = (p.country ?? '').toLowerCase(), img = row.querySelector('img'), name = row.querySelector('.nm b'), meta = row.querySelector('.mt');
         if (img) { if (FLAG[cc]) img.setAttribute('src', FLAG[cc]); else img.removeAttribute('src'); img.setAttribute('alt', ''); }
-        const title = hidden() ? (countryName(cc) ? countryName(cc) + ' ' + (proxies.filter((x) => (x.country ?? '').toLowerCase() === cc).indexOf(p) + 1) : DOTS)
+        const title = hidden() ? numbered(countryName(cc), proxies.filter((x) => (x.country ?? '').toLowerCase() === cc).indexOf(p) + 1) || DOTS
           : (countryName(cc) || p.city || 'Telegram') + (countryName(cc) && p.city ? ' · ' + p.city : '');
         if (name) putText(name, title);
         row.querySelector('.tgo')?.setAttribute('aria-label', spoken(words().tgAdd(title === 'Telegram' ? '' : title))); // the design's label names its sample place
@@ -1033,9 +1035,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
           sigX: best === Infinity ? 'nov' : '', sig: (best === Infinity ? '' : quality(best)) + (busy ? ' busy' : '') + (ids.some((id) => flash[id]) ? ' flash' : ''), ping: () => this.ping(probe(n)), ms: best === Infinity ? '—' : String(best),
         };
       };
-      // the search: a country, a city, the panel's own wording, or a piece of the address
+      // the search: a server as the list calls it, a country, a city, the panel's own wording, or a piece of the address
       const q = String(this.st().q ?? '').trim().toLowerCase();
-      const found = (r: Node) => { const n = r.was ?? r; return !q || [n.name, n.extra, n.via, ...n.entries.flatMap((e) => [e.s.name, e.s.city, e.s.country, HOSTS[e.s.id]?.host])].some((x) => x?.toLowerCase().includes(q)); };
+      const found = (r: Node) => { const n = r.was ?? r; return !q || [r.name + sufOf(r), n.name, n.extra, n.via, ...n.entries.flatMap((e) => [e.s.name, e.s.city, e.s.country, HOSTS[e.s.id]?.host])].some((x) => x?.toLowerCase().includes(q)); };
       const allIds = servers.map((n) => n.id);
       const bestAll = Math.min(Infinity, ...allIds.map((id) => pings[id] || Infinity));
       Object.assign(v, {
