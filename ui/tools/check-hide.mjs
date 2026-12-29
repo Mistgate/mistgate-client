@@ -355,11 +355,31 @@ none(LANGS.flatMap((l) => {
 none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).map((f) => `screens/${l}/${f}`)).concat(readdirSync(src).filter((f) => /\.tsx?$/.test(f))).filter((f) => /[Лл]ичное|موارد شخصی/.test(text(f))), 'an older name of the mode');
 
 const began = Date.now();
-await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await open('');
-  const load = async (query, on, more = '') => { await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('sub', 'u1'); ${on ? "sessionStorage.setItem('mg.hide', '1'); localStorage.setItem('hide', '1');" : ''} ${more}`); await open(query); };
+const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35, KeyA: 65, KeyC: 67, KeyV: 86, KeyX: 88, KeyZ: 90, Insert: 45, Delete: 46 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
+const Q = JSON.stringify;
+const OVER = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`; // the subscription has ended
+const ASK = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`; // support asks for diagnostics
+const hint = `shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1].tooltip`; // of the tray icon
+const main = '?screen=Main&lang=ru', settings = '?screen=Settings&lang=ru';
+// Each part has a browser of its own, and that has three minutes
+const part = async (name, work) => {
+  const from = Date.now();
+  await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await open('');
+    const load = async (query, on, more = '') => { await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('sub', 'u1'); ${on ? "sessionStorage.setItem('mg.hide', '1'); localStorage.setItem('hide', '1');" : ''} ${more}`); await open(query); };
+    const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of [more.text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
+    const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+    const write = (t) => send('Input.insertText', { text: t });
+    const isOn = () => evaluate(`!!t.$('.ex-hb') && isOn()`), asked = (method) => evaluate(`calls.filter(([m]) => m === ${Q(method)}).map(([, p]) => p)`);
+    const act = (what) => evaluate(`Promise.resolve(${what}).then(() => {})`); // the elements stay there
+    const until = async (what, expression) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return true; await new Promise((f) => setTimeout(f, 30)); } wrong.push(`never came: ${what}`); return false; };
+    await work({ open, evaluate, send, load, key, click, write, isOn, asked, act, until });
+  }, start).catch((e) => wrong.push(`${name}: ${e?.message ?? e}`)); // with what was found before it
+  console.log(`${name}: ${Math.round((Date.now() - from) / 1000)} s`);
+};
 
+await part('the screens', async ({ evaluate, load }) => {
   // ---- every field there is in the markup of the design and of the live part, drawn or not
   const made = [...LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).map((f) => `screens/${l}/${f}`)), ...readdirSync(src).filter((f) => /\.tsx?$/.test(f))];
   let fieldsN = 0;
@@ -407,17 +427,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     none(terms(lang).filter((t) => !seen.has(`“${t}”`)), `${lang}: with the mode off nobody sees`);
   }
 
+});
+
+await part('the key and the header', async ({ open, evaluate, send, load, key, isOn, act, until }) => {
   // ---- one thing at a time, in Russian
-  const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35, KeyA: 65, KeyC: 67, KeyV: 86, KeyX: 88, KeyZ: 90, Insert: 45, Delete: 46 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
-  const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of [more.text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
-  const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
-  const write = (t) => send('Input.insertText', { text: t });
-  const Q = JSON.stringify, isOn = () => evaluate(`!!t.$('.ex-hb') && isOn()`), asked = (method) => evaluate(`calls.filter(([m]) => m === ${Q(method)}).map(([, p]) => p)`);
-  const act = (what) => evaluate(`Promise.resolve(${what}).then(() => {})`); // the elements stay there
-  const until = async (what, expression) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return true; await new Promise((f) => setTimeout(f, 30)); } wrong.push(`never came: ${what}`); return false; };
-  const OVER = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`; // the subscription has ended
-  const ASK = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`; // support asks for diagnostics
-  const main = '?screen=Main&lang=ru', settings = '?screen=Settings&lang=ru';
 
   // the key, by its place on the keyboard
   await load(main, false);
@@ -461,7 +474,6 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await load(main, false);
   await act(`t.until('the servers', () => t.$$('.list .r').length > 5)`);
   await evaluate(`(async () => { const f = window.f = document.createElement('iframe'); f.src = '?screen=Tray&lang=ru'; document.body.append(f); await new Promise((r) => { f.onload = r; }); f.contentWindow.location.reload(); await t.until('the panel', () => f.contentWindow.look && f.contentDocument.querySelectorAll('.fy-r').length > 4); })()`); // the stand-in is there from the second page on
-  const hint = `shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1].tooltip`;
   await until('the server in the hint of the tray icon', `within(${hint} ?? '').length > 0`);
   is(await evaluate(`f.contentWindow.look().length > 0`), 'the panel shows nothing');
   const follows = (shows) => evaluate(`(async () => { for (let i = 0; i < 6; i++) { if (f.contentWindow.look().length > 0 === ${shows}) return true; await new Promise((r) => requestAnimationFrame(r)); } return false; })()`); // another window hears of it some frames later
@@ -686,6 +698,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await whole('under the password', '.sx-row.ad small', SAID);
   }
 
+});
+
+await part('names, links and codes', async ({ evaluate, send, load, key, click, write, isOn, asked, act, until }) => {
   // a screen reader hears of it: from a place that is there all the time, on every screen
   await load(main, false);
   await act(`t.until('Home', () => t.$('.subsel')).then(() => { window.said1 = [...document.querySelectorAll('[role=status]')].filter((x) => !x.textContent); })`);
@@ -1306,6 +1321,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     ['Ctrl+C', () => key('KeyC', 'c', 2), false], ['Ctrl+Insert', () => key('Insert', 'Insert', 2), false], ['"Copy" of the menu', menu2('copy'), false],
     ['Ctrl+X', () => key('KeyX', 'x', 2), true], ['Shift+Delete', () => key('Delete', 'Delete', 8), true], ['"Cut" of the menu', menu2('cut'), true],
   ]) for (const marked of ['all', 'a part', 'none']) {
+    if (query !== main && marked !== 'all') continue; // the note is a field of the same kind
     const TEXT = 'https://typed.example.com/zqtyped', at = `the field ${field}, ${how}, ${marked} of it marked`, value = () => evaluate(`t.$(${Q(field)}).value`);
     await load(query, true, before);
     await reach();
@@ -1382,6 +1398,6 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await load(main, true, `sessionStorage.setItem('mg.add', '1');`);
   await act(`t.type(t.field, 'https://' + ${Q(DOTS)} + '.example.com/').then(() => t.press('.onb-go')).then(() => t.rest(100))`);
   is((await asked('subs.preview')).length === 0, 'dots went to the service as a link');
-}, start).catch((e) => wrong.push(String(e?.message ?? e))); // with what was found before it
+});
 assert.deepEqual(wrong, []);
 console.log(`ok (${Math.round((Date.now() - began) / 1000)} s)`);
