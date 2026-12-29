@@ -1402,8 +1402,7 @@ await part('names, links and codes', async ({ evaluate, send, load, key, click, 
     if (marked === 'all') await key('KeyA', 'a', 2); else await evaluate(`t.$(${Q(field)}).setSelectionRange(2, ${marked === 'none' ? 2 : 5})`);
     await takes();
     const now = await value(), gone = cuts && marked === 'all', clip = await aside('', 'KeyV', 'v', 2);
-    // "Delete" is a key that moves the cursor: the text is up for it, as ever
-    is(gone ? now === '' : now === DOTS || how === 'Shift+Delete' && now === TEXT, `${at}: the field has "${now}"`);
+    is(now === (gone ? '' : DOTS), `${at}: the field has "${now}"`);
     is(clip === (marked === 'all' ? TEXT : 'before'), `${at}: the clipboard has "${clip}"`);
     await evaluate(`t.$(${Q(field)}).focus()`);
     if (gone) { await key('KeyZ', 'z', 2); is(await value() === TEXT, `${at}: taken back, it is "${await value()}"`); }

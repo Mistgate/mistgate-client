@@ -302,8 +302,8 @@ function guardFields() {
   document.addEventListener('input', (e) => { const field = secret(e); if (field && real.has(field) && field.value !== DOTS) { real.delete(field); field.removeAttribute('aria-description'); } }, true);
   document.addEventListener('keydown', (e) => {
     tab = e.key === 'Tab';
-    // the cursor is moved: the person is in it. Enter sends it as it is, and a combination is not typing
-    if (/^(Arrow|Home$|End$|Backspace$|Delete$)/.test(e.key) && !e.altKey) open(e);
+    // the cursor is moved: the person is in it. Enter sends it as it is, a combination is not typing, and Shift+Delete is "Cut"
+    if (/^(Arrow|Home$|End$|Backspace$|Delete$)/.test(e.key) && !e.altKey && !(e.key === 'Delete' && e.shiftKey)) open(e);
   }, true);
   document.addEventListener('focusin', (e) => {
     const field = secret(e);
