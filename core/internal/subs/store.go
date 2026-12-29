@@ -776,7 +776,7 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 	profiles := make([]profile.Profile, 0)
 	for _, sub := range s.state.Subscriptions {
 		for _, entry := range sub.Entries {
-			p := profile.Profile{ID: entry.Server.ID, Name: entry.Server.Name, Protocol: entry.Server.Protocol, Sub: sub.ID, Via: entry.Server.Via, Purpose: entry.Server.Purpose, PanelDNS: sub.DNS, PanelSplit: sub.DNSSplit, PanelBlockAds: sub.DNSBlockAds, PanelDoH: sub.DNSDoH, PanelDoHIPs: sub.DNSDoHIPs,
+			p := profile.Profile{ID: entry.Server.ID, Name: entry.Server.Name, Protocol: entry.Server.Protocol, Sub: sub.ID, Via: entry.Server.Via, Purpose: entry.Server.Purpose, PanelDNS: sub.DNS, PanelSplit: sub.DNSSplit, PanelBlockAds: sub.DNSBlockAds, PanelBlockMax: sub.DNSBlockMax, PanelDoH: sub.DNSDoH, PanelDoHIPs: sub.DNSDoHIPs,
 				NoIPv6: entry.Server.IPv6Egress != nil && !*entry.Server.IPv6Egress || sub.DNSIPv4Only}
 			var err error
 			switch {

@@ -18,14 +18,14 @@ const (
 	RuleBypass
 )
 
-// ByName is the name half of every routing decision (flows and DNS questions use it alike). The panel's ad list blocks
-// in every mode; then the user's block wins; then smart reads only the direct sites and selected only the VPN sites.
+// ByName is the name half of every routing decision (flows and DNS questions use it alike). What the panel blocks
+// (Max, its ad list) is blocked in every mode; then the user's block wins; then smart reads only the direct sites and selected only the VPN sites.
 // Other modes have no forwarder, so no other rule applies there.
 func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 	if r == nil {
 		return NoRule
 	}
-	if r.Ads.Len() != 0 && r.Ads.Match(name) {
+	if r.BlockMax && maxDomain(name) != "" || r.Ads.Len() != 0 && r.Ads.Match(name) {
 		return RuleBlock
 	}
 	if mode != "smart" && mode != "selected" {
@@ -46,6 +46,17 @@ func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 		return RuleBypass
 	}
 	return NoRule
+}
+
+// maxDomain is the one of MaxDomains that a name is or is under, else empty.
+func maxDomain(name string) string {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	for _, domain := range MaxDomains {
+		if name == domain || strings.HasSuffix(name, "."+domain) {
+			return domain
+		}
+	}
+	return ""
 }
 
 // smartVPN are services that smart sends through the VPN whatever the address says: their servers often sit inside the
@@ -197,7 +208,11 @@ func (s *Store) matching(route, name string) (by, rule string) {
 	selection := rules.Direct
 	switch route {
 	case NameBlock:
-		if s.ActiveSiteRules().Ads.Match(name) { // ByName reads it first
+		active := s.ActiveSiteRules() // ByName reads the panel's blocks first
+		if domain := maxDomain(name); active.BlockMax && domain != "" {
+			return "site", domain
+		}
+		if active.Ads.Match(name) {
 			return "collection", adsList
 		}
 		selection = rules.Block

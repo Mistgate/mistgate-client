@@ -474,6 +474,13 @@ func (r *Real) nameRoute(name string) (block bool, resolver dnsTarget) {
 	return false, dnsTarget{}
 }
 
+// takePanelRules puts what the panel said about names, with the profile being started, in force.
+func (r *Real) takePanelRules(p profile.Profile) {
+	split := p.PanelSplit
+	r.panelSplit.Store(&split)
+	r.geo.SetPanelSites(panelSites(split), p.PanelBlockAds, p.PanelBlockMax)
+}
+
 // directResolver is nameResolver over the panel's split of the profile last started and the lists loaded so far.
 func (r *Real) directResolver(name, region string, rules *geo.SiteRules) dnsTarget {
 	var split []profile.DNSSplit
@@ -712,9 +719,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	if r.verify != "" {
 		selected.Verify = r.verify
 	}
-	split := selected.PanelSplit
-	r.panelSplit.Store(&split)
-	r.geo.SetPanelSites(panelSites(split), selected.PanelBlockAds)
+	r.takePanelRules(selected)
 	run.tunnel.mu.Lock()
 	run.tunnel.noIPv6 = selected.NoIPv6 || selected.TT != nil && !selected.TT.HasIPv6
 	run.tunnel.mu.Unlock()
@@ -831,8 +836,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		case "selected":
 			return rules.HasVPN || rules.HasBlock
 		default:
-			// ponytail: the panel's ad list blocks DNS answers only in "all"; reading the name of every TCP flow there
-			// would cost each connection a round trip. Upgrade = return rules.Ads.Len() != 0 here.
+			// ponytail: what the panel blocks (ads, Max) is blocked by DNS answers only in "all"; reading the name of every TCP
+			// flow there would cost each connection a round trip. Upgrade = return rules.Ads.Len() != 0 || rules.BlockMax here.
 			return false
 		}
 	}
@@ -2109,7 +2114,7 @@ func startAWGHandshake(ctx context.Context, tunDevice tun.Device, p *profile.AWG
 
 // awgNeedsStack says whether an AmneziaWG path runs its own stack behind the forwarder instead of on the plain adapter.
 func awgNeedsStack(useForwarder bool, p profile.Profile) bool {
-	return useForwarder || p.PanelBlockAds || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
+	return useForwarder || p.PanelBlockAds || p.PanelBlockMax || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
 }
 
 // dropIPv6 leaves out the paths a device without IPv6 cannot reach: those whose address is an IPv6 literal. The path

@@ -99,6 +99,8 @@ type apiState struct {
 	DNSIPv4Only bool `json:"dns_ipv4_only,omitempty"`
 	// The preset blocks the names of geosite:category-ads-all, before any other rule and in every route mode.
 	DNSBlockAds bool `json:"dns_block_ads,omitempty"`
+	// The preset blocks the messenger Max (geo.MaxDomains), as early and in every route mode.
+	DNSBlockMax bool `json:"dns_block_max,omitempty"`
 	// The preset's DoH resolver (its URL, and the addresses the panel gave for its host), for the tunnel's questions.
 	DNSDoH    string       `json:"dns_doh,omitempty"`
 	DNSDoHIPs []netip.Addr `json:"dns_doh_ips,omitempty"`
@@ -236,6 +238,7 @@ type syncDNS struct {
 	} `json:"split"`
 	SplitDirect bool `json:"split_direct"`
 	BlockAds    bool `json:"block_ads"`
+	BlockMax    bool `json:"block_max"`
 	IPv4Only    bool `json:"ipv4_only"`
 }
 
@@ -804,6 +807,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	st.Notice = shortTextN(b.Notice.Text, maxNotice)
 	st.DNS, st.DNSSplit, st.DNSIPv4Only = panelDNS(b.DNS) // absent unless active: the old resolvers go with the old answer
 	st.DNSBlockAds = b.DNS != nil && b.DNS.BlockAds
+	st.DNSBlockMax = b.DNS != nil && b.DNS.BlockMax
 	st.DNSDoH, st.DNSDoHIPs = panelDoH(b.DNS)
 	oldDNSTunnel := st.DNSTunnel
 	st.DNSTunnel = panelDNSTunnel(b.DNSTunnel)

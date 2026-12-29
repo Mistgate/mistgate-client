@@ -51,9 +51,11 @@ type SiteRules struct {
 	HasDirect bool
 	HasVPN    bool
 	HasBypass bool
-	HasBlock  bool // the user's block rules, or the panel's ad list (flows are read for their names then)
+	HasBlock  bool // the user's block rules, or what the panel blocks (flows are read for their names then)
 	// The panel's ad list when its preset blocks ads and the list is loaded, else nil. ByName checks it first, in every mode.
 	Ads *SiteSet
+	// The panel's preset blocks the messenger Max. Read as early as Ads.
+	BlockMax bool
 	// The lists the panel's DNS split names, by collection id; only InPanelSite reads them.
 	Panel map[string]*SiteSet
 	// Programs by normalised path. Only the direct set counts in smart and only the VPN set in selected.
@@ -219,11 +221,15 @@ const (
 	adsList       = "geosite:category-ads-all" // what the panel's block_ads names
 )
 
+// MaxDomains are the names the panel's block_max stands for, with what is under them: the messenger's site, and the host it
+// reports to. The same ones as in the panel's rules for other apps: nothing else of VK, and not sferum.ru.
+var MaxDomains = []string{"max.ru", "oneme.ru"}
+
 // SetPanelSites names the geosite lists the panel's DNS split points at (what the profile just started carries): they
 // are loaded from the cache and downloaded when stale, as the rules' lists are, and InPanelSite reads them. A list the
-// rules also name is shared. blockAds adds the panel's ad list, which SiteRules.Ads then carries.
+// rules also name is shared. blockAds adds the panel's ad list, which SiteRules.Ads then carries; blockMax is SiteRules.BlockMax.
 // ponytail: refreshed when the profile starts, the routes are read or a download lands, not on a timer (but for one that failed).
-func (s *Store) SetPanelSites(collections []string, blockAds bool) {
+func (s *Store) SetPanelSites(collections []string, blockAds, blockMax bool) {
 	if s == nil {
 		return
 	}
@@ -237,8 +243,8 @@ func (s *Store) SetPanelSites(collections []string, blockAds bool) {
 		}
 	}
 	s.mu.Lock()
-	changed := !slices.Equal(s.panelSites, named) || s.blockAds != blockAds
-	s.panelSites, s.blockAds = named, blockAds
+	changed := !slices.Equal(s.panelSites, named) || s.blockAds != blockAds || s.blockMax != blockMax
+	s.panelSites, s.blockAds, s.blockMax = named, blockAds, blockMax
 	s.releaseSites()
 	s.mu.Unlock()
 	for _, collection := range named {
@@ -287,7 +293,7 @@ func (s *Store) rebuildSiteRules() {
 	bypass := &SiteSet{domains: make(map[string]struct{})}
 	add(bypass, rules.Bypass)
 	s.mu.Lock()
-	panelNames, blockAds := slices.Clone(s.panelSites), s.blockAds
+	panelNames, blockAds, blockMax := slices.Clone(s.panelSites), s.blockAds, s.blockMax
 	s.mu.Unlock()
 	panel := make(map[string]*SiteSet, len(panelNames))
 	for _, collection := range panelNames {
@@ -302,6 +308,7 @@ func (s *Store) rebuildSiteRules() {
 	s.siteRules.Store(&SiteRules{
 		Panel:      panel,
 		Ads:        ads,
+		BlockMax:   blockMax,
 		Direct:     direct,
 		VPN:        vpn,
 		Block:      block,
@@ -309,7 +316,7 @@ func (s *Store) rebuildSiteRules() {
 		HasBypass:  len(rules.Bypass.Collections)+len(rules.Bypass.Sites) != 0,
 		HasDirect:  len(rules.Direct.Collections)+len(rules.Direct.Sites) != 0,
 		HasVPN:     len(rules.VPN.Collections)+len(rules.VPN.Sites) != 0,
-		HasBlock:   len(rules.Block.Collections)+len(rules.Block.Sites) != 0 || ads.Len() != 0,
+		HasBlock:   len(rules.Block.Collections)+len(rules.Block.Sites) != 0 || ads.Len() != 0 || blockMax,
 		DirectApps: appSet(rules.Direct.Apps),
 		VPNApps:    appSet(rules.VPN.Apps),
 	})

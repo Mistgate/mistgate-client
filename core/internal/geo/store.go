@@ -196,6 +196,7 @@ type Store struct {
 	services        func(id string) []string // the bypass catalogue, see SetServices
 	panelSites      []string                 // "geosite:<name>" lists the panel's DNS split names; kept beside the rules' own
 	blockAds        bool                     // the panel's preset blocks adsList; the list is one of panelSites then
+	blockMax        bool                     // the panel's preset blocks MaxDomains
 	rulesCompileMu  sync.Mutex
 	siteRules       atomic.Pointer[SiteRules]
 	suggest         *Tracker
