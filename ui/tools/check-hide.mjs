@@ -3,7 +3,7 @@
 // attribute a screen reader or a tooltip reads, not as the value of a field, and not for a moment while something opens or the
 // service answers. A text of the service that no screen knows yet is hidden by itself. With the mode off the same walk sees every one of them.
 // Dots never go to the service. The person's own field keeps what they type, "Copy" gives the real value but for the summary of the check
-// and the password of the local proxy, which cannot be shown either, there is no QR code and no renaming, and the mode outlives a reload
+// and the password of the local proxy, which cannot be shown either, no QR code before it is asked for, no renaming, and the mode outlives a reload
 // of the page, not a restart.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-hide.mjs
 import assert from 'node:assert/strict';
@@ -285,7 +285,7 @@ const tools = () => {
   // What is seen now. In the walk with the mode off it is put on here, and off again: whatever is open at that moment
   window.also = () => {
     still();
-    const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b, .sx-row.ad small').map((x) => x.textContent), line: !$('.ex-hd') || getComputedStyle($('.ex-hd')).boxShadow !== 'none' };
+    const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qh b, .sx-row.ad small').map((x) => x.textContent), line: !$('.ex-hd') || getComputedStyle($('.ex-hd')).boxShadow !== 'none' };
     if (window.isOn()) at.firsts = window.firsts();
     else {
       const told = window.shell.splice(0), words = plain();
@@ -355,7 +355,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
         if (on) {
           none(s.seen, `${at}: ${screen}, ${name} shows`);
           is(screen === 'Tray' || s.bar.startsWith(SAID[lang]), `${at}: ${screen}, ${name} has no bar`);
-          if (['menu', 'code', 'section 7', 'password'].includes(name)) is(s.first.join() === FIRST[lang], `${at}: ${screen}, ${name} says ${s.first}`);
+          if (['menu', 'code', 'section 7', 'password'].includes(name)) is(s.first.join() === (name === 'code' ? SAID : FIRST)[lang], `${at}: ${screen}, ${name} says ${s.first}`);
           continue;
         }
         for (const x of s.seen) seen.add(x.replace(/ (in|to|not) .*/, ''));
@@ -376,7 +376,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
 
   // ---- one thing at a time, in Russian
   const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
-  const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
+  const key = async (code, name = code, modifiers = 0, more = {}) => { for (const type of [more.text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: name, modifiers, windowsVirtualKeyCode: CODES[code], ...more }); };
   const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
   const write = (t) => send('Input.insertText', { text: t });
   const Q = JSON.stringify, isOn = () => evaluate(`!!t.$('.ex-hb') && isOn()`), asked = (method) => evaluate(`calls.filter(([m]) => m === ${Q(method)}).map(([, p]) => p)`);
@@ -460,15 +460,15 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       is(!out.length || `${lang}, ${screen}` === TIGHT, `${lang}, ${screen}: the header goes out of the window beside ${out}`);
     }
     // every hint can be read to its end: each line of it is inside of its menu, its place or its row, and is what is seen where it stands
-    const whole = async (what, s) => is(await evaluate(`(async () => {
+    const whole = async (what, s, words = FIRST) => is(await evaluate(`(async () => {
       for (let i = 0; i < 25; i++) { // a menu and a sheet open with a movement
         await t.rest(100);
         const e = t.$('${s}'), r = document.createRange();
         if (!e) continue;
         e.scrollIntoView({ block: 'nearest' });
         r.selectNodeContents(e);
-        const at = e.closest('.somenu, .ex-ql, .sx-row').getBoundingClientRect();
-        if (e.textContent === ${Q(FIRST[lang])} && [...r.getClientRects()].every((b) => b.left >= at.left && b.right <= at.right && [b.left + 1, b.right - 1].every((x) => e.contains(document.elementFromPoint(x, b.top + b.height / 2))))) return true;
+        const at = e.closest('.somenu, .ex-qh, .sx-row').getBoundingClientRect();
+        if (e.textContent === ${Q(words[lang])} && [...r.getClientRects()].every((b) => b.left >= at.left && b.right <= at.right && [b.left + 1, b.right - 1].every((x) => e.contains(document.elementFromPoint(x, b.top + b.height / 2))))) return true;
       }
       return false;
     })()`), `${lang}: the hint is not seen whole ${what}`);
@@ -476,7 +476,8 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await act(`t.until('Home', () => t.$('.subsel')).then(() => t.menu(0))`);
     await whole('in the menu', '.somenu small');
     await act(`t.press('.somenu [role=menuitem]', 3).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
-    await whole('in the place of the QR code', '.ex-ql b');
+    await whole('in the place of the QR code', '.ex-qh b', SAID);
+    is(await evaluate(`t.$('.ex-qh button').textContent === t.$('.ex-hb button').textContent`), `${lang}: the button in the place of the QR code has another word than the bar`);
     await load(`?screen=Settings&lang=${lang}`, true, `sessionStorage.setItem('mg.sec', 'proxy');`);
     await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
     await whole('under the password', '.sx-row.ad small');
@@ -581,12 +582,51 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await key(...HIDE);
   is(await evaluate(`!t.$('.so-ren')`), 'the renaming goes on');
   is((await asked('subs.rename')).length === 0, 'a name went to the service');
-  await item(3);
-  is(await evaluate(`t.until('the sheet', () => t.$('.ex-qr')).then(() => t.rest(60)).then(() => !t.$('.ex-q'))`), 'there is a QR code');
+  // the QR code comes in its place once "Show" there is pressed, and nothing else does. It goes with its window, and is not on the page before
+  const sheet = () => item(3).then(() => act(`t.until('the sheet', () => t.$('.ex-qr')).then(() => t.rest(60))`)), code = `t.$('.ex-q path')?.getAttribute('d') ?? ''`;
+  const place = `(() => { const r = (s) => { const { x, y, width, height } = t.$(s).getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); }; return [r('.sheet.ex-qr'), r('.ex-qr :is(.ex-q, .ex-qh)'), r('.ex-qp'), r('.ex-qr .addb')].join(' '); })()`;
+  const hides1 = async (how) => is(await evaluate(`!t.$('.ex-q') && !!t.$('.ex-qh')`), `the QR code is there ${how}`), settled = () => new Promise((f) => setTimeout(f, 500));
+  const opened = async (how) => {
+    if (!await until(`the QR code, ${how}`, `!!(${code})`)) return;
+    is(await isOn(), `the mode is off once the QR code was opened ${how}`);
+    await evaluate(`(list(structuredClone(subs)), now({ ...st }), t.rest(60))`); // all is drawn anew over it
+    none((await evaluate('look()')).filter((x) => x !== 'a QR code'), `with the QR code opened ${how} the screen shows`);
+    is(await evaluate(`document.activeElement === t.$('.ex-q') && document.activeElement.getAttribute('aria-label') === 'QR-код' && !!document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent`), `the focus is not on the QR code opened ${how}, but on ${await evaluate('document.activeElement.className || document.activeElement.localName')}`);
+  };
+  await sheet();
+  await hides1('before anybody asked');
+  is(await evaluate(`t.$('.ex-qh b').id === t.$('.ex-qh button').getAttribute('aria-describedby')`), 'the button does not say what it shows');
+  await settled();
+  const before = await evaluate(place), page0 = await evaluate('document.documentElement.outerHTML');
+  await evaluate('shell.length = 0'); // what Windows was told while the mode was off
+  await click(...await evaluate(`t.at('.ex-qh button')`));
+  await opened('by a press');
+  const drawn1 = await evaluate(code);
+  is(drawn1.length > 500 && !page0.includes(drawn1.slice(0, 200)), 'the QR code was on the page before it was asked for');
+  is(await evaluate(place) === before, `something moved when the QR code came: ${before} | ${await evaluate(place)}`);
+  // each way out of the window, and then it is asked for again
+  for (const [how, out] of [['its button', `t.press('.ex-qr .back')`], ['Escape', `t.esc()`], ['a press beside it', `t.press('.scrim')`], ['the window being minimized', `Promise.resolve(tell('tauri://resize')).then(() => t.rest())`],
+    ['the window being hidden', `Promise.resolve(tell('tauri://close-requested')).then(() => t.rest())`], ['another screen', `t.go('Settings', '.sx-nav').then(() => t.go('Main', '.subsel'))`]]) {
+    await act(out);
+    is(await evaluate(`!t.$('.ex-qr') && !document.documentElement.outerHTML.includes(${Q(drawn1.slice(0, 200))})`), `the QR code is on the page after ${how}`);
+    await sheet();
+    await hides1(`in the window opened anew after ${how}`);
+    await evaluate(`t.$('.ex-qr').focus()`);
+    await key('Tab', 'Tab');
+    await key('Tab', 'Tab');
+    is(await evaluate(`document.activeElement === t.$('.ex-qh button')`), `Tab goes past "Show", to ${await evaluate('document.activeElement.className')}`);
+    await key('Enter', 'Enter', 0, { text: '\r' });
+    await opened(`by a key, after ${how}`);
+  }
+  await key('Tab');
+  is(await evaluate(`document.activeElement === t.$('.ex-qr .addb')`), 'Tab does not go on from the QR code to the button below it');
+  // the mode is put off and on over the code: it is hidden again, and the focus stays in the window
+  await evaluate(`t.$('.ex-q').focus()`);
   await key(...HIDE);
-  is(await evaluate(`t.until('the code', () => t.$('.ex-q path')).then((x) => x.getAttribute('d').length > 500)`), 'there is no QR code with the mode off');
+  is(await evaluate(code) === drawn1, 'there is no QR code with the mode off');
   await key(...HIDE);
-  is(await evaluate(`!t.$('.ex-q')`), 'the QR code stays');
+  await hides1('once the mode is put on over it');
+  is(await evaluate(`document.activeElement === t.$('.ex-qr')`), `the focus went out of the window with the code, to ${await evaluate('document.activeElement.className || document.activeElement.localName')}`);
 
   // "Copy": as it is, but for a password that is not shown and the summary
   const copied = () => evaluate('copied.at(-1)');

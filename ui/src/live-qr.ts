@@ -1,9 +1,10 @@
 // "Show QR code" on Home (a subscription's menu) and in Settings > Subscription: its link as a code for another device. The
 // link is personal. The service is asked for it by the press alone; here it is kept while the window is open. It goes with the
 // window, the screen and the subscription, and when the app is minimized or hidden. live-hide.ts remembers it longer, in memory
-// alone, like every text of the service: to know it if it is about to be shown while personal info is hidden.
+// alone, like every text of the service: to know it if it is about to be shown while personal info is hidden. Then the code is not on
+// the page before "Show" in its place is pressed. That opens this code alone, for as long as the window is there.
 import { onAway } from './live-away';
-import { hidden, invoke, mask } from './live-hide';
+import { hidden, invoke, mask, onHide } from './live-hide';
 import { qr } from './qr';
 
 // One line of round dots and the three eyes, with the 4 empty modules a reader needs around. The eyes are square outside: OpenCV
@@ -26,13 +27,15 @@ export function withQr(Base: any): any {
     qrFrom: HTMLElement | null = null;
     qrBehind: HTMLElement[] = [];
     qrOff?: () => void;
+    qrSeen = false; // "Show" was pressed
     // whether the window may open, or stay open, for this subscription
     qrMay(_id: string, _open: boolean): boolean { return true; }
     qrName(_id: string): string { return ''; }
     qrOpens = {}; // what else of the screen's state changes when it opens
     componentDidMount() {
       super.componentDidMount?.();
-      this.qrOff = onAway(() => this.qrShut());
+      const away = onAway(() => this.qrShut()), mode = onHide(() => { this.qrSeen = false; });
+      this.qrOff = () => { away(); mode(); };
       document.addEventListener('keydown', this.qrKey, true);
     }
     componentWillUnmount() {
@@ -44,6 +47,12 @@ export function withQr(Base: any): any {
     componentDidUpdate(...a: unknown[]) {
       super.componentDidUpdate?.(...a);
       if (this.qrOf && !this.qrMay(this.qrOf, !!this.qrLink)) this.qrShut();
+      // "Show" goes when it is pressed, and the code goes when the mode is put on: the focus stays in the window. On the code a
+      // screen reader says what has come
+      else if (this.qrBehind.length && document.activeElement === document.body) {
+        const sheet = document.querySelector<HTMLElement>('.sheet.ex-qr');
+        (sheet?.querySelector<HTMLElement>('.ex-q, .ex-ql') ?? sheet)?.focus({ preventScroll: true });
+      }
     }
     qrKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || !this.qrLink) return;
@@ -74,6 +83,7 @@ export function withQr(Base: any): any {
       this.qrAsk++;
       this.qrOf = this.qrLink = '';
       this.qrCode = null;
+      this.qrSeen = false;
       for (const x of this.qrBehind) x.inert = false;
       this.qrBehind = [];
     }
@@ -85,8 +95,8 @@ export function withQr(Base: any): any {
       if (open) this.setState({ qrCp: false }, () => (from?.isConnected ? from : document.querySelector<HTMLElement>('.subsel'))?.focus());
     };
     renderVals() {
-      const v = super.renderVals(), hid = hidden(), code = hid ? null : this.qrCode; // the code is the link: hidden, it is not on the page at all
-      v.qr = { ...v.qr, name: mask(this.qrName(this.qrOf).trim()), box: '', d: '', ...code, on: !!this.qrLink, ok: !!code, hid, long: !!this.qrLink && !hid && !code, shut: this.qrShut,
+      const v = super.renderVals(), hid = hidden() && !this.qrSeen, code = hid ? null : this.qrCode; // the code is the link: hidden, it is not on the page at all
+      v.qr = { ...v.qr, name: mask(this.qrName(this.qrOf).trim()), box: '', d: '', ...code, on: !!this.qrLink, ok: !!code, hid, long: !!this.qrLink && !hid && !code, shut: this.qrShut, see: () => { this.qrSeen = true; this.forceUpdate(); },
         copy: () => { const link = this.qrLink; void navigator.clipboard?.writeText(link).then(() => { if (link === this.qrLink) this.setState({ qrCp: true }); }, () => {}); } };
       return v;
     }
