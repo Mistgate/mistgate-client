@@ -2,7 +2,7 @@
 // design's board (RuAskWin) with its words taken from live-i18n; Diagnostics opens it (screens/index.ts places it).
 import { DCLogic, register } from './dc';
 import { askDraft, askMark, type Ask } from './live';
-import { DOT, DOTS, fill, hidden, invoke, mask, valueOf } from './live-hide';
+import { DOT, DOTS, fill, hidden, how, invoke, mask, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import './ask.css';
 
@@ -137,6 +137,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
       brief: !full, fullX: String(full), flip: () => { if (!busy) this.setState({ full: !full }, this.fresh); },
       parts, going, none: !going.length, // nothing ticked: nothing to send
       size: this.snap ? w.size(Math.max(1, Math.round(this.snap.bytes / 1024))) : '', lines: this.snap ? asText(this.snap.lines) : this.bad, lnDir: this.snap ? 'ltr' : 'auto',
+      hid: this.snap && hidden() ? how() : '', by: this.snap && hidden() ? 'aw-hf' : undefined, // the lines are dots: how to see what goes out
       ready: st === 'ask' || st === 'fail', sent: st === 'sent', gone: st === 'gone', goT: st === 'fail' ? w.again : w.send, goI: st === 'fail' ? 'refresh' : 'send-diagonal',
       send: this.send, close: this.close,
       // not now: Home does not show this request again, nobody is told, it stays on Diagnostics
@@ -167,7 +168,8 @@ register('AskWin', AskWin as unknown as typeof DCLogic, `
       </div></sc-if>
       <sc-if value="{{full}}"><div class="aw-f">
         <div class="aw-p"><sc-for list="{{parts}}" as="p"><button class="{{p.c}}" role="checkbox" aria-checked="{{p.on}}" onClick="{{p.flip}}"><span class="cb">${CHECK}</span>{{p.n}}</button></sc-for></div>
-        <pre class="aw-ln mo" role="group" aria-label="{{w.inside}}" tabindex="0" dir="{{lnDir}}">{{lines}}</pre>
+        <pre class="aw-ln mo" role="group" aria-label="{{w.inside}}" aria-describedby="{{by}}" tabindex="0" dir="{{lnDir}}">{{lines}}</pre>
+        <sc-if value="{{hid}}"><small class="ln-hf" id="aw-hf">{{hid}}</small></sc-if>
       </div></sc-if>
       <button class="aw-in" aria-expanded="{{fullX}}" onClick="{{flip}}">{{w.inside}}<span>{{size}}</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     </div>

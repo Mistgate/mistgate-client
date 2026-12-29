@@ -81,7 +81,7 @@ const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
     'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
     'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
     'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => ({ ...proxy, ...window.px }), 'proxy.password': () => ({ ...proxy, ...(window.px = { ...window.px, password: P.password + ' two' }) }), 'bypass.get': () => window.bp ?? bypass,
-    'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: [{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }] }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
+    'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: Array(window.many ?? 1).fill([{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }]).flat() }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
     'report.set': () => window.subs[0],
   };
   window.rulesNow = () => ({ rules, suggest });
@@ -416,6 +416,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   const act = (what) => evaluate(`Promise.resolve(${what}).then(() => {})`); // the elements stay there
   const until = async (what, expression) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return true; await new Promise((f) => setTimeout(f, 30)); } wrong.push(`never came: ${what}`); return false; };
   const OVER = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`; // the subscription has ended
+  const ASK = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`; // support asks for diagnostics
   const main = '?screen=Main&lang=ru', settings = '?screen=Settings&lang=ru';
 
   // the key, by its place on the keyboard
@@ -589,7 +590,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
         e.scrollIntoView({ block: 'nearest' });
         e.style.pointerEvents = 'auto'; // a label of the side menu lets the pointer through
         r.selectNodeContents(e);
-        const at = e.closest('.somenu, .ex-qh, .sx-row, .rbl, .tg-foot, .sb-top, .mg-tg-help, .plan, .blk-b, .wd').getBoundingClientRect();
+        const at = e.closest('.somenu, .ex-qh, .sx-row, .rbl, .tg-foot, .sb-top, .mg-tg-help, .plan, .blk-b, .wd, .sheet').getBoundingClientRect();
         if (e.textContent === ${Q(words[lang])} && [...r.getClientRects()].every((b) => b.left >= at.left && b.right <= at.right && [b.left + 1, b.right - 1].every((x) => e.contains(document.elementFromPoint(x, b.top + b.height / 2))))) return true;
       }
       return false;
@@ -637,6 +638,36 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await load(`?screen=Diag&lang=${lang}`, true);
     await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => (${OVER}))`);
     await whole('under the button of Diagnostics', '#wd-hf');
+    // what goes out to support, opened: dots, and how to see it. In both windows; with the mode off, and with the lines shut, nothing is said
+    for (const [what, reach, flips, lines, id] of [
+      ['the window that support asks for', ASK, `t.press('.aw-in')`, '.aw-ln', 'aw-hf'],
+      ['the window for help', `t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => list(subs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u)))).then(() => t.until('the help', () => t.$('.dg-l .help .lsb'))).then(() => t.press('.dg-l .help .lsb')).then(() => t.until('its window', () => t.$('.sheet .lnk2')))`, `t.press('.sheet .lnk2')`, '.mg-lines', 'ln-hf'],
+    ]) {
+      const says = (when, want) => evaluate(`t.rest(60).then(() => [t.$$('.sheet small').map((e) => e.textContent).filter((x) => x === ${Q(FIRST[lang])}).length, t.$(${Q(lines)})?.getAttribute('aria-describedby') ?? '', t.$(${Q(lines)})?.textContent.includes(${Q(DOTS)}) ?? null])`)
+        .then((x) => is(Q(x) === Q(want), `${lang}: ${what}, ${when}: ${Q(x)}, not ${Q(want)}`));
+      // the window stays inside the app with a journal of any length, and nothing in it goes over another
+      const fits = (when) => evaluate(`(() => { const s = t.$('.sheet').getBoundingClientRect(), all = [...t.$(${Q(lines)}).parentElement.children].map((e) => e.getBoundingClientRect()).filter((b) => b.height); return [s.top >= 0 && s.bottom <= innerHeight, all.every((b, i) => !i || b.top >= all[i - 1].bottom - 1 || b.left >= all[i - 1].right - 1 || b.right <= all[i - 1].left + 1), t.$(${Q(lines)}).clientHeight >= 60]; })()`)
+        .then((x) => is(x.every(Boolean), `${lang}: ${what}, ${when}, a long journal: inside the app, apart, tall enough: ${x}`));
+      await load(`?screen=Diag&lang=${lang}`, true);
+      await evaluate('window.many = 30');
+      await act(reach);
+      await says('the lines are shut', [0, '', null]);
+      await act(`${flips}.then(() => t.until('the lines', () => t.$(${Q(lines)})?.textContent))`);
+      await says('opened', [1, id, true]);
+      await whole(`under the lines of ${what}`, '#' + id);
+      await fits('opened');
+      await key(...HIDE);
+      await says('the mode is put off', [0, '', false]);
+      await key(...HIDE);
+      await says('and on again', [1, id, true]);
+      await act(flips);
+      await says('the lines are shut again', [0, '', null]);
+      if (id === 'aw-hf') continue;
+      // "Send" with the lines shut shows them first
+      await act(`t.press('.sheet .addb').then(() => t.until('the lines', () => t.$(${Q(lines)})?.textContent))`);
+      await says('shown by "Send"', [1, id, true]);
+      await fits('shown by "Send"');
+    }
     await load(`?screen=Main&lang=${lang}`, true);
     await act(`t.until('Home', () => t.$('.subsel')).then(() => t.menu(0))`);
     await act(`t.press('.somenu [role=menuitem]', 3).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
@@ -1218,7 +1249,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   if (process.env.MG_SUMMARY) writeFileSync(process.env.MG_SUMMARY, dotted.text); // to look at
 
   // the fields for a link, the one that says where a site goes and the notes to support: a text is seen while the person is in the field, and what is sent is the text
-  const diag = '?screen=Diag&lang=ru', ask = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`;
+  const diag = '?screen=Diag&lang=ru', ask = ASK;
   const fields = [[main, `sessionStorage.setItem('mg.add', '1');`, '.onb-in input', async () => {}, `t.press('.onb-go')`, 'subs.preview', (p) => p.text],
     ['?screen=Routes&lang=ru', '', '.lcard .add-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard .lsb', 1)).then(() => t.until('the lists', () => t.$('.lcard .add-in .g-link')))`), `t.press('.lcard .add-in + .addb')`, 'routes.set', (p) => Q(p)],
     // it asks by itself, a little after the last letter: the person may have left the field by then

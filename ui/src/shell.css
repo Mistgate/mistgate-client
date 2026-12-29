@@ -58,6 +58,10 @@ html.shell-tray .ty-fly { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--
 .shell .sx-row.col:has(.g-git-fork), .shell .sx-upd .up-new .need { display: none; }
 /* Diagnostics, "Show contents": the lines that will be sent (the design draws the button, not the list). */
 .shell .sheet .mg-lines { direction: ltr; text-align: left; max-height: 150px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 12px; background: color-mix(in oklab, var(--text) 6%, transparent); font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; user-select: text; }
+/* with the words under them a long journal gives up its own height, so that the window is not taller than the app; two lines are always there */
+.shell .sheet:has(> #ln-hf) { max-height: calc(100% - 16px); }
+.shell .sheet:has(> #ln-hf) .mg-lines { flex: 0 1 auto; min-height: 53px; }
+.shell .sheet:has(> #ln-hf) > :not(.mg-lines) { flex-shrink: 0; }
 /* Subscription: the panel gives no support address yet, and leaving a subscription is on Home's menu until its
    confirmation is designed here. */
 .shell .sb-act a:first-child, .shell .sx-pg .sx-g:has(.lsb.dang) { display: none; }

@@ -266,6 +266,8 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       if (text && this.state?.dbgErr && text.nodeValue !== this.state.dbgErr) text.nodeValue = this.state.dbgErr;
       let box = sheet.querySelector<HTMLElement>('.mg-lines');
       const snap = this.state?.showC && this.state?.rep === 'open' ? this.snap : null;
+      let hint = sheet.querySelector<HTMLElement>('#ln-hf');
+      if (!snap || !hidden()) { hint?.remove(); box?.removeAttribute('aria-describedby'); }
       if (!snap) { box?.remove(); return; }
       if (!box) {
         box = document.createElement('pre');
@@ -274,8 +276,12 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         box.tabIndex = 0;
         sheet.querySelector('.sh-f')?.after(box);
       }
-      const lines = asText(snap.lines);
-      putText(box, lines);
+      putText(box, asText(snap.lines));
+      if (hidden() && !hint) { // the lines are dots: how to see what goes out
+        hint = Object.assign(document.createElement('small'), { id: 'ln-hf', className: 'ln-hf', textContent: how() });
+        box.after(hint);
+        box.setAttribute('aria-describedby', hint.id);
+      }
     }
     applyDiag(s: State, asked = false) {
       this.known.diag = true;
