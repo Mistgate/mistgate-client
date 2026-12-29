@@ -184,10 +184,10 @@ export const invoke: typeof call = (cmd, args, options) => {
 export const listen = <T>(event: string, heard: EventCallback<T>): Promise<UnlistenFn> =>
   hear<T>(event, (e) => { if (event !== 'mg://log') learn(e.payload); heard(e); });
 
-// ---- the two fields for a link: a subscription's, and a list's on Routes
+// ---- the fields for a link, a subscription's and a list's on Routes, and the one that says where a site goes
 // The text is there while the person is in the field: a press, Tab or typing. Where the window put the cursor there by itself,
 // and once the person has left, there are dots; what is sent is the text.
-const SECRET = '.onb-in input, .lcard .add-in:has(.gl.g-link) input';
+const SECRET = '.onb-in input, .lcard .add-in:has(.gl.g-link) input, .chk-in input';
 const real = new WeakMap<HTMLInputElement, string>();
 export const valueOf = (field?: HTMLInputElement | null) => (field ? real.get(field) ?? field.value : '');
 export function fill(field: HTMLInputElement, text: string) {

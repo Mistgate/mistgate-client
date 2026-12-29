@@ -121,7 +121,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const input = (e.target as Element | null)?.closest?.('.chk-in input') as HTMLInputElement | null;
       if (!input) return;
       window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(() => this.check(input.value.trim()), 250);
+      this.timer = window.setTimeout(() => this.check(valueOf(input).trim()), 250); // the person may have left it by then
     };
     check(site: string) {
       this.asked = site;
@@ -368,7 +368,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const w = words(), x = this.verdict;
       const [cVPN, cDir, cBlock, cAll, cOn, cNotSel, cDirect, cNotExc] = w.chk;
       const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : theirs(rule) || x!.by === 'site' ? mask(listName(rule)) : listName(rule));
-      v.chk = this.asked;
+      v.chk = hidden() ? '' : this.asked; // the field keeps what is typed: this is only an attribute of it
       v.nextChk = () => {};
       v.res = !x ? { cls: 'hide', short: '', why: '' }
         : x.route === 'block' ? { cls: 'dir', short: cBlock, why: cOn.replace('%s', named(x.rule)) }

@@ -18,7 +18,7 @@ const DOTS = '•'.repeat(8);
 // ---- what is personal: a value for every such field of the service. "long": they look like real ones, and each has its mark.
 // "short": one rare letter each. The net of live-hide.ts remembers no text that short, so here each screen has to cover them itself
 const FIELDS = ('sub sub2 host host2 notice note server server2 server3 server4 server5 city city2 node label allow tgcity tgcity2 from movefrom moveto entry entry2 ip '
-  + 'site site2 site3 suggest suggest2 list app app2 flow flow2 neighbour domain domain2 source message kvalue psource pmessage kpreview password lanip bypass bypass2 newsub newhost refusal').split(' ');
+  + 'site site2 site3 suggest suggest2 list app app2 flow flow2 checked neighbour domain domain2 source message kvalue psource pmessage kpreview password lanip bypass bypass2 newsub newhost refusal').split(' ');
 const people = (short) => Object.fromEntries(FIELDS.map((f, i) => [f, short ? String.fromCodePoint(0x13a0 + i) : `Zq${f} & Co`]));
 // One subscription ends in so many days, another ended as many days ago: a number that is nowhere else on the screens
 const DAYS = 633, GB = 2 ** 30, NOW = Math.floor(Date.now() / 1000), EXPIRES = NOW + DAYS * 86400 - 1800, ENDED = NOW - DAYS * 86400 - 1800;
@@ -206,7 +206,7 @@ const tools = () => {
       sets: async () => { await go('Routes', '.lcard .tile'); await rest(50); },
       programs: () => press('.lcard [role=tablist] [role=tab]', 1).then(() => until('the programs', () => $('.lcard .tile .mono'))),
       sites: () => press('.lcard [role=tablist] [role=tab]', 2).then(() => until('the sites', () => $('.slist .site, .site'))),
-      check: async () => { const f = await type('.chk-in input', 'example.org'); await until('where it goes', () => $('.cres:not(.hide)')); f.blur(); },
+      check: async () => { const f = $('.chk-in input'); f.setAttribute('data-own', ''); await type('.chk-in input', window.P.checked.split(' ')[0].toLowerCase() + '.example'); f.blur(); f.removeAttribute('data-own'); await until('where it goes', () => $('.cres:not(.hide)')); },
       lists: () => press('.lcard .lsb', 1).then(() => until('the lists', () => $('.lcard .add-in .g-link'))),
       flows: async () => { await press('.lcard .back'); await press('.ex-lb'); await until('the programs that are online', () => $$('.ex-ap').length === 2); },
       flow: () => press('.ex-ap .ex-r', 0),
@@ -485,10 +485,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   is(dotted.text.includes(DOTS), 'the summary has no dots');
   if (process.env.MG_SUMMARY) writeFileSync(process.env.MG_SUMMARY, dotted.text); // to look at
 
-  // the two fields for a link: a text is seen while the person is in the field, and what is sent is the text
-  const fields = [[main, `sessionStorage.setItem('mg.add', '1');`, '.onb-in input', async () => {}, '.onb-go', 'subs.preview', (p) => p.text],
-    ['?screen=Routes&lang=ru', '', '.lcard .add-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard .lsb', 1)).then(() => t.until('the lists', () => t.$('.lcard .add-in .g-link')))`), '.lcard .add-in + .addb', 'routes.set', (p) => Q(p)]];
-  for (const [query, before, field, reach, send1, method, sent] of fields) {
+  // the fields for a link, and the one that says where a site goes: a text is seen while the person is in the field, and what is sent is the text
+  const fields = [[main, `sessionStorage.setItem('mg.add', '1');`, '.onb-in input', async () => {}, `t.press('.onb-go')`, 'subs.preview', (p) => p.text],
+    ['?screen=Routes&lang=ru', '', '.lcard .add-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard .lsb', 1)).then(() => t.until('the lists', () => t.$('.lcard .add-in .g-link')))`), `t.press('.lcard .add-in + .addb')`, 'routes.set', (p) => Q(p)],
+    // it asks by itself, a little after the last letter: the person may have left the field by then
+    ['?screen=Routes&lang=ru', '', '.chk-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile'))`), `(f => { f.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); })(t.$('.chk-in input'))`, 'routes.check', (p) => p.site]];
+  for (const [query, before, field, reach, go, method, sent] of fields) {
     const LINK = 'https://typed.example.com/zqtyped.lst', at = `the field ${field}`;
     const value = () => evaluate(`t.$(${Q(field)}).value`), says = async (what, want) => { const v = await value(); is(v === want, `${at}, ${what}: ${v}`); };
     await load(query, true, before);
@@ -513,7 +515,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await click(...await evaluate(`t.at(${Q(field)})`));
     await says('pressed', LINK);
     await evaluate(`(document.activeElement.blur(), t.$(${Q(field)}).focus(), calls.length = 0)`);
-    await act(`t.press(${Q(send1)})`);
+    await act(go);
     await until(`${at}: the request`, `calls.some(([m]) => m === ${Q(method)})`);
     is((await asked(method)).some((p) => sent(p).includes(LINK)), `${at} sends ${Q(await asked(method))}`);
     is(!Q(await evaluate('calls')).includes('••'), `${at}: dots went to the service`);
