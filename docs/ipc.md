@@ -1096,7 +1096,7 @@ A managed subscription reports its state in `error`; `subs.refresh` also returns
 | `offline`, `fetch_failed` | any | kept | goes on | Cannot reach the panel; the saved servers still work |
 | `server_error` | any | kept | goes on | The panel's server answered with an error; the saved servers still work |
 | `unsupported_format` | true | kept | goes on | This panel is newer than the app; update the app |
-| `inactive` | true | none | goes on | The subscription is not active; `notice` is the panel's text or the status (`disabled`, `expired`, `limited`) |
+| `inactive` | true | none | goes on | The subscription is not active; `stopped` is the status (`disabled`, `expired`, `limited`); `notice` is the owner's announcement, or the same status when there is none |
 | `app_disabled` | true | none | goes on | The owner switched the app off for this person; the device stays, and the servers return by themselves when it is switched on |
 | `link_changed` | true | kept | stopped | The panel's link has changed; add the new link (same panel) to keep this one |
 | `device_blocked` | true | none | stopped, one request about every 6 hours and at a connect | This device is blocked by the owner; once unblocked it comes back by itself |

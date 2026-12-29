@@ -3,7 +3,7 @@
 export type Cause = 'expired' | 'traffic' | 'removed' | 'portal' | 'ks' | 'offline' | 'clock' | 'other' | 'key' | 'server' | 'start' | 'noflow' | 'cert' | 'ipv6'
   | 'silent' | 'nothing' | 'ok' | 'old' | '';
 export type Status = { state: string; error?: string; server?: string; since_unix?: number; route?: string; gone?: boolean; cannot_close?: boolean; perhaps_closed?: boolean; clock_off_s?: number; portal?: { found_unix: number } };
-export type Sub = { id: string; error: string; notice?: string; expire_unix: number; used_bytes: number; total_bytes: number; servers: { id: string; purpose?: string }[] };
+export type Sub = { id: string; error: string; notice?: string; stopped?: string; expire_unix: number; used_bytes: number; total_bytes: number; servers: { id: string; purpose?: string }[] };
 export type Result = {
   at_unix: number; sub: string; servers: { id: string; verdict: string; reason: string; rtt_ms: number }[]; foreign: { total: number; open: number };
   neighbours?: { kind: string; name: string; up?: boolean }[]; clock_off_s?: number;
@@ -36,10 +36,19 @@ const DRIVERS = ['wintun', 'tap-windows', 'vpn adapter']; // not a program's nam
 const FOUND: Cause[] = ['expired', 'traffic', 'removed', 'portal', 'ks', 'offline', 'clock', 'other', 'key', 'server', 'start', 'noflow', 'cert', 'ipv6'];
 export const isCause = (id: Cause) => FOUND.includes(id);
 
+// The panel's status of a subscription it has stopped: "disabled", "expired", "limited". An older service has it in the
+// notice, and only when the owner has announced nothing
+export const stopped = (sub: Pick<Sub, 'error' | 'notice' | 'stopped'>) => sub.error === 'inactive' ? sub.stopped || sub.notice || '' : '';
+// The same in words, and then what the owner has announced: it may say what to do
+export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words: Record<string, string>, mask: (text?: string) => string | undefined): string {
+  const code = stopped(sub), own = sub.notice === code ? '' : mask(sub.notice);
+  return [words[code], words[code] ? own : mask(sub.notice)].filter(Boolean).join(' · ');
+}
+
 // why the subscription itself gives no VPN
 export function subCause(sub: Sub, now: number): 'expired' | 'traffic' | 'removed' | '' {
-  if (sub.expire_unix > 0 && sub.expire_unix <= now || sub.error === 'inactive' && sub.notice === 'expired') return 'expired';
-  if (sub.error === 'inactive' && sub.notice === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
+  if (sub.expire_unix > 0 && sub.expire_unix <= now || stopped(sub) === 'expired') return 'expired';
+  if (stopped(sub) === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
   return sub.error === 'device_removed' ? 'removed' : '';
 }
 

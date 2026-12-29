@@ -106,7 +106,7 @@ export class Opened {
 // A new field of the service is hidden until it is written here
 const CODES = new Set(('state step stage error code reason by route mode route_mode effective protocol from_protocol purpose kind type level lvl verdict outcome kept source '
   + 'resync load event via country via_country signs parts categories kill_switch on_server_down bypass port http_error socks_error '
-  + 'id sub server_id rule collections region route_region request dns notice direct vpn').split(' '));
+  + 'id sub server_id rule collections region route_region request dns notice stopped direct vpn').split(' '));
 const VERSIONS = new Set(['version', 'service', 'client']);
 // These say nothing in these words only: a field of the same name may come to hold something else
 const WORDS = new Map([['routes', ['all', 'part']], ['clock', ['ok', 'off', 'unknown']]]);
