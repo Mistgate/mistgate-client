@@ -161,7 +161,7 @@ const tools = () => {
   const until = async (what, found) => { for (let i = 0; i < 120; i++) { const x = found(); if (x) return x; await rest(25); } throw new Error(`${window.step}: not on the screen: ${what}`); };
   const press = async (s, i = 0) => { const e = await until(`${s} ${i}`, () => $$(s).filter((x) => !x.closest('.dev'))[i]); e.focus?.(); e.click(); await rest(); return e; };
   const over = async (e) => { e.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); await rest(); };
-  const type = async (s, text) => { const f = await until(s, () => $(s)); f.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, text); f.dispatchEvent(new Event('input', { bubbles: true })); await rest(); return f; };
+  const type = async (s, text) => { const f = await until(s, () => $(s)); f.focus(); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), 'value').set.call(f, text); f.dispatchEvent(new Event('input', { bubbles: true })); await rest(); return f; };
   const go = async (screen, mark) => { window.dispatchEvent(new CustomEvent('mg-nav', { detail: screen })); await until(mark, () => $(mark)); await rest(30); };
   const esc = async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await rest(); };
   const subs = async () => { if (!$('.subpop')) await press('.subsel'); await until('the subscriptions', () => $('.subpop .so-more')); };
@@ -507,11 +507,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   is(dotted.text.includes(DOTS), 'the summary has no dots');
   if (process.env.MG_SUMMARY) writeFileSync(process.env.MG_SUMMARY, dotted.text); // to look at
 
-  // the fields for a link, and the one that says where a site goes: a text is seen while the person is in the field, and what is sent is the text
+  // the fields for a link, the one that says where a site goes and the notes to support: a text is seen while the person is in the field, and what is sent is the text
+  const diag = '?screen=Diag&lang=ru', ask = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`;
   const fields = [[main, `sessionStorage.setItem('mg.add', '1');`, '.onb-in input', async () => {}, `t.press('.onb-go')`, 'subs.preview', (p) => p.text],
     ['?screen=Routes&lang=ru', '', '.lcard .add-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile')).then(() => t.press('.lcard .lsb', 1)).then(() => t.until('the lists', () => t.$('.lcard .add-in .g-link')))`), `t.press('.lcard .add-in + .addb')`, 'routes.set', (p) => Q(p)],
     // it asks by itself, a little after the last letter: the person may have left the field by then
-    ['?screen=Routes&lang=ru', '', '.chk-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile'))`), `(f => { f.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); })(t.$('.chk-in input'))`, 'routes.check', (p) => p.site]];
+    ['?screen=Routes&lang=ru', '', '.chk-in input', () => act(`t.until('the sets', () => t.$('.lcard .tile'))`), `(f => { f.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); f.dispatchEvent(new Event('input', { bubbles: true })); f.blur(); })(t.$('.chk-in input'))`, 'routes.check', (p) => p.site],
+    // the lines are made anew once a part is ticked off: the note is one of them
+    [diag, '', '.sheet.aw .ta textarea', () => act(ask), `t.press('.aw-in').then(() => t.until('the parts', () => t.$('.aw-p button'))).then(() => t.press('.aw-p button'))`, 'debug.preview', (p) => p.note],
+    [diag, '', '.sheet .ta textarea', () => act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => list(subs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u)))).then(() => t.until('the help', () => t.$('.dg-l .help .lsb'))).then(() => t.press('.dg-l .help .lsb'))`),
+      `t.press('.sheet .part')`, 'debug.preview', (p) => p.note]];
   for (const [query, before, field, reach, go, method, sent] of fields) {
     const LINK = 'https://typed.example.com/zqtyped.lst', at = `the field ${field}`;
     const value = () => evaluate(`t.$(${Q(field)}).value`), says = async (what, want) => { const v = await value(); is(v === want, `${at}, ${what}: ${v}`); };
@@ -542,6 +547,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     is((await asked(method)).some((p) => sent(p).includes(LINK)), `${at} sends ${Q(await asked(method))}`);
     is(!Q(await evaluate('calls')).includes('••'), `${at}: dots went to the service`);
   }
+  // the note is a draft: it is there when the window for support is opened again, and hidden there too
+  await load(diag, true);
+  await act(ask);
+  await act(`t.type('.sheet.aw textarea', 'Zqdraft wrote this').then(() => { document.activeElement.blur(); document.querySelector('.sheet.aw').focus(); }).then(() => t.esc()).then(() => t.until('it is shut', () => !t.$('.sheet.aw')))`);
+  await act(ask);
+  is(await evaluate(`t.$('.sheet.aw textarea').value`) === DOTS, 'the draft of the note shows in the window that is opened again');
+  await key(...HIDE);
+  is(await evaluate(`t.$('.sheet.aw textarea').value`) === 'Zqdraft wrote this', 'the draft of the note is lost');
   // the link that waits in the clipboard is put there by the window
   await load(main, true, `sessionStorage.setItem('mg.add', '1');`);
   await evaluate(`window.hold = 'subs.preview'`);

@@ -2,7 +2,7 @@
 // design's board (RuAskWin) with its words taken from live-i18n; Diagnostics opens it (screens/index.ts places it).
 import { DCLogic, register } from './dc';
 import { askDraft, askMark, type Ask } from './live';
-import { DOT, DOTS, hidden, invoke, mask } from './live-hide';
+import { DOT, DOTS, fill, hidden, invoke, mask, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import './ask.css';
 
@@ -43,7 +43,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
     this.behind = [...(sheet?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement && !x.inert && x !== sheet && !x.matches('.scrim'));
     for (const x of this.behind) x.inert = true;
     const box = sheet?.querySelector('textarea');
-    if (box) box.value = this.note;
+    if (box) fill(box, this.note);
     sheet?.focus();
     sheet?.addEventListener('input', this.typed);
     // the person's own words are one of the lines. Not with the lines open: they would change under the press of "Send"
@@ -64,7 +64,7 @@ class AskWin extends DCLogic<{ a: AskFor; close: () => void }> {
   }
   typed = (e: Event) => {
     if (!(e.target instanceof HTMLTextAreaElement)) return;
-    askDraft.set(this.props.a.q.id, this.note = e.target.value);
+    askDraft.set(this.props.a.q.id, this.note = valueOf(e.target));
     clearTimeout(this.soon);
     if (this.state.full) this.soon = window.setTimeout(this.fresh, 400); // the open lines keep up with the words
   };

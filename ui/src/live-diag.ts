@@ -6,7 +6,7 @@ import { clock as hhmm, named as withName, reportOff, reportState, type ReportSu
 import type { DCLogic } from './dc';
 import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA, wlFlag, wlName, wlOf, type Ask, type Server } from './live';
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
-import { hidden, invoke, listen, mask, putText } from './live-hide';
+import { hidden, invoke, listen, mask, putText, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
@@ -197,7 +197,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
     };
     want() {
       const poff = this.state?.poff ?? {};
-      const note = (document.querySelector<HTMLTextAreaElement>('.sheet .ta textarea')?.value ?? '').trim().slice(0, 1000);
+      const note = valueOf(document.querySelector<HTMLTextAreaElement>('.sheet .ta textarea')).trim().slice(0, 1000);
       const q = this.ask();
       return { sub: this.cur()?.id ?? '', parts: Object.keys(PART).filter((i) => !poff[i]).map((i) => PART[Number(i)]), note, ...(q ? { request: q.id } : {}) };
     }

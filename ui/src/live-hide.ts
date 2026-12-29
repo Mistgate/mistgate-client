@@ -25,7 +25,7 @@ function put(to: boolean) {
   if (to === on) return;
   on = to;
   unseal();
-  for (const field of document.querySelectorAll<HTMLInputElement>(SECRET)) if (on) cover(field); else uncover(field);
+  for (const field of document.querySelectorAll<Field>(SECRET)) if (on) cover(field); else uncover(field);
   for (const f of watchers) f();
 }
 const share = () => { try { sessionStorage.setItem(HERE, on ? '1' : ''); localStorage.setItem(SHARED, on ? '1' : ''); } catch { /* this window only */ } };
@@ -223,24 +223,25 @@ export const invoke: typeof call = (cmd, args, options) => {
 export const listen = <T>(event: string, heard: EventCallback<T>): Promise<UnlistenFn> =>
   hear<T>(event, (e) => { take(event, e.payload); heard(e); });
 
-// ---- the fields for a link, a subscription's and a list's on Routes, and the one that says where a site goes
+// ---- the fields for a link, a subscription's and a list's on Routes, the one that says where a site goes, and the notes to support
 // The text is there while the person is in the field: a press, Tab or typing. Where the window put the cursor there by itself,
 // and once the person has left, there are dots; what is sent is the text.
-const SECRET = '.onb-in input, .lcard .add-in:has(.gl.g-link) input, .chk-in input';
-const real = new WeakMap<HTMLInputElement, string>();
-export const valueOf = (field?: HTMLInputElement | null) => (field ? real.get(field) ?? field.value : '');
-export function fill(field: HTMLInputElement, text: string) {
+const SECRET = '.onb-in input, .lcard .add-in:has(.gl.g-link) input, .chk-in input, .sheet .ta textarea';
+type Field = HTMLInputElement | HTMLTextAreaElement;
+const real = new WeakMap<Field, string>();
+export const valueOf = (field?: Field | null) => (field ? real.get(field) ?? field.value : '');
+export function fill(field: Field, text: string) {
   real.delete(field);
   field.value = text;
   if (on) cover(field);
 }
-function cover(field: HTMLInputElement) {
+function cover(field: Field) {
   if (real.has(field) || !field.value) return;
   real.set(field, field.value);
   field.value = DOTS;
   field.setAttribute('aria-description', spoken(DOTS));
 }
-function uncover(field: HTMLInputElement) {
+function uncover(field: Field) {
   const text = real.get(field);
   if (text === undefined) return;
   const all = field.selectionStart === 0 && field.selectionEnd === field.value.length;
@@ -251,7 +252,7 @@ function uncover(field: HTMLInputElement) {
 }
 function guardFields() {
   let tab = false;
-  const secret = (e: Event) => { const at = e.target as Element | null; return on && at?.matches?.(SECRET) ? at as HTMLInputElement : null; };
+  const secret = (e: Event) => { const at = e.target as Element | null; return on && at?.matches?.(SECRET) ? at as Field : null; };
   const open = (e: Event) => { const field = secret(e); if (field) uncover(field); };
   document.addEventListener('pointerdown', open, true);
   document.addEventListener('beforeinput', open, true); // typed, pasted, dropped
@@ -264,7 +265,7 @@ function guardFields() {
   }, true);
   document.addEventListener('focusin', (e) => {
     const field = secret(e);
-    if (field && tab) { uncover(field); field.select(); }
+    if (field && tab) { uncover(field); if (field.localName === 'input') field.select(); } // as the browser does it: a note is not typed over
     tab = false;
   }, true);
   document.addEventListener('focusout', (e) => { const field = secret(e); if (field) cover(field); }, true);
