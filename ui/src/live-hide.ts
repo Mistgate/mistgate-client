@@ -68,7 +68,7 @@ function show(e?: { detail?: number }) {
 // ---- the dots
 export const mask = (v?: string | null) => (on && v ? DOTS : v ?? '');
 // The bar's word, in place of the dots, for a screen reader and for a hint: neither shows the real value
-const SAID: Record<string, string> = { en: 'Personal info hidden', ru: 'Личное скрыто', zh: '个人信息已隐藏', fa: 'موارد شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
+const SAID: Record<string, string> = { en: 'Personal info hidden', ru: 'Персональная информация скрыта', zh: '个人信息已隐藏', fa: 'اطلاعات شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
 export const spoken = (s: string) => (s.includes(DOTS) ? s.replaceAll(DOTS, SAID[document.documentElement.lang] ?? SAID.en) : s);
 // The same for a text that a module puts into the page by itself
 export function putText(at: Element, text: string) {

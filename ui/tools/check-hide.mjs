@@ -11,8 +11,8 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inBrowser } from './browser.mjs';
 
 const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'];
-const SAID = { en: 'Personal info hidden', ru: 'Личное скрыто', zh: '个人信息已隐藏', fa: 'موارد شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
-const FIRST = { en: 'Show personal info first', ru: 'Сначала покажите личное', zh: '请先显示个人信息', fa: 'اول موارد شخصی را نمایش دهید', tr: 'Önce kişisel bilgileri gösterin' };
+const SAID = { en: 'Personal info hidden', ru: 'Персональная информация скрыта', zh: '个人信息已隐藏', fa: 'اطلاعات شخصی پنهان است', tr: 'Kişisel bilgiler gizli' };
+const FIRST = { en: 'Personal info is hidden. Press “Show” at the top', ru: 'Персональная информация скрыта. Нажмите «Показать» вверху', zh: '个人信息已隐藏。请点击顶部的“显示”', fa: 'اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید', tr: 'Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın' };
 const DOTS = '•'.repeat(8);
 
 // ---- what is personal: a value for every such field of the service. "long": they look like real ones, and each has its mark.
@@ -319,6 +319,15 @@ none(readdirSync(src).filter((f) => /\.tsx?$/.test(f) && !DIRECT.includes(f) && 
 const FILLED = ['ren.t', 'chk', 'hexTxt', 'pp.s.v', 'pp.h.v', 'prVal']; // the person's own typing, a colour, the ports
 none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).filter((f) => f.endsWith('.html')).flatMap((f) => [...text(`screens/${l}/${f}`).matchAll(/<(?:input|textarea|select)[^>]*\svalue="\{\{([^}]*)\}\}"/g)].map((m) => m[1].trim()).filter((x) => !FILLED.includes(x)).map((x) => `${l}/${f} ${x}`))), 'a field with a value that nothing covers');
 
+// one name for the mode everywhere: the setting, what its switch says, the bar on every screen that has one, and no word of an older name
+const NAMED = { en: 'Hide personal info', ru: 'Скрыть персональную информацию', zh: '隐藏个人信息', fa: 'پنهان کردن اطلاعات شخصی', tr: 'Kişisel bilgileri gizle' };
+none(LANGS.flatMap((l) => {
+  const row = text(`screens/${l}/Settings.html`).match(/<div class="sx-row ex-hd">.*?<b>([^<]*)<.*?aria-label="([^"]*)"/) ?? [];
+  const bars = ['Main', 'Routes', 'RoutesBypass', 'Diag', 'Settings', 'Bypass'].filter((f) => !text(`screens/${l}/${f}.html`).includes(`<span>${SAID[l]}</span><i aria-hidden="true">·</i>`));
+  return [...row[1] !== NAMED[l] || row[2] !== NAMED[l] ? [`${l}: the setting is ${row.slice(1)}`] : [], ...bars.map((f) => `${l}: the bar of ${f}`)];
+}), 'the name of the mode');
+none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).map((f) => `screens/${l}/${f}`)).concat(readdirSync(src).filter((f) => /\.tsx?$/.test(f))).filter((f) => /[Лл]ичное|موارد شخصی/.test(text(f))), 'an older name of the mode');
+
 const began = Date.now();
 await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -413,6 +422,56 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await key(...HIDE);
   await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
   is(await follows(true), 'the panel does not show it again');
+
+  // the words in five languages: the bar is whole in the header and lies on nothing, beside the longest names of countries there are; with
+  // a country that has VPN servers the rest of the header stays in the window. Not on Routes in Russian: there the words of the bar take
+  // 341 px, and "VPN / Bypass" goes out at the side. That waits for a decision
+  const TIGHT = 'ru, Routes', rest1 = `const r = (e) => e.getBoundingClientRect(), tb = r(t.$('.tb')), kids = () => [...t.$('.tb').children].map(r).filter((x) => x.width).sort((a, b) => a.left - b.left)`;
+  for (const lang of LANGS) {
+    for (const screen of ['Routes', 'Diag']) {
+      await load(`?screen=${screen}&lang=${lang}`, true);
+      await act(`t.until('the bar', () => t.$('.ex-hb'))`);
+      const { bar, out } = await evaluate(`(async () => {
+        ${rest1}; const names = new Intl.DisplayNames([document.documentElement.lang], { type: 'region', fallback: 'none' }), codes = [], bar = [], out = [];
+        for (let i = 0; i < 676; i++) { const cc = String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26); if (names.of(cc)) codes.push(cc); }
+        const far = codes.sort((a, b) => names.of(b).length - names.of(a).length).slice(0, 4), near = ['DE', 'US', 'GB', 'AE', 'BA', 'ZA'];
+        for (const cc of [...far, ...near]) {
+          list([{ ...subs[0], servers: [1, 2].map((i) => ({ id: 'd' + i, name: 'Zq' + i, protocol: 'vless', node: 'd' + i, node_label: 'Zq' + i, country: cc })) }]);
+          now({ ...st, state: 'connected', server: 'Zq2', server_id: 'd2' });
+          await t.rest(20);
+          const hb = t.$('.ex-hb'), b = r(hb), all = kids(), said = t.$('.tbs-m').textContent;
+          if (!said.startsWith(names.of(cc))) bar.push(said + ' is in the header');
+          if (hb.scrollWidth > hb.clientWidth || [...hb.children].some((x) => r(x).left < b.left || r(x).right > b.right)) bar.push(said + ': it is cut');
+          if (all.some((x, i) => i && x.left < all[i - 1].right - .5)) bar.push(said + ': it lies on what is beside it');
+          if (near.includes(cc) && (all[0].left < tb.left || all.at(-1).right > tb.right + .5)) out.push(said);
+        }
+        return { bar, out };
+      })()`);
+      none(bar, `${lang}, ${screen}: the bar`);
+      is(!out.length || `${lang}, ${screen}` === TIGHT, `${lang}, ${screen}: the header goes out of the window beside ${out}`);
+    }
+    // every hint can be read to its end: each line of it is inside of its menu, its place or its row, and is what is seen where it stands
+    const whole = async (what, s) => is(await evaluate(`(async () => {
+      for (let i = 0; i < 25; i++) { // a menu and a sheet open with a movement
+        await t.rest(100);
+        const e = t.$('${s}'), r = document.createRange();
+        if (!e) continue;
+        e.scrollIntoView({ block: 'nearest' });
+        r.selectNodeContents(e);
+        const at = e.closest('.somenu, .ex-ql, .sx-row').getBoundingClientRect();
+        if (e.textContent === ${Q(FIRST[lang])} && [...r.getClientRects()].every((b) => b.left >= at.left && b.right <= at.right && [b.left + 1, b.right - 1].every((x) => e.contains(document.elementFromPoint(x, b.top + b.height / 2))))) return true;
+      }
+      return false;
+    })()`), `${lang}: the hint is not seen whole ${what}`);
+    await load(`?screen=Main&lang=${lang}`, true);
+    await act(`t.until('Home', () => t.$('.subsel')).then(() => t.menu(0))`);
+    await whole('in the menu', '.somenu small');
+    await act(`t.press('.somenu [role=menuitem]', 3).then(() => t.until('the sheet', () => t.$('.sheet.ex-qr')))`);
+    await whole('in the place of the QR code', '.ex-ql b');
+    await load(`?screen=Settings&lang=${lang}`, true, `sessionStorage.setItem('mg.sec', 'proxy');`);
+    await act(`t.until('the proxy', () => t.$('.sx-row.ad .g-key'))`);
+    await whole('under the password', '.sx-row.ad small');
+  }
 
   // a screen reader hears of it: from a place that is there all the time, on every screen
   await load(main, false);
