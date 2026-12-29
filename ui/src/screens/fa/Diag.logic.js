@@ -95,7 +95,7 @@ class Component extends DCLogic {
     const md = s0.md || this.props.mode || 'mg';
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
+    const tbs = { w: 'باز کردن خانه', n: '', c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const opU = this.props.op === 'unknown' && md === 'mg', full = md === 'mg' && !opU;

@@ -128,6 +128,9 @@ export async function connectVPN(params: { server: string; sub: string }, may = 
   return rpc('connect', params);
 }
 
+// All that the pill in the title bar says, and what a press of it does. Beside the bar "Personal info hidden" there may be no room for all of it
+export const pillHint = (tbs: { t: string; m: string; n: string; w: string }) => `${tbs.t} · ${tbs.m}${tbs.n}`.replace(/\d+/g, (x) => (+x).toLocaleString(document.documentElement.lang)) + '\n' + tbs.w;
+
 // The chip in the title bar of every screen but Home: connected or not, where to, and a button for it.
 export function liveChip(Base: typeof DCLogic): typeof DCLogic {
   return class LiveChip extends (withStrip(Base) as any) {
@@ -170,10 +173,12 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       if (v.rdDiag === '') v.rdDiag = diagDot(this.sub(), this.last); // Diagnostics itself has none
       if (v.tbs) {
         const off = (this.state?.vp ?? 'on') === 'off';
+        const name = this.server && hidden() ? coverServer(this.server, this.serverId) : this.server, n = (hidden() && / \p{Nd}+$/u.exec(name)?.[0]) || '';
         Object.assign(v.tbs, {
-          m: this.server && hidden() ? coverServer(this.server, this.serverId) : this.server, mc: this.server ? '' : 'hide',
+          m: name.slice(0, name.length - n.length), n, mc: this.server ? '' : 'hide', // the number is by itself: it is there even where the country is cut (app.css)
           go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
+        if (hidden() && this.server) v.tbs.w = pillHint(v.tbs);
       }
       return v;
     }

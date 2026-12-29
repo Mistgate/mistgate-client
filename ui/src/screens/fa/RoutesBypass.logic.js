@@ -146,7 +146,7 @@ class Component extends DCLogic {
       isSvc: tab === 'svc', isSites: tab === 'sites', isExc: tab === 'exc', tab1C: dvOn(tab === 'svc'), tab2C: dvOn(tab === 'sites'), tab3C: dvOn(tab === 'exc'),
       tab1: () => this.setState({ tab: 'svc', dt: '' }), tab2: () => this.setState({ tab: 'sites', dt: '' }), tab3: () => this.setState({ tab: 'exc', dt: '' }),
       vpnLock: hasSub ? '' : 'lock', dirC: s.dir === false ? '' : 'on', dirOn: s.dir === false ? 'false' : 'true', dirTog: () => this.setState({ dir: s.dir === false }),
-      tbs: { c: mode === 'on' ? (dead ? 'bp-bad' : 'bp-on') : probing ? 'v-ing' : '', t: mode === 'off' || mode === 'err' ? 'دور زدن خاموش است' : probing ? 'در حال جست‌وجو' : dead ? 'دور زدن ناتوان است' : 'دور زدن فعال است', m: mode === 'on' && !dead ? okN + ' از ' + allN : '', mc: mode === 'on' && !dead ? '' : 'hide', a: mode === 'off' ? 'روشن کردن دور زدن' : 'خاموش کردن دور زدن', go: () => (mode === 'off' ? this.runProbe(false) : set({ mode: 'off' })()) },
+      tbs: { w: 'باز کردن خانه', n: '', c: mode === 'on' ? (dead ? 'bp-bad' : 'bp-on') : probing ? 'v-ing' : '', t: mode === 'off' || mode === 'err' ? 'دور زدن خاموش است' : probing ? 'در حال جست‌وجو' : dead ? 'دور زدن ناتوان است' : 'دور زدن فعال است', m: mode === 'on' && !dead ? okN + ' از ' + allN : '', mc: mode === 'on' && !dead ? '' : 'hide', a: mode === 'off' ? 'روشن کردن دور زدن' : 'خاموش کردن دور زدن', go: () => (mode === 'off' ? this.runProbe(false) : set({ mode: 'off' })()) },
       tiles: tiles, cats: cats, dt: dt, sites: sites, sitesN: sites.length, excN: 2, addSite: () => {},
     };
   }

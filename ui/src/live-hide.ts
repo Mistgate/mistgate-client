@@ -125,7 +125,7 @@ function remember(text: string, name: boolean) {
   if (!s) return; // the mark of trim() is not to be moved by an answer
   if (whole.delete(s)) whole.add(s); // here again
   // "Germany 2" is how a server is called while names are hidden, and may be a server's own name
-  else if (s.length < (name ? 3 : 2) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return;
+  else if (s.length < (name ? 3 : 2) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \p{Nd}{1,3}$/u, ''))) return;
   else {
     whole.add(s);
     unseal();

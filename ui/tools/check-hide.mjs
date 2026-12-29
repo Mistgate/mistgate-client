@@ -466,33 +466,102 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await until('the hint of the tray icon as it was', `within(${hint} ?? '').length > 0`);
   is(await follows(true), 'the panel does not show it again');
 
-  // the words in five languages: the bar is whole in the header and lies on nothing, beside the longest names of countries there are; with
-  // a country that has VPN servers the rest of the header stays in the window. Not on Routes in Russian: there the words of the bar take
-  // 341 px, and "VPN / Bypass" goes out at the side. That waits for a decision
-  const TIGHT = 'ru, Routes', rest1 = `const r = (e) => e.getBoundingClientRect(), tb = r(t.$('.tb')), kids = () => [...t.$('.tb').children].map(r).filter((x) => x.width).sort((a, b) => a.left - b.left)`;
+  // ---- the header in the smallest window (it has one size), in five languages and in every state there is, beside each of 50 countries, as a
+  // first server and as a second one. "VPN / Bypass" and the buttons of the window stand where they do with the mode off and the VPN off, the
+  // power button is in its pill, the bar is whole, nothing lies on anything. Where there is no room for all, "Connected" goes, then the
+  // country is cut; its number never, nor a word of any other state
+  const LANDS = 'DO ZA BA US GB KR AE DE NL FI SE FR PL TR KZ LV LT EE CZ AT CH ES IT HK SG JP IN CA RO BG MD GE AM RS HU NO DK BE PT IE IL CY GR UA BY RU MK NZ AR BR'.split(' '); // the long names first
+  const SOON = Math.floor(Date.now() / 1000) + 599, portal = (state) => ({ state, held: true, found_unix: 1, until_unix: SOON }), pause = (until_unix) => ({ state: 'paused', pause: { state: 'on', until_unix, open: true } });
+  const STATES = { connecting: { state: 'connecting' }, reconnecting: { state: 'reconnecting', error: 'session_lost' }, 'a server failed': { state: 'error', error: 'no_server_answers' }, 'no internet': { state: 'error', error: 'offline' }, blocked: { state: 'blocked', error: 'no_server_answers' },
+    'signed in': { state: 'reconnecting', portal: portal('passed') }, off: { state: 'off' }, 'another VPN': { state: 'off', other_vpn: { engine: 'hiddify', state: 'default_route' } },
+    'strip: open': { state: 'error', portal: portal('open') }, 'strip: open, and it does not close': { state: 'error', error: 'cannot_close', portal: portal('open') }, 'strip: not closed': { state: 'error', cannot_close: true }, 'strip: perhaps not closed': { state: 'error', cannot_close: true, perhaps_closed: true },
+    'strip: a pause': pause(SOON), 'strip: a pause until tomorrow': pause(SOON + 86400) };
+  const HEADER = `const wrong = [], lang = document.documentElement.lang, $ = (s) => t.$('.tb ' + s), rtl = getComputedStyle($('.cap')).direction === 'rtl', near = (a, b, by = .6) => Math.abs(a - b) < by, off1 = { ...st, state: 'off', server: '', server_id: '', other_vpn: undefined, switched: undefined };
+    const flat = (b) => (rtl ? { left: innerWidth - b.right, right: innerWidth - b.left, top: b.top, bottom: b.bottom, width: b.width } : b), r = (e) => flat(e.getBoundingClientRect()); // from right to left all of it is mirrored
+    const ink = (e) => { const out = [], x = document.createRange(), at = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); while (at.nextNode()) if (at.currentNode.data.trim()) { x.selectNodeContents(at.currentNode); out.push(...[...x.getClientRects()].map(flat)); } return out; };
+    // the text is all seen: no line of it is cut off, by the box it is in or by its own
+    const seen = (e, box) => { const b = r(box); return ink(e).length > 0 && ink(e).every((x) => x.left >= b.left - .5 && x.right <= b.right + .5 && x.top >= b.top - 2 && x.bottom <= b.bottom + 2) && e.scrollWidth <= e.clientWidth + 1; };
+    const ends = () => { const m = $('.bp-mode'), cap = r($('.cap')); return [m ? r(m).left : 0, m ? r(m).right : 0, cap.left, cap.right]; };
+    const inPlace = (at) => {
+      ends().forEach((x, i) => { if (!near(x, was[i])) wrong.push(at + ': ' + ['VPN / Bypass begins', 'VPN / Bypass ends', 'the buttons of the window begin', 'they end'][i] + ' at ' + x + ', not ' + was[i]); });
+      const all = [...t.$('.tb').children].filter((e) => r(e).width).map((e) => [e.className, r(e)]).sort((a, b) => a[1].left - b[1].left), hb = $('.ex-hb'), p = $('.tbs-p');
+      all.forEach(([name, b], i) => { if (i && b.left < all[i - 1][1].right - .5) wrong.push(at + ': ' + name + ' lies on ' + all[i - 1][0]); });
+      if (![...hb.children].every((x) => (x.matches('.gl') ? r(x).width === 15 : seen(x, hb)))) wrong.push(at + ': the bar is cut');
+      if (p?.checkVisibility() && !(near(r(p).width, 32) && r(p).left >= r($('.tbs-s')).right - .5 && r(p).right <= r($('.tbs')).right + .5)) wrong.push(at + ': the power button is not in its pill');
+    };`;
   for (const lang of LANGS) {
-    for (const screen of ['Routes', 'Diag']) {
-      await load(`?screen=${screen}&lang=${lang}`, true);
-      await act(`t.until('the bar', () => t.$('.ex-hb'))`);
-      const { bar, out } = await evaluate(`(async () => {
-        ${rest1}; const names = new Intl.DisplayNames([document.documentElement.lang], { type: 'region', fallback: 'none' }), codes = [], bar = [], out = [];
-        for (let i = 0; i < 676; i++) { const cc = String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26); if (names.of(cc)) codes.push(cc); }
-        const far = codes.sort((a, b) => names.of(b).length - names.of(a).length).slice(0, 4), near = ['DE', 'US', 'GB', 'AE', 'BA', 'ZA'];
-        for (const cc of [...far, ...near]) {
-          list([{ ...subs[0], servers: [1, 2].map((i) => ({ id: 'd' + i, name: 'Zq' + i, protocol: 'vless', node: 'd' + i, node_label: 'Zq' + i, country: cc })) }]);
-          now({ ...st, state: 'connected', server: 'Zq2', server_id: 'd2' });
-          await t.rest(20);
-          const hb = t.$('.ex-hb'), b = r(hb), all = kids(), said = t.$('.tbs-m').textContent;
-          if (!said.startsWith(names.of(cc))) bar.push(said + ' is in the header');
-          if (hb.scrollWidth > hb.clientWidth || [...hb.children].some((x) => r(x).left < b.left || r(x).right > b.right)) bar.push(said + ': it is cut');
-          if (all.some((x, i) => i && x.left < all[i - 1].right - .5)) bar.push(said + ': it lies on what is beside it');
-          if (near.includes(cc) && (all[0].left < tb.left || all.at(-1).right > tb.right + .5)) out.push(said);
+    for (const screen of ['Routes', 'Diag', 'Settings', 'Main', 'RoutesBypass']) {
+      await load(`?screen=${screen === 'RoutesBypass' ? 'Main' : screen}&lang=${lang}`, false);
+      await act(screen === 'RoutesBypass' ? `t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st')).then(() => t.go('RoutesBypass', '.bp-card'))` : `t.until('the header', () => t.$('.tb .cap'))`);
+      none(await evaluate(`(async () => {
+        ${HEADER}
+        now(off1);
+        await t.rest(60).then(() => document.fonts.ready).then(() => t.rest(60));
+        const was = ends(), home = $('.tbs-s')?.title;
+        if (!!was[1] === ${['Diag', 'Settings'].includes(screen)} || !near(was[3], innerWidth)) wrong.push('the header is another: ' + was);
+        const on = async () => { t.flip(); await t.until('the bar', () => $('.ex-hb')); };
+        ${screen === 'Main' ? 'await on();' : screen === 'RoutesBypass' ? `
+        await on();
+        const cat = { active: true, set: { seq: 3, date_unix: 1 }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 9, total: 9, last_unix: 1 }, sites: [],
+          services: [...Array(48)].map((_, i) => ({ id: 's' + i, on: true, parts: [{ id: 'service', outcome: 'bypass', strategy: 4 }] })), catalog: { categories: ['popular'], services: [...Array(48)].map((_, i) => ({ id: 's' + i, name: 'S' + i, icon: 'media-video', categories: ['popular'], ways: true })) } };
+        window.rules = { ...rulesNow().rules, bypass: { collections: cat.services.map((x) => 'service:' + x.id), sites: [] } };
+        const up = { ...off1, state: 'connected', route: 'bypass' };
+        for (const [at, x, b] of [['off', off1], ['starting', { ...up, state: 'connecting' }], ['on', up], ['checking', up, { check: { running: true, first: true, done: 0, total: 9, last_unix: 1 } }], ['only what is allowed', up, { allowlist: true }]]) {
+          window.bp = { ...cat, ...b };
+          now(x);
+          tell('mg://routes', { ...rulesNow(), rules: window.rules });
+          await t.rest(60);
+          inPlace(at);
+          const s = $('.tbs-s'), word = $('.tbs-s > span'), count = $('.tbs-m'), n = !count.classList.contains('hide');
+          if (!seen(word, s) || n && !seen(count, s) && r(count).top < r(s).bottom) wrong.push(at + ': "' + s.textContent + '" is cut');
+          if (n !== (at === 'on') || latin(s.title) !== (n ? word.textContent + ' · ' + latin(count.textContent) + '\\n' : '') + home) wrong.push(at + ': it says ' + s.textContent + ', and the hint is ' + s.title);
+        }` : `
+        // what the pill is like with the mode off, by its text
+        const names = new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' }), num = (n) => (n > 1 ? ' ' + n.toLocaleString(lang) : ''), every = [], lands = ${Q(LANDS.slice(0, screen === 'Routes' ? 50 : 8))}, stands = {};
+        for (let i = 0; i < 676; i++) { const cc = String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26); if (names.of(cc)) every.push(cc); }
+        const far = every.sort((a, b) => names.of(b).length - names.of(a).length).slice(0, 4), all = [...lands, ...far].flatMap((cc) => [1, 2].map((n) => [cc, n, names.of(cc) + num(n)]));
+        list([{ ...subs[0], servers: all.map(([cc, n, name]) => ({ id: cc + n, name, protocol: 'vless', node: cc + n, node_label: name, country: cc })) }]);
+        const show = async ([cc, n, server]) => { now({ ...off1, state: 'connected', server, server_id: cc + n }); for (let i = 0; i < 50 && $('.tbs-m')?.textContent !== server; i++) await t.rest(0); };
+        const shape = () => { const b = r($('.tbs')); return [b.width, r($('.tbs-d')).left - b.left, ...[$('.tbs-s > span'), $('.tbs-m')].flatMap((e) => { const x = ink(e); return [Math.min(...x.map((y) => y.left)) - b.left, Math.max(...x.map((y) => y.right)) - b.left, x[0].top - b.top, x[0].bottom - b.top]; }), r($('.tbs-p')).left - b.left]; };
+        await show(all[0]);
+        await t.rest(60).then(() => document.fonts.ready).then(() => t.rest(60));
+        for (const x of all) { await show(x); stands[x[2]] = shape(); }
+        await on();
+        const word = $('.tbs-s > span').textContent, powers = new Set(), cut = [], gone = [];
+        for (const x of all) {
+          await show(x);
+          const [cc, n, at] = x, pill = $('.tbs'), s = $('.tbs-s'), [name, no] = $('.tbs-m').children;
+          if (s.textContent !== word + at || s.title !== word + ' · ' + at + '\\n' + home) wrong.push(at + ': it says ' + s.textContent + ', and the hint is ' + s.title);
+          inPlace(at);
+          const begins = r(pill).left;
+          pill.style.flex = 'none'; // is there room for all of it? As if the pill could not shrink
+          const fits = near(r(pill).left, begins, .1) && ends().every((y, i) => near(y, was[i], .1)) && r($('.ex-hb')).right <= r($('.cap')).left + .1;
+          pill.style.flex = '';
+          const there = r($('.tbs-s > span')).top < r(s).bottom - 1, short = name.scrollWidth > name.clientWidth + 1;
+          if (there !== fits) wrong.push(at + ': there is ' + (fits ? '' : 'no ') + 'room, and "' + word + '" is ' + (there ? '' : 'not ') + 'there');
+          if (fits && shape().some((y, i) => !near(y, stands[at][i], 1.01))) wrong.push(at + ': there is room, and the pill is another: ' + shape() + ', not ' + stands[at]);
+          if (n > 1 && !(no.textContent === num(2) && seen(no, s))) wrong.push(at + ': its number is not seen');
+          if (short ? fits || r(name).width < 60 || getComputedStyle(name).textOverflow !== 'ellipsis' : !seen(name, s)) wrong.push(at + ': the country is cut at ' + r(name).width);
+          if (!fits) powers.add(Math.round(r($('.tbs-p')).left));
+          if (lands.includes(cc)) { if (short) cut.push(at); if (!there) gone.push(at); }
         }
-        return { bar, out };
-      })()`);
-      none(bar, `${lang}, ${screen}: the bar`);
-      is(!out.length || `${lang}, ${screen}` === TIGHT, `${lang}, ${screen}: the header goes out of the window beside ${out}`);
+        if (powers.size > 1) wrong.push('without "' + word + '" the power button is at ' + [...powers]);
+        if (${screen !== 'Routes'} && gone.length + cut.length) wrong.push('of the 50 cut: ' + cut + '; without "' + word + '": ' + gone);`}
+        for (const [at, x] of ${screen === 'RoutesBypass' ? '[]' : `Object.entries(${Q(STATES)})`}) {
+          now({ ...off1, server: 'x', server_id: 'AE2', ...x });
+          await t.rest(30);
+          inPlace(at);
+          const nb = $('.nb'), bn = $('.bn'), pill = $('.tbs');
+          if (${screen !== 'Main'} && (!!nb !== at.startsWith('strip') || pill.checkVisibility() === !!nb)) wrong.push(at + ': it is not in the header');
+          for (const [e, box] of nb ? [...nb.querySelectorAll('.nb-m > span:not(.gl), .nb-x')].map((e) => [e, nb]) : pill ? [[$('.tbs-s > span'), $('.tbs-s')]] : bn ? [[$('.bn-m b'), bn]] : []) if (!seen(e, box)) wrong.push(at + ': "' + e.textContent + '" is cut');
+          if (!nb && pill && (!$('.tbs-m').classList.contains('hide') || $('.tbs-s').title !== home)) wrong.push(at + ': it says ' + $('.tbs-s').textContent + ', ' + $('.tbs-s').title);
+        }
+        return wrong;
+      })()`), `${lang}, ${screen}: the header`);
     }
+  }
+
+  for (const lang of LANGS) {
     // every hint can be read to its end: each line of it is inside of its menu, its place or its row, and is what is seen where it stands
     const whole = async (what, s, words = FIRST) => is(await evaluate(`(async () => {
       for (let i = 0; i < 25; i++) { // a menu and a sheet open with a movement

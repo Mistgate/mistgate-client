@@ -11,7 +11,7 @@ import { words } from './live-i18n';
 import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { disconnectVPN, noteAsk } from './asks';
-import { pref } from './live-settings';
+import { pillHint, pref } from './live-settings';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -401,7 +401,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
       v.reS = when(v.reS);
-      v.tbs = { ...v.tbs, go: () => this.toggle() };
+      v.tbs = { ...v.tbs, go: () => this.toggle(), ...(hidden() && v.tbs.mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
       const ids = Object.fromEntries(Object.entries(this.cat().S as Record<string, string[]>).map(([id, x]) => [x[0], id]));

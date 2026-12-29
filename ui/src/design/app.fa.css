@@ -3962,6 +3962,23 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .ex-hb button{position:relative;height:26px;padding:0 9px;margin-inline-start:-6px;border:0;border-radius:7px;background:none;color:var(--accent-text);font:600 12.5px/1 Onest,"Vazirmatn Variable",sans-serif;cursor:pointer;transition:background .2s ease}
 .ex-hb button:hover{background:color-mix(in oklab,var(--text) 8%,transparent)}
 .tb:has(.ex-hb) .tbs,.tb:has(.ex-hb) .bp-mode,.tb:has(.ex-hb) .nb,.tb:has(.ex-hb) .bn{margin-inline-end:0}
+/* Beside the bar there may be no room on Routes for all that the pill says. Connected: the word goes first, for the dot says it too, and then
+   the country is cut, never its number. The bypass: the count goes, for no dot says its word. All of it is still read out and in the hint.
+   Nothing is measured: what stays has the first line, the rest goes to a second one, which is cut off */
+.tb:has(.ex-hb) .tbs{min-width:0}
+.tb:has(.ex-hb)>.cap,.tb:has(.ex-hb)>.bp-mode,.tb:has(.ex-hb) .tbs-p{flex:none}
+.tb:has(.ex-hb) .tbs-s:has(.tbs-m:not(.hide)){position:relative;min-width:0;flex-wrap:wrap;align-content:flex-start;row-gap:0;padding-inline-start:26px;overflow:hidden;line-height:30px}
+.tb:has(.ex-hb) .tbs-s:has(.tbs-m:not(.hide)) .tbs-d{position:absolute;inset:auto;top:calc(50% - 3.5px);inset-inline-start:11px}
+.tb:has(.ex-hb) .v-on .tbs-s:has(.tbs-m:not(.hide)){flex-direction:row-reverse;justify-content:flex-end;column-gap:7px}
+.tb:has(.ex-hb) .v-on span:has(+.tbs-m:not(.hide))::after{content:"·";margin-inline-start:8px;color:var(--muted);font-weight:500}
+.tb:has(.ex-hb) .v-on .tbs-m{display:flex;order:-1;max-width:100%}
+.tb:has(.ex-hb) .v-on .tbs-m::before{content:none}
+.tb:has(.ex-hb) .v-on .tbs-m span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tbs-m b{flex:none;font-weight:inherit;white-space:pre}
+/* a strip has no word to spare, and nor has the bar: with no room for both in one line, each goes on in a second one */
+.tb:has(.nb)>.ex-hb{flex:0 .8 auto}
+.tb:has(.ex-hb)>.nb{min-width:min-content}
+.tb:has(.ex-hb) :is(.nb-m>span,.nb-x),.tb:has(.nb) .ex-hb>span{line-height:14px;white-space:normal;text-wrap:balance}
 /* what cannot be done while they are hidden says so in its own row */
 a.cta[aria-disabled=true],.cta.shut{filter:none!important;transform:none!important}
 .pl[aria-disabled=true]{cursor:default}
