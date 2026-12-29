@@ -19,14 +19,15 @@ const DOTS = '•'.repeat(8);
 const FIELDS = ('sub sub2 host host2 notice note server server2 server3 server4 server5 city city2 node label allow tgcity tgcity2 from movefrom moveto entry entry2 ip '
   + 'site site2 site3 suggest suggest2 list app app2 flow flow2 neighbour domain domain2 source message kvalue psource pmessage kpreview password lanip bypass bypass2 newsub newhost refusal').split(' ');
 const people = (short) => Object.fromEntries(FIELDS.map((f, i) => [f, short ? String.fromCodePoint(0x13a0 + i) : `Zq${f} & Co`]));
-// The term is so many days from now, a number that is nowhere else on the screens
-const DAYS = 1533, GB = 2 ** 30, EXPIRES = Math.floor(Date.now() / 1000) + DAYS * 86400 - 1800;
-const day = (locale, month = 'long') => new Intl.DateTimeFormat(locale, { day: 'numeric', month }).format(EXPIRES * 1000);
-const LAST = { en: day('en-US', 'short'), ru: day('ru-RU'), zh: day('zh-CN'), fa: day('fa-IR-u-ca-gregory-nu-latn'), tr: day('tr-TR') };
-// besides: the DNS of a file, the VPN that runs beside ours, the last day, the days left, the traffic
-const TERM = ['198.51.100.77', 'Hiddify', ...Object.values(LAST), String(DAYS), '810.5', '810,5', '888', '77.5', '77,5'];
+// One subscription ends in so many days, another ended as many days ago: a number that is nowhere else on the screens
+const DAYS = 633, GB = 2 ** 30, NOW = Math.floor(Date.now() / 1000), EXPIRES = NOW + DAYS * 86400 - 1800, ENDED = NOW - DAYS * 86400 - 1800;
+const LOCALES = { en: 'en-US', ru: 'ru-RU', zh: 'zh-CN', fa: 'fa-IR-u-ca-gregory-nu-latn', tr: 'tr-TR' };
+const day = (lang, unix) => new Intl.DateTimeFormat(LOCALES[lang], { day: 'numeric', month: lang === 'en' ? 'short' : 'long' }).format(unix * 1000);
+const terms = (lang) => [day(lang, EXPIRES), day(lang, ENDED), String(DAYS), '888', '198.51.100.77', 'Hiddify'];
+// the last days, the number of days, the traffic, the DNS of a file, the VPN that runs beside ours
+const TERM = [...new Set(LANGS.flatMap(terms)), '810.5', '810,5', '77.5', '77,5'];
 
-const service = (P, FIELDS, TERM, EXPIRES, GB) => {
+const service = (P, FIELDS, TERM, EXPIRES, ENDED, GB) => {
   if (location.protocol !== 'http:') return;
   const now = Math.floor(Date.now() / 1000), handlers = [], heard = {}, said = [], short = P.sub.length === 1;
   const site = (x) => (short ? x : x.split(' ')[0].toLowerCase() + '.example'), url = (x, path) => `https://${short ? x : site(x)}/${path}`;
@@ -36,14 +37,14 @@ const service = (P, FIELDS, TERM, EXPIRES, GB) => {
     { id: 's2', name: P.server2, protocol: 'vless', node: 'n2', country: 'DE', city: P.city2, via: 'relay', via_country: 'RU' },
     { id: 's3', name: P.server3, protocol: 'awg' },
     // a kind of server that this window does not know is drawn as it is called, and the service has a new field of the same words
-    { id: 's4', name: P.server4, protocol: short ? 'mist' : 'Zqunknown net', country: 'NL', ...(short ? {} : { zone_hint: 'Zqunknown net' }) },
+    { id: 's4', name: P.server4, protocol: short ? 'mist' : 'Zqunknown-net', country: 'NL', ...(short ? {} : { zone_hint: 'Zqunknown-net' }) },
     { id: 's5', name: '\u{1F1EB}\u{1F1EE} ' + P.server5, protocol: 'trusttunnel' },
     { id: 'w1', name: P.allow, protocol: 'vless', purpose: 'whitelist' }];
   const telegram = [{ node: 'x', country: 'FI', city: P.tgcity, via: 'direct', link: `tg://proxy?server=x` }, { node: 'x', country: '', city: P.tgcity2, via: 'relay', via_country: 'RU', link: `tg://proxy?server=x2` }];
   const subs = [
     { id: 'u1', kind: 'url', managed: true, name: P.sub, host: site(P.host), updated_unix: now - 600, expire_unix: EXPIRES, used_bytes: 77.5 * GB, total_bytes: 888 * GB, error: '', notice: P.notice, unsupported: 0, servers, telegram, devices_used: 2, devices_limit: 5,
       debug: { intake: true, unasked: true, request: { id: 'dbr_ask', level: 'info', note: P.note, expires_unix: now + 86400 } }, probe: { intake: true, v: 1 }, report: true, report_last: { at_unix: now, accepted: 1, error: '' } },
-    { id: 'u2', kind: 'url', name: P.sub2, host: site(P.host2), updated_unix: now - 600, expire_unix: 1700000000, used_bytes: 77.5 * GB, total_bytes: 0, error: '', unsupported: 0, servers: [] }];
+    { id: 'u2', kind: 'url', name: P.sub2, host: site(P.host2), updated_unix: now - 600, expire_unix: ENDED, used_bytes: 77.5 * GB, total_bytes: 0, error: '', unsupported: 0, servers: [] }];
   const result = { at_unix: now - 60, sub: 'u1', network: { kind: 'wifi' }, vpn: true,
     servers: servers.map((x, i) => ({ id: x.id, name: x.name, protocol: x.protocol, verdict: i === 2 || i === 3 ? 'down' : 'ok', reason: i === 2 || i === 3 ? 'no_answer' : '', rtt_ms: 40 + i })).concat({ id: 'gone', name: P.server5, protocol: 'awg', verdict: 'ok', reason: '', rtt_ms: 9 }),
     route: { verdict: 'ok', hop: 0, total: 9 }, udp: { verdict: 'ok' }, nat: { verdict: 'open' }, foreign: { verdict: 'ok', total: 10, open: 10 }, path_mtu: { verdict: 'ok', mtu: 1492, need: 1340, reason: '' },
@@ -54,7 +55,7 @@ const service = (P, FIELDS, TERM, EXPIRES, GB) => {
   const end = (id, name, protocol = 'vless') => ({ id, name, protocol, sub: 'u1' });
   const kinds = (short) => ({ id: 'youtube', on: true, parts: [{ id: 'site', outcome: short }, { id: 'quic', outcome: 'quic_off' }] });
   Object.assign(window, {
-    P, calls: [], shell: [], said, copied: [], flashes: [], armed: false, hold: null, late: [], refuse: {}, step: '', subs,
+    P, ENDED, diag: { state: 'done', step: 0, pct: 0, error: '', result }, calls: [], shell: [], said, copied: [], flashes: [], armed: false, hold: null, late: [], refuse: {}, step: '', subs,
     st: { state: 'connected', server: P.server, server_id: 's1', protocol: 'hysteria2', error: '', step: '', since_unix: now - 100, other_vpn: { engine: 'hiddify', state: 'adapter' }, switched: { from_protocol: 'vless', from_server: P.from, reason: 'session_lost', unix: now - 60 } },
     moves: [{ n: 3, unix: now - 60, reason: 'session_lost', by: 'service', auto: true, from: end('g1', P.movefrom), to: end('s1', P.server, 'hysteria2') }, { n: 2, unix: now - 4000, reason: '', by: 'person', auto: false, from: end('s2', P.server2), to: end('g2', P.moveto) },
       { n: 1, unix: now - 9000, reason: 'verify_failed', by: 'service', auto: true, from: end('w1', P.allow), to: end('s2', P.server2) }],
@@ -75,7 +76,7 @@ const service = (P, FIELDS, TERM, EXPIRES, GB) => {
     'servers.ping': () => ({ rtt: Object.fromEntries(servers.map((x, i) => [x.id, 30 + i])) }), 'servers.hosts': () => ({ hosts: Object.fromEntries(servers.map((x, i) => [x.id, { host: site(i % 2 ? P.entry2 : P.entry), ips: [P.ip, 'x'] }])) }),
     'routes.get': routes, 'routes.set': () => routes(), 'routes.lists': () => ({ lists: lists.map((id) => ({ id, entries: 10, updated_unix: now, error: '' })), unique: 10, duplicates: 0 }), 'routes.check': () => ({ route: 'direct', by: 'site', rule: site(P.site) }),
     'apps.list': () => ({ apps: [{ path: paths.app, name: P.app, running: true }, { path: paths.app2, name: P.app2, running: false }] }), 'flows.now': () => ({ source: 'tunnel', apps: [{ path: paths.flow, name: P.flow, vpn: 1, direct: 0, bypass: 0 }, { path: paths.flow2, name: '', vpn: 1, direct: 2, bypass: 0 }] }),
-    'diag.get': () => ({ state: 'done', step: 0, pct: 0, error: '', result }), 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
+    'diag.get': () => window.diag, 'diag.run': () => ({ state: 'running', step: 1, pct: 10, error: '', result }), 'log.get': () => ({ entries: ['info', 'warn', 'error'].map(entry) }), 'history.get': () => ({ kept: 'disk', since_unix: now - 90000, moves: window.moves }),
     'speed.get': () => speed, 'speed.cancel': () => speed, 'damaged.get': () => ({ settings: false, routes: '', subs: false }), 'proxy.get': () => proxy, 'proxy.password': () => proxy, 'bypass.get': () => bypass,
     'debug.preview': () => ({ id: 'snap', count: 2, bytes: 2048, lines: [{ ts: Date.now(), lvl: 'info', src: P.psource, msg: P.pmessage, kv: { [P.kvalue]: P.kpreview } }, { ts: Date.now(), lvl: 'error', src: P.psource, msg: P.pmessage }] }), 'debug.send': () => ({ ok: true, id: 'dbr_sent', lines: 2 }),
     'report.set': () => window.subs[0],
@@ -122,6 +123,7 @@ const service = (P, FIELDS, TERM, EXPIRES, GB) => {
       for (const f of within(a.value)) found.push(`${f} in ${a.name} of ${place(e)}`);
       if (a.value.includes('••')) found.push(`dots, not words, in ${a.name} of ${place(e)}`);
     }
+    if (e.matches('.mg-appic')) found.push(`picture in ${place(e.parentElement)}`); // a program's own
     if ('value' in e && typeof e.value === 'string' && !e.hasAttribute(mine)) for (const f of within(e.value)) found.push(`${f} in the field ${place(e)}`);
     const p = /--p:\s*(\d+)%|^width:\s*(\d+)%/.exec(e.getAttribute('style') ?? '');
     if (p && e.closest('.plan, .sx-pg, .sheet, .stage') && !['0', '40'].includes(p[1] ?? p[2])) found.push(`a bar at ${p[1] ?? p[2]}% in ${place(e)}`); // 40: the devices
@@ -164,7 +166,7 @@ const tools = () => {
   const subs = async () => { if (!$('.subpop')) await press('.subsel'); await until('the subscriptions', () => $('.subpop .so-more')); };
   const menu = async (i) => { await subs(); if (!$('.somenu')) await press('.subpop .so-more', i); await until('the menu', () => $('.somenu')); };
   const field = '.onb-in input', LINK = 'https://new.example.com/s/one';
-  const wasSubs = window.subs, wasSt = window.st;
+  const wasSubs = window.subs, wasDiag = window.diag, diag = (more) => { window.diag = { ...wasDiag, result: { ...wasDiag.result, ...more } }; window.tell('mg://diag', window.diag); }, wasSt = window.st;
   const STEPS = {
     Main: {
       home: async () => { window.st = wasSt; await go('Main', '.subsel'); await until('the servers', () => $$('.list .r').length > 5); await until('the pings and the addresses', () => window.calls.some(([m]) => m === 'servers.hosts') && $$('.list .sig .v').some((x) => /[0-9۰-۹]/.test(x.textContent))); await rest(50); },
@@ -181,7 +183,7 @@ const tools = () => {
       failed: () => { window.now({ ...wasSt, state: 'error', error: 'no_server_answers' }); return rest(40); },
       channel: () => { window.now({ ...wasSt, server: window.P.allow, server_id: 'w1', protocol: 'vless', purpose: 'whitelist' }); return rest(40); },
       noflag: () => { window.now({ ...wasSt, server: window.P.server3, server_id: 's3', protocol: 'awg' }); return rest(40); },
-      ended: () => { window.now(wasSt); window.list(wasSubs.map((u) => ({ ...u, error: 'inactive', expire_unix: 1700000000 }))); return rest(40); },
+      ended: () => { window.now(wasSt); window.list(wasSubs.map((u) => ({ ...u, error: 'inactive', expire_unix: window.ENDED }))); return rest(40); },
       away: () => { window.list(wasSubs.map((u) => ({ ...u, removed: true, error: 'device_removed' }))); return rest(40); },
       back: () => { window.list(wasSubs); return rest(40); },
       add: async () => { await subs(); await press('.subpop .so.add'); await until('the field', () => $(field)); await type(field, LINK); $(field).setAttribute('data-own', ''); },
@@ -225,8 +227,12 @@ const tools = () => {
       help: async () => { window.list(wasSubs.map((u) => (u.debug ? { ...u, debug: { intake: true, unasked: true } } : u))); await rest(30); await press('.dg-l .help .lsb'); await until('the report', () => $('.sheet .part')); },
       contents: () => press('.sheet .lnk2').then(() => until('the lines', () => $('.mg-lines')?.textContent)),
       closed: async () => { await press('.sheet .back'); window.list(wasSubs); await rest(30); },
-      failed: () => { window.now({ ...wasSt, state: 'error', error: 'no_server_answers' }); return rest(40); }, // "What to do" names a server
-      on: () => { window.now(wasSt); return rest(30); },
+      // "What to do" names another VPN, two servers and the time since a subscription ended
+      other: () => { window.now({ ...wasSt, state: 'error', error: 'no_server_answers', server: 'auto', server_id: '' }); diag({ neighbours: [{ kind: 'adapter', name: window.P.neighbour, up: true }] }); return rest(40); },
+      silent: async () => { localStorage.setItem('server', 's4'); window.now({ ...wasSt, state: 'error', error: 'no_server_answers', server: 's4', server_id: '' }); diag({ servers: wasDiag.result.servers.filter((x) => x.id !== 'gone') }); await until('the advice', () => $('.wd .wd-go bdi')?.textContent); },
+      tried: async () => { await press('.wd .wd-go'); await until('the attempt', () => window.calls.some(([m]) => m === 'connect')); window.now({ ...wasSt, state: 'error', error: 'no_server_answers', server: localStorage.getItem('server'), server_id: '' }); await rest(60); },
+      over: () => { window.now({ ...wasSt, state: 'off' }); window.list(wasSubs.map((u) => ({ ...u, error: 'inactive', expire_unix: window.ENDED }))); return rest(40); },
+      on: () => { localStorage.setItem('server', 'auto'); window.list(wasSubs); window.now(wasSt); diag({}); return rest(40); },
     },
     Settings: {
       settings: () => go('Settings', '.sx-nav'),
@@ -271,11 +277,11 @@ const tools = () => {
   // What is seen now. In the walk with the mode off it is put on here, and off again: whatever is open at that moment
   window.also = () => {
     still();
-    const at = { seen: window.look(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b').map((x) => x.textContent) };
+    const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b').map((x) => x.textContent) };
     if (!window.isOn()) {
       const told = window.shell.splice(0), words = plain();
       flip();
-      at.on = window.isOn();
+      Object.assign(at, { on: window.isOn(), onBar: bar() });
       at.left = window.look();
       const left = plain();
       at.gone = [...words].filter((x) => !left.has(x));
@@ -292,13 +298,13 @@ const tools = () => {
     walk: async (screen, only) => {
       const all = {};
       for (const name of only ?? Object.keys(STEPS[screen])) { window.step = `${screen}, ${name}`; stops = []; await STEPS[screen][name](); window.also(); all[name] = stops; }
-      return { all, bar: $('.ex-hb')?.textContent ?? '', flashes: window.flashes.splice(0), dotted: window.calls.filter(([, p]) => JSON.stringify(p ?? '').includes('••')).map(([m]) => m), told: window.shell.filter(([cmd]) => cmd === 'notify').map(([, a]) => a), said: window.said.filter((x) => /unhandled/.test(x)) };
+      return { all, flashes: window.flashes.splice(0), dotted: window.calls.filter(([, p]) => JSON.stringify(p ?? '').includes('••')).map(([m]) => m), told: window.shell.filter(([cmd]) => cmd === 'notify').map(([, a]) => a), said: window.said.filter((x) => /unhandled/.test(x)) };
     },
   };
 };
 
 const SCREENS = ['Main', 'Routes', 'Diag', 'Settings', 'Bypass'];
-const script = (short) => `(${service})(${JSON.stringify(people(short))}, ${JSON.stringify(FIELDS)}, ${JSON.stringify(TERM)}, ${EXPIRES}, ${GB}); (${tools})();`;
+const script = (short) => `(${service})(${JSON.stringify(people(short))}, ${JSON.stringify(FIELDS)}, ${JSON.stringify(TERM)}, ${EXPIRES}, ${ENDED}, ${GB}); (${tools})();`;
 const start = `if (location.search.includes('few')) { ${script(true)} } else { ${script(false)} }`;
 
 // ---- the check itself
@@ -324,15 +330,17 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     for (const [mode, on, few] of [['off', false, ''], ['on', true, ''], ['on, few', true, '&few']]) for (const screen of [...SCREENS, 'Tray']) {
       const at = `${lang}, ${mode}`;
       await load(`?screen=${screen}&lang=${lang}${few}`, on);
-      const { all, bar, flashes, dotted, told, said } = await evaluate(`t.walk('${screen}')`);
+      const { all, flashes, dotted, told, said } = await evaluate(`t.walk('${screen}')`);
       for (const [name, stops] of Object.entries(all)) for (const s of stops) {
         if (on) {
           none(s.seen, `${at}: ${screen}, ${name} shows`);
+          is(screen === 'Tray' || s.bar.startsWith(SAID[lang]), `${at}: ${screen}, ${name} has no bar`);
           if (['menu', 'code'].includes(name)) is(s.first.join() === FIRST[lang], `${at}: ${screen}, ${name} says ${s.first}`);
           continue;
         }
         for (const x of s.seen) seen.add(x.replace(/ (in|to|not) .*/, ''));
         is(s.on, `${at}: ${screen}, ${name}: the key did nothing`);
+        is(screen === 'Tray' || !s.bar && s.onBar.startsWith(SAID[lang]), `${at}: ${screen}, ${name}: the bar is ${s.bar || s.onBar || 'not there'}`);
         none(s.left, `${at}: ${screen}, ${name} still shows once it is put on`);
         none(s.gone, `${at}: ${screen}, ${name} hides what is no secret`);
         if (name !== 'password') none(s.lost, `${at}: ${screen}, ${name} does not show again`); // that one is shown by its own button
@@ -340,11 +348,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       none(flashes, `${at}: shown for a moment`);
       none(dotted, `${at}: ${screen}: dots went to the service in`);
       none(said, `${at}: ${screen}: an error`);
-      if (screen !== 'Tray') is(on ? bar.startsWith(SAID[lang]) : bar === '', `${at}: ${screen}: the bar is ${bar || 'not there'}`);
       if (screen === 'Main' && on) is(told.every((x) => !/[02-9۰۲-۹]/.test(x.title + x.body)), `${at}: Windows was told a term: ${JSON.stringify(told)}`);
     }
-    none([...FIELDS, 'unknown'].filter((f) => !seen.has(f)), `${lang}: with the mode off nobody sees`);
-    none(['198.51.100.77', 'Hiddify', LAST[lang], '888', String(DAYS)].filter((t) => !seen.has(`“${t}”`)), `${lang}: with the mode off nobody sees`);
+    none([...FIELDS, 'unknown', 'picture'].filter((f) => !seen.has(f)), `${lang}: with the mode off nobody sees`);
+    none(terms(lang).filter((t) => !seen.has(`“${t}”`)), `${lang}: with the mode off nobody sees`);
   }
 
   // ---- one thing at a time, in Russian
@@ -493,6 +500,6 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await load(main, true, `sessionStorage.setItem('mg.add', '1');`);
   await act(`t.type(t.field, 'https://' + ${Q(DOTS)} + '.example.com/').then(() => t.press('.onb-go')).then(() => t.rest(100))`);
   is((await asked('subs.preview')).length === 0, 'dots went to the service as a link');
-}, start);
+}, start).catch((e) => wrong.push(String(e?.message ?? e))); // with what was found before it
 assert.deepEqual(wrong, []);
 console.log(`ok (${Math.round((Date.now() - began) / 1000)} s)`);
