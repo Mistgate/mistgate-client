@@ -825,11 +825,12 @@ func TestSpeedTestLimits(t *testing.T) {
 	if state.State != "done" || state.Via == nil {
 		t.Fatalf("a run that the volume ends: %+v", state)
 	}
+	host.Close() // it waits for the requests that the end of the run broke off: they count too
 	// the end of the volume ends the stage, so its last pieces may not be asked for or sent
 	if asked, sent := host.asked.Load(), host.sent.Load(); asked > 1_000_000 || asked < 300_000 || downBytes.Load() > 1_000_000 || sent > 600_000 || sent < 32<<10 || upBytes.Load() > 600_000 {
 		t.Errorf("down %d asked %d, up %d sent %d; want at most 1000000 and 600000", downBytes.Load(), host.asked.Load(), upBytes.Load(), host.sent.Load())
 	}
-	// what was asked counts, whether it came or not. A host of its own: the first may still be busy with the last pieces
+	// what was asked counts, whether it came or not
 	host = newSpeedHost(t)
 	var count atomic.Int32
 	host.down = func(w http.ResponseWriter, _ *http.Request, n int) {
@@ -839,7 +840,9 @@ func TestSpeedTestLimits(t *testing.T) {
 		}
 		_, _ = w.Write(make([]byte, n))
 	}
-	if state := newSpeedRig(t, host, limits).run(t, false); state.State != "done" || host.asked.Load() > 1_000_000 {
+	state = newSpeedRig(t, host, limits).run(t, false)
+	host.Close()
+	if state.State != "done" || host.asked.Load() > 1_000_000 {
 		t.Errorf("with a refusal: %s, %d asked", state.State, host.asked.Load())
 	}
 }
