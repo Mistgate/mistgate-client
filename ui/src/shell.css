@@ -16,6 +16,7 @@ html, body { margin: 0; overflow: hidden; background: transparent; }
 .shell .mg-tg-help > b { font-size: 13px; font-weight: 700; letter-spacing: 0; color: color-mix(in oklab, var(--text) 82%, transparent); }
 .shell .mg-tg-help ol { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; text-align: start; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .shell .mg-tg-help .lsb { margin-top: 4px; padding: 0 14px; }
+.shell .mg-tg-help small { color: var(--muted); font: 500 12px/16px Onest, sans-serif; text-wrap: pretty; }
 /* A server whose country is not known (its name carries no flag): a globe in the flag's place, not an empty square. */
 .shell .fl:has(> img[src=""]) > img, .shell .fl:has(> img:not([src])) > img { display: none; }
 .shell .fl:has(> img[src=""])::after, .shell .fl:has(> img:not([src]))::after {

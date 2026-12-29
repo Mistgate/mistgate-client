@@ -65,8 +65,10 @@ export function startShell() {
   // design links its sample address. The page of the subscription shown is opened in the browser; a subscription
   // without a page (pasted servers, a config) has none. "Where do I get a link?" has its own answer (live.ts).
   const page = (e: MouseEvent) => {
-    if (e.button > 1 || !(e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`)) return;
+    const a = (e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`);
+    if (e.button > 1 || !a) return;
     e.preventDefault();
+    if (a.getAttribute('aria-disabled') === 'true') return; // its address is personal: while that is hidden the link says so, and where to show it
     void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
   };
   document.addEventListener('click', page, true);

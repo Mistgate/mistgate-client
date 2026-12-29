@@ -3767,6 +3767,17 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .so-ren .px-a{grid-column:2;justify-content:flex-end;margin:0}
 .so-ren .busy{opacity:.65;pointer-events:none}
 .ex-w{width:100%;justify-content:center}
+.sb-top .tx small{margin-top:3px;color:var(--muted);font:500 12px/16px Onest,Vazirmatn,sans-serif;text-wrap:pretty}
+.tg-foot .gl{flex:none;width:14px;height:14px}
+/* what would open a personal link: closed, and says where to show it */
+.rb[aria-disabled=true]{cursor:default}
+.rb[aria-disabled=true]>.i{opacity:.55}
+.rb:hover .i:has(+.rbl small){transform:none}
+.rb.sub .rbl:has(small){flex-direction:column;align-items:flex-start;justify-content:center;gap:5px}
+.rbl small{color:var(--muted);font:500 12px/1 Onest,Vazirmatn,sans-serif;letter-spacing:0}
+.rb.sub:hover .rbl:has(small),.rb.sub:focus-visible .rbl:has(small){max-width:460px}
+.tgo[aria-disabled=true],.tgo[aria-disabled=true]:hover{background:var(--surface-2);box-shadow:none;color:var(--muted);opacity:.55;cursor:default;transform:none}
+.sb-act .lsb[aria-disabled=true],.mg-tg-help .lsb[aria-disabled=true]{background:var(--surface-2);color:var(--muted);opacity:.55;cursor:default}
 .sheet.ex-qr{width:400px;gap:16px;padding:20px;outline:none}
 .ex-qr .sh-h .tx{min-width:0}
 .ex-qr .sh-h .tx span{text-wrap:pretty}

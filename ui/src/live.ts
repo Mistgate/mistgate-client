@@ -213,24 +213,24 @@ const quality = (ms: number) => (ms <= 50 ? 'q3' : ms <= 90 ? 'q2' : 'q1'); // t
 
 // Latency numbers outlive the screen: Home is built again on every visit, the numbers stay until the window closes.
 // How Telegram proxies are switched on, for the empty Telegram tab. The names in quotes are the panel's own.
-const TG_HELP: Record<string, { head: string; steps: string[]; open: string }> = {
-  en: { head: 'How to turn them on', open: 'Open subscription page', steps: [
+const TG_HELP: Record<string, { head: string; steps: string[]; open: string; hid: string }> = {
+  en: { head: 'How to turn them on', open: 'Open subscription page', hid: 'Personal info is hidden. Press “Show” at the top', steps: [
     'Whoever runs your server opens the Mistgate panel: “Profiles” → “New profile” → “MTProto”, puts the profile on servers and adds it to your group',
     'In “Users”, on your card, they switch “Telegram Proxy” on',
     'The proxies appear here after the next update of the subscription' ] },
-  ru: { head: 'Как их включить', open: 'Открыть страницу подписки', steps: [
+  ru: { head: 'Как их включить', open: 'Открыть страницу подписки', hid: 'Персональная информация скрыта. Нажмите «Показать» вверху', steps: [
     'Тот, кто держит ваш сервер, открывает панель Mistgate: «Profiles» → «New profile» → «MTProto», ставит профиль на серверы и добавляет его в вашу группу',
     'В «Users», в вашей карточке, включает «Telegram-прокси»',
     'Прокси появятся здесь после следующего обновления подписки' ] },
-  zh: { head: '如何开启', open: '打开订阅页面', steps: [
+  zh: { head: '如何开启', open: '打开订阅页面', hid: '个人信息已隐藏。请点击顶部的“显示”', steps: [
     '由管理您服务器的人打开 Mistgate 面板：“Profiles” → “New profile” → “MTProto”，把配置放到服务器上并加入您的分组',
     '在“Users”中您的卡片里打开“Telegram Proxy”',
     '订阅下次更新后，代理会显示在这里' ] },
-  fa: { head: 'چطور روشن می‌شوند', open: 'باز کردن صفحهٔ اشتراک', steps: [
+  fa: { head: 'چطور روشن می‌شوند', open: 'باز کردن صفحهٔ اشتراک', hid: 'اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید', steps: [
     'کسی که سرور شما را اداره می‌کند پنل Mistgate را باز می‌کند: «Profiles» ← «New profile» ← «MTProto»، پروفایل را روی سرورها می‌گذارد و به گروه شما اضافه می‌کند',
     'در «Users»، در کارت شما، «Telegram Proxy» را روشن می‌کند',
     'پس از به‌روزرسانی بعدی اشتراک، پروکسی‌ها اینجا دیده می‌شوند' ] },
-  tr: { head: 'Nasıl açılır', open: 'Abonelik sayfasını aç', steps: [
+  tr: { head: 'Nasıl açılır', open: 'Abonelik sayfasını aç', hid: 'Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın', steps: [
     'Sunucunuzu yöneten kişi Mistgate panelini açar: “Profiles” → “New profile” → “MTProto”, profili sunuculara koyar ve grubunuza ekler',
     '“Users” içinde, kartınızda “Telegram Proxy” anahtarını açar',
     'Vekiller, aboneliğin bir sonraki güncellemesinden sonra burada görünür' ] },
@@ -432,7 +432,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sub = this.sub();
       const old = empty?.querySelector('.mg-tg-help');
       if (!empty || !sub?.managed || (sub.telegram?.length ?? 0) > 0) return void old?.remove();
-      if (old) return;
+      if (old) return this.paintTgOpen(old);
       const w = TG_HELP[document.documentElement.lang] ?? TG_HELP.en;
       const box = document.createElement('div');
       box.className = 'mg-tg-help';
@@ -440,9 +440,16 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const list = document.createElement('ol');
       for (const step of w.steps) list.append(Object.assign(document.createElement('li'), { textContent: step }));
       const open = Object.assign(document.createElement('button'), { className: 'lsb', textContent: w.open });
-      open.onclick = () => void rpc<{ url: string }>('subs.link', { id: sub.id }).then((r) => invoke('open_url', { url: r.url }), () => {});
-      box.append(head, list, open);
+      open.onclick = () => { if (!hidden()) void rpc<{ url: string }>('subs.link', { id: sub.id }).then((r) => invoke('open_url', { url: r.url }), () => {}); };
+      const hid = Object.assign(document.createElement('small'), { id: 'tgp-hf', textContent: w.hid });
+      open.setAttribute('aria-describedby', hid.id);
+      box.append(head, list, open, hid);
       empty.append(box);
+      this.paintTgOpen(box);
+    }
+    paintTgOpen(box: Element) {
+      box.querySelector('.lsb')?.setAttribute('aria-disabled', String(hidden()));
+      box.querySelector('small')?.toggleAttribute('hidden', !hidden());
     }
     // The Telegram tab: the design draws three sample rows as plain markup. They are filled with the subscription's
     // proxies; more proxies than rows get copies of the first row, fewer hide the rest. No latency: nothing measures it yet.
@@ -469,7 +476,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         const title = hidden() ? numbered(countryName(cc), proxies.filter((x) => (x.country ?? '').toLowerCase() === cc).indexOf(p) + 1) || DOTS
           : (countryName(cc) || p.city || 'Telegram') + (countryName(cc) && p.city ? ' · ' + p.city : '');
         if (name) putText(name, title);
-        row.querySelector('.tgo')?.setAttribute('aria-label', spoken(words().tgAdd(title === 'Telegram' ? '' : title))); // the design's label names its sample place
+        const add = row.querySelector('.tgo');
+        add?.setAttribute('aria-disabled', String(hidden())); // a copy has it from the row it was made of
+        add?.setAttribute('aria-label', spoken(words().tgAdd(title === 'Telegram' ? '' : title))); // the design's label names its sample place
         const note = 'MTProto' + (p.via === 'relay' && p.via_country ? ` · ${this.viaWord} ${land(p.via_country)}` : '') + (p.ipv6 ? ' · IPv6' : '');
         const text = meta && [...meta.childNodes].reverse().find((n) => n.nodeType === Node.TEXT_NODE);
         if (text && text.nodeValue !== note) text.nodeValue = note;
@@ -480,6 +489,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     }
     // a press on a proxy's button: Telegram's own "add this proxy" page, which hands the link to the app
     onTg = (e: MouseEvent) => {
+      if (hidden()) return; // the line under the proxies says where to show them
       const row = (e.target as Element | null)?.closest?.('.tgo')?.closest<HTMLElement>('.r.tgr');
       const link = row && this.sub()?.telegram?.[Number(row.dataset.tg)]?.link;
       // only Telegram's own page, whatever a subscription put in the link
@@ -967,7 +977,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       v.refreshSub = () => void this.refresh();
       // Telegram proxies come from a Mistgate panel only; their rows are plain markup, filled in paintTg
       const tgN = sub?.telegram?.length ?? 0;
-      Object.assign(v, { tgN, noTg: tgN === 0, hasTg: tgN > 0, tgOpen: () => {} });
+      Object.assign(v, { tgN, noTg: tgN === 0, hasTg: tgN > 0, tgOpen: () => {}, ...(hidden() && { tgFootCls: 'hide' }) }); // pressed, a hidden proxy does not open Telegram
 
       // ---- servers: one row per node
       const servers = sub?.servers ?? [];

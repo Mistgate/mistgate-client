@@ -6,6 +6,7 @@
 // and the password of the local proxy. That one and the QR code are first to be opened in their own places, each by itself, and stay open only
 // there and until the person leaves. There is no renaming, and the mode outlives a reload of the page, not a restart.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-hide.mjs
+// While the mode is on "Subscription page" and a proxy of Telegram open nothing.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inBrowser } from './browser.mjs';
@@ -272,12 +273,12 @@ const tools = () => {
     if (location.search.includes('screen=Tray')) { localStorage.setItem('hide', window.isOn() ? '' : '1'); dispatchEvent(new StorageEvent('storage', { key: 'hide' })); }
     else (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH', key: 'Р', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   };
-  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk, the words under a QR code and the collections that are chosen
+  // the texts on the screen that have nothing of the person's: they stay as they are. Not the terms, which have a number, the link of this walk, the words under a QR code, the line under the Telegram proxies, which says another thing then, and the collections that are chosen
   const plain = () => {
     const all = new Set(), at = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (at.nextNode()) {
       const { data, parentElement: e } = at.currentNode, x = data.trim();
-      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp, .grid:not(.apps) > .tile.on') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
+      if (/\p{L}{2}/u.test(x) && !/\d|example/.test(window.latin(x)) && !e.closest('script, style, .ex-qp, .tg-foot, .grid:not(.apps) > .tile.on') && e.checkVisibility({ visibilityProperty: true }) && !window.within(x).length) all.add(x);
     }
     return all;
   };
@@ -466,12 +467,26 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
         const e = t.$('${s}'), r = document.createRange();
         if (!e) continue;
         e.scrollIntoView({ block: 'nearest' });
+        e.style.pointerEvents = 'auto'; // a label of the side menu lets the pointer through
         r.selectNodeContents(e);
-        const at = e.closest('.somenu, .ex-qh, .sx-row').getBoundingClientRect();
+        const at = e.closest('.somenu, .ex-qh, .sx-row, .rbl, .tg-foot, .sb-top, .mg-tg-help').getBoundingClientRect();
         if (e.textContent === ${Q(words[lang])} && [...r.getClientRects()].every((b) => b.left >= at.left && b.right <= at.right && [b.left + 1, b.right - 1].every((x) => e.contains(document.elementFromPoint(x, b.top + b.height / 2))))) return true;
       }
       return false;
     })()`), `${lang}: the hint is not seen whole ${what}`);
+    await load(`?screen=Settings&lang=${lang}`, true, `sessionStorage.setItem('mg.sec', 'sub');`);
+    await act(`t.until('the subscription', () => t.$('.sb-act a'))`);
+    await whole('by the page of the subscription', '.sb-top small');
+    await evaluate(`t.$('.rb.sub').focus()`);
+    await key('Tab', 'Tab', 8);
+    await key('Tab'); // as the keyboard comes there: the label is out
+    await whole('by the page of the subscription in the side menu', '.rb.sub small');
+    await load(`?screen=Main&lang=${lang}`, true);
+    await act(`t.until('Home', () => t.$('.subsel')).then(() => t.press('.servers .seg [role=tab]', 1)).then(() => t.until('the proxies', () => t.$('.tgo')))`);
+    await whole('under the proxies of Telegram', '#tg-hf');
+    is(await evaluate(`t.$$('.tg-foot').filter((x) => x.checkVisibility()).length`) === 1, `${lang}: it is said that Telegram opens, and it does not`);
+    await evaluate(`list(subs.map((u) => ({ ...u, telegram: [], debug: undefined })))`);
+    await whole('by the page of the subscription, with no proxies', '.mg-tg-help small');
     await load(`?screen=Main&lang=${lang}`, true);
     await act(`t.until('Home', () => t.$('.subsel')).then(() => t.menu(0))`);
     await whole('in the menu', '.somenu small');
@@ -628,8 +643,55 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
   await hides1('once the mode is put on over it');
   is(await evaluate(`document.activeElement === t.$('.ex-qr')`), `the focus went out of the window with the code, to ${await evaluate('document.activeElement.className || document.activeElement.localName')}`);
 
+  // what would open a personal link: the page of the subscription and a proxy in Telegram. Closed while the mode is on, by any press
+  const shutLink = async (what, s, i = 0) => {
+    await evaluate('(calls.length = 0, shell.length = 0)');
+    const spot = await evaluate(`(t.$$(${Q(s)})[${i}].scrollIntoView({ block: 'nearest' }), t.at(${Q(s)}, ${i}))`);
+    await click(...spot);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: spot[0], y: spot[1], button: 'middle', clickCount: 1 });
+    await evaluate(`t.$$(${Q(s)})[${i}].focus()`);
+    await key('Enter', 'Enter', 0, { text: '\r' });
+    is(await evaluate(`t.rest(60).then(() => !shell.some(([cmd]) => cmd === 'open_url') && !calls.some(([m]) => m === 'subs.link'))`), `${what} opens a personal link while the mode is on: ${Q(await evaluate(`shell.filter(([cmd]) => cmd === 'open_url')`))}`);
+    is(await evaluate(`t.$$(${Q(s)})[${i}].getAttribute('aria-disabled') === 'true'`), `${what} does not say that it is closed`);
+  };
+  const openLink = async (what, s, url, i = 0) => {
+    await evaluate('shell.length = 0');
+    await click(...await evaluate(`(t.$$(${Q(s)})[${i}].scrollIntoView({ block: 'nearest' }), t.at(${Q(s)}, ${i}))`));
+    if (await until(`${what}: the link with the mode off`, `shell.some(([cmd]) => cmd === 'open_url')`)) is(await evaluate(`shell.find(([cmd]) => cmd === 'open_url')[1].url`) === url, `${what} opens ${Q(await evaluate(`shell.filter(([cmd]) => cmd === 'open_url')`))}`);
+    is(await evaluate(`t.$$(${Q(s)})[${i}].getAttribute('aria-disabled') !== 'true'`), `${what} says that it is closed with the mode off`);
+  };
+  const PAGE1 = 'https://zqhost.example/s/one';
+  for (const [name, reach] of [['Main', `t.until('Home', () => t.$('.subsel'))`], ['Routes', `t.until('the sets', () => t.$('.lcard .tile'))`], ['Diag', `t.until('the results', () => t.$('.dres, .ck'))`], ['Settings', `t.until('the sections', () => t.$('.sx-nav'))`],
+    ['Bypass', `t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st'))`], ['RoutesBypass', `t.until('Home', () => t.$('.subsel')).then(() => t.go('Bypass', '.bp-st')).then(() => t.go('RoutesBypass', '.bp-card'))`]]) {
+    await load(`?screen=${name.endsWith('Bypass') ? 'Main' : name}&lang=ru`, true);
+    await act(reach);
+    await shutLink(`the side menu of ${name}`, '.rb.sub');
+    await evaluate('t.flip()');
+    await openLink(`the side menu of ${name}`, '.rb.sub', PAGE1);
+  }
+  await load(settings, true, `sessionStorage.setItem('mg.sec', 'sub');`);
+  await act(`t.until('the subscription', () => t.$('.sb-act a'))`);
+  await shutLink('Settings', '.sb-act a:last-child');
+  await evaluate('t.flip()');
+  await openLink('Settings', '.sb-act a:last-child', PAGE1);
+  await load(main, false); // four proxies in the three rows of the design: one row is a copy, made with the mode off
+  await evaluate(`list(subs.map((u) => ({ ...u, telegram: [1, 2, 3, 4].map((i) => ({ node: 'x', country: 'FI', via: 'direct', link: 'tg://proxy?server=x' + i })) })))`);
+  await act(`t.until('Home', () => t.$('.subsel')).then(() => t.press('.servers .seg [role=tab]', 1)).then(() => t.until('the proxies', () => t.$$('.tgo').length === 4))`);
+  await evaluate('t.flip()');
+  for (const i of [0, 3]) await shutLink(`the proxy ${i + 1} of Telegram`, '.tgo', i);
+  await evaluate('t.flip()');
+  for (const i of [0, 3]) await openLink(`the proxy ${i + 1} of Telegram`, '.tgo', 'https://t.me/proxy?server=x' + (i + 1), i);
+  await evaluate(`list(subs.map((u) => ({ ...u, telegram: [], debug: undefined })))`);
+  await act(`t.until('the help', () => t.$('.mg-tg-help .lsb'))`);
+  await openLink('the help about proxies', '.mg-tg-help .lsb', PAGE1);
+  await evaluate('t.flip()');
+  await shutLink('the help about proxies', '.mg-tg-help .lsb');
+  await load(main, true);
+
   // "Copy": as it is, but for a password that is not shown and the summary
   const copied = () => evaluate('copied.at(-1)');
+  await act(`t.until('Home', () => t.$('.subsel'))`);
+  await sheet();
   await act(`t.press('.ex-qr .addb').then(() => t.until('a copy', () => copied.length))`);
   is(await copied() === 'https://zqhost.example/s/one', `the QR sheet copies ${await copied()}`);
   await act(`t.press('.ex-qr .back').then(() => { copied.length = 0; })`);

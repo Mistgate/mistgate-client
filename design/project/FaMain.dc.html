@@ -21,7 +21,7 @@
     <a class="rb" href="FaRoutes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">مسیرها</span></a>
     <a class="rb" href="FaDiag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">عیب‌یابی</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="FaSettings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">تنظیمات</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">صفحه اشتراک</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">صفحه اشتراک<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -403,19 +403,19 @@
           <span class="fl"><img src="/_blob/858b6a863219a306c2c367366862ba62" alt="پرچم فنلاند"></span>
           <span class="nm"><b><span class="nmt">فنلاند<span class="c"> · هلسینکی</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>‏MTProto · درگاه 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">39<small>میلی‌ثانیه</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="افزودن پروکسی فنلاند، هلسینکی به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="افزودن پروکسی فنلاند، هلسینکی به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/_blob/36a15227713f5fed7fa96d99b57f5075" alt="پرچم هلند"></span>
           <span class="nm"><b><span class="nmt">هلند<span class="c"> · آمستردام</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>‏MTProto · درگاه 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">48<small>میلی‌ثانیه</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="افزودن پروکسی هلند، آمستردام به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="افزودن پروکسی هلند، آمستردام به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/_blob/b9d142e1783ba5a3056edc5da7cdd20f" alt="پرچم آلمان"></span>
           <span class="nm"><b>آلمان</b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>‏MTProto · درگاه 443</span></span>
           <span class="sig q2"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">52<small>میلی‌ثانیه</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="افزودن پروکسی آلمان به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="افزودن پروکسی آلمان به Telegram" title="باز کردن در Telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
       </div>
       <sc-if value="{{tgWarn}}" hint-placeholder-val="{{false}}">
@@ -425,6 +425,7 @@
         <p class="tgok rise"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>در حال بازکردن تلگرام — پروکسی را آنجا تأیید کنید</p>
       </sc-if>
       <p class="tg-foot {{tgFootCls}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>تلگرام باز می‌شود و تأیید می‌خواهد</p>
+      <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><p class="tg-foot" id="tg-hf"><span class="gl g-eye-closed" aria-hidden="true"></span>اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید</p></sc-if>
       </sc-if>
       </sc-if>
     </section>
@@ -969,7 +970,7 @@ class Component extends DCLogic {
       tabVpn: () => this.setState({ tab: 'vpn' }), tabTg: () => this.setState({ tab: 'telegram' }),
       pickAuto: () => pickSrv('auto'),
       rcls: rcls, rOn: rOn, pickN: pickN, nowN: nowN,
-      tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok ? 'hide' : '',
+      tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok || hdOn ? 'hide' : '',
       tgOpen: () => { if (tgMissing) this.setState({ tgw: true, tgCopied: false }); else { this.setState({ tgok: true }); setTimeout(() => this.setState({ tgok: false }), 2200); } },
       tgCopy: () => this.setState({ tgCopied: true }), tgCopyCls: this.st().tgCopied ? 'done' : '', tgCopyTxt: this.st().tgCopied ? 'کپی شد' : 'کپی لینک',
       sub: subV, subs: subs, ren: ren, qr: qr,

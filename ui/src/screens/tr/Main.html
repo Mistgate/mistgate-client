@@ -7,7 +7,7 @@
     <a class="rb" href="Routes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Rotalar</span></a>
     <a class="rb" href="Diag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Tanılama</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="Settings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Ayarlar</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Abonelik sayfası</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Abonelik sayfası<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -389,19 +389,19 @@
           <span class="fl"><img src="/blob/858b6a863219a306c2c367366862ba62.svg" alt="Finlandiya bayrağı"></span>
           <span class="nm"><b><span class="nmt">Finlandiya<span class="c"> · Helsinki</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · port 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">39<small>ms</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Finlandiya, Helsinki proxy’sini Telegram’a ekle" title="Telegram’da aç"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Finlandiya, Helsinki proxy’sini Telegram’a ekle" title="Telegram’da aç"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/blob/36a15227713f5fed7fa96d99b57f5075.svg" alt="Hollanda bayrağı"></span>
           <span class="nm"><b><span class="nmt">Hollanda<span class="c"> · Amsterdam</span></span></b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · port 443</span></span>
           <span class="sig q3"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">48<small>ms</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Hollanda, Amsterdam proxy’sini Telegram’a ekle" title="Telegram’da aç"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Hollanda, Amsterdam proxy’sini Telegram’a ekle" title="Telegram’da aç"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
         <div class="r tgr">
           <span class="fl"><img src="/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg" alt="Almanya bayrağı"></span>
           <span class="nm"><b>Almanya</b><span class="mt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>MTProto · port 443</span></span>
           <span class="sig q2"><span class="b" aria-hidden="true"><i></i><i></i><i></i></span><span class="v">52<small>ms</small></span></span>
-          <button class="tgo" onClick="{{tgOpen}}" aria-label="Almanya proxy’sini Telegram’a ekle" title="Telegram’da aç"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
+          <button class="tgo" onClick="{{tgOpen}}" aria-disabled="{{hd.a}}" aria-describedby="tg-hf" aria-label="Almanya proxy’sini Telegram’a ekle" title="Telegram’da aç"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></button>
         </div>
       </div>
       <sc-if value="{{tgWarn}}" hint-placeholder-val="{{false}}">
@@ -411,6 +411,7 @@
         <p class="tgok rise"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>Telegram açılıyor — proxy’yi orada onaylayın</p>
       </sc-if>
       <p class="tg-foot {{tgFootCls}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg>Telegram açılır ve onay ister</p>
+      <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><p class="tg-foot" id="tg-hf"><span class="gl g-eye-closed" aria-hidden="true"></span>Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın</p></sc-if>
       </sc-if>
       </sc-if>
     </section>
