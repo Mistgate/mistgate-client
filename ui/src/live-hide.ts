@@ -24,7 +24,7 @@ export function onHide(f: () => void) { watchers.add(f); return () => { watchers
 function put(to: boolean) {
   if (to === on) return;
   on = to;
-  sealed.clear();
+  unseal();
   for (const field of document.querySelectorAll<HTMLInputElement>(SECRET)) if (on) cover(field); else uncover(field);
   for (const f of watchers) f();
 }
@@ -95,47 +95,78 @@ const safe = (key: string, x: string) => VERSIONS.has(key) || (WORDS.get(key)?.i
 // Known to be personal, and covered by the screens. A name of one word is often a word of ours too ("Telegram"): in the middle of a text it is left alone
 const NAMES = new Set('name label node node_label city server from_server engine host path message title user'.split(' '));
 const OURS = new Set(['catalog', 'targets']); // the app's own lists: YouTube is no secret
-const COVERED = new Set(['lines', 'entries']); // the log: hidden as a whole where it is shown, and too much to remember
+const COVERED = new Set(['lines']); // of the log, for support: hidden as a whole where they are shown, and too many to remember
 const PLAIN = new Set(['auto', 'direct', 'system', 'mistgate', 'Mistgate', 'Servers', 'VPN', 'DNS', 'WARP', 'IPv4', 'IPv6', 'Windows', 'Telegram', 'Hysteria2', 'VLESS', 'AmneziaWG', 'TrustTunnel', 'expired', 'limited', 'disabled']);
 
-const whole = new Set<string>(); // a text that is one of these is covered
+const whole = new Set<string>(); // a text that is one of these is covered. The one that came last is the last
 const inside = new Map<string, string[]>(); // and these are covered in a longer one too; by their first four characters, the longest first
 const ours = new Set<string>();
 let subs: unknown[] = [];
 // The subscriptions as the service gave them last: a server is found there by the name it goes by elsewhere
 export const lastSubs = <T>() => subs as T[];
 const sealed = new Map<string, string>(); // what came of a text: the same ones are drawn again and again
+const unseal = () => { if (sealed.size) sealed.clear(); }; // nothing to do while the mode is off
 
 function remember(text: string, name: boolean) {
   const s = text.trim();
-  if (s.length < (name ? 3 : 2) || whole.has(s) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return; // "Germany 2": a server while names are hidden, and maybe its own name
+  if (whole.delete(s)) { whole.add(s); return; } // here again
+  // "Germany 2" is how a server is called while names are hidden, and may be a server's own name
+  if (s.length < (name ? 3 : 2) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return;
   whole.add(s);
-  sealed.clear();
+  unseal();
   if (s.length >= 4 && !(name && /^\p{L}+$/u.test(s))) {
-    const at = s.slice(0, 4), list = inside.get(at) ?? [];
-    inside.set(at, [...list, s].sort((a, b) => b.length - a.length));
+    const at = s.slice(0, 4), list = inside.get(at) ?? [], shorter = list.findIndex((x) => x.length < s.length);
+    list.splice(shorter < 0 ? list.length : shorter, 0, s);
+    inside.set(at, list);
   }
   if (/^[a-z][\w+.-]*:\/\//i.test(s) && URL.canParse(s)) {
     const { hostname } = new URL(s);
     if (/[.:]/.test(hostname)) remember(hostname, false); // "tg://proxy" names no host, and "proxy" is a word of ours
   }
 }
-// Whatever the service, or a link from outside, brought in: also while the mode is off, for it can go on at any moment
-export function learn(x: unknown, key = ''): void {
+function forget(s: string) {
+  whole.delete(s);
+  const at = s.slice(0, 4), left = inside.get(at)?.filter((x) => x !== s) ?? [];
+  if (left.length) inside.set(at, left); else inside.delete(at);
+}
+// The window may be open for weeks, and there is always another program or address. So the oldest texts are forgotten, but none
+// that is in the last answer of each kind: those are on the screens now, and a list of servers may have come once, long ago
+const MANY = 4000;
+let most = MANY; // more than MANY when the last answers alone have that many
+const latest = new Map<string, unknown>();
+function trim() {
+  if (whole.size <= most) return;
+  whole.add(''); // before it is what the service does not say any more
+  for (const x of latest.values()) learn(x);
+  for (const s of whole) { if (!s || whole.size <= MANY / 2) break; forget(s); }
+  whole.delete('');
+  unseal();
+  most = Math.max(MANY, whole.size * 2);
+}
+// Whatever the service, or a link from outside, brought in: also while the mode is off, for it can go on at any moment.
+// The log is covered as a whole where it is shown: nothing of it is remembered, or it would push out all the rest
+export function take(what: string, x: unknown) {
+  if (what === 'log.get' || what === 'mg://log') return;
+  latest.set(what, x);
+  const list = (x as { subs?: unknown } | null)?.subs;
+  if (Array.isArray(list)) subs = list;
+  learn(x);
+  trim();
+}
+function learn(x: unknown, key = ''): void {
   if (typeof x === 'string') {
     if (!safe(key, x)) remember(x, NAMES.has(key));
   } else if (Array.isArray(x)) for (const one of x) learn(one, key);
   else if (x && typeof x === 'object' && !(x instanceof ArrayBuffer)) {
     for (const [k, v] of Object.entries(x)) {
       if (!/^[\w-]*$/.test(k)) remember(k, false);
-      if (k === 'subs' && Array.isArray(v)) subs = v;
       if (OURS.has(k)) own(v); else if (!COVERED.has(k)) learn(v, k);
     }
   }
 }
 // The names in a list of the app's own
 export function own(x: unknown): void {
-  if (typeof x === 'string') { if (!ours.has(x)) { ours.add(x); sealed.clear(); } } else if (x && typeof x === 'object') for (const v of Object.values(x)) own(v);
+  if (typeof x === 'string') { if (!ours.has(x)) { ours.add(x); unseal(); } } else if (x && typeof x === 'object') for (const v of Object.values(x)) own(v);
 }
 
 // "Germany": a server's name that is only a country says no more than its flag
@@ -179,13 +210,13 @@ export function seal(text: string): string {
 const dotted = (x: unknown): boolean => typeof x === 'string' ? x.includes(DOTS) : !!x && typeof x === 'object' && Object.entries(x).some(([k, v]) => k !== 'note' && dotted(v));
 export const invoke: typeof call = (cmd, args, options) => {
   if ((cmd === 'rpc' || cmd === 'save_settings_file') && dotted(args)) return Promise.reject({ code: 'hidden', message: '' });
-  const answer = call<any>(cmd, args, options);
-  // before the one who asked sees it
-  if (cmd === 'rpc' || cmd === 'take_link') answer.then(learn, learn);
+  const answer = call<any>(cmd, args, options), what = cmd === 'rpc' ? String((args as { method?: string })?.method) : cmd;
+  // before the one who asked sees it. An error is another kind: the answer before it is still on the screen
+  if (cmd === 'rpc' || cmd === 'take_link') answer.then((x) => take(what, x), (e) => take(what + '!', e));
   return answer;
 };
 export const listen = <T>(event: string, heard: EventCallback<T>): Promise<UnlistenFn> =>
-  hear<T>(event, (e) => { if (event !== 'mg://log') learn(e.payload); heard(e); });
+  hear<T>(event, (e) => { take(event, e.payload); heard(e); });
 
 // ---- the fields for a link, a subscription's and a list's on Routes, and the one that says where a site goes
 // The text is there while the person is in the field: a press, Tab or typing. Where the window put the cursor there by itself,
