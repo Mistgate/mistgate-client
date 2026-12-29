@@ -278,7 +278,7 @@ const tools = () => {
   // What is seen now. In the walk with the mode off it is put on here, and off again: whatever is open at that moment
   window.also = () => {
     still();
-    const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b, .sx-row.ad small').map((x) => x.textContent) };
+    const bar = () => $('.ex-hb')?.textContent ?? '', at = { seen: window.look(), bar: bar(), first: $$('.somenu [aria-disabled=true] small, .ex-qr .ex-ql b, .sx-row.ad small').map((x) => x.textContent), line: !$('.ex-hd') || getComputedStyle($('.ex-hd')).boxShadow !== 'none' };
     if (!window.isOn()) {
       const told = window.shell.splice(0), words = plain();
       flip();
@@ -333,6 +333,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       await load(`?screen=${screen}&lang=${lang}${few}`, on);
       const { all, flashes, dotted, told, said } = await evaluate(`t.walk('${screen}')`);
       for (const [name, stops] of Object.entries(all)) for (const s of stops) {
+        is(s.line, `${at}: ${screen}, ${name}: no line above "Hide personal info"`);
         if (on) {
           none(s.seen, `${at}: ${screen}, ${name} shows`);
           is(screen === 'Tray' || s.bar.startsWith(SAID[lang]), `${at}: ${screen}, ${name} has no bar`);

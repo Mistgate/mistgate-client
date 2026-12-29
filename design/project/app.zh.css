@@ -3923,6 +3923,7 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .ex-f i:empty{display:none}
 
 /* ---- "Hide personal info": the row of Settings > Appearance and the bar in the header of every screen ---- */
+.sx-row.ex-hd{box-shadow:inset 0 1px 0 color-mix(in oklab,var(--text) 7%,transparent)}
 .ex-kb{font:500 12px/1 "JetBrains Mono",monospace;color:var(--muted)}
 .ex-hb{display:flex;align-items:center;flex:none;gap:8px;height:32px;margin-inline:12px auto;padding-inline:12px 4px;border-radius:10px;background:color-mix(in oklab,var(--text) 6%,transparent);color:color-mix(in oklab,var(--text) 78%,transparent);font-size:12.5px;line-height:1;font-weight:500;white-space:nowrap}
 .t-light .ex-hb{background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
