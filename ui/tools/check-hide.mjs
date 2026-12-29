@@ -541,6 +541,13 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
           if (there !== fits) wrong.push(at + ': there is ' + (fits ? '' : 'no ') + 'room, and "' + word + '" is ' + (there ? '' : 'not ') + 'there');
           if (fits && shape().some((y, i) => !near(y, stands[at][i], 1.01))) wrong.push(at + ': there is room, and the pill is another: ' + shape() + ', not ' + stands[at]);
           if (n > 1 && !(no.textContent === num(2) && seen(no, s))) wrong.push(at + ': its number is not seen');
+          else if (n > 1) { // it stands by itself: the space is between it and the name, in any direction of the text
+            const d = document.createRange(), x = document.createTreeWalker(no, NodeFilter.SHOW_TEXT).nextNode();
+            d.setStart(x, 1);
+            d.setEnd(x, x.length);
+            const gap = flat(d.getBoundingClientRect()).left - r(name).right;
+            if (gap < 2 || gap > 5) wrong.push(at + ': between the name and its number there are ' + gap + ' px');
+          }
           if (short ? fits || r(name).width < 60 || getComputedStyle(name).textOverflow !== 'ellipsis' : !seen(name, s)) wrong.push(at + ': the country is cut at ' + r(name).width);
           if (!fits) powers.add(Math.round(r($('.tbs-p')).left));
           if (lands.includes(cc)) { if (short) cut.push(at); if (!there) gone.push(at); }
@@ -554,6 +561,8 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
           const nb = $('.nb'), bn = $('.bn'), pill = $('.tbs');
           if (${screen !== 'Main'} && (!!nb !== at.startsWith('strip') || pill.checkVisibility() === !!nb)) wrong.push(at + ': it is not in the header');
           for (const [e, box] of nb ? [...nb.querySelectorAll('.nb-m > span:not(.gl), .nb-x')].map((e) => [e, nb]) : pill ? [[$('.tbs-s > span'), $('.tbs-s')]] : bn ? [[$('.bn-m b'), bn]] : []) if (!seen(e, box)) wrong.push(at + ': "' + e.textContent + '" is cut');
+          const more = bn && !nb && $('.bn-s:not(.hide)');
+          if (more && r(more).top < r($('.bn-m')).bottom && r(more).width < 90) wrong.push(at + ': of "' + more.textContent + '" there are ' + r(more).width + ' px');
           if (!nb && pill && (!$('.tbs-m').classList.contains('hide') || $('.tbs-s').title !== home)) wrong.push(at + ': it says ' + $('.tbs-s').textContent + ', ' + $('.tbs-s').title);
         }
         return wrong;

@@ -3098,7 +3098,7 @@ a.det{text-decoration:none}
 /* end rtl */
 /* правки зеркальной версии по итогам просмотра */
 /* номер сервера после названия остаётся частью строки: «آلمان 2» */
-[dir=rtl] .nmt .c,[dir=rtl] .fy-n .c,[dir=rtl] .cb-srv .tx b span{unicode-bidi:normal}
+[dir=rtl] .nmt .c,[dir=rtl] .tbs .tbs-m b,[dir=rtl] .fy-n .c,[dir=rtl] .cb-srv .tx b span{unicode-bidi:normal}
 [dir=rtl] .n>.c{unicode-bidi:normal}
 /* стрелки «дальше» и «назад» смотрят в обратную сторону */
 [dir=rtl] svg:has(>path[d="m9 6 6 6-6 6"]),[dir=rtl] svg:has(>path[d="m15 6-6 6 6 6"]){scale:-1 1}
@@ -3975,6 +3975,10 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .tb:has(.ex-hb) .v-on .tbs-m::before{content:none}
 .tb:has(.ex-hb) .v-on .tbs-m span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tbs-m b{flex:none;font-weight:inherit;white-space:pre}
+/* the same on Home: what another VPN does is left out where there is no room for a few words of it, not cut to its dot */
+.tb:has(.ex-hb) .bn-m{flex-wrap:wrap;align-content:flex-start;row-gap:0;overflow:hidden;line-height:30px}
+.tb:has(.ex-hb) .bn-m .gl{height:30px}
+.tb:has(.ex-hb) .bn-s{flex:1 1 90px}
 /* a strip has no word to spare, and nor has the bar: with no room for both in one line, each goes on in a second one */
 .tb:has(.nb)>.ex-hb{flex:0 .8 auto}
 .tb:has(.ex-hb)>.nb{min-width:min-content}
