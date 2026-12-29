@@ -3946,3 +3946,5 @@ a.nb-m:hover,.nb-x:hover{background:color-mix(in oklab,var(--warning) 12%,transp
 .somenu button[aria-disabled=true]:has(small){height:auto;min-height:36px;padding-block:9px;color:var(--muted);cursor:default}
 .somenu button[aria-disabled=true]:has(small):hover{background:none}
 .somenu small{display:block;margin-top:5px;font:500 12px/16px Onest,"Vazirmatn Variable",sans-serif;text-wrap:pretty}
+.sx-row.ad small{color:var(--muted);font:500 12px/16px Onest,"Vazirmatn Variable",sans-serif;text-wrap:pretty}
+.sx-row.ad .lsb[aria-disabled=true]{background:var(--surface-2);color:var(--muted);opacity:.55;cursor:default}

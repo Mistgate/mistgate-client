@@ -311,7 +311,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     chosen = () => this.forceUpdate(); // a server was chosen in the tray's panel
     mounted() {
       this.askStartup();
-      this.off.push(Promise.resolve(onHide(() => this.setState({ pwdShow: false })))); // the password is shown by its own button, and pressed again
+      this.off.push(Promise.resolve(onHide(() => this.setState({ pwdShow: false })))); // once the mode is off, the password is shown by its own button again
       window.addEventListener('focus', this.askStartup);
       document.addEventListener('visibilitychange', this.askStartup);
       window.addEventListener('storage', this.chosen);
@@ -380,11 +380,11 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     onPage = (e: MouseEvent) => {
       const t = e.target as Element | null;
       // Local proxy: "Copy" and "New" are plain buttons in the design. A row's Copy takes what the row shows, or would show if it
-      // were not hidden, the password's takes the password itself, shown or not (hidden with the rest, it is shown first).
+      // were not hidden, the password's takes the password itself, shown or not. Hidden with the rest, it cannot be shown, nor copied.
       const row = t?.closest?.('.sx-row.ad'), button = t?.closest?.('.sx-row.ad .lsb');
       if (row && button && this.proxy) {
         if (button.querySelector('.g-refresh')) this.changeProxy(() => rpc<Proxy>('proxy.password'));
-        else if (button.querySelector('.g-copy') && !(row.querySelector('.g-key') && this.pwdShut())) {
+        else if (button.querySelector('.g-copy') && !(row.querySelector('.g-key') && hidden())) {
           const at = row.querySelector('.g-server-connection') ? 0 : row.querySelector('.g-globe') ? 1 : -1;
           void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : this.addrs[at] ?? row.querySelector('.mo')?.textContent ?? '').catch(() => {});
         }
@@ -400,7 +400,6 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       }
     };
     addrs: string[] = []; // of the two proxies, as they are
-    pwdShut() { return hidden() && !this.state?.pwdShow; }
     // The Subscription section: the subscription shown on Home, with the service's numbers.
     subVals(v: any, u: Sub) {
       const w = words(), now = Date.now() / 1000, DAY = 86400;
@@ -544,7 +543,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       if (p) {
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),
-          pwd: this.state?.pwdShow ? p.password : hidden() ? DOTS : '•'.repeat(p.password.length || 12), pwdC: this.pwdShut() ? 'hide' : '',
+          pwd: hidden() ? DOTS : this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12), pwdC: hidden() ? 'hide' : '',
+          ...(hidden() ? { pwdTog: () => {} } : {}), // the row says why
         });
         // The ports: the design's fields, words and checks; what they do is the service's
         const pp = v.pp, fields = [pp.s, pp.h];
