@@ -612,8 +612,28 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await whole('in the menu', '.somenu small');
     await act(`t.esc()`);
     await whole('under the cards of the plan', '#pl-hf');
+    // why the subscription's page does not open is said once: at "Renew subscription" where it is, else under the cards. Each that is closed names the words that are there
+    const once = async (what, id, links) => {
+      await act('t.rest(60)');
+      const x = await evaluate(`(() => {
+        const here = (e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest('.rail');
+        return { hints: [...document.querySelectorAll('small, p')].filter((e) => e.textContent === ${Q(FIRST[lang])} && here(e)).map((e) => e.id), by: [...document.querySelectorAll('.plan .pl, a.cta')].filter(here).map((e) => e.getAttribute('aria-disabled') + ' ' + e.getAttribute('aria-describedby')) };
+      })()`);
+      is(Q(x) === Q({ hints: [id], by: Array(links).fill('true ' + id) }), `${lang}: ${what}: ${Q(x)}`);
+    };
+    const ENDED1 = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED })))`;
+    await once('Home', 'pl-hf', 3);
     await act(OVER);
+    await once('the subscription has ended', 'rn-hf', 4);
     await whole('under "Renew subscription"', '#rn-hf');
+    await act(`${ENDED1}, now({ ...st, state: 'blocked', reason: 'error', error: 'auth_rejected', server: '', server_id: '' })`);
+    await act(`t.until('"Unblock"', () => t.$('.cta-row a.cta'))`);
+    await once('it has ended, and the internet is closed', 'rn-hf', 4);
+    // the network is open for a sign-in: this is what Home is about then, and there is no "Renew subscription"
+    await act(`now({ ...st, state: 'sign_in', error: '', portal: { state: 'open', found_unix: 7, until_unix: 9999999999 } })`);
+    await act(`t.until('the open network', () => !t.$('.blk-b a.cta'))`);
+    await once('it has ended, and the network is open for a sign-in', 'pl-hf', 3);
+    await whole('under the cards of the plan of a subscription that has ended', '#pl-hf');
     await load(`?screen=Diag&lang=${lang}`, true);
     await act(`t.until('the results', () => t.$$('.dres .dr-b').length > 5).then(() => (${OVER}))`);
     await whole('under the button of Diagnostics', '#wd-hf');

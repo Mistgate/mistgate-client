@@ -220,19 +220,19 @@
       </section>
       <sc-if value="{{hasPlan}}" hint-placeholder-val="{{true}}">
       <div class="plan" aria-label="Подписка">
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="pl-hf" aria-label="Подписка: {{sub.tV}} {{sub.tS}}. Открыть страницу подписки">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Подписка: {{sub.tV}} {{sub.tS}}. Открыть страницу подписки">
           <span class="gauge lav {{sub.tG}}" style="--p:{{sub.tP}};--n:{{sub.tN}}" aria-hidden="true"><sc-if value="{{sub.tInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.tFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></sc-if></span>
           <span class="tx"><span class="k">Подписка</span><b>{{sub.tV}}</b><span class="s {{sub.tG}}">{{sub.tS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="pl-hf" aria-label="Трафик: {{sub.dV}} {{sub.dS}}. Открыть страницу подписки">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Трафик: {{sub.dV}} {{sub.dS}}. Открыть страницу подписки">
           <span class="gauge sky {{sub.dG}}" style="--p:{{sub.dP}};--n:{{sub.dN}}" aria-hidden="true"><sc-if value="{{sub.dInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.dFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg></sc-if></span>
           <span class="tx"><span class="k">Трафик</span><b>{{sub.dV}}</b><span class="s {{sub.dG}}">{{sub.dS}}</span></span>
         </a>
-        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="pl-hf" aria-label="Устройства: {{sub.vV}} {{sub.vS}}. Открыть страницу подписки">
+        <a class="pl" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}" aria-describedby="{{plBy}}" aria-label="Устройства: {{sub.vV}} {{sub.vS}}. Открыть страницу подписки">
           <span class="gauge mint slots {{sub.vG}}" style="--p:{{sub.vP}};--n:{{sub.vN}}" aria-hidden="true"><sc-if value="{{sub.vInf}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9 13.75 9.375M10 9C9.088 7.786 7.636 7 6 7a5 5 0 0 0 0 10c1.636 0 3.088-.786 4-2l.334-.5"/><path d="m10 9 4 6c.912 1.214 2.364 2 4 2a5 5 0 0 0 0-10c-1.636 0-3.088.786-4 2"/></svg></sc-if><sc-if value="{{sub.vFin}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="13" height="9.5" rx="1.8"/><path d="M1.8 18h10.4"/><rect x="16.5" y="8.5" width="5.5" height="11" rx="1.6"/></svg></sc-if></span>
           <span class="tx"><span class="k">Устройства</span><b>{{sub.vV}}</b><span class="s {{sub.vG}}">{{sub.vS}}</span></span>
         </a>
-        <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small id="pl-hf">Персональная информация скрыта. Нажмите «Показать» вверху</small></sc-if>
+        <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><sc-if value="{{plOwn}}" hint-placeholder-val="{{true}}"><small id="pl-hf">Персональная информация скрыта. Нажмите «Показать» вверху</small></sc-if></sc-if>
       </div>
       </sc-if>
       </div>
