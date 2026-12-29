@@ -89,11 +89,14 @@ const CODES = new Set(('state step stage error code reason by route mode route_m
   + 'resync load event via country via_country signs parts categories kill_switch on_server_down bypass port http_error socks_error '
   + 'id sub server_id rule collections region route_region request dns notice direct vpn').split(' '));
 const VERSIONS = new Set(['version', 'service', 'client']);
+// These say nothing in these words only: a field of the same name may come to hold something else
+const WORDS = new Map([['routes', ['all', 'part']], ['clock', ['ok', 'off', 'unknown']]]);
+const safe = (key: string, x: string) => VERSIONS.has(key) || (WORDS.get(key)?.includes(x) ?? (CODES.has(key) && /^[\w-]*$/.test(x)));
 // Known to be personal, and covered by the screens. A name of one word is often a word of ours too ("Telegram"): in the middle of a text it is left alone
 const NAMES = new Set('name label node node_label city server from_server engine host path message title user'.split(' '));
 const OURS = new Set(['catalog', 'targets']); // the app's own lists: YouTube is no secret
 const COVERED = new Set(['lines', 'entries']); // the log: hidden as a whole where it is shown, and too much to remember
-const PLAIN = new Set(['auto', 'direct', 'system', 'mistgate', 'Mistgate', 'VPN', 'DNS', 'WARP', 'IPv4', 'IPv6', 'Windows', 'Telegram', 'Hysteria2', 'VLESS', 'AmneziaWG', 'TrustTunnel', 'expired', 'limited', 'disabled']);
+const PLAIN = new Set(['auto', 'direct', 'system', 'mistgate', 'Mistgate', 'Servers', 'VPN', 'DNS', 'WARP', 'IPv4', 'IPv6', 'Windows', 'Telegram', 'Hysteria2', 'VLESS', 'AmneziaWG', 'TrustTunnel', 'expired', 'limited', 'disabled']);
 
 const whole = new Set<string>(); // a text that is one of these is covered
 const inside = new Map<string, string[]>(); // and these are covered in a longer one too; by their first four characters, the longest first
@@ -105,7 +108,7 @@ const sealed = new Map<string, string>(); // what came of a text: the same ones 
 
 function remember(text: string, name: boolean) {
   const s = text.trim();
-  if (s.length < (name ? 3 : 2) || whole.has(s) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s)) return;
+  if (s.length < (name ? 3 : 2) || whole.has(s) || PLAIN.has(s) || /^\d{1,5}$/.test(s) || country(s.replace(/ \d{1,3}$/, ''))) return; // "Germany 2": a server while names are hidden, and maybe its own name
   whole.add(s);
   sealed.clear();
   if (s.length >= 4 && !(name && /^\p{L}+$/u.test(s))) {
@@ -120,7 +123,7 @@ function remember(text: string, name: boolean) {
 // Whatever the service, or a link from outside, brought in: also while the mode is off, for it can go on at any moment
 export function learn(x: unknown, key = ''): void {
   if (typeof x === 'string') {
-    if (!VERSIONS.has(key) && !(CODES.has(key) && /^[\w-]*$/.test(x))) remember(x, NAMES.has(key));
+    if (!safe(key, x)) remember(x, NAMES.has(key));
   } else if (Array.isArray(x)) for (const one of x) learn(one, key);
   else if (x && typeof x === 'object' && !(x instanceof ArrayBuffer)) {
     for (const [k, v] of Object.entries(x)) {
