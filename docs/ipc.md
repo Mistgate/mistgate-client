@@ -75,7 +75,13 @@ at home or on the same PC is a real case.
 ## On macOS
 
 The service has the same protocol on a unix socket; the engine is not there yet. The installed service is root's, started by
-launchd. Installing it (`install`, `uninstall`) is not written yet.
+launchd.
+
+- `mistgate-clientd install [run flags]` (root) copies the program to `/Library/Mistgate/mistgate-clientd`, where only root
+  may write, makes the group `_mistgate` and the job `net.mistgate.clientd` (`/Library/LaunchDaemons`), and starts it; over
+  a service that is there it is an update. The service never runs from the app's own folder: whoever may replace the app
+  would get root with it. launchd starts the service again after a crash or an error, not after a stop.
+- `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start. The data stays.
 
 - Socket `/Library/Mistgate/mistgate.sock`, in a folder where only root can make a name, mode 0666: who may talk to the service is decided by the caller's account, not by the
   file. A service that is not root (development) listens on `mistgate-client.sock` in the account's own temporary folder
