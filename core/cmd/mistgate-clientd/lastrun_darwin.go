@@ -10,9 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The mark of the last run. The system empties /var/run when it starts; the id of the start is in the file all the same,
-// so that a mark of an earlier one is never taken for a crash.
-const markFile = "/var/run/mistgate-clientd.json"
+// The mark of the last run, in the service's own folder: in /var/run others than root can make names. The id of the
+// system's start is in the file, so that a mark of an earlier one is never taken for a crash.
+const markFile = "/Library/Mistgate/run.json"
 
 type bootMark struct {
 	Boot string  `json:"boot"`
