@@ -498,13 +498,12 @@ func TestSpeedTestCancel(t *testing.T) {
 	eventually(t, "the goroutines to end", func() bool { return runtime.NumGoroutine() <= before+2 })
 
 	// cancel and at once again
-	r.config.downChunk = 256 << 10
+	r = newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.downTime = 600 * time.Millisecond })
 	if _, err := r.Start(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	r.moving(t)
 	r.Cancel()
-	r.config.downTime = 300 * time.Millisecond
 	if again := r.run(t, false); again.State != "done" || again.Via == nil {
 		t.Fatalf("after cancel: %+v", again)
 	}
