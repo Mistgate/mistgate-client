@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/ipc"
 	"github.com/mistgate/mistgate-client/core/internal/proxy"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
@@ -18,11 +20,36 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-const serviceName = "MistgateClient"
+const (
+	serviceName = "MistgateClient"
+	accountWord = "SID"
+)
+
+func defaultDataDir() string {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		base = `C:\ProgramData`
+	}
+	return filepath.Join(base, "Mistgate")
+}
 
 func isLocalSystemProcess() bool {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	return err == nil && user != nil && user.User.Sid != nil && user.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+}
+
+// openCallerAccess: a console run (development) has no list. failed: there is a list, and it cannot be read.
+func openCallerAccess(dataDir string) (access *ipc.CallerAccess, failed bool) {
+	if !isLocalSystemProcess() {
+		return nil, false
+	}
+	allowedSIDs, err := users.Read(dataDir)
+	if err != nil {
+		allowedSIDs = nil
+	}
+	return ipc.NewCallerAccess(allowedSIDs, func(sids []string) error {
+		return users.Write(dataDir, sids)
+	}), err != nil
 }
 
 func elevatedAdministrator() bool {

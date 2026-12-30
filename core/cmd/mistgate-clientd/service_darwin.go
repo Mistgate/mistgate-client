@@ -1,0 +1,78 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/ipc"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
+	"github.com/mistgate/mistgate-client/core/internal/subs"
+	"github.com/mistgate/mistgate-client/core/internal/users"
+)
+
+const accountWord = "uid"
+
+// The folder is root's alone, as /Library itself is: "/Library/Application Support" may be written to by administrators
+// without a password, and one of them could put a folder there before the service does.
+func defaultDataDir() string { return "/Library/Mistgate/data" }
+
+// underLaunchd: the process is the installed service, not a program run from a terminal.
+func underLaunchd() bool { return os.Geteuid() == 0 && os.Getppid() == 1 }
+
+// openCallerAccess: a service that is not root is a developer's, and has no list. failed: there is a list, and it cannot
+// be read.
+func openCallerAccess(dataDir string) (access *ipc.CallerAccess, failed bool) {
+	if os.Geteuid() != 0 {
+		return nil, false
+	}
+	uids, err := users.ReadUIDs(dataDir)
+	return ipc.NewUserAccess(uids, func(uids []uint32) error { return users.WriteUIDs(dataDir, uids) }), err != nil
+}
+
+func allowAccount(account string) error {
+	uid, valid := users.ParseUID(account)
+	if !valid {
+		return errors.New("invalid account uid")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("root rights required")
+	}
+	return allowIn(defaultDataDir(), uid)
+}
+
+func allowIn(dataDir string, uid uint32) error {
+	dataDir, err := subs.ClaimDirectoryForAdministrators(dataDir)
+	if err != nil {
+		return errors.New("the data directory could not be secured")
+	}
+	uids, err := users.ReadUIDs(dataDir)
+	if err != nil {
+		return errors.New("cannot read allowed users")
+	}
+	if slices.Contains(uids, uid) {
+		return nil
+	}
+	if err := users.WriteUIDs(dataDir, append(uids, uid)); err != nil {
+		return errors.New("cannot write allowed users")
+	}
+	return nil
+}
+
+// runAsService: launchd runs a service as any program, in the foreground, and stops it with SIGTERM.
+func runAsService(func(context.Context, <-chan time.Duration) error) (bool, error) { return false, nil }
+
+// serviceStderrTo: launchd leads the standard error nowhere unless told otherwise, so a caught panic's stack goes to the
+// file. What the runtime says when it dies is there already (debug.SetCrashOutput).
+func serviceStderrTo(file *os.File) {
+	if underLaunchd() {
+		safe.Out = file
+	}
+}
+
+var errNoInstall = errors.New("installing the service is not supported on macOS yet")
+
+func install([]string) error { return errNoInstall }
+func uninstall() error       { return errNoInstall }

@@ -49,8 +49,7 @@ jobs:
           cache-dependency-path: core/go.sum
       - run: go test -race ./...
 
-  # No macOS engine or service yet: this keeps the shared packages building and their tests passing there.
-  # cmd/mistgate-clientd does not build for darwin; widen to ./... when it does.
+  # No macOS engine yet: the service there runs with the fake one.
   # On Avrea (Apple Silicon): GitHub's own macOS runners were often cancelled for want of capacity. An Avrea runner
   # takes only Avrea labels in runs-on.
   service-macos:
@@ -67,10 +66,18 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
-      - run: go vet ./internal/...
-      - run: go build ./internal/...
-      - run: go test ./internal/...
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
       - run: CGO_ENABLED=0 go test ./internal/netcfg
+      - name: the socket and callers of other accounts (needs root)
+        shell: bash
+        run: |
+          go test -c -o /tmp/mistgate-ipc/ipc.test ./internal/ipc
+          sudo /tmp/mistgate-ipc/ipc.test -test.v -test.run '^TestRootsServiceKnowsTheAccounts$' | tee /tmp/mistgate-ipc/log
+          grep -q -- '--- PASS: TestRootsServiceKnowsTheAccounts' /tmp/mistgate-ipc/log
+      - name: the service under launchd
+        run: ../.github/macos-service.sh
 
   window:
     name: window (TypeScript, Rust)
