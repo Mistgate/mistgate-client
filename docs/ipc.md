@@ -77,7 +77,7 @@ at home or on the same PC is a real case.
 The service has the same protocol on a unix socket; the engine is not there yet. The installed service is root's, started by
 launchd. Installing it (`install`, `uninstall`) is not written yet.
 
-- Socket `/var/run/mistgate.sock`, mode 0666: who may talk to the service is decided by the caller's account, not by the
+- Socket `/Library/Mistgate/mistgate.sock`, in a folder where only root can make a name, mode 0666: who may talk to the service is decided by the caller's account, not by the
   file. A service that is not root (development) listens on `mistgate-client.sock` in the account's own temporary folder
   (`$TMPDIR`), mode 0600.
 - The account of the caller comes from the kernel (`LOCAL_PEERCRED`). The accounts are numeric user ids, in the file
@@ -88,7 +88,7 @@ launchd. Installing it (`install`, `uninstall`) is not written yet.
   removed and the service started again. While the list is empty any person's account may connect; with a list, a connection
   of an account that is not on it is closed without an answer (root may connect and read the status). A connection that
   another account had before the list got its first entry stays, untrusted, until it ends.
-- One service at a time has the socket: it holds a lock on `/var/run/mistgate.sock.lock` while it runs.
+- One service at a time has the socket: it holds a lock on `mistgate.sock.lock` beside it while it runs.
 - The program of the caller comes from the kernel too (`LOCAL_PEERPID` and the path of that process). It is the window when
   it is `/Applications/Mistgate.app/Contents/MacOS/mistgate`, or `mistgate` in the service's own directory, or, for a
   service that is not root, the path in `MISTGATE_DEV_CLIENT`. An app started from another folder is not trusted.
@@ -96,8 +96,10 @@ launchd. Installing it (`install`, `uninstall`) is not written yet.
   file in its own place after it has connected, or drive the window, so it can do what the window can.
 - The window must check the other end: the account of the socket's peer has to be root (0).
 - The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or one where
-  somebody else may write, itself or a folder above it, is refused, and the service does not start. The owner and the mode are looked at, not access control lists.
-- There is no kill switch yet: the setting is "off" and cannot be switched on.
+  somebody else may write, itself or a folder above it, is refused, and the service does not start. The owner and
+  the mode are looked at, not access control lists.
+- There is no kill switch yet: the setting is "off" from the start and cannot be switched on. A settings file that says
+  otherwise is left as it is, and the network is not held.
 
 ## Methods (v0)
 

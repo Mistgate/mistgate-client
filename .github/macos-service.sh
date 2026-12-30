@@ -1,10 +1,10 @@
 #!/bin/bash
-# The service on macOS at its real places (/Library/Mistgate, /var/run), as root under launchd, with the fake engine:
+# The service on macOS at its real places (/Library/Mistgate and /var/run), as root under launchd, with the fake engine:
 # nothing here touches the network. For a machine of CI only, it leaves the data directory behind.
 set -euo pipefail
 cd "$(dirname "$0")/../core"
 
-program=/tmp/mistgate-ci/mistgate-clientd job=net.mistgate.ci socket=/var/run/mistgate.sock mark=/var/run/mistgate-clientd.json
+program=/tmp/mistgate-ci/mistgate-clientd job=net.mistgate.ci socket=/Library/Mistgate/mistgate.sock mark=/var/run/mistgate-clientd.json
 log=/tmp/mistgate-ci/log
 plist=/Library/LaunchDaemons/$job.plist
 die() {

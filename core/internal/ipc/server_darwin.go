@@ -17,9 +17,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// SocketPath is the installed service's. Only root (and the system's "daemon" group) can make a name in /var/run, and the
-// window also asks the kernel that the other end is root's.
-const SocketPath = "/var/run/mistgate.sock"
+// SocketPath is the installed service's, in its own folder, where only root can make a name: in /var/run the system's
+// "daemon" group can too, and could put another file in the socket's place. The window also asks the kernel that the other
+// end is root's.
+const SocketPath = "/Library/Mistgate/mistgate.sock"
 
 // socketPath: a service that is not root (development) listens in the account's own temporary folder.
 func socketPath() string {
@@ -70,12 +71,11 @@ func listenSocket(path string) (_ *net.UnixListener, _ *os.File, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	mode := uint32(0600)
+	mode := os.FileMode(0600)
 	if os.Geteuid() == 0 {
 		mode = 0666
 	}
-	// not through a link that somebody of the "daemon" group has put in its place
-	if err := unix.Fchmodat(unix.AT_FDCWD, path, mode, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	if err := os.Chmod(path, mode); err != nil {
 		_ = listener.Close()
 		return nil, nil, err
 	}
