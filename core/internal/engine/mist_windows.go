@@ -63,6 +63,7 @@ type mistOutbound struct {
 	client    *session.Client
 	cancel    context.CancelFunc
 	transport *http.Transport
+	log       *mistLog
 }
 
 func (routes mistPaths) transport(serverName string, dial func(context.Context, netip.AddrPort) (net.Conn, error)) *http.Transport {
@@ -89,7 +90,8 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 	timer := time.AfterFunc(mistStartWait, cancel)
 	// Every connection and UDP flow of the computer is a stream, and a browser alone fills the default of 64. The
 	// server's own limit applies as well: one that allows fewer gives fewer.
-	client, err := mist.NewClientWithOptions(runCtx, paths.urls, key, &http.Client{Transport: tr}, session.Options{MaxStreams: session.MaxStreamLimit})
+	log := newMistLog(paths.urls)
+	client, err := mist.NewClientWithOptions(runCtx, paths.urls, key, &http.Client{Transport: tr}, session.Options{MaxStreams: session.MaxStreamLimit, OnEvent: log.switched})
 	if !timer.Stop() && err == nil {
 		client.Close()
 		err = context.DeadlineExceeded
@@ -110,7 +112,9 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 			return nil, failure("no_server_answers", "Mist handshake")
 		}
 	}
-	return &mistOutbound{client: client, cancel: cancel, transport: tr}, nil
+	o := &mistOutbound{client: client, cancel: cancel, transport: tr, log: log}
+	go o.logPeaks()
+	return o, nil
 }
 
 func (o *mistOutbound) path() string          { return o.client.Stats().Path }
@@ -124,11 +128,11 @@ func (o *mistOutbound) Close() error {
 }
 
 func (o *mistOutbound) DialTCP(ctx context.Context, dest netip.AddrPort) (net.Conn, error) {
-	return o.client.DialContext(ctx, "tcp", dest.String())
+	return o.dial(ctx, "tcp", dest.String())
 }
 
 func (o *mistOutbound) dialProxy(ctx context.Context, host string, port uint16) (net.Conn, error) {
-	return o.client.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+	return o.dial(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
 }
 
 func (o *mistOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
@@ -136,7 +140,7 @@ func (o *mistOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &mistFlow{ctx: ctx, cancel: cancel, ready: make(chan struct{}), client: o.client}, nil
+	return &mistFlow{ctx: ctx, cancel: cancel, ready: make(chan struct{}), dial: o.dial}, nil
 }
 
 // The bridge creates one flow per destination. Open its connected datagram
@@ -144,7 +148,7 @@ func (o *mistOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
 type mistFlow struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	client *session.Client
+	dial   func(ctx context.Context, network, addr string) (net.Conn, error)
 	first  sync.Once
 	ready  chan struct{}
 	conn   net.Conn
@@ -162,7 +166,7 @@ func (f *mistFlow) WriteTo(p []byte, target netip.AddrPort) error {
 	f.first.Do(func() {
 		defer close(f.ready)
 		f.target = target
-		f.conn, f.err = f.client.DialContext(f.ctx, "udp", target.String())
+		f.conn, f.err = f.dial(f.ctx, "udp", target.String())
 		if f.err == nil {
 			context.AfterFunc(f.ctx, func() { f.conn.Close() })
 		}
