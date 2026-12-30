@@ -5,7 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../core"
 
 program=/tmp/mistgate-ci/mistgate-clientd job=net.mistgate.ci socket=/var/run/mistgate.sock mark=/var/run/mistgate-clientd.json
-die() { echo "FAILED: $*"; sudo cat "$mark" /Library/Mistgate/data/crash.log 2>/dev/null || true; exit 1; }
+log=/tmp/mistgate-ci/log
+die() {
+  echo "FAILED: $*"
+  { sudo launchctl list "$job"; sudo ls -la /Library/Mistgate /Library/Mistgate/data "$socket" "$mark"; ask status
+    sudo cat "$mark" /Library/Mistgate/data/crash.log "$log"; } 2>&1 || true
+  exit 1
+}
 ask() { printf '{"id":1,"method":"%s"}\n' "$1" | nc -U -w 3 "$socket" 2>/dev/null || true; }
 # until_true <what> <command...>: launchd waits 10 s before it starts a job again
 until_true() {
@@ -22,7 +28,7 @@ gone() { ! pgrep -f "$program" >/dev/null; }
 mkdir -p "$(dirname "$program")"
 go build -o "$program" ./cmd/mistgate-clientd
 trap 'sudo launchctl remove "$job" 2>/dev/null || true' EXIT
-sudo launchctl submit -l "$job" -- "$program" run -fake
+sudo launchctl submit -l "$job" -o "$log" -e "$log" -- "$program" run -fake
 
 until_true "the service does not answer" answers
 [[ $(ask hello) == *not_trusted* ]] || die "a program that is not the window was let in"

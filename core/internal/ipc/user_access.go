@@ -17,24 +17,15 @@ const (
 // isMacApp says whether the caller's program is the window: the installed app, a program of that name beside the service,
 // or the one a developer named (the service reads that name only when it does not run as root).
 func isMacApp(callerPath, servicePath, developmentPath string) bool {
-	if !path.IsAbs(callerPath) || path.Clean(callerPath) != callerPath {
-		return false
-	}
 	if callerPath == macApp || developmentPath != "" && callerPath == developmentPath {
 		return true
 	}
-	return strings.EqualFold(path.Base(callerPath), macAppProgram) && path.IsAbs(servicePath) && path.Dir(callerPath) == path.Dir(servicePath)
+	return strings.EqualFold(path.Base(callerPath), macAppProgram) && path.IsAbs(callerPath) && path.Dir(callerPath) == path.Dir(servicePath)
 }
 
 // NewUserAccess is the account list of the service on macOS, where an account is its user id.
 func NewUserAccess(uids []uint32, persist func([]uint32) error) *CallerAccess {
-	a := &CallerAccess{persistUIDs: persist}
-	for _, uid := range uids {
-		if users.ValidUID(uid) {
-			a.allowedUIDs = append(a.allowedUIDs, uid)
-		}
-	}
-	return a
+	return &CallerAccess{allowedUIDs: slices.Clone(uids), persistUIDs: persist}
 }
 
 // AdmitsUser says whether an account may connect at all, as the pipe's DACL does on Windows: root, and the listed accounts
