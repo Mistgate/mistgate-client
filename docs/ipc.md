@@ -103,7 +103,11 @@ launchd.
   service that is not root, the path in `MISTGATE_DEV_CLIENT`. An app started from another folder is not trusted.
 - The boundary is the account. The program is a second look only: a program of an allowed account can start the window's
   file in its own place after it has connected, or drive the window, so it can do what the window can.
-- The window must check the other end: the account of the socket's peer has to be root (0).
+- The window checks the other end before it says a word: the account of the socket's peer, from the kernel, has to be root (0).
+  A debug build of the window also takes a developer's service, on the socket in `$TMPDIR`, of the developer's own account.
+- The window counts the service as there once it has answered `hello` and `subscribe`: anybody may connect to the socket, and
+  the service hangs up on an account that it does not serve. On Windows such an account cannot open the pipe at all, and
+  there the open pipe is enough.
 - The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or one where
   somebody else may write, itself or a folder above it, is refused, and the service does not start. The owner and
   the mode are looked at, not access control lists.

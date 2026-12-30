@@ -6,10 +6,15 @@ use std::sync::{
     Arc,
 };
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Runtime, State};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
+#[cfg(windows)]
 const PIPE_NAME: &str = r"\\.\pipe\mistgate-client";
+// in a folder where only root can make a name
+#[cfg(unix)]
+const SOCKET_PATH: &str = "/Library/Mistgate/mistgate.sock";
 const MAX_LINE_BYTES: usize = 1 << 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MIN_BACKOFF: Duration = Duration::from_millis(200);
@@ -111,11 +116,7 @@ pub fn spawn(app: AppHandle) -> BridgeState {
     });
     let next_id = Arc::new(AtomicU64::new(1));
 
-    #[cfg(windows)]
-    tauri::async_runtime::spawn(run_bridge(app, receiver, shared.clone(), next_id.clone()));
-
-    #[cfg(not(windows))]
-    drop((app, receiver));
+    tauri::async_runtime::spawn(run_bridge(app, receiver, shared.clone(), next_id.clone(), open_service));
 
     BridgeState {
         requests,
@@ -205,22 +206,26 @@ fn encode_request_line(id: u64, method: &str, params: Value) -> Result<Vec<u8>, 
     Ok(line)
 }
 
-#[cfg(windows)]
-async fn run_bridge(
-    app: AppHandle,
+async fn run_bridge<R: Runtime, S: AsyncRead + AsyncWrite>(
+    app: AppHandle<R>,
     mut requests: mpsc::Receiver<Command>,
     shared: Arc<Shared>,
     next_id: Arc<AtomicU64>,
+    open: impl Fn() -> Result<S, String>,
 ) {
     let mut backoff = MIN_BACKOFF;
     loop {
-        match open_verified_pipe() {
-            Ok(pipe) => {
-                set_service_state(&app, &shared, true);
-                backoff = MIN_BACKOFF;
+        match open() {
+            Ok(service) => {
+                // Any account may connect to the socket on macOS, and the service hangs up on one that it does not serve:
+                // there it is up only once it has answered (run_connected).
+                if cfg!(windows) {
+                    set_service_state(&app, &shared, true);
+                    backoff = MIN_BACKOFF;
+                }
                 let mut pending = HashMap::new();
                 let outcome =
-                    run_connected(&app, &mut requests, &shared, &next_id, pipe, &mut pending).await;
+                    run_connected(&app, &mut requests, &shared, &next_id, service, &mut pending, &mut backoff).await;
                 set_service_state(&app, &shared, false);
                 fail_pending(&mut pending, service_down());
                 if requests.is_closed() {
@@ -243,7 +248,6 @@ async fn run_bridge(
     }
 }
 
-#[cfg(windows)]
 async fn wait_while_down(requests: &mut mpsc::Receiver<Command>, delay: Duration) -> bool {
     let timer = tokio::time::sleep(delay);
     tokio::pin!(timer);
@@ -258,18 +262,16 @@ async fn wait_while_down(requests: &mut mpsc::Receiver<Command>, delay: Duration
     }
 }
 
-#[cfg(windows)]
-async fn run_connected(
-    app: &AppHandle,
+async fn run_connected<R: Runtime>(
+    app: &AppHandle<R>,
     requests: &mut mpsc::Receiver<Command>,
     shared: &Shared,
     next_id: &AtomicU64,
-    pipe: tokio::net::windows::named_pipe::NamedPipeClient,
+    service: impl AsyncRead + AsyncWrite,
     pending: &mut HashMap<u64, Pending>,
+    backoff: &mut Duration,
 ) -> Result<(), String> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let (mut reader, mut writer) = tokio::io::split(pipe);
+    let (mut reader, mut writer) = tokio::io::split(service);
     let hello_id = next_id.fetch_add(1, Ordering::Relaxed);
     let subscribe_id = next_id.fetch_add(1, Ordering::Relaxed);
     pending.insert(hello_id, Pending::Hello);
@@ -341,6 +343,10 @@ async fn run_connected(
                             handshakes_left -= 1;
                         }
                     }
+                    if handshakes_left == 0 {
+                        set_service_state(app, shared, true);
+                        *backoff = MIN_BACKOFF;
+                    }
                 }
             }
             command = requests.recv() => {
@@ -367,7 +373,6 @@ async fn run_connected(
     }
 }
 
-#[cfg(windows)]
 fn decode_rpc_response(message: &Value) -> Result<Value, RpcError> {
     if let Some(error) = message.get("error") {
         Err(serde_json::from_value(error.clone()).unwrap_or(RpcError {
@@ -386,7 +391,6 @@ fn decode_rpc_response(message: &Value) -> Result<Value, RpcError> {
     }
 }
 
-#[cfg(windows)]
 fn prune_closed_requests(pending: &mut HashMap<u64, Pending>) {
     pending.retain(|_, entry| match entry {
         Pending::Request(reply) => !reply.is_closed(),
@@ -394,7 +398,6 @@ fn prune_closed_requests(pending: &mut HashMap<u64, Pending>) {
     });
 }
 
-#[cfg(windows)]
 fn fail_pending(pending: &mut HashMap<u64, Pending>, error: RpcError) {
     for (_, entry) in pending.drain() {
         if let Pending::Request(reply) = entry {
@@ -403,14 +406,12 @@ fn fail_pending(pending: &mut HashMap<u64, Pending>, error: RpcError) {
     }
 }
 
-#[cfg(windows)]
 fn fail_command(command: Command, error: RpcError) {
     let Command::Request { reply, .. } = command;
     let _ = reply.send(Err(error));
 }
 
-#[cfg(windows)]
-fn emit_service_event(app: &AppHandle, event: &str, data: Value) {
+fn emit_service_event<R: Runtime>(app: &AppHandle<R>, event: &str, data: Value) {
     let target = match event {
         "status" => "mg://status",
         "traffic" => "mg://traffic",
@@ -426,25 +427,29 @@ fn emit_service_event(app: &AppHandle, event: &str, data: Value) {
     let _ = app.emit(target, data);
 }
 
-#[cfg(windows)]
-fn set_service_state(app: &AppHandle, shared: &Shared, up: bool) {
+fn set_service_state<R: Runtime>(app: &AppHandle<R>, shared: &Shared, up: bool) {
     if shared.up.swap(up, Ordering::AcqRel) != up {
         shared.generation.fetch_add(1, Ordering::AcqRel);
         let _ = app.emit("mg://service", json!({"up": up}));
     }
 }
 
-#[cfg(windows)]
 // ponytail: bridge diagnostics reach the debugger and window event stream, but are not persisted locally.
-fn log_bridge(app: &AppHandle, message: &str) {
+fn log_bridge<R: Runtime>(app: &AppHandle<R>, message: &str) {
     use std::time::{SystemTime, UNIX_EPOCH};
-    use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 
-    let mut wide: Vec<u16> = format!("Mistgate bridge: {message}")
-        .encode_utf16()
-        .collect();
-    wide.push(0);
-    unsafe { OutputDebugStringW(wide.as_ptr()) };
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringW;
+
+        let mut wide: Vec<u16> = format!("Mistgate bridge: {message}")
+            .encode_utf16()
+            .collect();
+        wide.push(0);
+        unsafe { OutputDebugStringW(wide.as_ptr()) };
+    }
+    #[cfg(not(windows))]
+    eprintln!("Mistgate bridge: {message}");
     let t_unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -455,8 +460,45 @@ fn log_bridge(app: &AppHandle, message: &str) {
     );
 }
 
+/// The installed service is root's. A debug build also takes the one that this developer runs without root (docs/ipc.md).
+#[cfg(unix)]
+fn open_service() -> Result<tokio::net::UnixStream, String> {
+    let installed = open_socket(std::path::Path::new(SOCKET_PATH), 0);
+    #[cfg(debug_assertions)]
+    if installed.is_err() {
+        if let Ok(own) = open_socket(&std::env::temp_dir().join("mistgate-client.sock"), own_account()) {
+            return Ok(own);
+        }
+    }
+    installed
+}
+
+/// A connection to the socket at path, if the kernel says that it was the account `owner` that opened it to callers.
+#[cfg(unix)]
+fn open_socket(path: &std::path::Path, owner: u32) -> Result<tokio::net::UnixStream, String> {
+    let failed = |error: std::io::Error| format!("socket open failed: {error}");
+    let socket = std::os::unix::net::UnixStream::connect(path).map_err(failed)?; // on this machine: it does not wait
+    socket.set_nonblocking(true).map_err(failed)?;
+    let socket = tokio::net::UnixStream::from_std(socket).map_err(failed)?;
+    let peer = socket
+        .peer_cred()
+        .map_err(|error| format!("could not read the account of the service: {error}"))?;
+    if peer.uid() != owner {
+        return Err("the socket was answered by a program that is not the service".into());
+    }
+    Ok(socket)
+}
+
+#[cfg(all(unix, any(debug_assertions, test)))]
+fn own_account() -> u32 {
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    unsafe { geteuid() }
+}
+
 #[cfg(windows)]
-fn open_verified_pipe() -> Result<tokio::net::windows::named_pipe::NamedPipeClient, String> {
+fn open_service() -> Result<tokio::net::windows::named_pipe::NamedPipeClient, String> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
@@ -562,6 +604,7 @@ fn pipe_owner_is_system(pipe: windows_sys::Win32::Foundation::HANDLE) -> bool {
     system
 }
 
+#[cfg(any(windows, test))]
 fn server_path_allowed(
     window_exe: &str,
     server_exe: &str,
@@ -578,16 +621,19 @@ fn server_path_allowed(
         && normalize_windows_path(&window_dir) == normalize_windows_path(&server_dir)
 }
 
+#[cfg(any(windows, test))]
 fn normalize_windows_path(path: &str) -> String {
     path.replace('/', "\\")
         .trim_end_matches('\\')
         .to_ascii_lowercase()
 }
 
+#[cfg(any(windows, test))]
 fn windows_basename(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
+#[cfg(any(windows, test))]
 fn windows_parent(path: &str) -> String {
     path.rfind(['\\', '/'])
         .map(|index| path[..index].to_string())
@@ -677,5 +723,188 @@ mod tests {
             r"D:\dev\mistgate-service.exe",
             Some(r"d:/DEV/MISTGATE-SERVICE.EXE"),
         ));
+    }
+}
+
+/// The bridge against a socket, as on macOS.
+#[cfg(all(test, unix))]
+mod socket_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc as events;
+    use tauri::Listener;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::net::{UnixListener, UnixStream};
+    use tokio::time::timeout;
+
+    const SOON: Duration = Duration::from_secs(10);
+
+    struct Window {
+        _app: tauri::App<tauri::test::MockRuntime>,
+        bridge: BridgeState,
+        heard: events::Receiver<(&'static str, String)>,
+    }
+
+    impl Window {
+        fn open<S: AsyncRead + AsyncWrite + Send + 'static>(open: impl Fn() -> Result<S, String> + Send + 'static) -> Self {
+            let app = tauri::test::mock_app();
+            let (tell, heard) = events::channel();
+            for name in ["mg://service", "mg://status"] {
+                let tell = tell.clone();
+                app.listen_any(name, move |event| {
+                    let _ = tell.send((name, event.payload().to_string()));
+                });
+            }
+            let (requests, receiver) = mpsc::channel(8);
+            let shared = Arc::new(Shared { up: AtomicBool::new(false), generation: AtomicU64::new(0) });
+            let next_id = Arc::new(AtomicU64::new(1));
+            tokio::spawn(run_bridge(app.handle().clone(), receiver, shared.clone(), next_id.clone(), open));
+            Window { _app: app, bridge: BridgeState { requests, shared, next_id }, heard }
+        }
+
+        async fn hears(&self, name: &str, payload: Value) {
+            timeout(SOON, async {
+                loop {
+                    match self.heard.try_recv() {
+                        Ok((heard, text)) => {
+                            assert_eq!((heard, serde_json::from_str::<Value>(&text).unwrap()), (name, payload.clone()));
+                            return;
+                        }
+                        Err(_) => tokio::time::sleep(Duration::from_millis(5)).await,
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("no {name} {payload}"));
+        }
+
+        fn heard_nothing(&self) {
+            if let Ok(event) = self.heard.try_recv() {
+                panic!("the window was told {event:?}");
+            }
+        }
+    }
+
+    /// A socket in a folder of its own: the path of one has room for 104 bytes only.
+    struct Place(PathBuf);
+    impl Place {
+        fn new(name: &str) -> (Self, UnixListener) {
+            let folder = PathBuf::from(format!("/tmp/mg-{name}-{}", std::process::id()));
+            std::fs::create_dir(&folder).unwrap();
+            let place = Place(folder);
+            let listener = UnixListener::bind(place.socket()).unwrap();
+            (place, listener)
+        }
+        fn socket(&self) -> PathBuf {
+            self.0.join("s")
+        }
+    }
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn accept(listener: &UnixListener) -> BufReader<UnixStream> {
+        BufReader::new(timeout(SOON, listener.accept()).await.expect("the window did not connect").unwrap().0)
+    }
+
+    async fn asked(service: &mut BufReader<UnixStream>, method: &str) -> u64 {
+        let mut line = String::new();
+        timeout(SOON, service.read_line(&mut line)).await.expect("the window asked nothing").unwrap();
+        let request: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(request["method"], method);
+        request["id"].as_u64().unwrap()
+    }
+
+    async fn say(service: &mut BufReader<UnixStream>, message: Value) {
+        service.write_all(format!("{message}\n").as_bytes()).await.unwrap();
+    }
+
+    async fn welcome(service: &mut BufReader<UnixStream>) {
+        let hello = asked(service, "hello").await;
+        let subscribe = asked(service, "subscribe").await;
+        say(service, json!({"id": hello, "result": {"trusted": true, "api": 0}})).await;
+        say(service, json!({"id": subscribe, "result": {}})).await;
+    }
+
+    #[tokio::test]
+    async fn the_window_talks_to_the_service_and_finds_it_again() {
+        let (place, listener) = Place::new("talk");
+        let path = place.socket();
+        let window = Window::open(move || open_socket(&path, own_account()));
+
+        let mut service = accept(&listener).await;
+        let hello = asked(&mut service, "hello").await;
+        let subscribe = asked(&mut service, "subscribe").await;
+        say(&mut service, json!({"id": hello, "result": {"trusted": true, "api": 0}})).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        window.heard_nothing(); // not up before it has answered both
+        assert_eq!(window.bridge.rpc("status".into(), Value::Null).await.unwrap_err().code, "service_down");
+        say(&mut service, json!({"id": subscribe, "result": {}})).await;
+        window.hears("mg://service", json!({"up": true})).await;
+
+        say(&mut service, json!({"event": "status", "data": {"state": "off"}})).await;
+        window.hears("mg://status", json!({"state": "off"})).await;
+
+        let answer = tokio::spawn({
+            let bridge = window.bridge.clone();
+            async move { bridge.rpc("status".into(), Value::Null).await }
+        });
+        let id = asked(&mut service, "status").await;
+        say(&mut service, json!({"id": id, "result": {"state": "off"}})).await;
+        assert_eq!(answer.await.unwrap().unwrap(), json!({"state": "off"}));
+
+        // the service goes with a question unanswered, and comes back
+        let answer = tokio::spawn({
+            let bridge = window.bridge.clone();
+            async move { bridge.rpc("status".into(), Value::Null).await }
+        });
+        asked(&mut service, "status").await;
+        drop(service);
+        assert_eq!(answer.await.unwrap().unwrap_err().code, "service_down");
+        window.hears("mg://service", json!({"up": false})).await;
+        welcome(&mut accept(&listener).await).await;
+        window.hears("mg://service", json!({"up": true})).await;
+    }
+
+    /// Another program that answers in the service's place learns nothing: the window does not say a word to it.
+    #[tokio::test]
+    async fn a_socket_of_another_account_is_not_the_service() {
+        let (place, listener) = Place::new("other");
+        assert!(open_socket(&place.socket(), own_account() + 1).unwrap_err().contains("not the service"));
+        let mut line = String::new();
+        assert_eq!(timeout(SOON, accept(&listener).await.read_line(&mut line)).await.unwrap().unwrap(), 0, "{line}");
+        drop(listener);
+        assert!(open_socket(&place.socket(), own_account()).is_err(), "a socket that nobody answers");
+    }
+
+    /// The service hangs up on an account that it does not serve: the window must not say that it is there, nor ask all the time.
+    #[tokio::test]
+    async fn a_service_that_hangs_up_is_not_there() {
+        let (place, listener) = Place::new("hangs");
+        let path = place.socket();
+        let window = Window::open(move || open_socket(&path, own_account()));
+        let mut calls = 0;
+        let _ = timeout(Duration::from_millis(1300), async {
+            loop {
+                drop(accept(&listener).await);
+                calls += 1;
+            }
+        })
+        .await;
+        window.heard_nothing();
+        assert!((1..=3).contains(&calls), "{calls} calls in 1.3 s: the pauses must grow"); // at 0, 0.2 and 0.6 s
+    }
+
+    /// Against the real service, installed and root's. .github/macos-service.sh starts this program from the app's own place,
+    /// which is how the service knows the window.
+    #[tokio::test]
+    #[ignore = "needs the installed service"]
+    async fn the_installed_service_answers_the_window() {
+        assert!(open_socket(Path::new(SOCKET_PATH), own_account()).is_err(), "the check of the account lets another one in");
+        let window = Window::open(|| open_socket(Path::new(SOCKET_PATH), 0));
+        window.hears("mg://service", json!({"up": true})).await;
+        assert_eq!(window.bridge.rpc("status".into(), Value::Null).await.unwrap()["state"], "off");
     }
 }

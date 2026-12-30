@@ -42,6 +42,10 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_Threading"
 ] }
 
+# not on Windows: a test program with it does not start there
+[target.'cfg(unix)'.dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
 [profile.release]
 opt-level = "s"
 lto = true
