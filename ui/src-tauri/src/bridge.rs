@@ -903,7 +903,7 @@ mod socket_tests {
     #[ignore = "needs the installed service"]
     async fn the_installed_service_answers_the_window() {
         assert!(open_socket(Path::new(SOCKET_PATH), own_account()).is_err(), "the check of the account lets another one in");
-        let window = Window::open(|| open_socket(Path::new(SOCKET_PATH), 0));
+        let window = Window::open(open_service);
         window.hears("mg://service", json!({"up": true})).await;
         assert_eq!(window.bridge.rpc("status".into(), Value::Null).await.unwrap()["state"], "off");
     }
