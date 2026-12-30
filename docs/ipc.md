@@ -104,8 +104,8 @@ launchd.
 - The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or one where
   somebody else may write, itself or a folder above it, is refused, and the service does not start. The owner and
   the mode are looked at, not access control lists.
-- There is no kill switch yet: the setting is "off" from the start and cannot be switched on. A settings file that says
-  otherwise is left as it is, and the network is not held.
+- There is no kill switch yet: the setting is always "off" and cannot be switched on. A settings file that says
+  otherwise keeps its word for later, and the network is not held.
 
 ## Methods (v0)
 

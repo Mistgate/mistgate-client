@@ -44,6 +44,8 @@ group=$(dscl . -read /Groups/_mistgate PrimaryGroupID | awk '{print $2}')
 [[ $(stat -f '%Su %Lp' "$mark") == "root 600" ]] || die "the mark: $(stat -f '%Su %Lp' "$mark")"
 ! sudo grep -q '"crashes":\[' "$mark" || die "a first start was taken for a crash"
 
+# there is no kill switch on macOS yet: a saved "always" must neither hold the network nor be shown
+echo '{"kill_switch":"always"}' | sudo tee /Library/Mistgate/data/settings.json >/dev/null
 first=$(pid)
 sudo kill -9 "$first"
 until_true "the service did not come back after it was killed" restarted
@@ -59,11 +61,13 @@ sudo "$program" allow 501
 [[ $(sudo cat /Library/Mistgate/data/users) == 501 ]] || die "allow wrote something else"
 ! "$program" allow 502 2>/dev/null || die "an ordinary account changed the list"
 
+kept() { sudo sh -c 'cd /Library/Mistgate/data && shasum users settings.json subscriptions.bin subscriptions.key'; }
+before=$(kept)
 sudo "$installed" uninstall
 gone || die "the service runs after it was removed"
 for file in "$installed" "$plist" "$socket" "$mark"; do [[ ! -e $file ]] || die "$file was left behind"; done
 ! dscl . -read /Groups/_mistgate >/dev/null 2>&1 || die "the group was left behind"
-sudo test -s /Library/Mistgate/data/users || die "the data went with the service"
+[[ $(kept) == "$before" ]] || die "the person's data went with the service"
 sudo "$program" uninstall || die "removing what is not there is an error"
 
 # a service that ends at once must not stand in the way of its removal

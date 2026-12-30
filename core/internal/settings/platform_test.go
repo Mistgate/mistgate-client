@@ -41,20 +41,18 @@ func TestKillSwitchPlatformPolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := store.Get(); got.KillSwitch != "always" || !got.LastUp {
-				t.Fatalf("legacy intent lost: %+v", got)
-			}
-			if _, err := store.Set(map[string]json.RawMessage{"lan": json.RawMessage("false")}); err != nil || store.Get().KillSwitch != "always" {
-				t.Fatalf("unrelated write: %v", err)
-			}
+			effective := "always"
 			if platform == "darwin" {
-				if err := os.WriteFile(filepath.Join(dir, fileName), []byte(`{"kill_switch":"always","lan":null}`), 0600); err != nil {
-					t.Fatal(err)
-				}
-				store, err = OpenForPlatform(dir, platform)
-				if err != nil || store.Get().KillSwitch != "always" {
-					t.Fatalf("invalid unrelated setting discarded saved protection: %v", err)
-				}
+				effective = "off" // there is no protection, and nobody may be told that there is
+			}
+			if got := store.Get(); got.KillSwitch != effective || !got.LastUp {
+				t.Fatalf("a saved always reads as %+v, want %q", got, effective)
+			}
+			if _, err := store.Set(map[string]json.RawMessage{"lan": json.RawMessage("false")}); err != nil || store.Get().KillSwitch != effective {
+				t.Fatalf("unrelated write: %v, %q", err, store.Get().KillSwitch)
+			}
+			if later, err := OpenForPlatform(dir, "windows"); err != nil || later.Get().KillSwitch != "always" {
+				t.Fatalf("the file lost the person's word: %v", err)
 			}
 			if _, err := store.Set(map[string]json.RawMessage{"kill_switch": json.RawMessage(`"off"`)}); err != nil || store.Get().KillSwitch != "off" {
 				t.Fatalf("explicit opt-out: %v", err)

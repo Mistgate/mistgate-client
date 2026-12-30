@@ -128,7 +128,8 @@ func Open(dir string) (*Store, error) {
 	return OpenForPlatform(dir, "")
 }
 
-// OpenForPlatform applies daemon capability policy without rewriting explicit saved settings.
+// OpenForPlatform applies daemon capability policy without rewriting explicit saved settings: where there is no kill switch
+// it is always "off" for everyone who asks, whatever the file says.
 func OpenForPlatform(dir, platform string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, errors.New("cannot create settings directory")
@@ -167,6 +168,10 @@ func OpenForPlatform(dir, platform string) (*Store, error) {
 	}
 	if s.value.ProxySocksPort == s.value.ProxyHTTPPort { // written by hand, or one of the two was lost with a damaged file
 		s.value.ProxySocksPort, s.value.ProxyHTTPPort = SocksPort, HTTPPort
+	}
+	if s.noKillSwitch && s.value.KillSwitch != "off" {
+		s.value.KillSwitch = "off" // a protection that is not there must not be shown; the file keeps the person's word for later
+		s.kept["kill_switch"] = patch["kill_switch"]
 	}
 	if _, unknown := s.kept["mode"]; unknown {
 		s.value.LastUp = false // it was up in that mode: the network is not held for a VPN in its place. Restore and Auto-connect still start it

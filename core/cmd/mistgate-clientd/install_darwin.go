@@ -50,7 +50,7 @@ func install(args []string) error {
 	if err := subs.ClaimFolder(filepath.Dir(programFile)); err != nil {
 		return fmt.Errorf("the service's folder could not be secured: %w", err)
 	}
-	program, err := os.Open(self) // before the old service is stopped, and it may be this very file
+	program, err := os.Open(self) // which may be the installed one
 	if err != nil {
 		return err
 	}
@@ -62,13 +62,14 @@ func install(args []string) error {
 	if err := ensureGroup(); err != nil {
 		return fmt.Errorf("the service's group: %w", err)
 	}
-	if err := stopJob(); err != nil {
-		return err
-	}
 	if err := putFile(programFile, program, 0755); err != nil {
 		return err
 	}
 	if err := putFile(jobFile, bytes.NewReader(job), 0644); err != nil {
+		return err
+	}
+	// an earlier service has run on from its old file: until here a failure leaves it at work
+	if err := stopJob(); err != nil {
 		return err
 	}
 	// a job that was switched off stays off through a new start of it
@@ -79,8 +80,8 @@ func install(args []string) error {
 	return err
 }
 
-// uninstall works with a service that is dead or was never started, and goes on after a step that failed. The data stays,
-// as on Windows.
+// uninstall works with a service that is dead or was never started, and goes on after a step that failed. The data
+// (subscriptions, settings, the list of accounts) stays, as on Windows.
 func uninstall() error {
 	if os.Geteuid() != 0 {
 		return errNotRoot
