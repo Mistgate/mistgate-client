@@ -473,7 +473,7 @@ func TestSpeedTestCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.moving(t)
-	eventually(t, "every connection of the run", func() bool { return r.vpnDials.Load() >= speedTestConnections }) // bytes come before the last one is dialled
+	eventually(t, "every connection of the run", func() bool { return host.open.Load() >= speedTestConnections }) // bytes come before the last one is there
 	if again, err := r.Start(context.Background(), false); err != nil || again.State != "running" {
 		t.Errorf("a second start: %+v, %v", again, err)
 	}
