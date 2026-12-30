@@ -101,6 +101,9 @@ func PFRules(c PFConfig) (string, error) {
 	line("pass out quick inet6 proto udp from fe80::/10 port 546 to { ff02::1:2, ff05::1:3 } port 547 no state")
 	line("pass in quick inet6 proto udp from fe80::/10 port 547 to fe80::/10 port 546 no state")
 	line("pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state")
+	if c.AllowLAN { // a machine that this Mac shares its network with asks for an address before it has one
+		line("pass in quick inet proto udp from 0.0.0.0 port 68 to 255.255.255.255 port 67 no state")
+	}
 	for _, p := range pfLANPrefixes {
 		family := "inet"
 		if p.Addr().Is6() {

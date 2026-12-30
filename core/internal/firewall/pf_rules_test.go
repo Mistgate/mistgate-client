@@ -33,6 +33,7 @@ pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick inet6 proto udp from fe80::/10 port 546 to { ff02::1:2, ff05::1:3 } port 547 no state
 pass in quick inet6 proto udp from fe80::/10 port 547 to fe80::/10 port 546 no state
 pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
+pass in quick inet proto udp from 0.0.0.0 port 68 to 255.255.255.255 port 67 no state
 pass out quick inet to 10.0.0.0/8 no state allow-opts
 pass in quick inet from 10.0.0.0/8 no state allow-opts
 pass out quick inet to 172.16.0.0/12 no state allow-opts

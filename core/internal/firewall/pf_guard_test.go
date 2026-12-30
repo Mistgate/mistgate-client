@@ -295,6 +295,8 @@ func TestClosesTellsWhatIsInForce(t *testing.T) {
 	wantCloses(t, g, true, true)
 	f.anchor, f.failLoad = "", true
 	wantCloses(t, g, false, true)
+	f.anchor = "pass out quick all\n" + pfBlockOut + "\n"
+	wantCloses(t, g, true, false)
 	f.failLoad = false
 	wantCloses(t, g, true, true)
 	f.failRead = true

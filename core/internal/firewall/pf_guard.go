@@ -211,6 +211,9 @@ func (g *PFGuard) Closes() (closes, sure bool) {
 	if !slices.Contains(strings.Split(out, "\n"), pfBlockOut) {
 		return false, true
 	}
+	if g.loaded != "" && out != g.loaded { // others changed our rules and PF does not take them back: the line alone proves nothing
+		return true, false
+	}
 	info, err := g.pfctl("", "-s", "info")
 	if err != nil || pfEnabled.MatchString(info) == pfDisabled.MatchString(info) {
 		return true, false
