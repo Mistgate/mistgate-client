@@ -19,7 +19,8 @@ export async function inBrowser({ width, height }, work, before = '') {
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname), file = resolve(dist, '.' + (path === '/' ? '/index.html' : path));
     if (!file.startsWith(dist + sep) || !existsSync(file)) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+    // a file of assets has its hash in the name: read once, however many times a page is opened
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': path.startsWith('/assets/') ? 'max-age=3600' : 'no-store' }).end(readFileSync(file));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
@@ -67,6 +68,8 @@ export async function inBrowser({ width, height }, work, before = '') {
         assert.ok(Date.now() - from < 60_000, `${url}: nothing was drawn in 60 s`);
         await new Promise((r) => setTimeout(r, 50));
       }
+      // a text has another width until its font is in, and the browser fetches a font only when a text asks for it
+      await evaluate(`Promise.all([...document.fonts].map((f) => f.load())).then(() => {})`);
     };
     await work({ open, evaluate, send });
     await send('Browser.close').catch(() => {});
