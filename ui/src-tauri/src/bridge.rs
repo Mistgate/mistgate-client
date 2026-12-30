@@ -449,7 +449,11 @@ fn log_bridge<R: Runtime>(app: &AppHandle<R>, message: &str) {
         unsafe { OutputDebugStringW(wide.as_ptr()) };
     }
     #[cfg(not(windows))]
-    eprintln!("Mistgate bridge: {message}");
+    {
+        use std::io::Write;
+        // not eprintln: it panics when nobody reads the output any more, and the bridge would end with it
+        let _ = writeln!(std::io::stderr(), "Mistgate bridge: {message}");
+    }
     let t_unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -895,6 +899,53 @@ mod socket_tests {
         .await;
         window.heard_nothing();
         assert!((1..=3).contains(&calls), "{calls} calls in 1.3 s: the pauses must grow"); // at 0, 0.2 and 0.6 s
+    }
+
+    /// A service that takes no calls: macOS refuses the next one at once (Linux would let it wait), so that the window never hangs
+    /// in open_socket. It says that there is no service, and finds it when there is room again.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_service_with_a_full_queue_is_not_there_yet() {
+        use std::os::fd::AsRawFd;
+        extern "C" {
+            fn listen(socket: i32, backlog: i32) -> i32;
+        }
+        let (place, listener) = Place::new("full");
+        assert_eq!(unsafe { listen(listener.as_raw_fd(), 2) }, 0); // a short queue: this process may open 256 files
+        let (path, (tell, told)) = (place.socket(), events::channel());
+        std::thread::spawn(move || {
+            let mut waiting = Vec::new();
+            let (error, took) = loop {
+                let from = std::time::Instant::now();
+                match std::os::unix::net::UnixStream::connect(&path) {
+                    Ok(call) => waiting.push(call),
+                    Err(error) => break (error, from.elapsed()),
+                }
+            };
+            let _ = tell.send((waiting, error, took));
+        });
+        let (waiting, error, took) = told.recv_timeout(SOON).expect("a call to a full queue hangs");
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused, "{error}");
+        assert!(took < Duration::from_secs(1) && !waiting.is_empty(), "{took:?}, {} calls", waiting.len());
+
+        let (path, tries) = (place.socket(), Arc::new(AtomicU64::new(0)));
+        let window = Window::open({
+            let tries = tries.clone();
+            move || {
+                tries.fetch_add(1, Ordering::Relaxed);
+                open_socket(&path, own_account())
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(tries.load(Ordering::Relaxed) >= 2, "it does not try again");
+        window.heard_nothing();
+        assert_eq!(window.bridge.rpc("status".into(), Value::Null).await.unwrap_err().code, "service_down");
+
+        for _ in &waiting {
+            accept(&listener).await;
+        }
+        welcome(&mut accept(&listener).await).await;
+        window.hears("mg://service", json!({"up": true})).await;
     }
 
     /// Against the real service, installed and root's. .github/macos-service.sh starts this program from the app's own place,

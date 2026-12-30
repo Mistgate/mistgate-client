@@ -76,8 +76,8 @@ sudo "$program" allow "$me"
 [[ ! -e /Applications/Mistgate.app ]] || die "the machine has the app already"
 sudo mkdir -p /Applications/Mistgate.app/Contents/MacOS
 sudo cp "$window_test" /Applications/Mistgate.app/Contents/MacOS/mistgate
-/Applications/Mistgate.app/Contents/MacOS/mistgate --ignored --exact bridge::socket_tests::the_installed_service_answers_the_window | tee /tmp/mistgate-ci/window.log
-grep -q '^test result: ok. 1 passed' /tmp/mistgate-ci/window.log || die "the window did not reach the service"
+/Applications/Mistgate.app/Contents/MacOS/mistgate --ignored --exact bridge::socket_tests::the_installed_service_answers_the_window | tee /tmp/mistgate-ci/window.log || die "the window did not reach the service"
+grep -q '^test result: ok. 1 passed' /tmp/mistgate-ci/window.log || die "the window's test did not run"
 sudo rm -r /Applications/Mistgate.app
 
 kept() { sudo sh -c 'cd /Library/Mistgate/data && shasum users settings.json subscriptions.bin subscriptions.key'; }
