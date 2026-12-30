@@ -82,6 +82,11 @@ clean() {
 half
 sudo "$program" uninstall
 clean
+sudo dscl . -create /Groups/_mistgate PrimaryGroupID 20
+! sudo "$program" install -fake || die "the service took a number that people's programs have"
+sudo "$program" uninstall
+dscl . -read /Groups/_mistgate >/dev/null || die "a group of others was removed"
+sudo dscl . -delete /Groups/_mistgate
 half
 # a service that ends at once must not stand in the way of its removal
 sudo "$program" install -verify "" -no-such-flag

@@ -82,6 +82,7 @@ launchd.
   a service that is there it is an update. The service never runs from the app's own folder: whoever may replace the app
   would get root with it. launchd starts the service again after a crash or an error, not after a stop.
 - `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start. The data stays.
+  A group `_mistgate` that has members, or a number of others, is not used and not removed.
 
 - Socket `/Library/Mistgate/mistgate.sock`, in a folder where only root can make a name, mode 0666: who may talk to the service is decided by the caller's account, not by the
   file. A service that is not root (development) listens on `mistgate-client.sock` in the account's own temporary folder

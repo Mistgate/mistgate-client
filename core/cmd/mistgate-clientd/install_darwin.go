@@ -103,9 +103,11 @@ func uninstall() error {
 			failed = errors.Join(failed, err)
 		}
 	}
-	_, there, err := readGroup()
+	record, there, err := readGroup()
 	failed = errors.Join(failed, err)
-	if there {
+	if _, foreign := ownGroup(record, nil); foreign != nil {
+		fmt.Fprintf(os.Stderr, "the group %s is left as it is: %v\n", serviceGroup, foreign)
+	} else if there {
 		_, err = system("/usr/bin/dscl", ".", "-delete", "/Groups/"+serviceGroup)
 		failed = errors.Join(failed, err)
 	}
@@ -201,16 +203,16 @@ func stopJob() error {
 
 func jobLoaded() (bool, error) {
 	_, err := system("/bin/launchctl", "print", "system/"+serviceLabel)
-	if saidNo(err) {
+	if saidNo(err, 113, "Could not find service") {
 		return false, nil
 	}
 	return err == nil, err
 }
 
-// saidNo tells a program's own "there is no such thing" from one that did not run or did not answer in time.
-func saidNo(err error) bool {
+// saidNo tells "there is no such thing" from a program that failed, did not run or did not answer in time.
+func saidNo(err error, code int, words string) bool {
 	exit, ok := errors.AsType[*exec.ExitError](err)
-	return ok && exit.ExitCode() > 0
+	return ok && exit.ExitCode() > 0 && (exit.ExitCode() == code || strings.Contains(err.Error(), words))
 }
 
 // ensureGroup makes the service's group, or finishes one that was left without a number.
@@ -219,14 +221,18 @@ func ensureGroup() error {
 	if err != nil {
 		return err
 	}
-	if made, err := ownGroup(record); err != nil || made {
+	var taken []int
+	for _, kind := range []string{"/Groups", "/Users"} { // an account may have a number that no group has
+		out, err := system("/usr/bin/dscl", ".", "-list", kind, "PrimaryGroupID")
+		if err != nil {
+			return err
+		}
+		taken = append(taken, gidsOfOthers(out)...)
+	}
+	if made, err := ownGroup(record, taken); err != nil || made {
 		return err
 	}
-	out, err := system("/usr/bin/dscl", ".", "-list", "/Groups", "PrimaryGroupID")
-	if err != nil {
-		return err
-	}
-	gid, err := freeGID(out)
+	gid, err := freeGID(taken)
 	if err != nil {
 		return err
 	}
@@ -241,15 +247,15 @@ func ensureGroup() error {
 
 func readGroup() (record string, there bool, err error) {
 	record, err = system("/usr/bin/dscl", ".", "-read", "/Groups/"+serviceGroup)
-	if saidNo(err) {
+	if saidNo(err, 56, "eDSRecordNotFound") {
 		return "", false, nil
 	}
 	return record, err == nil, err
 }
 
 // ownGroup says whether the group is there with its number. Anyone else's is refused: the programs of its members, or of
-// the group whose number it shares, would pass the packet filter as the service does.
-func ownGroup(record string) (made bool, err error) {
+// those whose number it shares, would pass the packet filter as the service does.
+func ownGroup(record string, taken []int) (made bool, err error) {
 	if groupHasMembers(record) {
 		return false, errors.New("it has members")
 	}
@@ -258,8 +264,11 @@ func ownGroup(record string) (made bool, err error) {
 		if !ok {
 			continue
 		}
-		if gid, err := strconv.Atoi(strings.TrimSpace(number)); err != nil || gid < firstServiceGID || gid > lastServiceGID {
-			return false, fmt.Errorf("its number is not one of a service: %s", strings.TrimSpace(number))
+		number = strings.TrimSpace(number)
+		if gid, err := strconv.Atoi(number); err != nil || gid < firstServiceGID || gid > lastServiceGID {
+			return false, errors.New("its number is not one of a service: " + number)
+		} else if slices.Contains(taken, gid) {
+			return false, errors.New("others have its number: " + number)
 		}
 		return true, nil
 	}
@@ -277,16 +286,19 @@ func groupHasMembers(record string) bool {
 	return false
 }
 
-// freeGID reads the list "name  number" of all the groups.
-func freeGID(list string) (int, error) {
-	var taken []int
+// gidsOfOthers reads dscl's list "name  number".
+func gidsOfOthers(list string) (gids []int) {
 	for _, line := range strings.Split(list, "\n") {
-		if fields := strings.Fields(line); len(fields) > 1 {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] != serviceGroup {
 			if gid, err := strconv.Atoi(fields[len(fields)-1]); err == nil {
-				taken = append(taken, gid)
+				gids = append(gids, gid)
 			}
 		}
 	}
+	return gids
+}
+
+func freeGID(taken []int) (int, error) {
 	for gid := lastServiceGID; gid >= firstServiceGID; gid-- {
 		if !slices.Contains(taken, gid) {
 			return gid, nil

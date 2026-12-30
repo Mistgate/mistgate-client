@@ -33,14 +33,15 @@ func TestTheJobIsWhatLaunchdReads(t *testing.T) {
 }
 
 func TestTheGroupTakesAFreeNumberOfItsOwn(t *testing.T) {
-	if gid, err := freeGID("wheel  0\n_a   499\nwith space 498\n_b\t496\n\nodd\n"); err != nil || gid != 497 {
+	taken := gidsOfOthers("wheel  0\n_a   499\nwith space 498\n_b\t496\n_mistgate 497\n\nodd\n")
+	if gid, err := freeGID(taken); err != nil || gid != 497 {
 		t.Fatalf("got %d, %v, want 497", gid, err)
 	}
-	var full strings.Builder
+	var full []int
 	for gid := firstServiceGID; gid <= lastServiceGID; gid++ {
-		full.WriteString("g " + string(rune('0'+gid/100)) + string(rune('0'+gid/10%10)) + string(rune('0'+gid%10)) + "\n")
+		full = append(full, gid)
 	}
-	if gid, err := freeGID(full.String()); err == nil {
+	if gid, err := freeGID(full); err == nil {
 		t.Fatalf("got %d where every number is taken", gid)
 	}
 }
@@ -53,6 +54,7 @@ func TestAGroupOfOthersIsNotOurs(t *testing.T) {
 		"GroupMembership:\nPrimaryGroupID: 400\n":                       "ours",
 		"PrimaryGroupID: 0\n":                                           "refused",
 		"PrimaryGroupID: 20\n":                                          "refused", // staff: no account is written in it by name
+		"PrimaryGroupID: 498\n":                                         "refused", // another's too
 		"PrimaryGroupID: 500\n":                                         "refused",
 		"PrimaryGroupID: odd\n":                                         "refused",
 		"GroupMembership: me\n":                                         "refused",
@@ -62,7 +64,7 @@ func TestAGroupOfOthersIsNotOurs(t *testing.T) {
 		"PrimaryGroupID: 499\nNestedGroups: ABCDEFAB-CDEF-ABCD-00\n":    "refused",
 	} {
 		got := "missing"
-		if made, err := ownGroup(record); err != nil {
+		if made, err := ownGroup(record, []int{20, 498}); err != nil {
 			got = "refused"
 		} else if made {
 			got = "ours"
@@ -74,11 +76,28 @@ func TestAGroupOfOthersIsNotOurs(t *testing.T) {
 }
 
 func TestOnlyAnAnswerMeansThereIsNone(t *testing.T) {
-	_, no := system("/usr/bin/false", "")
+	run := func(script string) error { _, err := system("/bin/sh", "-c", script); return err }
+	if !saidNo(run("exit 113"), 113, "no such") || !saidNo(run("echo no such thing; exit 3"), 113, "no such") {
+		t.Error("an answer was not understood")
+	}
 	_, missing := system("/usr/bin/no-such-program", "")
-	_, killed := system("/bin/sh", "-c", "kill -9 $$") // as at the end of the wait
-	if !saidNo(no) || saidNo(missing) || saidNo(killed) || saidNo(nil) {
-		t.Fatalf("no: %v, missing: %v, killed: %v", saidNo(no), saidNo(missing), saidNo(killed))
+	for name, err := range map[string]error{"another error": run("exit 5"), "killed at the end of the wait": run("echo no such; kill -9 $$"), "did not run": missing, "found": nil} {
+		if saidNo(err, 113, "no such") {
+			t.Errorf("%s was taken for an answer: %v", name, err)
+		}
+	}
+}
+
+// The real programs, on a machine that has no such service and no such group; both may be asked by anyone.
+func TestTheSystemsOwnAnswers(t *testing.T) {
+	if _, err := os.Stat(jobFile); err == nil {
+		t.Skip("the service is installed here")
+	}
+	if loaded, err := jobLoaded(); err != nil || loaded {
+		t.Errorf("launchctl: %v, %v", loaded, err)
+	}
+	if _, there, err := readGroup(); err != nil || there {
+		t.Errorf("dscl: %v, %v", there, err)
 	}
 }
 
