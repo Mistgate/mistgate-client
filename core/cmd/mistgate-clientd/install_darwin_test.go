@@ -33,7 +33,7 @@ func TestTheJobIsWhatLaunchdReads(t *testing.T) {
 }
 
 func TestTheGroupTakesAFreeNumberOfItsOwn(t *testing.T) {
-	taken := gidsOfOthers("wheel  0\n_a   499\nwith space 498\n_b\t496\n_mistgate 497\n\nodd\n")
+	taken := gidsOf("wheel  0\n_a   499\nwith space 498\n_b\t496\n_mistgate 497\n\nodd\n", "_mistgate")
 	if gid, err := freeGID(taken); err != nil || gid != 497 {
 		t.Fatalf("got %d, %v, want 497", gid, err)
 	}

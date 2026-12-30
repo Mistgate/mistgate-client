@@ -221,14 +221,15 @@ func ensureGroup() error {
 	if err != nil {
 		return err
 	}
-	var taken []int
-	for _, kind := range []string{"/Groups", "/Users"} { // an account may have a number that no group has
-		out, err := system("/usr/bin/dscl", ".", "-list", kind, "PrimaryGroupID")
-		if err != nil {
-			return err
-		}
-		taken = append(taken, gidsOfOthers(out)...)
+	groups, err := system("/usr/bin/dscl", ".", "-list", "/Groups", "PrimaryGroupID")
+	if err != nil {
+		return err
 	}
+	accounts, err := system("/usr/bin/dscl", ".", "-list", "/Users", "PrimaryGroupID")
+	if err != nil {
+		return err
+	}
+	taken := append(gidsOf(groups, serviceGroup), gidsOf(accounts, "")...) // the service has no account: one of its name is another's
 	if made, err := ownGroup(record, taken); err != nil || made {
 		return err
 	}
@@ -286,10 +287,10 @@ func groupHasMembers(record string) bool {
 	return false
 }
 
-// gidsOfOthers reads dscl's list "name  number".
-func gidsOfOthers(list string) (gids []int) {
+// gidsOf reads dscl's list "name  number", without the one named except.
+func gidsOf(list, except string) (gids []int) {
 	for _, line := range strings.Split(list, "\n") {
-		if fields := strings.Fields(line); len(fields) > 1 && fields[0] != serviceGroup {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] != except {
 			if gid, err := strconv.Atoi(fields[len(fields)-1]); err == nil {
 				gids = append(gids, gid)
 			}

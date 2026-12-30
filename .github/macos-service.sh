@@ -56,6 +56,14 @@ sudo "$program" install -fake # an update: over a service that runs
 until_true "the service did not come back after a second install" restarted
 sudo grep -q '"crashes":null' "$mark" || die "an update was taken for a crash"
 
+# the group's number must be nobody else's, and a refusal leaves the service at work (macOS itself keeps two groups from
+# one number, but not a group and an account)
+first=$(pid)
+sudo dscl . -create /Users/_mistgate PrimaryGroupID "$group"
+! sudo "$program" install -fake || die "an account has the number of the service's group, and it was used"
+sudo dscl . -delete /Users/_mistgate
+[[ $(pid) == "$first" ]] && answers || die "a refused install stopped the service"
+
 sudo "$program" allow 501
 sudo "$program" allow 501
 [[ $(sudo cat /Library/Mistgate/data/users) == 501 ]] || die "allow wrote something else"
@@ -82,7 +90,7 @@ clean() {
 half
 sudo "$program" uninstall
 clean
-sudo dscl . -create /Groups/_mistgate PrimaryGroupID 20
+sudo dscl . -create /Groups/_mistgate PrimaryGroupID 3999
 ! sudo "$program" install -fake || die "the service took a number that people's programs have"
 sudo "$program" uninstall
 dscl . -read /Groups/_mistgate >/dev/null || die "a group of others was removed"
