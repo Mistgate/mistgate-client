@@ -77,6 +77,13 @@ const putNews = (id: string, text: string, list: Sub[]) => {
   away = Object.fromEntries(list.map((u) => [u.id, u.id === id ? markOf(text) : was[u.id]]).filter(([, mark]) => mark));
   pref.set('news.hid', JSON.stringify(away));
 };
+// a panel that has answered with another text, or with none: the one that was put away shows again if it comes back
+const newNews = (list: Sub[]) => {
+  const was = newsAway(), old = list.filter((u) => was[u.id] && ['', 'inactive', 'app_disabled'].includes(u.error) && was[u.id] !== markOf(announced(u)));
+  if (!old.length) return;
+  for (const u of old) delete was[u.id];
+  pref.set('news.hid', JSON.stringify(was));
+};
 // The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
 // failure that Home sends to "Check network" with (no internet, no subscription, a refused key, a sign-in, a wrong clock are not that).
 export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; since_unix?: number; portal?: Portal; clock_off_s?: number } | null) =>
@@ -601,6 +608,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     ended() { const u = this.sub(), why = whyBlocked(u); return !!u && (why ? why === 'ended' : u.expire_unix > 0 && u.expire_unix < realNow()); }
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
+      newNews(list);
       this.lost.listed(list.length);
       const sub = this.sub();
       // the design's own switches: which sample plan it thinks is shown (5 none, 4 expired) and whether it has servers

@@ -118,6 +118,7 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
     assert.ok(await page('wraps()') && await page('end()'), `${lang}: open, the block is too wide, or Settings do not go on to their end`);
     await key('Enter', 13, '\r'); assert.deepEqual(await page('fold()'), [3, more, 'false', true], `${lang}: folded again, by Enter`);
     await quiet(lang);
+    await tell('list', ALL); assert.equal((await page('block()')).text, TEXT, `${lang}: Settings, a text with digits`);
   }
 
   // ---- put away, a restart, another text
@@ -129,6 +130,10 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
   await load(); assert.equal(await text(), null, 'after a restart');
   assert.equal((await settings())?.text, TEXT, 'Settings has it all the same');
   await load(); await tell('list', [sub('a', TEXT + '!'), ALL[1]]); assert.equal(await text(), TEXT + '!', 'another text');
+  await tell('list', ALL); assert.equal(await text(), TEXT, 'the first text again, after another one');
+  for (const [name, between, again] of [['none', sub('a', ''), TEXT], ['a device that was blocked', sub('a', TEXT, { error: 'device_blocked' }), null], ['no answer', sub('a', '', { error: 'offline' }), null]]) {
+    await start(); await click('.bn-x'); await tell('list', [between, ALL[1]]); await tell('list', ALL); assert.equal(await text(), again, `the same text after ${name}`);
+  }
 
   // ---- two subscriptions: each has its own, and the mark goes with the one that is gone
   await start(); await click('.bn-x');
@@ -173,7 +178,7 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
   }
   // no announcement: the statuses an older service has in its place, and a device that is blocked
   for (const [name, u] of [['an older service', sub('a', 'expired', { error: 'inactive' })], ...['expired', 'limited', 'disabled', 'app_disabled'].map((code) => [`the code ${code}`, sub('a', code, { error: 'offline' })]),
-    ['a blocked device', sub('a', TEXT, { error: 'device_blocked', servers: [] })], ['nothing', sub('a', ' \n\n \n')], ['no field', sub('a', undefined)]]) {
+    ['a blocked device', sub('a', TEXT, { error: 'device_blocked', servers: [] })], ['nothing', sub('a', ' \n\n \n')], ['nothing to see', sub('a', '\u200B\u2060\n\u200E')], ['a status without words', sub('a', 'on_hold', { error: 'inactive', stopped: 'on_hold' })], ['the same, and no answer', sub('a', 'on_hold', { error: 'offline', stopped: 'on_hold' })], ['no field', sub('a', undefined)]]) {
     await start(); await tell('list', [u]); await click('.subsel'); assert.deepEqual([await text(), await page(`times('January')`)], [null, 0], `${name}: Home`);
     assert.deepEqual([await settings(), await page(`times('January')`)], [null, 0], `${name}: Settings`);
   }
