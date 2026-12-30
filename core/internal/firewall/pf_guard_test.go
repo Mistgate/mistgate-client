@@ -25,6 +25,7 @@ type fakePF struct {
 	detached bool   // the main rules lost Apple's line
 	fail     string // this command fails
 	garbled  string // and this one is cut short, but ends as if all were well
+	silent   string // and this one says nothing at all
 	enables  int
 	loads    int
 	released []string // tokens passed to -X
@@ -53,6 +54,9 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 	cmd := strings.Join(args, " ")
 	if cmd == f.garbled {
 		return "", "No ALTQ support in kernel\npfctl: DIOCGETRULE: Device busy\n", nil
+	}
+	if cmd == f.silent {
+		return "", "", nil
 	}
 	if cmd == f.fail {
 		return "", "boom\n", errors.New("exit status 1")
@@ -379,6 +383,8 @@ func TestWhatCouldNotBeReadIsNotSure(t *testing.T) {
 		f.fail, f.garbled = "", cmd
 		wantCloses(t, g, true, false)
 	}
+	f.garbled, f.silent = "", "-s info"
+	wantCloses(t, g, true, false)
 }
 
 func TestAFailedFlushIsTold(t *testing.T) {
