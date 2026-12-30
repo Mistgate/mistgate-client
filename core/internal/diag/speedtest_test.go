@@ -486,9 +486,8 @@ func TestSpeedTestCancel(t *testing.T) {
 	if state.Via != nil {
 		t.Errorf("a cancelled run gave %+v", state.Via)
 	}
-	if events := r.seen(); events[len(events)-1].Error != "cancelled" {
-		t.Errorf("the last event is %+v", events[len(events)-1])
-	}
+	// the run may be telling its last progress just now: then it tells of the cancel too
+	eventually(t, "the event of the cancel", func() bool { events := r.seen(); return events[len(events)-1].Error == "cancelled" })
 	eventually(t, "every connection to close", func() bool { return host.open.Load() == 0 })
 	time.Sleep(20 * time.Millisecond)
 	dials, asked := r.vpnDials.Load(), host.downs.Load() // a dial or a request on its way at the cancel has shown by now
@@ -499,12 +498,13 @@ func TestSpeedTestCancel(t *testing.T) {
 	eventually(t, "the goroutines to end", func() bool { return runtime.NumGoroutine() <= before+2 })
 
 	// cancel and at once again
-	r.config.downTime, r.config.downChunk = 300*time.Millisecond, 256<<10
+	r.config.downChunk = 256 << 10
 	if _, err := r.Start(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	r.moving(t)
 	r.Cancel()
+	r.config.downTime = 300 * time.Millisecond
 	if again := r.run(t, false); again.State != "done" || again.Via == nil {
 		t.Fatalf("after cancel: %+v", again)
 	}
