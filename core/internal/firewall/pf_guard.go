@@ -10,7 +10,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,20 +27,31 @@ type PFRunner interface {
 	Run(stdin string, args ...string) (stdout, stderr string, err error)
 }
 
-// PFGuard owns the anchor and our PF reference token.
+// PFTokenStore keeps the token of our PF reference past a crash: whoever comes next gives that one back, or uses it.
+type PFTokenStore interface {
+	Load() string            // empty when there is none, or it is from before the last start of the system
+	Save(token string) error // an empty one removes it
+}
+
+// PFGuard owns the anchor and our PF reference token. The rules outlive the process that set them. The engine sets its own
+// over those of a run that crashed, and calls Remove at its start only when nothing is to be held.
 type PFGuard struct {
-	run PFRunner
+	run  PFRunner
+	kept PFTokenStore
 
 	mu     sync.Mutex
 	token  string // from `pfctl -E`; empty when we hold none
-	rules  string // what Apply generated, for a reload
-	loaded string // the anchor as pfctl prints it back, for the check
+	rules  string // what PF took from Apply last, for a reload; empty when nothing is guarded
+	loaded string // the anchor as pfctl prints it back, for the check; empty when that is not known
 }
 
-func newPFGuard(r PFRunner) *PFGuard { return &PFGuard{run: r} }
+func newPFGuard(r PFRunner, kept PFTokenStore) *PFGuard {
+	return &PFGuard{run: r, kept: kept, token: kept.Load()}
+}
 
 var (
 	pfToken    = regexp.MustCompile(`Token\s*:\s*(\d+)`)
+	pfAttached = regexp.MustCompile(`(?m)^anchor "com\.apple/\*" all`)
 	pfDisabled = regexp.MustCompile(`(?m)^Status:\s*Disabled`)
 	// pfctl prints these on every call on a Mac without ALTQ or when it loads rules; they mean nothing
 	pfBenign = []string{
@@ -84,26 +97,68 @@ func (g *PFGuard) enable() error {
 		return errors.New("pfctl -E: no token in its output")
 	}
 	g.token = m[1]
+	if err := g.kept.Save(g.token); err != nil { // the protection matters more: PF stays on after a crash until a restart
+		slog.Warn("the packet filter's token is not saved", "error", err)
+	}
 	return nil
 }
 
-// load puts the rules in the anchor and remembers how pfctl prints them back.
-func (g *PFGuard) load() error {
-	if _, err := g.pfctl(g.rules, "-a", PFAnchor, "-f", "-"); err != nil {
+// hold makes sure that PF is on and that our reference is a live one.
+func (g *PFGuard) hold() (took bool, err error) {
+	if g.token != "" {
+		info, err := g.pfctl("", "-s", "info")
+		if err != nil {
+			return false, err
+		}
+		// after an outside `pfctl -d` and `-e` PF is on and our token dead. A list that cannot be read tells nothing.
+		held, err := g.pfctl("", "-s", "References")
+		if !pfDisabled.MatchString(info) && (err != nil || slices.Contains(strings.Fields(held), g.token)) {
+			return false, nil
+		}
+	}
+	return true, g.enable()
+}
+
+// attached: without Apple's line in the main rules PF does not look into our anchor at all, whatever is in it.
+func (g *PFGuard) attached() (bool, error) {
+	out, err := g.pfctl("", "-s", "rules")
+	return pfAttached.MatchString(out), err
+}
+
+func (g *PFGuard) mustBeAttached() error {
+	if ok, err := g.attached(); err != nil {
+		return err
+	} else if !ok {
+		return errors.New(`pf: the main rules have no anchor "com.apple/*", ours have no effect`)
+	}
+	return nil
+}
+
+func (g *PFGuard) anchor() (string, error) {
+	out, err := g.pfctl("", "-a", PFAnchor, "-s", "rules")
+	return strings.TrimSpace(out), err
+}
+
+// load puts the rules in the anchor and remembers how pfctl prints them back. PF changes an anchor in one step: a refusal
+// leaves the rules before in force, and in our memory.
+func (g *PFGuard) load(rules string) error {
+	if _, err := g.pfctl(rules, "-a", PFAnchor, "-f", "-"); err != nil {
 		return err
 	}
-	out, err := g.pfctl("", "-a", PFAnchor, "-s", "rules")
+	g.rules, g.loaded = rules, ""
+	out, err := g.anchor()
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(out) == "" {
+	if out == "" {
 		return errors.New("pf: the anchor is empty after loading")
 	}
-	g.loaded = strings.TrimSpace(out)
+	g.loaded = out
 	return nil
 }
 
-// Apply installs the rules (replacing ours if already loaded). PF is enabled only when we hold no token yet.
+// Apply installs the rules over whatever is in the anchor, ours or of a run that crashed. An error leaves those before in
+// force: Closes says whether they close the network.
 func (g *PFGuard) Apply(c PFConfig) error {
 	rules, err := PFRules(c)
 	if err != nil {
@@ -115,20 +170,44 @@ func (g *PFGuard) Apply(c PFConfig) error {
 	if _, err := g.pfctl(rules, "-n", "-a", PFAnchor, "-f", "-"); err != nil {
 		return err
 	}
-	took := g.token == ""
-	if took {
-		if err := g.enable(); err != nil {
-			return err
-		}
+	if err := g.mustBeAttached(); err != nil {
+		return err
 	}
-	g.rules = rules
-	if err := g.load(); err != nil {
-		if took { // a failed reload of rules already in force leaves them in force
-			_ = g.release()
+	took, err := g.hold()
+	if err != nil {
+		return err
+	}
+	if err := g.load(rules); err != nil {
+		if out, lookErr := g.anchor(); took && lookErr == nil && out == "" { // nothing needs PF on
+			err = errors.Join(err, g.giveBack())
 		}
 		return err
 	}
 	return nil
+}
+
+// Closes says whether the rules in force close the network, whatever came of a change after them, and also when they are of
+// a run that crashed. PF is asked; sure is false if it does not say.
+func (g *PFGuard) Closes() (closes, sure bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	_ = g.check() // rules that somebody took away are put back, not given up
+	out, err := g.anchor()
+	if err != nil {
+		return true, false
+	}
+	if !slices.Contains(strings.Split(out, "\n"), pfBlockOut) {
+		return false, true
+	}
+	info, err := g.pfctl("", "-s", "info")
+	if err != nil {
+		return true, false
+	}
+	attached, err := g.attached()
+	if err != nil {
+		return true, false
+	}
+	return attached && !pfDisabled.MatchString(info), true
 }
 
 // Check is one guard pass. Outside `pfctl -d` kills our protection and the token with it, so PF is enabled again
@@ -136,72 +215,58 @@ func (g *PFGuard) Apply(c PFConfig) error {
 func (g *PFGuard) Check() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.loaded == "" {
+	return g.check()
+}
+
+func (g *PFGuard) check() error {
+	if g.rules == "" {
 		return nil
 	}
-	info, err := g.pfctl("", "-s", "info")
+	if _, err := g.hold(); err != nil {
+		return err
+	}
+	out, err := g.anchor()
 	if err != nil {
 		return err
 	}
-	// ponytail: `pfctl -d` then `-e` by someone else between two checks leaves PF on and our token dead; the rules
-	// still hold, only the reference is lost. Compare the token with `pfctl -s References` if that ever matters.
-	if pfDisabled.MatchString(info) {
-		if err := g.enable(); err != nil {
+	if g.loaded == "" || out != g.loaded {
+		if err := g.load(g.rules); err != nil {
 			return err
 		}
 	}
-	out, err := g.pfctl("", "-a", PFAnchor, "-s", "rules")
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(out) != g.loaded {
-		return g.load()
-	}
-	return nil
+	return g.mustBeAttached()
 }
 
-// Remove flushes the anchor and gives our PF reference back. Idempotent.
+// Remove flushes the anchor and gives our PF reference back, that of a run that crashed too. Idempotent. It forgets the
+// rules even on error, so the guard stops enforcing them; a token that was not taken back is kept for the next try.
 func (g *PFGuard) Remove() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.release()
-}
-
-// release needs g.mu. It forgets the rules even on error, so the guard stops enforcing them.
-func (g *PFGuard) release() error {
 	g.rules, g.loaded = "", ""
-	err := g.flush()
-	if g.token != "" {
-		// "pf not enabled": someone ran `pfctl -d`; "token invalid": PF was enabled again after that. Either way
-		// the token is gone already.
-		_, xerr := g.pfctl("", "-X", g.token)
-		g.token = ""
-		if xerr != nil && !pfAlreadyReleased(xerr) {
-			err = errors.Join(err, xerr)
-		}
+	// ours only: `-a ... -F all` leaves everyone else's states alone, and a global `-F states` is never run
+	_, err := g.pfctl("", "-a", PFAnchor, "-F", "all")
+	if err != nil && pfAlreadyReleased(err) {
+		err = nil
 	}
-	return err
+	return errors.Join(err, g.giveBack())
 }
 
-func (g *PFGuard) flush() error {
-	// ours only: `-a ... -F all` leaves everyone else's states alone, and a global `-F states` is never run
-	if _, err := g.pfctl("", "-a", PFAnchor, "-F", "all"); err != nil && !pfAlreadyReleased(err) {
+func (g *PFGuard) giveBack() error {
+	if g.token == "" {
+		return g.kept.Save("") // one of an earlier start of the system may still lie there
+	}
+	// "pf not enabled": someone ran `pfctl -d`; "token invalid": PF was enabled again after that. Either way
+	// the token is gone already.
+	if _, err := g.pfctl("", "-X", g.token); err != nil && !pfAlreadyReleased(err) {
 		return err
 	}
-	return nil
+	g.token = ""
+	return g.kept.Save("")
 }
 
 func pfAlreadyReleased(err error) bool {
 	s := err.Error()
 	return strings.Contains(s, "pf not enabled") || strings.Contains(s, "token invalid")
-}
-
-// ResetStale is for daemon start after a crash: the rules outlived the process, its token did not.
-func (g *PFGuard) ResetStale() error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.rules, g.loaded, g.token = "", "", ""
-	return g.flush()
 }
 
 // Watch runs Check every `every` and on each value of recheck (a network change) until ctx ends. onLost gets

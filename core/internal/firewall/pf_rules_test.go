@@ -99,6 +99,34 @@ block return out quick proto { tcp, udp } to any port 53
 	}
 }
 
+// The proxy that a person opened, and nothing else, is let in from the home network.
+func TestPFRulesProxy(t *testing.T) {
+	base := PFConfig{Tunnel: "utun5", GID: 4999, DNS: addrs("10.0.0.1")}
+	without, err := PFRules(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.ProxyPorts = []int{1080, 8118}
+	got, err := PFRules(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const proxy = `pass in quick inet proto tcp from 10.0.0.0/8 to any port { 1080, 8118 } group 4999 flags any keep state
+pass in quick inet proto tcp from 172.16.0.0/12 to any port { 1080, 8118 } group 4999 flags any keep state
+pass in quick inet proto tcp from 192.168.0.0/16 to any port { 1080, 8118 } group 4999 flags any keep state
+pass in quick inet proto tcp from 169.254.0.0/16 to any port { 1080, 8118 } group 4999 flags any keep state
+pass in quick inet6 proto tcp from fc00::/7 to any port { 1080, 8118 } group 4999 flags any keep state
+pass in quick inet6 proto tcp from fe80::/10 to any port { 1080, 8118 } group 4999 flags any keep state
+`
+	if want := strings.Replace(without, "block return out quick all", proxy+"block return out quick all", 1); got != want {
+		t.Errorf("rules differ:\n%s", got)
+	}
+	base.DoNotRestrict = true // nothing is closed on the way in
+	if got, err := PFRules(base); err != nil || strings.Contains(got, "pass in") {
+		t.Errorf("DNS-only: %v\n%s", err, got)
+	}
+}
+
 func TestPFRulesDNSAboveLANAndTunnel(t *testing.T) {
 	got, err := PFRules(PFConfig{Tunnel: "utun5", GID: 4999, AllowLAN: true, DNS: addrs("10.0.0.1")})
 	if err != nil {
@@ -118,6 +146,8 @@ func TestPFRulesValidation(t *testing.T) {
 		"bad tunnel":  {GID: 1, Tunnel: "en0"},
 		"tunnel junk": {GID: 1, Tunnel: "utun5; pass all"},
 		"tunnel bare": {GID: 1, Tunnel: "utun"},
+		"port 0":      {GID: 1, ProxyPorts: []int{0}},
+		"port big":    {GID: 1, ProxyPorts: []int{1080, 65536}},
 		"zero dns":    {GID: 1, DNS: []netip.Addr{{}}},
 		"zoned dns":   {GID: 1, DNS: addrs("fe80::1%en0")},
 	} {

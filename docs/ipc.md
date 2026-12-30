@@ -81,7 +81,8 @@ launchd.
   may write, makes the group `_mistgate` and the job `net.mistgate.clientd` (`/Library/LaunchDaemons`), and starts it; over
   a service that is there it is an update. The service never runs from the app's own folder: whoever may replace the app
   would get root with it. launchd starts the service again after a crash or an error, not after a stop.
-- `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start. The data stays.
+- `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start, and with it the
+  service's own packet filter rules and its hold on the filter, those of others are left alone. The data stays.
   A group `_mistgate` that has members, or a number outside 400–499, is not used and not removed; one whose number others
   have too is not used.
 

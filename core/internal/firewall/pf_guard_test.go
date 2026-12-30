@@ -20,9 +20,27 @@ type fakePF struct {
 	next     int
 	failLoad bool
 	failInfo bool
+	failRead bool // the anchor cannot be printed
+	failFree bool // -X fails for a reason of its own
+	detached bool // the main rules lost Apple's line
 	enables  int
 	loads    int
 	released []string // tokens passed to -X
+}
+
+// memStore outlives a guard, as the file outlives the service.
+type memStore struct {
+	token string
+	fail  bool
+}
+
+func (m *memStore) Load() string { return m.token }
+func (m *memStore) Save(token string) error {
+	if m.fail {
+		return errors.New("disk full")
+	}
+	m.token = token
+	return nil
 }
 
 func newFakePF() *fakePF { return &fakePF{tokens: map[string]bool{}, next: 1000} }
@@ -45,6 +63,9 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 		return "", "pf disabled\n", nil
 	case strings.HasPrefix(cmd, "-X "):
 		tok := strings.TrimPrefix(cmd, "-X ")
+		if f.failFree {
+			return "", "pfctl: Operation not permitted\n", errors.New("exit status 1")
+		}
 		f.released = append(f.released, tok)
 		if !f.enabled {
 			return "", "pfctl: pf not enabled\n", errors.New("exit status 1")
@@ -65,6 +86,17 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 			return "Status: Enabled for 0 days 00:01:00\n", "", nil
 		}
 		return "Status: Disabled for 0 days 00:01:00\n", "", nil
+	case cmd == "-s References":
+		list := "TOKENS:\nPID      Process Name                 TOKEN                    TIMESTAMP\n"
+		for tok := range f.tokens {
+			list += "77       pfctl                        " + tok + "     0 days 00:00:01\n"
+		}
+		return list, "", nil
+	case cmd == "-s rules":
+		if f.detached {
+			return "pass all\n", "", nil
+		}
+		return "scrub-anchor \"com.apple/*\" all fragment reassemble\nanchor \"com.apple/*\" all\n", "", nil
 	case cmd == "-n -a "+PFAnchor+" -f -":
 		return "", "pfctl: Use of -f option, could result in flushing of rules\n", nil
 	case cmd == "-a "+PFAnchor+" -f -":
@@ -75,6 +107,9 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 		f.anchor = stdin
 		return "", "", nil
 	case cmd == "-a "+PFAnchor+" -s rules":
+		if f.failRead {
+			return "", "boom\n", errors.New("exit status 1")
+		}
 		return f.anchor, "", nil
 	case cmd == "-a "+PFAnchor+" -F all":
 		f.anchor = ""
@@ -88,7 +123,7 @@ var testCfg = PFConfig{Tunnel: "utun5", GID: 4999, DNS: addrs("10.0.0.1")}
 func applied(t *testing.T) (*PFGuard, *fakePF) {
 	t.Helper()
 	f := newFakePF()
-	g := newPFGuard(f)
+	g := newPFGuard(f, &memStore{})
 	if err := g.Apply(testCfg); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +152,7 @@ func TestApplyTokenFromStderrLoadsAndEnablesOnce(t *testing.T) {
 
 func TestApplyBadRulesNeverTouchesPF(t *testing.T) {
 	f := newFakePF()
-	g := newPFGuard(f)
+	g := newPFGuard(f, &memStore{})
 	if err := g.Apply(PFConfig{GID: 0}); err == nil || f.enables != 0 {
 		t.Errorf("GID 0 must fail before pfctl: %v, enables %d", err, f.enables)
 	}
@@ -126,7 +161,7 @@ func TestApplyBadRulesNeverTouchesPF(t *testing.T) {
 func TestApplyFailedLoadRollsBack(t *testing.T) {
 	f := newFakePF()
 	f.failLoad = true
-	g := newPFGuard(f)
+	g := newPFGuard(f, &memStore{})
 	if err := g.Apply(testCfg); err == nil {
 		t.Fatal("want an error")
 	}
@@ -204,14 +239,183 @@ func TestRemoveToleratesDeadTokens(t *testing.T) {
 	}
 }
 
-func TestResetStaleFlushesOnly(t *testing.T) {
-	_, f := applied(t)
-	g := newPFGuard(f) // the daemon restarted: new guard, old anchor, old token we cannot know
-	if err := g.ResetStale(); err != nil {
+var dnsOnly = PFConfig{Tunnel: "utun5", GID: 4999, DoNotRestrict: true, DNS: addrs("10.0.0.1")}
+
+func wantCloses(t *testing.T, g *PFGuard, closes, sure bool) {
+	t.Helper()
+	if c, s := g.Closes(); c != closes || s != sure {
+		t.Errorf("Closes() = %v, %v, want %v, %v", c, s, closes, sure)
+	}
+}
+
+func TestRefusedRulesLeaveThoseBefore(t *testing.T) {
+	g, f := applied(t)
+	before := f.anchor
+	f.failLoad = true
+	if err := g.Apply(dnsOnly); err == nil {
+		t.Fatal("want an error")
+	}
+	if f.anchor != before || len(f.released) != 0 || !f.enabled {
+		t.Fatalf("a refusal opened the network: anchor %q, released %v, enabled %v", f.anchor, f.released, f.enabled)
+	}
+	wantCloses(t, g, true, true)
+	// the guard puts back what was in force, not what was refused
+	f.failLoad, f.anchor = false, ""
+	if err := g.Check(); err != nil || f.anchor != before {
+		t.Errorf("the guard loaded something else: %v\n%s", err, f.anchor)
+	}
+}
+
+func TestClosesTellsWhatIsInForce(t *testing.T) {
+	f := newFakePF()
+	g := newPFGuard(f, &memStore{})
+	wantCloses(t, g, false, true)
+	if err := g.Apply(dnsOnly); err != nil {
 		t.Fatal(err)
 	}
-	if f.anchor != "" || len(f.released) != 0 || !f.enabled {
-		t.Errorf("anchor %q released %v enabled %v", f.anchor, f.released, f.enabled)
+	wantCloses(t, g, false, true)
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	wantCloses(t, g, true, true)
+
+	f.anchor = "" // taken away by others: put back, not given up
+	wantCloses(t, g, true, true)
+	f.anchor, f.failLoad = "", true
+	wantCloses(t, g, false, true)
+	f.failLoad = false
+	wantCloses(t, g, true, true)
+	f.failRead = true
+	wantCloses(t, g, true, false)
+	f.failRead, f.failInfo = false, true
+	wantCloses(t, g, true, false)
+	f.failInfo, f.detached = false, true
+	wantCloses(t, g, false, true)
+	f.detached = false
+	if err := g.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	wantCloses(t, g, false, true)
+}
+
+// The rules and the reference outlive a service that crashed.
+func TestTheNextRunTakesOverFromOneThatCrashed(t *testing.T) {
+	f, disk := newFakePF(), &memStore{}
+	if err := newPFGuard(f, disk).Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	g := newPFGuard(f, disk)
+	wantCloses(t, g, true, true) // before it has set anything
+	f.failLoad = true
+	if err := g.Apply(dnsOnly); err == nil {
+		t.Fatal("want an error")
+	}
+	wantCloses(t, g, true, true)
+	f.failLoad = false
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	if f.enables != 1 || len(f.tokens) != 1 {
+		t.Errorf("a reference more after a crash: %d, %v", f.enables, f.tokens)
+	}
+	// and one that has nothing to hold takes all of it away
+	if err := newPFGuard(f, disk).Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if f.anchor != "" || len(f.tokens) != 0 || f.enabled || disk.token != "" {
+		t.Errorf("left behind: anchor %q, tokens %v, on %v, saved %q", f.anchor, f.tokens, f.enabled, disk.token)
+	}
+}
+
+func TestRefusedRulesOverACrashedRunKeepPFOn(t *testing.T) {
+	f, disk := newFakePF(), &memStore{}
+	if err := newPFGuard(f, disk).Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	disk.token = "" // was not saved, and somebody switched PF off
+	f.Run("", "-d")
+	f.failLoad = true
+	g := newPFGuard(f, disk)
+	if err := g.Apply(testCfg); err == nil {
+		t.Fatal("want an error")
+	}
+	wantCloses(t, g, true, true)
+}
+
+func TestOthersKeepTheirReference(t *testing.T) {
+	f := newFakePF()
+	f.Run("", "-E") // somebody else's
+	g := newPFGuard(f, &memStore{})
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if !f.enabled || !f.tokens["1001"] || len(f.tokens) != 1 {
+		t.Errorf("on %v, tokens %v", f.enabled, f.tokens)
+	}
+}
+
+func TestADeadTokenIsReplaced(t *testing.T) {
+	g, f := applied(t)
+	f.Run("", "-d")
+	f.Run("", "-E") // on again, but for somebody else: when they are done PF goes off
+	if err := g.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if !f.tokens[g.token] || len(f.tokens) != 2 {
+		t.Errorf("token %s, pf has %v", g.token, f.tokens)
+	}
+}
+
+func TestATokenThatWasNotTakenBackIsKept(t *testing.T) {
+	f, disk := newFakePF(), &memStore{}
+	g := newPFGuard(f, disk)
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	f.failFree = true
+	if err := g.Remove(); err == nil || disk.token != "1001" || f.anchor != "" {
+		t.Fatalf("%v, saved %q, anchor %q", err, disk.token, f.anchor)
+	}
+	f.failFree = false
+	if err := newPFGuard(f, disk).Remove(); err != nil || len(f.tokens) != 0 || disk.token != "" {
+		t.Errorf("%v, tokens %v, saved %q", err, f.tokens, disk.token)
+	}
+}
+
+func TestATokenThatCannotBeSavedDoesNotStopTheProtection(t *testing.T) {
+	g := newPFGuard(newFakePF(), &memStore{fail: true})
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	wantCloses(t, g, true, true)
+}
+
+func TestRulesThatWouldHaveNoEffectAreAnError(t *testing.T) {
+	f := newFakePF()
+	f.detached = true
+	if err := newPFGuard(f, &memStore{}).Apply(testCfg); err == nil || f.enables != 0 {
+		t.Errorf("%v, enables %d", err, f.enables)
+	}
+	g, f := applied(t)
+	f.detached = true
+	if g.Check() == nil {
+		t.Error("the guard says that all is well")
+	}
+}
+
+func TestRulesThatCannotBeReadBackAreStillGuarded(t *testing.T) {
+	g, f := applied(t)
+	f.failRead = true
+	if g.Apply(dnsOnly) == nil {
+		t.Fatal("want an error")
+	}
+	f.failRead, f.anchor = false, ""
+	want, _ := PFRules(dnsOnly)
+	if err := g.Check(); err != nil || f.anchor != want {
+		t.Errorf("%v, the anchor is\n%s", err, f.anchor)
 	}
 }
 

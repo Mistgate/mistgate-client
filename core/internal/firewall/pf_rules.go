@@ -20,6 +20,7 @@ type PFConfig struct {
 	GID           uint32 // the daemon's group: launchd GroupName makes it the egid, which PF's `group` matches
 	DoNotRestrict bool   // DNS-only mode: only the DNS rules, everything else passes
 	AllowLAN      bool
+	ProxyPorts    []int        // the local proxy's, while the person has opened it to the home network; no others get in
 	DNS           []netip.Addr // the only resolvers DNS may reach, and only through the tunnel
 }
 
@@ -38,6 +39,9 @@ var pfLANPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("ff02::/16"),
 }
 
+// pfBlockOut closes the network. pfctl prints it back in the same words, and PFGuard.Closes looks for it.
+const pfBlockOut = "block return out quick all"
+
 // PFRules returns the anchor's rules. PF's `quick` makes the first match win, so the order is the policy.
 func PFRules(c PFConfig) (string, error) {
 	// group 0 is wheel: the exemption would let every root process out
@@ -50,6 +54,11 @@ func PFRules(c PFConfig) (string, error) {
 	for _, a := range c.DNS {
 		if !a.IsValid() || a.Zone() != "" {
 			return "", fmt.Errorf("pf: bad DNS server address %q", a)
+		}
+	}
+	for _, port := range c.ProxyPorts {
+		if port < 1 || port > 65535 {
+			return "", fmt.Errorf("pf: bad proxy port %d", port)
 		}
 	}
 
@@ -89,19 +98,25 @@ func PFRules(c PFConfig) (string, error) {
 	line("pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state")
 	line("pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state")
 	line("pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redirect } no state")
-	if c.AllowLAN {
-		for _, p := range pfLANPrefixes {
-			family := "inet"
-			if p.Addr().Is6() {
-				family = "inet6"
-			}
+	for _, p := range pfLANPrefixes {
+		family := "inet"
+		if p.Addr().Is6() {
+			family = "inet6"
+		}
+		// As on Windows, the proxy a person has opened is reached with the rest of the local network closed. `group` is that
+		// of the listening socket: another program on the port does not get in. The answers go out by the state.
+		if len(c.ProxyPorts) > 0 && !c.AllowLAN && !p.Addr().IsMulticast() && p.Bits() < 32 {
+			ports := strings.Trim(strings.Join(strings.Fields(fmt.Sprint(c.ProxyPorts)), ", "), "[]")
+			line("pass in quick %s proto tcp from %s to any port { %s } group %d flags any keep state", family, p, ports, c.GID)
+		}
+		if c.AllowLAN {
 			// stateless: ICMP, TCP and UDP all pass, whether or not the flow began before the anchor loaded
 			line("pass out quick %s to %s no state", family, p)
 			line("pass in quick %s from %s no state", family, p)
 		}
 	}
 	// `return` answers at once instead of leaving apps to time out; inbound is dropped silently
-	line("block return out quick all")
+	line(pfBlockOut)
 	line("block drop in quick all")
 	return b.String(), nil
 }
