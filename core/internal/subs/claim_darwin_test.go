@@ -43,7 +43,7 @@ func TestAPlantedDirectoryIsRefused(t *testing.T) {
 }
 
 // CI runs it with sudo.
-func TestRootRefusesADataDirectoryInAnOpenPlace(t *testing.T) {
+func TestRootRefusesADataDirectoryOfOthers(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root")
 	}
@@ -55,6 +55,24 @@ func TestRootRefusesADataDirectoryInAnOpenPlace(t *testing.T) {
 	if _, err := ClaimDirectory(filepath.Join(parent, "data")); err == nil {
 		t.Fatal("root took a data directory below one that everyone may write to")
 	}
+
+	path := "/private/var/root/mistgate-test" // a place that is root's alone
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(path)
+	if err := os.Chown(path, 501, 20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ClaimDirectory(path); err == nil {
+		t.Fatal("root took a data directory of another account")
+	}
+	if err := os.Chown(path, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ClaimDirectory(path); err != nil {
+		t.Fatalf("root's own directory was refused: %v", err)
+	}
 }
 
 func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
@@ -63,8 +81,8 @@ func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
 			t.Errorf("%s: %v", path, err)
 		}
 	}
-	// open to administrators; a link; open to everyone; of another account
-	for _, path := range []string{"/Library/Application Support", "/tmp", "/private/tmp", "/Applications", t.TempDir(), "/no/such"} {
+	// a link; open to everyone; open to administrators; of another account
+	for _, path := range []string{"/tmp", "/private/tmp", "/Applications", t.TempDir(), "/no/such"} {
 		if err := onlyRootsWay(path); err == nil {
 			t.Errorf("%s was taken for a place where only root can make a name", path)
 		}

@@ -41,8 +41,8 @@ func runPipeServer(ctx context.Context, server *Server) error {
 // listenSocket takes the place of a socket that a killed service left behind, and of nothing else. The lock is held as
 // long as the service runs, so a socket that is there while we have it is nobody's. Every account may connect to root's
 // socket, as each caller is checked by its account; a developer's is for the developer.
-func listenSocket(path string) (_ *net.UnixListener, lock *os.File, err error) {
-	lock, err = os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0600)
+func listenSocket(path string) (_ *net.UnixListener, _ *os.File, err error) {
+	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, nil, err
 	}

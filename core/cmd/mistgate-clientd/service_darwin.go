@@ -15,8 +15,8 @@ import (
 
 const accountWord = "uid"
 
-// The folder is root's alone, as /Library itself is: "/Library/Application Support" may be written to by administrators
-// without a password, and one of them could put a folder there before the service does.
+// The folder is root's alone, as /Library itself is. Not in "/Library/Application Support": other installers open that one
+// to administrators, and one of them could then put a folder there before the service does.
 func defaultDataDir() string { return "/Library/Mistgate/data" }
 
 // underLaunchd: the process is the installed service, not a program run from a terminal.
