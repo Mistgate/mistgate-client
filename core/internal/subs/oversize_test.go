@@ -22,7 +22,7 @@ func TestANoticeIsWholeUpToTheLimitOfThePanel(t *testing.T) {
 func TestProviderFieldsCannotOversizePublicSubscription(t *testing.T) {
 	long := strings.Repeat("x", 40000)
 	notice, refused := refusedProfile([]any{map[string]any{"server": "0.0.0.0", "name": long}})
-	if !refused || len([]rune(notice)) > maxNotice {
+	if !refused || len([]rune(notice)) != 500 {
 		t.Fatal("provider refusal notice was not bounded")
 	}
 	servers := make([]Server, maxServers)

@@ -719,6 +719,25 @@ func TestClientAPIEnrolDoNotRetry(t *testing.T) {
 	}
 }
 
+// The window has words of its own for the refusal: what the placeholder is called is no announcement of the owner.
+func TestThePlaceholderOfARefusalIsNoNotice(t *testing.T) {
+	ctx := context.Background()
+	panel := newPanel(t, true)
+	store := panel.openStore(t)
+	panel.set(func() { panel.enrolCode = "device_limit" })
+	added, err := store.Add(ctx, panel.link("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel.set(func() {
+		panel.plain = "proxies:\n- name: \"Device limit reached\"\n  type: hysteria2\n  server: \"0.0.0.0\"\n  port: 1\n  password: \"off\"\n"
+	})
+	_, _ = store.Refresh(ctx, added.ID)
+	if got := store.List()[0]; got.Error != "device_limit" || got.Notice != added.Notice || len(got.Servers) != 1 {
+		t.Errorf("after the refusal: %q, notice %q, %d servers", got.Error, got.Notice, len(got.Servers))
+	}
+}
+
 // A panel's plain answer is often a placeholder nobody can read: the refusal is then what the person is told, not the
 // reading error of the placeholder.
 func TestClientAPIRefusalBeatsUnreadablePlainAnswer(t *testing.T) {

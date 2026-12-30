@@ -138,11 +138,13 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
 
   // ---- stopped, and the statuses an older service has in the place of the text
   for (const [name, u, why] of [['stopped', sub('a', TEXT, { error: 'inactive', stopped: 'limited' }), true], ['an older service', sub('a', 'expired', { error: 'inactive' })],
-    ...['expired', 'limited', 'disabled'].map((code) => [`the code ${code}`, sub('a', code, { error: 'offline' })]), ['nothing', sub('a', '  ')], ['no field', sub('a', undefined)]]) {
+    ...['expired', 'limited', 'disabled'].map((code) => [`the code ${code}`, sub('a', code, { error: 'offline' })]), ['a blocked device', sub('a', TEXT, { error: 'device_blocked', servers: [] })], ['nothing', sub('a', '  ')], ['no field', sub('a', undefined)]]) {
     await start(); await tell('list', [u]); assert.equal(await text(), null, `${name}: Home`);
     assert.equal(await settings(), null, `${name}: Settings`);
     if (why) assert.equal((await evaluate('document.querySelector(".sx-sub").textContent')).split(TEXT).length, 2, 'the reason has the text, once');
   }
+
+  for (const error of ['offline', 'link_changed']) { await start(); await tell('list', [sub('a', TEXT, { error })]); assert.equal(await text(), TEXT, `${error}: the servers work`); assert.equal((await settings()).text, TEXT); }
 
   // the longest one in the reason: Home, both of its lists and the switcher, and Settings to their end
   for (const lang of ['ru', 'fa']) {

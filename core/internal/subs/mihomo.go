@@ -118,7 +118,7 @@ func refusedProfile(proxies []any) (string, bool) {
 		}
 	}
 	notice := strings.Join(strings.Fields(strings.ToValidUTF8(stringValue(first["name"]), "�")), " ")
-	return shortNotice(notice), true
+	return shortTextN(notice, maxRefusal), true
 }
 
 func parseMihomoEntry(raw, expectedProtocol string) (*profile.Hy2, *profile.AWG, error) {

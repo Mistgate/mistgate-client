@@ -182,7 +182,7 @@ func TestAnAnswerOfAnOlderBuildIsTakenAgain(t *testing.T) {
 	}
 	for _, older := range []bool{false, true} {
 		if older { // as such a build leaves it
-			store.state.Subscriptions[0].DNSBlockMax, store.state.Subscriptions[0].Reads = false, 0
+			store.state.Subscriptions[0].DNSBlockMax, store.state.Subscriptions[0].Reads = false, 1
 		}
 		store.fillVersions()
 		if kept := store.state.Subscriptions[0].ETag != ""; kept == older {

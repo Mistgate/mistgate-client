@@ -1172,6 +1172,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		plain.Error, plain.Halt, plain.RetryUnix, plain.taken, plain.Removed = managed.Error, managed.Halt, managed.RetryUnix, managed.taken, managed.Removed // the plain answer is a placeholder; enrol said not to try again
 		if noRetryCodes[managed.Error] {
 			err = &Error{Code: managed.Error} // what the person needs to hear is the refusal, not how the placeholder reads
+			plain.Notice = shortNotice(responseNotice(response.Header.Get("Announce")))
 		}
 	}
 	return plain, err

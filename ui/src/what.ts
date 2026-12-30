@@ -47,10 +47,10 @@ export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words
 }
 
 // What the owner announces while the subscription works; once it is stopped, whyStopped has the text. An older service has the
-// status in the notice. The text is of another server: the length is not left to the service alone, which cuts it the same way (shortNotice)
+// status in the notice, and the notice of a device that is blocked is of the time before. The text is of another server: the length is not left to the service alone, which cuts it the same way (shortNotice)
 export function announced(sub: Pick<Sub, 'error' | 'notice' | 'stopped'> | null): string {
   const text = sub?.notice?.trim() ?? '';
-  if (!sub || stopped(sub) || ['disabled', 'expired', 'limited', 'app_disabled'].includes(text)) return '';
+  if (!sub || stopped(sub) || sub.error === 'device_blocked' || ['disabled', 'expired', 'limited', 'app_disabled'].includes(text)) return '';
   const letters = [...text]; // whole characters, not halves
   return letters.length > 1000 ? letters.slice(0, 999).join('').trim() + '…' : text;
 }

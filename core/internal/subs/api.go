@@ -76,7 +76,7 @@ const (
 )
 
 // syncReads goes up when this build reads something of a sync answer that the one before did not: see fillVersions.
-const syncReads = 1 // 1: dns.block_max
+const syncReads = 2 // 1: dns.block_max, 2: all of a notice of 1000 characters
 
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
@@ -179,6 +179,7 @@ const maxTelegram = 64
 const (
 	maxServers = 500
 	maxNotice  = 1000 // the panel takes no longer one
+	maxRefusal = 500  // the sheet that adds a link has room for no more
 )
 
 // capServers is that limit for a list read from links or a profile.
