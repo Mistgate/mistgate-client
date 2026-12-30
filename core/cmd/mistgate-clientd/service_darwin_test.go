@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"testing"
 	"time"
 
@@ -74,16 +73,5 @@ func TestAllowAddsAnAccountOnce(t *testing.T) {
 		if err := allowAccount(account); err == nil {
 			t.Errorf("%q was allowed", account)
 		}
-	}
-}
-
-// The data directory is safe because only root can make a name beside it.
-func TestOnlyRootCanMakeANameWhereTheDataIs(t *testing.T) {
-	info, err := os.Lstat("/Library")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if owner := info.Sys().(*syscall.Stat_t).Uid; !info.IsDir() || owner != 0 || info.Mode().Perm()&0022 != 0 {
-		t.Fatalf("/Library is %v of account %d", info.Mode(), owner)
 	}
 }

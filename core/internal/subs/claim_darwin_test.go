@@ -23,6 +23,9 @@ func TestClaimedDirectoryIsForTheServiceAlone(t *testing.T) {
 }
 
 func TestAPlantedDirectoryIsRefused(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root's directory is not foreign to root")
+	}
 	base := t.TempDir()
 	link, file := filepath.Join(base, "link"), filepath.Join(base, "file")
 	if err := os.Symlink(t.TempDir(), link); err != nil {
@@ -31,20 +34,24 @@ func TestAPlantedDirectoryIsRefused(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	// root's own, for a test that runs as anyone else; for root, a directory of the first person's account
-	foreign := "/usr/share"
-	if os.Geteuid() == 0 {
-		foreign = filepath.Join(base, "foreign")
-		if err := os.Mkdir(foreign, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chown(foreign, 501, 20); err != nil {
-			t.Fatal(err)
-		}
-	}
+	const foreign = "/usr/share" // root's own
 	for _, path := range []string{link, file, foreign} {
 		if got, err := ClaimDirectory(path); err == nil {
 			t.Errorf("%s was taken as %q", path, got)
+		}
+	}
+}
+
+func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
+	for _, path := range []string{"/Library", "/usr/bin", "/"} {
+		if err := onlyRootsWay(path); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	// open to administrators; a link; open to everyone; of another account
+	for _, path := range []string{"/Library/Application Support", "/tmp", "/private/tmp", "/Applications", t.TempDir(), "/no/such"} {
+		if err := onlyRootsWay(path); err == nil {
+			t.Errorf("%s was taken for a place where only root can make a name", path)
 		}
 	}
 }

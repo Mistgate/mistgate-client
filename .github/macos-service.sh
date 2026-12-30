@@ -6,6 +6,7 @@ cd "$(dirname "$0")/../core"
 
 program=/tmp/mistgate-ci/mistgate-clientd job=net.mistgate.ci socket=/var/run/mistgate.sock mark=/var/run/mistgate-clientd.json
 log=/tmp/mistgate-ci/log
+plist=/Library/LaunchDaemons/$job.plist
 die() {
   echo "FAILED: $*"
   { sudo launchctl list "$job"; sudo ls -la /Library/Mistgate /Library/Mistgate/data "$socket" "$mark"; ask status
@@ -27,8 +28,20 @@ gone() { ! pgrep -f "$program" >/dev/null; }
 [[ ! -e /Library/Mistgate && ! -e $socket ]] || die "the machine has the service already"
 mkdir -p "$(dirname "$program")"
 go build -o "$program" ./cmd/mistgate-clientd
-trap 'sudo launchctl remove "$job" 2>/dev/null || true' EXIT
-sudo launchctl submit -l "$job" -o "$log" -e "$log" -- "$program" run -fake
+trap 'sudo launchctl bootout "system/$job" 2>/dev/null || true; sudo rm -f "$plist"' EXIT
+sudo tee "$plist" >/dev/null <<END
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$job</string>
+<key>ProgramArguments</key><array><string>$program</string><string>run</string><string>-fake</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>StandardOutPath</key><string>$log</string>
+<key>StandardErrorPath</key><string>$log</string>
+</dict></plist>
+END
+sudo launchctl bootstrap system "$plist"
 
 until_true "the service does not answer" answers
 [[ $(ask hello) == *not_trusted* ]] || die "a program that is not the window was let in"
@@ -42,7 +55,7 @@ sudo kill -9 "$first"
 until_true "the service did not come back after it was killed" restarted
 sudo grep -q '"crashes":\[[0-9]' "$mark" || die "the crash was not noticed"
 
-sudo launchctl remove "$job"
+sudo launchctl bootout "system/$job"
 until_true "the service did not stop" gone
 sudo grep -q '"alive":false' "$mark" || die "a stop was not noted"
 [[ ! -e $socket ]] || die "the socket was left behind"

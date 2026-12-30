@@ -91,8 +91,8 @@ launchd. Installing it (`install`, `uninstall`) is not written yet.
 - The boundary is the account. The program is a second look only: a program of an allowed account can start the window's
   file in its own place after it has connected, or drive the window, so it can do what the window can.
 - The window must check the other end: the account of the socket's peer has to be root (0).
-- The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, or a directory of another account, is refused
-  and the service does not start.
+- The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or a folder
+  above it where somebody else may write is refused, and the service does not start.
 - There is no kill switch yet: the setting is "off" and cannot be switched on.
 
 ## Methods (v0)
