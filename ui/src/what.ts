@@ -46,6 +46,13 @@ export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words
   return [words[code], words[code] ? own : mask(sub.notice)].filter(Boolean).join(' · ');
 }
 
+// What the owner announces while the subscription works; once it is stopped, whyStopped has the text. An older service has the
+// status in the notice. The text is of another server: the length is not left to the service alone (whole characters, not halves)
+export function announced(sub: Pick<Sub, 'error' | 'notice' | 'stopped'> | null): string {
+  const text = sub?.notice?.trim() ?? '';
+  return !sub || stopped(sub) || ['disabled', 'expired', 'limited', 'app_disabled'].includes(text) ? '' : [...text].slice(0, 500).join('');
+}
+
 // Home's own state (Main.logic.js, `subst`) for a subscription without servers that the panel has stopped. `ended` words
 // only the Telegram proxies, the rest goes by the design's sample 4. Any other empty list may be an update of it
 export function whyBlocked(sub: Pick<Sub, 'error' | 'notice' | 'stopped' | 'servers'> | null): 'off' | 'over' | 'noapp' | 'ended' | '' {

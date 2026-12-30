@@ -16,7 +16,7 @@ import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
 import { withHotkey } from './live-hotkey';
 import { withQr } from './live-qr';
-import { stopped, whyStopped } from './what';
+import { announced, stopped, whyStopped } from './what';
 import { withTransfer } from './live-transfer';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
@@ -436,7 +436,9 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         // as on Home: no term and no traffic, only that it has ended
         ...(hidden() ? { name: DOTS, ini: DOT, host: mask(u.host), e: DOTS, eS: ended ? w.expired : '\u00a0', eP: '0%', eC: ended ? 'bad' : '', d: DOTS, dS: '\u00a0', dP: '0%', dC: '' } : {}),
       });
-      v.B = { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
+      // what the owner announces, whole, also once it was put away on Home; "mo" as there
+      const news = announced(u);
+      v.B = { show: news ? '' : 'hide', c: 'news bg-megaphone mo', tone: 'lav', t: w.fromOwner, s: mask(news), b: '', bc: 'hide' };
       const busy = !!this.state?.syncing;
       Object.assign(v, {
         subDim: '', devGrp: 'hide', renaming: false, basicGrp: u.managed ? 'hide' : '', syncGrp: u.kind === 'url' ? '' : 'hide',

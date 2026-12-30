@@ -18,7 +18,7 @@ import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { stopped, whyBlocked, whyStopped } from './what';
+import { announced, stopped, whyBlocked, whyStopped } from './what';
 import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
@@ -67,6 +67,16 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
   const q = u?.debug?.intake ? u.debug.request : undefined;
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
+// The owner's announcements that were put away: by the id of the subscription a mark of the text, not the text. Another text shows again
+const markOf = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); };
+let away: Record<string, string> | undefined; // kept here too: with no storage the press lasts this start
+const newsAway = () => { try { return (away ??= Object(JSON.parse(pref.get('news.hid') || '{}')) as Record<string, string>); } catch { return (away = {}); } };
+// list: the subscriptions there are; the marks of the others go
+const putNews = (id: string, text: string, list: Sub[]) => {
+  const was = newsAway();
+  away = Object.fromEntries(list.map((u) => [u.id, u.id === id ? markOf(text) : was[u.id]]).filter(([, mark]) => mark));
+  pref.set('news.hid', JSON.stringify(away));
+};
 // The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
 // failure that Home sends to "Check network" with (no internet, no subscription, a refused key, a sign-in, a wrong clock are not that).
 export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; since_unix?: number; portal?: Portal; clock_off_s?: number } | null) =>
@@ -353,6 +363,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('input', this.onSearch, true);
       document.addEventListener('click', this.onClickAway);
       document.addEventListener('click', this.onTg);
+      document.addEventListener('click', this.onNews);
       window.addEventListener('focus', this.onFocus);
       window.addEventListener('storage', this.onStore);
       // the choice made before the window went to another screen, or was closed
@@ -382,6 +393,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.removeEventListener('input', this.onSearch, true);
       document.removeEventListener('click', this.onClickAway);
       document.removeEventListener('click', this.onTg);
+      document.removeEventListener('click', this.onNews);
       window.removeEventListener('focus', this.onFocus);
       window.removeEventListener('storage', this.onStore);
       this.off.forEach((p) => void p.then((un) => un()));
@@ -395,12 +407,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     };
 
     // the message under the subscription's name (support's request, a damaged file) goes with the button that has the focus:
-    // the focus goes to that name. The next message keeps the buttons and the focus
-    getSnapshotBeforeUpdate() { return !!document.activeElement?.closest?.('.ak-m'); }
-    componentDidUpdate(a: unknown, was: unknown, onMsg?: boolean) {
+    // the focus goes to that name. The next message keeps the buttons and the focus. The same for the line in the title bar
+    getSnapshotBeforeUpdate() { return ['.ak-m', '.bn'].find((x) => document.activeElement?.closest?.(x)); }
+    componentDidUpdate(a: unknown, was: unknown, onMsg?: string) {
       super.componentDidUpdate?.(a, was);
       this.paint();
-      if (onMsg && !document.querySelector('.ak-m')) document.querySelector<HTMLElement>('.subsel')?.focus();
+      if (onMsg && !document.querySelector(onMsg)) document.querySelector<HTMLElement>('.subsel')?.focus();
       const field = this.offered ? document.querySelector<HTMLInputElement>('.onb-in input') : null;
       if (field) { fill(field, this.pasted = this.offered); this.offered = ''; field.focus(); }
     }
@@ -497,6 +509,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // only Telegram's own page, whatever a subscription put in the link
       const url = link?.replace(/^tg:\/\/proxy\?/, 'https://t.me/proxy?') ?? '';
       if (url.startsWith('https://t.me/proxy?')) openOwn(url).catch(() => {}); // hidden, the line under the proxies says where to show them
+    };
+
+    // the owner's announcement in the title bar: the whole of it is in Settings (the design's link there leads nowhere by itself)
+    onNews = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.bn.own .bn-m')) return;
+      e.preventDefault();
+      try { sessionStorage.setItem('mg.sec', 'sub'); } catch { /* it opens on its first section */ }
+      this.context('Settings');
     };
 
     sync() {
@@ -811,7 +831,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {
         const o = words().otherVpn(s.other_vpn, mask);
-        v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
+        v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: once(() => this.setState({ ovOff: true })) };
+      }
+      // then what the VPN's owner announces. "mo" keeps the Persian digit pass off a text that is not ours
+      const from = this.adding ? null : this.sub(), news = announced(from);
+      if (from && news && !v.bn?.on && newsAway()[from.id] !== markOf(news)) {
+        v.bn = { on: true, icon: 'megaphone', t: words().fromOwner, s: mask(news), sC: 'mo', href: '#', act: '', hasAct: false, tone: 'own', close: once(() => { putNews(from.id, news, this.subsList ?? []); this.forceUpdate(); }) };
       }
       // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or a line of its own says
       // why Auto moved (live-moves.ts)
