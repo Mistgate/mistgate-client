@@ -108,7 +108,7 @@ is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error
   is('traffic', 'app_disabled with servers, and no traffic', OFF, sub({ error: 'app_disabled', used_bytes: 5, total_bytes: 5 }), diag());
   // a clean check of the time before the stop does not say that everything works
   is('ok', 'a clean check', OFF, sub(), diag());
-  for (const stopped of ['disabled', 'app_disabled']) for (const expire_unix of [0, now - 5]) for (const s of [OFF, err('no_subscription')]) is('', `${stopped}, after a clean check`, s, sub({ error: 'offline', stopped, expire_unix, servers: [] }), diag());
+  for (const stopped of ['disabled', 'app_disabled']) for (const expire_unix of [0, now - 5]) for (const s of [OFF, err('no_subscription')]) is('old', `${stopped}, after a clean check`, s, sub({ error: 'offline', stopped, expire_unix, servers: [] }), diag());
   for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
 }
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());
@@ -245,6 +245,10 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   { const r = await open({ status: err('cert_rejected', { since_unix: at - 60 }), d: diag({ clock_off_s: -2 * DAY }) }); await emit('mg://diag', diag({ at_unix: now })); isOf(r, { t: W.nothing }); await emit('mg://status', GOING); await emit('mg://status', err('cert_rejected', { since_unix: at + 31 })); isOf(r, { t: W.cert });
   await emit('mg://diag', diag({ at_unix: at + 60 })); isOf(r, { t: W.cert }, 'after one more check'); close(r); }
   // the screen reads the check again by itself, for no event tells of another network; not while it is hidden or left
+  for (const stopped of ['disabled', 'app_disabled']) for (const status of [OFF, err('no_subscription')]) { // the whole screen, not only the card
+    const r = await open({ status, subs: sub({ error: 'offline', stopped, servers: [] }) }), c = says(r);
+    assert.deepEqual([c.on, c.v.isDone, c.t, c.s, c.v.R.title], [true, false, W.old.replace('{t}', c.t?.match(W.old.replace('{t}', '(.*)'))?.[1]), W.oldS, c.t], `${stopped}, ${status.state}: the screen says that everything works`); close(r);
+  }
   { const r = await open({}); let read = 0; answer['diag.get'] = () => { read++; return { ...diag(), other_network: true }; }; mock.timers.tick(15_000); await settle(); assert.equal(read, 1); assert.equal(says(r).v.W.b, W.again); document.hidden = true; mock.timers.tick(15_000); await settle(); assert.equal(read, 1); document.hidden = false; close(r); mock.timers.tick(30_000); await settle(); assert.equal(read, 1); }
   // over to another server, and it answers. The second half of a double click is no press, nor is a press while it works
   let r = await open(silentOne);

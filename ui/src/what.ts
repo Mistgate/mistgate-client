@@ -114,8 +114,8 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   if (bypass) return card(''); // the screen as it was: a button here would turn the bypass into VPN
   const real = now - off, why = sub ? subCause(sub, real) : ''; // by a clock that is ahead every subscription has ended
   const trouble = st !== 'connected' && (!!said || bad && !(st === 'error' && elsewhere) || !!why || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
-  const clean = prefs.clean && !shut(sub); // the check may be of the time before the stop
-  if (!trouble) return card(old ? 'old' : fresh && clean && !status?.gone ? 'ok' : '');
+  const before = !!fresh && prefs.clean && shut(sub); // a clean check of the time before the stop: without a card the screen itself says that everything works
+  if (!trouble) return card(old || before ? 'old' : fresh && prefs.clean && !status?.gone ? 'ok' : '');
 
   // known without the check: an old one does not take these away
   if (why) return card(why, why === 'expired' ? { unix: sub!.expire_unix > 0 && sub!.expire_unix <= real ? sub!.expire_unix : 0 } : {});
@@ -140,5 +140,5 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   if (allSilent) return card('silent');
   // the servers stopped answering after the check: it says nothing about now. `reconnecting` fails again after every check
   if (down && all.some(ok) && (began >= fresh!.at_unix || st !== 'reconnecting' && newer)) return card('old');
-  return card(fresh && clean ? 'nothing' : '');
+  return card(before ? 'old' : fresh && prefs.clean ? 'nothing' : '');
 }
