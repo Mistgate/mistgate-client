@@ -30,7 +30,7 @@ block return out quick proto { tcp, udp } to any port 53
 pass quick on utun5 all
 pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
 pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state
-pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redirect } no state
+pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
 pass out quick inet to 10.0.0.0/8 no state
 pass in quick inet from 10.0.0.0/8 no state
 pass out quick inet to 172.16.0.0/12 no state
@@ -68,7 +68,7 @@ pass out quick proto udp all group 4999 keep state
 block return out quick proto { tcp, udp } to any port 53
 pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
 pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state
-pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redirect } no state
+pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
 block return out quick all
 block drop in quick all
 `

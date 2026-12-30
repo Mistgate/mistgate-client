@@ -97,7 +97,7 @@ func PFRules(c PFConfig) (string, error) {
 	// so Wi-Fi switches and sleep/wake can get an address again
 	line("pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state")
 	line("pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state")
-	line("pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redirect } no state")
+	line("pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state")
 	for _, p := range pfLANPrefixes {
 		family := "inet"
 		if p.Addr().Is6() {
