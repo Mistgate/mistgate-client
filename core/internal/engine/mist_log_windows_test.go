@@ -85,8 +85,12 @@ func TestMistLogLines(t *testing.T) {
 	if _, err := o.dialProxy(t.Context(), "example.com", 443); err == nil {
 		t.Fatal("no limit")
 	}
-	a.CloseClientConnections()
-	a.Close()
+	used, other, change := a, b, "2 -> 3"
+	if strings.HasSuffix(b.URL, "/"+o.path()) { // a slow machine may start with the second
+		used, other, change = b, a, "3 -> 2"
+	}
+	used.CloseClientConnections()
+	used.Close()
 	wait := func(want string) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), want); time.Sleep(5 * time.Millisecond) {
@@ -95,7 +99,7 @@ func TestMistLogLines(t *testing.T) {
 			}
 		}
 	}
-	wait("Mist: path 2 -> 3 of 3, cause=transport, recovery_ms=")
+	wait("Mist: path "+change+" of 3, cause=transport, recovery_ms=")
 	for _, c := range open {
 		c.Close()
 	}
@@ -110,13 +114,24 @@ func TestMistLogLines(t *testing.T) {
 	every := mistLogEvery
 	mistLogEvery = 20 * time.Millisecond
 	defer func() { mistLogEvery = every }()
-	o, err = startMist(t.Context(), mistPaths{urls: []string{b.URL + "/mist/v1"}}, key, tr)
+	o, err = startMist(t.Context(), mistPaths{urls: []string{other.URL + "/mist/v1"}}, key, tr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.dialProxy(t.Context(), "example.com", 443); err != nil {
-		t.Fatal(err)
+	open = nil
+	for range 3 {
+		c, err := o.dialProxy(t.Context(), "example.com", 443)
+		if err != nil {
+			t.Fatal(err)
+		}
+		open = append(open, c)
 	}
+	if _, err := o.dialProxy(t.Context(), "example.com", 443); err == nil {
+		t.Fatal("no limit")
+	}
+	wait("peak=3 limit=3 refused=1 minutes=0 ended=false")
+	open[0].Close()
+	open[1].Close()
 	wait("peak=1 limit=3 refused=0 minutes=0 ended=false")
 	o.Close()
 	wait("refused=0 minutes=0 ended=true")
