@@ -3,7 +3,7 @@
 // another one, over a restart too, and what is kept is neither the text nor of a subscription that is gone; with no storage the window works
 // all the same. A subscription that has stopped says it in its reason, and the status an older service has there is no announcement.
 // The text is another server's: letters and nothing else, of a limited length, in a direction of its own, under dots while personal info is
-// hidden, and in no console, address or call to the service.
+// hidden, and in no console, address or call to the service. The longest one leaves everything within reach, in the reason of a stopped subscription too.
 // In a browser, on the built pages (dist) over a stand-in of the service. Run after `pnpm build`: node tools/check-notice.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,6 +13,8 @@ const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf
 const [win] = JSON.parse(read('src-tauri/tauri.conf.json')).app.windows;
 assert.equal(win.resizable, false, 'the window can be resized now: check its smallest size as well');
 const LANGS = ['en', 'ru', 'tr', 'zh', 'fa'], TEXT = 'Works on 14 January, 02:00–04:00', DOTS = '•'.repeat(8);
+// longer than the limit, and what is left of it: the cut comes after a space
+const LONG = 'Works on the servers. '.repeat(50), whole = LONG.slice(0, 998) + '…';
 // the design's words for the title and for the cross
 const wordsOf = (lang) => [read(`src/screens/${lang}/Main.logic.js`).match(/news: \['megaphone', '([^']+)'/)[1], read(`src/screens/${lang}/Main.html`).match(/bn\.close\}\}" aria-label="([^"]+)"/)[1]];
 const sub = (id, notice, more) => ({ id, kind: 'url', managed: true, name: 'Plan ' + id, host: 'panel.example.com', updated_unix: 1700000000, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', notice, unsupported: 0, servers: [{ id: `${id}-1`, name: 'Germany', protocol: 'hysteria2' }], ...more });
@@ -60,6 +62,9 @@ const tools = () => {
     },
     wraps: () => { const s = $('.sx-ban .tx span'), r = $('.sx-r') ?? $('.body'); return s.scrollWidth <= s.clientWidth && r.scrollWidth <= r.clientWidth; },
     letters: (s) => letters($(s)),
+    // a press in the middle of it is a press on it, and it is in the window whole
+    reach: (s) => { const e = $(s), r = e?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); },
+    end: () => { $('.sx-r').scrollTop = 1e6; return getComputedStyle($('.sx-r')).overflowY === 'auto' && window.t.reach('.sx-r .sx-row .lsb'); },
     at: (s) => { const r = $(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     focus: () => { const e = document.activeElement; return ['bn-m', 'bn-x', 'subsel'].find((c) => e.classList.contains(c)) ?? e.localName; },
     // how often the line changes while the state comes again and again
@@ -81,13 +86,12 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
   const quiet = async (when) => {
     const said = await evaluate('window.said'), calls = await evaluate('window.calls'), left = [await page('kept()').catch(() => ''), await evaluate('location.href + document.title')];
     assert.deepEqual(said.filter((x) => /unhandled|Warning|Error/.test(x)), [], `${when}: the console`);
-    for (const x of [...said, ...calls, ...left]) for (const t of ['14 January', 'Only for b']) assert.ok(!x.includes(t), `${when}: the text is left in ${x}`);
+    for (const x of [...said, ...calls, ...left]) for (const t of ['14 January', 'Only for b', 'Works on the servers']) assert.ok(!x.includes(t), `${when}: the text is left in ${x}`);
   };
   await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // a window without the focus stops its motions
   await open('');
 
   // ---- five languages: the words, the place, the press
-  const LONG = 'Works on the servers. '.repeat(30), whole = LONG.slice(0, 500);
   for (const lang of LANGS) {
     const [title, cross] = wordsOf(lang);
     await start(`lang=${lang}`);
@@ -98,7 +102,7 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
     await click('.bn-m');
     await page('rest(300)');
     assert.deepEqual(await page('block()'), { title, text: whole }, `${lang}: Settings`);
-    assert.ok(await page('wraps()'), `${lang}: the block is too wide`);
+    assert.ok(await page('wraps()') && await page('end()'), `${lang}: the block is too wide, or Settings do not go on to their end`);
     await quiet(lang);
   }
 
@@ -140,14 +144,35 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
     if (why) assert.equal((await evaluate('document.querySelector(".sx-sub").textContent')).split(TEXT).length, 2, 'the reason has the text, once');
   }
 
+  // the longest one in the reason: Home, both of its lists and the switcher, and Settings to their end
+  for (const lang of ['ru', 'fa']) {
+    const dead = { error: 'offline', stopped: 'app_disabled', servers: [] };
+    await start(`lang=${lang}`); await tell('list', [sub('a', whole, dead), sub('b', 'W'.repeat(1000), dead), sub('c', whole, dead)]);
+    assert.ok(await page('fits()') && await page(`reach('.subsel')`) && await evaluate(`document.querySelector('.subsel .tx').getBoundingClientRect().height < 44`), `${lang}: stopped, Home`);
+    await click('.servers [role=tab]:nth-child(2)'); assert.ok(await page(`reach('.mg-tg-help .lsb')`), `${lang}: stopped, the proxies`);
+    await click('.subsel'); await page('rest(400)'); assert.ok(await page(`reach('.so.add')`) && await evaluate(`[...document.querySelectorAll('.so .sl.say > span')].every((e) => e.scrollWidth <= e.clientWidth)`), `${lang}: stopped, the list of subscriptions`);
+    const own = await evaluate(`(() => { const e = document.querySelector('.so .sl.say > span'), at = e.textContent.indexOf('Works'), g = document.createRange(); g.setStart(e.firstChild, at - 4); g.setEnd(e.firstChild, at - 3); return g.getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1; })()`); assert.ok(own, `${lang}: our own words are cut in the list`);
+    await settings(); assert.ok(await page('end()'), `${lang}: stopped, Settings do not go on to their end`); await quiet(`${lang}: stopped`);
+  }
+
   // ---- letters only, a limited length, a direction of its own
   const tags = '<img src=x onerror="calls.push(1)"><b>Hi</b> <a href="https://pay.example.com">pay</a> {{ad}}';
   await start(); await tell('list', [sub('a', tags)]); assert.equal(await text(), tags, 'markup on Home');
   const bare = (s) => evaluate(`document.querySelector('${s}').childElementCount`); assert.equal(await bare('.bn-s'), 0);
   assert.equal((await settings()).text, tags, 'markup in Settings'); assert.equal(await bare('.sx-ban .tx span'), 0);
-  const faces = 'x' + '\u{1F600}'.repeat(600); await start(); await tell('list', [sub('a', faces)]);
-  assert.equal(await text(), 'x' + '\u{1F600}'.repeat(499), 'the limit on Home'); assert.equal((await settings()).text, 'x' + '\u{1F600}'.repeat(499), 'the limit in Settings');
-  await start(); await tell('list', [sub('a', 'W'.repeat(500))]); await settings(); assert.ok(await page('wraps()'), 'one word of 500 letters');
+  for (const [n, left] of [[1000, '\u{1F600}'.repeat(1000)], [1001, '\u{1F600}'.repeat(999) + '…']]) {
+    await start(); await tell('list', [sub('a', '\u{1F600}'.repeat(n))]);
+    assert.equal(await text(), left, `${n} letters on Home`); assert.equal((await settings()).text, left, `${n} letters in Settings`);
+  }
+  // one word of the longest length; hundreds of marks over one letter leave what is above it as it was; the tails of ordinary letters are not cut
+  const seen = async (s) => { const [x, y, width, height] = await evaluate(`(() => { const r = document.querySelector('${s}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`); return (await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 } })).data; };
+  const HALT = { error: 'inactive', stopped: 'limited' };
+  for (const [more, at, over] of [[{}, '.sx-ban .tx > span', '.sx-ban .tx b'], [HALT, '.sb-top .tx > span', '.sb-top .tx b']]) {
+    const put = async (notice, lang = 'en') => { await start(`lang=${lang}`); await tell('list', [sub('a', notice, more)]); await settings(); await page('rest(700)'); };
+    await put('W'.repeat(1000)); assert.ok(await page('wraps()') && await evaluate(`document.querySelector('${at}').scrollWidth <= document.querySelector('${at}').clientWidth`), `${at}: one word of 1000 letters`);
+    await put('e'); const plain = await seen(over); await put('e' + '\u0301'.repeat(900)); assert.equal(await seen(over), plain, `${over}: the marks of the text are over it`);
+    await put('چگونه پیچیده‌ترین گروه‌های ژرف. '.repeat(8), 'fa'); const cut = await seen('.sx-pg'); await evaluate(`document.querySelector('${at}').style.overflowClipMargin = '20px'`); assert.equal(await seen('.sx-pg'), cut, `${at}: letters are cut`);
+  }
   for (const [lang, notice, rtl] of [['en', 'تعمیرات سرورها.', true], ['fa', 'Works at night.', false], ['en', '\u202Eabc def', true]]) {
     await start(`lang=${lang}`); await tell('list', [sub('a', notice)]);
     const goes = async (s) => { const [first, last] = await page(`letters('${s}')`); return first > last; };
@@ -165,9 +190,12 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
   assert.equal((await settings()).text, DOTS, 'hidden in Settings'); assert.ok(!(await evaluate('document.documentElement.outerHTML')).includes('January'), 'hidden: the text is in Settings');
   await load(); await click('.bn-x'); assert.equal(await text(), null, 'hidden: the cross');
   await evaluate(`sessionStorage.removeItem('mg.hide')`); await load(); assert.equal(await text(), null, 'the cross took the dots for the text');
-  // one word looks like a code of the service, which the net of live-hide.ts lets through
-  await start(); await evaluate(`sessionStorage.setItem('mg.hide', '1')`); await load(); await tell('list', [sub('a', 'Maintenance')]);
-  assert.equal(await text(), DOTS, 'hidden: one word on Home'); assert.equal((await settings()).text, DOTS, 'hidden: one word in Settings');
+  // on and off while the text is on the screen. One word looks like a code of the service, which the net of live-hide.ts lets through
+  await start(); await tell('list', [sub('a', 'Maintenance')]);
+  for (const [where, now] of [['Home', text], ['Settings', async () => (await page('block()')).text]]) {
+    if (where === 'Settings') await settings();
+    for (const want of [DOTS, 'Maintenance']) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, modifiers: 10, key: 'H', code: 'KeyH', windowsVirtualKeyCode: 72 }); await page('rest()'); assert.equal(await now(), want, `${where}: the mode goes on and off`); }
+  }
 
   // ---- the keyboard, and what a screen reader hears: once
   await start(); assert.equal(await page('changes()'), 0, 'the line is told again with each state');

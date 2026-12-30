@@ -47,10 +47,12 @@ export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words
 }
 
 // What the owner announces while the subscription works; once it is stopped, whyStopped has the text. An older service has the
-// status in the notice. The text is of another server: the length is not left to the service alone (whole characters, not halves)
+// status in the notice. The text is of another server: the length is not left to the service alone, which cuts it the same way (shortNotice)
 export function announced(sub: Pick<Sub, 'error' | 'notice' | 'stopped'> | null): string {
   const text = sub?.notice?.trim() ?? '';
-  return !sub || stopped(sub) || ['disabled', 'expired', 'limited', 'app_disabled'].includes(text) ? '' : [...text].slice(0, 500).join('');
+  if (!sub || stopped(sub) || ['disabled', 'expired', 'limited', 'app_disabled'].includes(text)) return '';
+  const letters = [...text]; // whole characters, not halves
+  return letters.length > 1000 ? letters.slice(0, 999).join('').trim() + '…' : text;
 }
 
 // Home's own state (Main.logic.js, `subst`) for a subscription without servers that the panel has stopped. `ended` words

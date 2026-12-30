@@ -8,6 +8,17 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/ipcsize"
 )
 
+func TestANoticeIsWholeUpToTheLimitOfThePanel(t *testing.T) {
+	whole := strings.Repeat("я", 1000)
+	if got := shortNotice(whole); got != whole {
+		t.Errorf("a notice of 1000 characters came out with %d", len([]rune(got)))
+	}
+	cut := shortNotice(whole + "я")
+	if len([]rune(cut)) != 1000 || !strings.HasSuffix(cut, "я…") || shortNotice(cut) != cut {
+		t.Errorf("a longer one: %d characters, ends in %q", len([]rune(cut)), string([]rune(cut)[998:]))
+	}
+}
+
 func TestProviderFieldsCannotOversizePublicSubscription(t *testing.T) {
 	long := strings.Repeat("x", 40000)
 	notice, refused := refusedProfile([]any{map[string]any{"server": "0.0.0.0", "name": long}})

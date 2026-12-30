@@ -178,7 +178,7 @@ const maxTelegram = 64
 // for good: what a panel or a link names is cut to size, and so is the number of servers.
 const (
 	maxServers = 500
-	maxNotice  = 500
+	maxNotice  = 1000 // the panel takes no longer one
 )
 
 // capServers is that limit for a list read from links or a profile.
@@ -211,6 +211,15 @@ func shortTextN(text string, limit int) string {
 	}, text)), " ")
 	if runes := []rune(text); len(runes) > limit {
 		text = string(runes[:limit])
+	}
+	return text
+}
+
+// shortNotice keeps what the panel's owner announces, on one line. One that is cut says so.
+func shortNotice(text string) string {
+	text = shortTextN(text, maxNotice+1)
+	if runes := []rune(text); len(runes) > maxNotice {
+		text = strings.TrimSpace(string(runes[:maxNotice-1])) + "…"
 	}
 	return text
 }
@@ -817,7 +826,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.Name = name
 	}
 	st.ExpireUnix, st.TotalBytes, st.UsedBytes = b.Plan.ExpiresUnix, b.Plan.QuotaBytes, b.Plan.UsedBytes
-	st.Notice, st.Stopped = shortTextN(b.Notice.Text, maxNotice), ""
+	st.Notice, st.Stopped = shortNotice(b.Notice.Text), ""
 	st.DNS, st.DNSSplit, st.DNSIPv4Only = panelDNS(b.DNS) // absent unless active: the old resolvers go with the old answer
 	st.DNSBlockAds = b.DNS != nil && b.DNS.BlockAds
 	st.DNSBlockMax = b.DNS != nil && b.DNS.BlockMax
@@ -843,7 +852,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	if b.Status != "active" {
 		st.Error, st.Stopped = "inactive", shortText(b.Status)
 		if st.Notice == "" {
-			st.Notice = shortTextN(b.Status, maxNotice)
+			st.Notice = shortNotice(b.Status)
 		}
 		return st, nil
 	}

@@ -408,8 +408,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
 
     // the message under the subscription's name (support's request, a damaged file) goes with the button that has the focus:
     // the focus goes to that name. The next message keeps the buttons and the focus. The same for the line in the title bar
-    getSnapshotBeforeUpdate() { return ['.ak-m', '.bn'].find((x) => document.activeElement?.closest?.(x)); }
-    componentDidUpdate(a: unknown, was: unknown, onMsg?: string) {
+    getSnapshotBeforeUpdate() { return ['.ak-m', '.bn'].find((x) => document.activeElement?.closest?.(x)) ?? null; }
+    componentDidUpdate(a: unknown, was: unknown, onMsg?: string | null) {
       super.componentDidUpdate?.(a, was);
       this.paint();
       if (onMsg && !document.querySelector(onMsg)) document.querySelector<HTMLElement>('.subsel')?.focus();
