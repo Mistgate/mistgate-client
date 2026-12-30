@@ -12,9 +12,3 @@ func prepareStoreDirectory(path string, secureDir func(string) error) error {
 	}
 	return secureDir(path)
 }
-
-// ClaimDirectory is a Windows matter: the directory is used as it is.
-func ClaimDirectory(path string) (string, error) { return path, nil }
-
-// ClaimDirectoryForAdministrators is a Windows matter.
-func ClaimDirectoryForAdministrators(path string) (string, error) { return path, nil }

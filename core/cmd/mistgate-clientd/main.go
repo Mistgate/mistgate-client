@@ -32,12 +32,11 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/session"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
-	"github.com/mistgate/mistgate-client/core/internal/users"
 )
 
 func main() {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "usage: mistgate-clientd run [-fake] [-data <dir>] [-verify host:port] | allow <SID> | install [run flags] | uninstall")
+		fmt.Fprintln(os.Stderr, "usage: mistgate-clientd run [-fake] [-data <dir>] [-verify host:port] | allow <"+accountWord+"> | install [run flags] | uninstall")
 		os.Exit(2)
 	}
 	if len(os.Args) < 2 {
@@ -46,7 +45,7 @@ func main() {
 	switch os.Args[1] {
 	case "allow":
 		if len(os.Args) != 3 {
-			fmt.Fprintln(os.Stderr, "usage: mistgate-clientd allow <SID>")
+			fmt.Fprintln(os.Stderr, "usage: mistgate-clientd allow <"+accountWord+">")
 			os.Exit(2)
 		}
 		if err := allowAccount(os.Args[2]); err != nil {
@@ -359,17 +358,6 @@ func keepCrashOutput(dataDir string) {
 	}
 }
 
-func defaultDataDir() string {
-	base := os.Getenv("ProgramData")
-	if base == "" {
-		base = os.TempDir()
-		if runtime.GOOS == "windows" {
-			base = `C:\ProgramData`
-		}
-	}
-	return filepath.Join(base, "Mistgate")
-}
-
 // run owns the lifecycle; the context ends it (Ctrl+C in a console, a stop request as a Windows service).
 func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents <-chan time.Duration) error {
 	// before anything is written there: a folder planted by another user is not used. When the name is held by a
@@ -379,18 +367,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		fmt.Fprintln(os.Stderr, "the data directory could not be secured")
 		return err
 	}
-	var callerAccess *ipc.CallerAccess
-	allowListReadFailed := false
-	if isLocalSystemProcess() {
-		allowedSIDs, err := users.Read(dataDir)
-		if err != nil {
-			allowedSIDs = nil
-			allowListReadFailed = true
-		}
-		callerAccess = ipc.NewCallerAccess(allowedSIDs, func(sids []string) error {
-			return users.Write(dataDir, sids)
-		})
-	}
+	callerAccess, allowListReadFailed := openCallerAccess(dataDir)
 	keepCrashOutput(dataDir)
 	safe.CachePath = filepath.Join(dataDir, "resolved-hosts.json") // the last working address of each host
 	var eventMu sync.RWMutex
@@ -422,7 +399,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		fmt.Fprintln(os.Stderr, "cannot open the data directory:", err)
 		return err
 	}
-	settingsStore, err := settings.Open(dataDir)
+	settingsStore, err := settings.OpenForPlatform(dataDir, runtime.GOOS) // macOS: no kill switch yet
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot open settings:", err)
 		return err

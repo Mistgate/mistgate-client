@@ -54,6 +54,10 @@ type CallerAccess struct {
 	mu          sync.Mutex
 	allowedSIDs []string
 	persist     func([]string) error
+
+	// macOS (user_access.go)
+	allowedUIDs []uint32
+	recordUID   func(uint32) ([]uint32, error)
 }
 
 func NewCallerAccess(allowedSIDs []string, persist func([]string) error) *CallerAccess {

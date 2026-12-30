@@ -44,6 +44,8 @@ func (*Real) Select(Target) (Selection, bool)         { return Selection{}, fals
 func (*Real) Stale() bool                             { return false }
 func (*Real) EffectiveRoute(settings.Settings) string { return "all" }
 
+func (*Real) RoutePath(settings.Settings, Target, string) string { return "" }
+
 // BypassState: off Windows the bypass is never on, the window still gets the catalogue.
 func (r *Real) BypassState(catalog bool) BypassState {
 	set := bypassSet()

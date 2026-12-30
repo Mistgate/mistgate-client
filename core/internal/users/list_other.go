@@ -12,10 +12,24 @@ import (
 const fileName = "users"
 
 func Read(directory string) ([]string, error) {
+	lines, err := readLines(directory)
+	if err != nil {
+		return nil, err
+	}
+	var sids []string
+	for _, line := range lines {
+		if sid, ok := ValidateSID(strings.TrimSpace(line)); ok {
+			sids = append(sids, sid)
+		}
+	}
+	return normalizeList(sids), nil
+}
+
+func readLines(directory string) ([]string, error) {
 	path := filepath.Join(directory, fileName)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return []string{}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
@@ -27,24 +41,18 @@ func Read(directory string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var sids []string
-	for _, line := range strings.Split(string(data), "\n") {
-		if sid, ok := ValidateSID(strings.TrimSpace(line)); ok {
-			sids = append(sids, sid)
-		}
-	}
-	return normalizeList(sids), nil
+	return strings.Split(string(data), "\n"), nil
 }
 
 func Write(directory string, sids []string) error {
-	return writeOther(directory, sids)
+	return writeLines(directory, normalizeList(sids))
 }
 
 func WriteForAdministrators(directory string, sids []string) error {
-	return writeOther(directory, sids)
+	return writeLines(directory, normalizeList(sids))
 }
 
-func writeOther(directory string, sids []string) error {
+func writeLines(directory string, lines []string) error {
 	path := filepath.Join(directory, fileName)
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return errors.New("users path is not a regular file")
@@ -52,8 +60,8 @@ func writeOther(directory string, sids []string) error {
 		return err
 	}
 	var content strings.Builder
-	for _, sid := range normalizeList(sids) {
-		content.WriteString(sid)
+	for _, line := range lines {
+		content.WriteString(line)
 		content.WriteByte('\n')
 	}
 	temp, err := os.CreateTemp(directory, ".users-*.tmp")
