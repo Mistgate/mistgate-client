@@ -44,8 +44,12 @@ func accessFrom(dataDir string) (access *ipc.CallerAccess, failed bool) {
 // recordFirst writes the account into a list that is still empty: an account that was allowed since is not written over,
 // and a list that cannot be read any more is not an empty one.
 func recordFirst(dataDir string, uid uint32) ([]uint32, error) {
-	if _, err := users.ReadUIDs(dataDir); err != nil {
+	uids, err := users.ReadUIDs(dataDir)
+	if err != nil {
 		return nobodyButRoot, err
+	}
+	if len(uids) > 0 {
+		return uids, nil
 	}
 	return users.ChangeUIDs(dataDir, func(uids []uint32) []uint32 {
 		if len(uids) > 0 {

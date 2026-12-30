@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/mistgate/mistgate-client/core/internal/subs"
 )
 
 // SocketPath is the installed service's, in its own folder, where only root can make a name: in /var/run the system's
@@ -31,6 +33,11 @@ func socketPath() string {
 }
 
 func runPipeServer(ctx context.Context, server *Server) error {
+	if os.Geteuid() == 0 {
+		if err := subs.ClaimFolder(filepath.Dir(SocketPath)); err != nil {
+			return fmt.Errorf("the folder of the IPC socket: %w", err)
+		}
+	}
 	listener, lock, err := listenSocket(socketPath())
 	if err != nil {
 		return err

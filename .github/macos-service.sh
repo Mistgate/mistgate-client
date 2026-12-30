@@ -29,6 +29,7 @@ gone() { ! sudo pgrep -f "$program" >/dev/null; }
 mkdir -p "$(dirname "$program")"
 go build -o "$program" ./cmd/mistgate-clientd
 trap 'sudo launchctl bootout "system/$job" 2>/dev/null || true; sudo rm -f "$plist"' EXIT
+sudo mkdir -m 700 /Library/Mistgate # as a strict umask leaves it: people must still reach the socket
 sudo tee "$plist" >/dev/null <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,6 +47,7 @@ sudo launchctl bootstrap system "$plist"
 until_true "the service does not answer" answers
 [[ $(ask hello) == *not_trusted* ]] || die "a program that is not the window was let in"
 [[ $(stat -f '%Su %Lp' /Library/Mistgate/data) == "root 700" ]] || die "the data directory is open: $(stat -f '%Su %Lp' /Library/Mistgate/data)"
+[[ $(stat -f '%Su %Lp' /Library/Mistgate) == "root 755" ]] || die "the service's folder: $(stat -f '%Su %Lp' /Library/Mistgate)"
 [[ $(stat -f '%Su %Lp' "$socket") == "root 666" ]] || die "the socket: $(stat -f '%Su %Lp' "$socket")"
 [[ $(stat -f '%Su %Lp' "$mark") == "root 600" ]] || die "the mark: $(stat -f '%Su %Lp' "$mark")"
 ! sudo grep -q '"crashes":\[' "$mark" || die "a first start was taken for a crash"

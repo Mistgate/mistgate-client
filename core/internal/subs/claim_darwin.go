@@ -50,6 +50,17 @@ func ClaimDirectory(path string) (string, error) {
 	return path, nil
 }
 
+// ClaimFolder makes a folder that everyone may look into and only root may write to, whatever the umask and the mode it has.
+func ClaimFolder(path string) error {
+	if err := onlyRootsWay(path); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(path, 0755); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0755)
+}
+
 // onlyRootsWay looks at the directory and every one above it: real, root's, and closed to the writing of others. One that
 // is not there yet is passed over: below such folders only root can make it.
 func onlyRootsWay(path string) error {
