@@ -65,7 +65,7 @@ func allowAccount(account string) error {
 		return errors.New("invalid account uid")
 	}
 	if os.Geteuid() != 0 {
-		return errors.New("root rights required")
+		return errNotRoot
 	}
 	return allowIn(defaultDataDir(), uid)
 }
@@ -99,8 +99,3 @@ func serviceStderrTo(file *os.File) {
 		safe.Out = file
 	}
 }
-
-var errNoInstall = errors.New("installing the service is not supported on macOS yet")
-
-func install([]string) error { return errNoInstall }
-func uninstall() error       { return errNoInstall }

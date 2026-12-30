@@ -90,8 +90,15 @@ func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
 			t.Errorf("%s: %v", path, err)
 		}
 	}
-	// a link; open to everyone; open to administrators; of another account
-	for _, path := range []string{"/tmp", "/private/tmp", "/Applications", t.TempDir(), "/private/tmp/no/such"} {
+	refused := []string{"/tmp", "/private/tmp", "/Applications", "/private/tmp/no/such"} // a link; open to everyone; to administrators
+	if os.Geteuid() != 0 {
+		own, err := filepath.EvalSymlinks(t.TempDir()) // only its owner is wrong: no link, closed to others
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused = append(refused, own)
+	}
+	for _, path := range refused {
 		if err := onlyRootsWay(path); err == nil {
 			t.Errorf("%s was taken for a place where only root can make a name", path)
 		}

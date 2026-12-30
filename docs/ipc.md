@@ -75,7 +75,15 @@ at home or on the same PC is a real case.
 ## On macOS
 
 The service has the same protocol on a unix socket; the engine is not there yet. The installed service is root's, started by
-launchd. Installing it (`install`, `uninstall`) is not written yet.
+launchd.
+
+- `mistgate-clientd install [run flags]` (root) copies the program to `/Library/Mistgate/mistgate-clientd`, where only root
+  may write, makes the group `_mistgate` and the job `net.mistgate.clientd` (`/Library/LaunchDaemons`), and starts it; over
+  a service that is there it is an update. The service never runs from the app's own folder: whoever may replace the app
+  would get root with it. launchd starts the service again after a crash or an error, not after a stop.
+- `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start. The data stays.
+  A group `_mistgate` that has members, or a number outside 400–499, is not used and not removed; one whose number others
+  have too is not used.
 
 - Socket `/Library/Mistgate/mistgate.sock`, in a folder where only root can make a name, mode 0666: who may talk to the service is decided by the caller's account, not by the
   file. A service that is not root (development) listens on `mistgate-client.sock` in the account's own temporary folder
@@ -98,8 +106,8 @@ launchd. Installing it (`install`, `uninstall`) is not written yet.
 - The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or one where
   somebody else may write, itself or a folder above it, is refused, and the service does not start. The owner and
   the mode are looked at, not access control lists.
-- There is no kill switch yet: the setting is "off" from the start and cannot be switched on. A settings file that says
-  otherwise is left as it is, and the network is not held.
+- There is no kill switch yet: the setting is always "off" and cannot be switched on. A settings file that says
+  otherwise keeps its word for later, and the network is not held.
 
 ## Methods (v0)
 
