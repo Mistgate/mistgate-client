@@ -94,6 +94,18 @@ func TestTheListOfAccountsIsNeverGivenAway(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "users"), []byte("5O1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	later, _ := accessFrom(t.TempDir())
+	if trusted, _ := later.TrustsUser(502, true); !trusted {
+		t.Fatal("the first person is not taken")
+	}
+	spoilt := t.TempDir()
+	later, _ = accessFrom(spoilt)
+	if err := os.WriteFile(filepath.Join(spoilt, "users"), []byte("5O1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if trusted, err := later.TrustsUser(502, true); trusted || err == nil || later.AdmitsUser(502) {
+		t.Fatalf("a list damaged since the start was taken for an empty one: %v, %v", trusted, err)
+	}
 	if access, failed = accessFrom(dir); !failed || access.AdmitsUser(501) || !access.AdmitsUser(0) {
 		t.Fatal("a damaged list serves whoever comes")
 	}

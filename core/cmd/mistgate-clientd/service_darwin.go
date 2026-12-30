@@ -22,6 +22,8 @@ func defaultDataDir() string { return "/Library/Mistgate/data" }
 // underLaunchd: the process is the installed service, not a program run from a terminal.
 func underLaunchd() bool { return os.Geteuid() == 0 && os.Getppid() == 1 }
 
+var nobodyButRoot = []uint32{0}
+
 // openCallerAccess: a service that is not root is a developer's, and has no list. failed: there is a list, and it cannot
 // be read. Then nobody but root is served: an empty list would give the service to whoever comes first.
 func openCallerAccess(dataDir string) (access *ipc.CallerAccess, failed bool) {
@@ -34,13 +36,17 @@ func openCallerAccess(dataDir string) (access *ipc.CallerAccess, failed bool) {
 func accessFrom(dataDir string) (access *ipc.CallerAccess, failed bool) {
 	uids, err := users.ReadUIDs(dataDir)
 	if err != nil {
-		return ipc.NewUserAccess([]uint32{0}, nil), true
+		return ipc.NewUserAccess(nobodyButRoot, nil), true
 	}
 	return ipc.NewUserAccess(uids, func(uid uint32) ([]uint32, error) { return recordFirst(dataDir, uid) }), false
 }
 
-// recordFirst writes the account into a list that is still empty: an account that was allowed since is not written over.
+// recordFirst writes the account into a list that is still empty: an account that was allowed since is not written over,
+// and a list that cannot be read any more is not an empty one.
 func recordFirst(dataDir string, uid uint32) ([]uint32, error) {
+	if _, err := users.ReadUIDs(dataDir); err != nil {
+		return nobodyButRoot, err
+	}
 	return users.ChangeUIDs(dataDir, func(uids []uint32) []uint32 {
 		if len(uids) > 0 {
 			return uids

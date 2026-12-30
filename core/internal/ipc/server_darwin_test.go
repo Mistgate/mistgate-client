@@ -265,6 +265,12 @@ func TestRootsServiceKnowsTheAccounts(t *testing.T) {
 		t.Errorf("recorded %v, want 501", saved)
 	}
 	stop()
+	// 501 was allowed after the start: 502 still gets in, and is closed when the list is read
+	stop = startSocket(t, path, NewUserAccess(nil, func(uint32) ([]uint32, error) { return []uint32{501}, nil }))
+	if got := call(window, 502); got != "closed,closed" {
+		t.Errorf("an account that another one came before got %q", got)
+	}
+	stop()
 	startSocket(t, path, NewUserAccess([]uint32{502}, nil))
 	if first, second := call(window, 501), call(window, 502); first != "closed,closed" || second != "trusted,status" {
 		t.Errorf("with 502 on the list 501 got %q and 502 %q", first, second)

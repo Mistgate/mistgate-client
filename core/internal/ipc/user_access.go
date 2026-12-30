@@ -24,7 +24,7 @@ func isMacApp(callerPath, servicePath, developmentPath string) bool {
 }
 
 // NewUserAccess is the account list of the service on macOS, where an account is its user id. record writes the first
-// account down and returns the list as it is then: it may have got others since the service started.
+// account down and returns the list as it is then: it may have got others since the service started, or have been damaged.
 func NewUserAccess(uids []uint32, record func(uid uint32) ([]uint32, error)) *CallerAccess {
 	return &CallerAccess{allowedUIDs: slices.Clone(uids), recordUID: record}
 }
@@ -57,7 +57,7 @@ func (a *CallerAccess) TrustsUser(uid uint32, app bool) (bool, error) {
 		a.allowedUIDs = []uint32{uid}
 		if a.recordUID != nil {
 			var list []uint32
-			if list, err = a.recordUID(uid); err == nil {
+			if list, err = a.recordUID(uid); len(list) > 0 {
 				a.allowedUIDs = slices.Clone(list)
 			}
 		}

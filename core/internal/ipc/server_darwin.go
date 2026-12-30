@@ -70,11 +70,12 @@ func listenSocket(path string) (_ *net.UnixListener, _ *os.File, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	mode := os.FileMode(0600)
+	mode := uint32(0600)
 	if os.Geteuid() == 0 {
 		mode = 0666
 	}
-	if err := os.Chmod(path, mode); err != nil {
+	// not through a link that somebody of the "daemon" group has put in its place
+	if err := unix.Fchmodat(unix.AT_FDCWD, path, mode, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		_ = listener.Close()
 		return nil, nil, err
 	}
@@ -113,11 +114,9 @@ func serveSocket(ctx context.Context, server *Server, listener *net.UnixListener
 				toldFailure = now
 				logger.Warn("IPC connection not taken", "error", err)
 			}
-			pause := 100 * time.Millisecond
-			if errors.Is(err, unix.EINVAL) {
-				pause = time.Millisecond // it must not keep the others waiting
+			if !errors.Is(err, unix.EINVAL) { // which is the caller's, and must not keep the others waiting
+				time.Sleep(100 * time.Millisecond)
 			}
-			time.Sleep(pause)
 			continue
 		}
 		// before a slot is taken: an account that may not connect must not use them up
