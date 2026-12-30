@@ -22,6 +22,8 @@ const WHAT = `<sc-if value="{{W.on}}"><div class="ck-done wd rise">
 <div class="sum {{W.sumC}}"><sc-for list="{{facts}}" as="f"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for></div>
 <div class="wd-f {{W.ftC}}"><span>{{W.when}}</span><button class="{{W.reC}}" onClick="{{start}}" aria-disabled="{{sp.busy}}" aria-label="{{W.re}}" title="{{W.re}}"><span class="gl g-refresh" aria-hidden="true"></span></button><button class="{{sumCls}}" onClick="{{copySum}}" aria-label="{{copyTxt2}}" title="{{copyTxt2}}"><span class="gl g-copy" aria-hidden="true"></span></button><sc-if value="{{W.more}}"><button class="wd-m" onClick="{{W.moreGo}}">{{W.more}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></sc-if></div>
 </div></sc-if>`.replace(/\n/g, '');
+// the button under a long announcement of the VPN's owner (live-settings.ts)
+const MORE = '<sc-if value="{{B.long}}"><button class="lnk2" aria-expanded="{{B.open}}" onClick="{{B.tog}}">{{B.more}}</button></sc-if>';
 const before = (markup: string, tag: string, add: string) => markup.replace(tag, () => add + tag);
 
 // The screens of one language, with its stylesheet and fonts (Farsi is mirrored, Chinese has its own font stack).
@@ -38,6 +40,7 @@ export async function loadScreens(lang: Lang) {
     if (name === 'Main') markup = before(markup, '<div class="sv-tabs">', ASK);
     if (name === 'Diag') markup = before(before(before(markup, '<div class="ck">', ASK), '<sc-if value="{{repShown}}"', ASK_WIN), '<sc-if value="{{isDone}}"', WHAT);
     if (name === 'Settings') {
+      markup = markup.replace('<span>{{B.s}}</span>', (s) => s + MORE);
       // The protocol radio group becomes a list: six ways do not fit one row, and the design's sliding plate counts
       // at most five buttons. The words are the translation's own; what the subscription has not is hidden.
       markup = markup.replace(/<div class="pick" role="radiogroup" aria-label="([^"]*)">((?:(?!<\/div>).)*prSet\.auto(?:(?!<\/div>).)*)<\/div>/, (_, label: string, buttons: string) => {

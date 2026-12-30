@@ -8,10 +8,47 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/ipcsize"
 )
 
+func TestANoticeIsWholeUpToTheLimitOfThePanel(t *testing.T) {
+	whole := strings.Repeat("я", 1000)
+	if got := shortNotice(whole); got != whole {
+		t.Errorf("a notice of 1000 characters came out with %d", len([]rune(got)))
+	}
+	cut := shortNotice(whole + "я")
+	if len([]rune(cut)) != 1000 || !strings.HasSuffix(cut, "я…") || shortNotice(cut) != cut {
+		t.Errorf("a longer one: %d characters, ends in %q", len([]rune(cut)), string([]rune(cut)[998:]))
+	}
+}
+
+func TestANoticeKeepsItsParagraphs(t *testing.T) {
+	for text, want := range map[string]string{
+		"One  line\tof text ":                       "One line of text",
+		"\n\n First\r\nsecond\rthird\n":             "First\nsecond\nthird",
+		"First\n\n \n\t\nsecond\x00\x1b[31m\u009b.": "First\n\nsecond [31m .",
+		"limited\n":         "limited",
+		" \n \r\n ":         "",
+		"a\u2028b\u2029\vc": "a b c",
+	} {
+		if got := shortNotice(text); got != want || shortNotice(got) != got {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	whole := strings.Repeat("я\n", 499) + "яя"
+	if got := shortNotice(whole); got != whole {
+		t.Errorf("1000 characters with their line ends came out with %d", len([]rune(got)))
+	}
+	if cut := shortNotice(whole + "\nя"); len([]rune(cut)) > 1000 || !strings.HasSuffix(cut, "я…") {
+		t.Errorf("a longer one ends in %q", cut[len(cut)-8:])
+	}
+	// the name of a placeholder is shown in the sheet that adds a link: one line
+	if got, _ := refusedProfile([]any{map[string]any{"server": "0.0.0.0", "name": "No\n\naccess"}}); got != "No access" {
+		t.Errorf("a refusal: %q", got)
+	}
+}
+
 func TestProviderFieldsCannotOversizePublicSubscription(t *testing.T) {
 	long := strings.Repeat("x", 40000)
 	notice, refused := refusedProfile([]any{map[string]any{"server": "0.0.0.0", "name": long}})
-	if !refused || len([]rune(notice)) > maxNotice {
+	if !refused || len([]rune(notice)) != 500 {
 		t.Fatal("provider refusal notice was not bounded")
 	}
 	servers := make([]Server, maxServers)

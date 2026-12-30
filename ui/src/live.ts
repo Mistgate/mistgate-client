@@ -18,7 +18,7 @@ import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { stopped, whyBlocked, whyStopped } from './what';
+import { announced, stopped, whyBlocked, whyStopped } from './what';
 import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
@@ -67,6 +67,23 @@ export function askOf(u?: Pick<Sub, 'debug'> | null) {
   const q = u?.debug?.intake ? u.debug.request : undefined;
   return q && !askSeen('ask.done', q.id) && q.expires_unix * 1000 > Date.now() ? q : undefined;
 }
+// The owner's announcements that were put away: by the id of the subscription a mark of the text, not the text. Another text shows again
+const markOf = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); };
+let away: Record<string, string> | undefined; // kept here too: with no storage the press lasts this start
+const newsAway = () => { try { return (away ??= Object(JSON.parse(pref.get('news.hid') || '{}')) as Record<string, string>); } catch { return (away = {}); } };
+// list: the subscriptions there are; the marks of the others go
+const putNews = (id: string, text: string, list: Sub[]) => {
+  const was = newsAway();
+  away = Object.fromEntries(list.map((u) => [u.id, u.id === id ? markOf(text) : was[u.id]]).filter(([, mark]) => mark));
+  pref.set('news.hid', JSON.stringify(away));
+};
+// a panel that has answered with another text, or with none: the one that was put away shows again if it comes back
+const newNews = (list: Sub[]) => {
+  const was = newsAway(), old = list.filter((u) => was[u.id] && ['', 'inactive', 'app_disabled'].includes(u.error) && was[u.id] !== markOf(announced(u)));
+  if (!old.length) return;
+  for (const u of old) delete was[u.id];
+  pref.set('news.hid', JSON.stringify(was));
+};
 // The dot at "Diagnostics" in the side menu, on every screen: support waits for diagnostics, or a session ended with a
 // failure that Home sends to "Check network" with (no internet, no subscription, a refused key, a sign-in, a wrong clock are not that).
 export const diagDot = (u?: Pick<Sub, 'debug'> | null, s?: { state: string; error?: string; since_unix?: number; portal?: Portal; clock_off_s?: number } | null) =>
@@ -353,6 +370,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('input', this.onSearch, true);
       document.addEventListener('click', this.onClickAway);
       document.addEventListener('click', this.onTg);
+      document.addEventListener('click', this.onNews);
       window.addEventListener('focus', this.onFocus);
       window.addEventListener('storage', this.onStore);
       // the choice made before the window went to another screen, or was closed
@@ -382,6 +400,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       document.removeEventListener('input', this.onSearch, true);
       document.removeEventListener('click', this.onClickAway);
       document.removeEventListener('click', this.onTg);
+      document.removeEventListener('click', this.onNews);
       window.removeEventListener('focus', this.onFocus);
       window.removeEventListener('storage', this.onStore);
       this.off.forEach((p) => void p.then((un) => un()));
@@ -395,12 +414,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     };
 
     // the message under the subscription's name (support's request, a damaged file) goes with the button that has the focus:
-    // the focus goes to that name. The next message keeps the buttons and the focus
-    getSnapshotBeforeUpdate() { return !!document.activeElement?.closest?.('.ak-m'); }
-    componentDidUpdate(a: unknown, was: unknown, onMsg?: boolean) {
+    // the focus goes to that name. The next message keeps the buttons and the focus. The same for the line in the title bar
+    getSnapshotBeforeUpdate() { return ['.ak-m', '.bn'].find((x) => document.activeElement?.closest?.(x)) ?? null; }
+    componentDidUpdate(a: unknown, was: unknown, onMsg?: string | null) {
       super.componentDidUpdate?.(a, was);
       this.paint();
-      if (onMsg && !document.querySelector('.ak-m')) document.querySelector<HTMLElement>('.subsel')?.focus();
+      if (onMsg && !document.querySelector(onMsg)) document.querySelector<HTMLElement>('.subsel')?.focus();
       const field = this.offered ? document.querySelector<HTMLInputElement>('.onb-in input') : null;
       if (field) { fill(field, this.pasted = this.offered); this.offered = ''; field.focus(); }
     }
@@ -499,6 +518,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (url.startsWith('https://t.me/proxy?')) openOwn(url).catch(() => {}); // hidden, the line under the proxies says where to show them
     };
 
+    // the owner's announcement in the title bar: the whole of it is in Settings (the design's link there leads nowhere by itself)
+    onNews = (e: MouseEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.bn.own .bn-m')) return;
+      e.preventDefault();
+      try { sessionStorage.setItem('mg.sec', 'sub'); } catch { /* it opens on its first section */ }
+      this.context('Settings');
+    };
+
     sync() {
       this.ask('status');
       rpc<{ mode: string; effective: string }>('routes.get').then((r) => { this.route = seen.route = r; this.paint(); }, () => {});
@@ -581,6 +608,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     ended() { const u = this.sub(), why = whyBlocked(u); return !!u && (why ? why === 'ended' : u.expire_unix > 0 && u.expire_unix < realNow()); }
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
+      newNews(list);
       this.lost.listed(list.length);
       const sub = this.sub();
       // the design's own switches: which sample plan it thinks is shown (5 none, 4 expired) and whether it has servers
@@ -811,7 +839,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // another VPN on this PC (the service looked when the connect began): a banner in the design's slot, unless it shows one
       if (s?.other_vpn && !this.st().ovOff && !v.bn?.on) {
         const o = words().otherVpn(s.other_vpn, mask);
-        v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: () => this.setState({ ovOff: true }) };
+        v.bn = { on: true, icon: 'warning-circle', t: o.title, s: o.text, sC: '', href: '#', act: '', hasAct: false, tone: s.other_vpn.state === 'default_route' ? 'warn' : '', close: once(() => this.setState({ ovOff: true })) };
+      }
+      // then what the VPN's owner announces. "mo" keeps the Persian digit pass off a text that is not ours
+      const from = this.adding ? null : this.sub(), news = announced(from);
+      if (from && news && !v.bn?.on && newsAway()[from.id] !== markOf(news)) {
+        v.bn = { on: true, icon: 'megaphone', t: words().fromOwner, s: mask(news.replace(/\s*\n\s*/g, ' ')), sC: 'mo', href: '#', act: '', hasAct: false, tone: 'own', close: once(() => { putNews(from.id, news, this.subsList ?? []); this.forceUpdate(); }) };
       }
       // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or a line of its own says
       // why Auto moved (live-moves.ts)
@@ -916,10 +949,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sel: string = this.st().sel || 'auto';
       const now = realNow();
 
-      // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive gives its status, and the owner's own text after it)
-      // and when it could not be asked again, that comes first: the reason is in the title too
-      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err])
-        || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, mask)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
+      // why the last update of it gave nothing: a stopped subscription says why,
+      // and when it could not be asked again, that comes first: the reason is in the title too. In the list the reason is brief
+      const trouble = (u: Sub, err: string, brief = false) => (err === 'inactive' || err === 'app_disabled' ? whyStopped({ ...u, error: err }, w.subErr, brief) : w.subErr[err])
+        || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, brief)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
         const ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now; // by the panel's word: it may give no date, or one that is still ahead
@@ -955,7 +988,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (sub) v.sub = card(sub);
       const rmT = v.subs?.[1]?.rmT ?? 'Remove';
       v.subs = list.map((u) => ({
-        ...card(u), ...this.smVals(u, (err: string) => trouble(u, err), w.synced(w.time(u.updated_unix))), dcKey: u.id, cls: u.id === sub?.id ? 'on' : '', on: u.id === sub?.id ? 'true' : 'false',
+        ...card(u), ...this.smVals(u, (err: string) => trouble(u, err, true), w.synced(w.time(u.updated_unix))), dcKey: u.id, cls: u.id === sub?.id ? 'on' : '', on: u.id === sub?.id ? 'true' : 'false',
         // choosing a subscription also leaves the "add one more" form. (A row comes under the pointer when the name's field goes: see once)
         pick: once(() => { this.adding = false; this.whereOpen = false; this.setState({ liveSub: u.id, subsPop: false, mFor: undefined, sel: 'auto' }, () => this.applySubs(list)); }),
         // the design words the dialog from its own sample at this index: 1 is its "link" sample ("Remove", not "Sign out")

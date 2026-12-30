@@ -102,5 +102,28 @@ html.shell-tray .ty-fly { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--
 .shell .sec-h:has(> small) { flex-wrap: wrap; row-gap: 2px; }
 .shell .sec-h > small { flex-basis: 100%; font-size: 11.5px; font-weight: 500; color: var(--muted); }
 
+/* What the VPN's owner announces, on Home and in Settings: a text of another server. It goes in its own direction, whatever
+   marks are in it, and a long word is broken. The dot before it is not a part of its line, or it would go to the other end in Arabic. */
+.shell .bn.own .bn-s, .shell .sx-ban.news .tx > span { unicode-bidi: plaintext; overflow-wrap: anywhere; }
+.shell .bn.own .bn-s { position: relative; padding-inline-start: 11px; line-height: 20px; }
+.shell .bn.own .bn-s::before { position: absolute; inset-inline-start: 0; margin: 0; }
+/* beside "Personal info hidden" a text is there from 90px on (app.css). The dots are shorter: without this they are out of sight with room to spare */
+.shell .tb:has(.ex-hb) .bn.own .bn-s { min-width: 90px; }
+/* In Settings it is whole, with its paragraphs, and folded to three lines while it is longer (live-settings.ts): the megaphone is at the title.
+   A letter may have hundreds of marks over it: they stay in the place of the text, and the tails of ordinary letters are whole */
+.shell .sx-ban.news { align-items: flex-start; padding: 14px; }
+.shell .sx-ban.news .mono { margin-top: 2px; }
+.shell .sx-ban.news .tx > span { overflow: clip; font-size: 13px; line-height: 1.5; white-space: pre-line; text-align: -webkit-match-parent; }
+/* of another direction than the window: a short one is under the title, a long one at its own side, where there is room for the "…" */
+.shell .sx-ban.news:has(.lnk2) .tx > span { text-align: start; }
+.shell .sx-ban.news.cut3 .tx > span, .shell .sx-ban.news.cut2 .tx > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.shell .sx-ban.news.cut2 .tx > span { -webkit-line-clamp: 2; }
+.shell .sx-ban.news .lnk2 { align-self: flex-start; margin: 4px 0 -4px; padding: 4px 0; border-radius: 6px; }
+/* The subscription's card there: its icon and its button are at the name, however many lines are under it, and the dot at the first of them */
+.shell .sb-top { align-items: flex-start; }
+.shell .sb-top > .tx { min-height: 44px; justify-content: center; }
+.shell .sb-act { margin-top: 5px; }
+.shell .sb-top > .tx > span > .dot { align-self: flex-start; margin-top: calc((1lh - 7px) / 2); }
+
 /* what is only for a screen reader (main.tsx) */
 .mg-said { position: absolute; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

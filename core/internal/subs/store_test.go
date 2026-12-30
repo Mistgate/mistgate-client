@@ -501,7 +501,7 @@ func TestAnnounceNoticeAndRefusal(t *testing.T) {
 			return
 		}
 		if encodedAnnounce.Load() {
-			w.Header().Set("Announce", "base64:"+base64.StdEncoding.EncodeToString([]byte("Encoded notice")))
+			w.Header().Set("Announce", "base64:"+base64.StdEncoding.EncodeToString([]byte("Encoded\n\nnotice")))
 		} else {
 			w.Header().Set("Announce", "Welcome to Mistgate")
 		}
@@ -515,7 +515,7 @@ func TestAnnounceNoticeAndRefusal(t *testing.T) {
 	}
 	encodedAnnounce.Store(true)
 	updated, err := store.Refresh(context.Background(), added.ID)
-	if err != nil || updated.Notice != "Encoded notice" {
+	if err != nil || updated.Notice != "Encoded\n\nnotice" {
 		t.Fatalf("base64 Announce = %#v, %v", updated, err)
 	}
 	refuse.Store(true)

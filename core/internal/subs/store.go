@@ -1155,10 +1155,10 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	}
 	servers, entries, unsupported, kinds, err := parseURLBody(string(body), id)
 	servers, entries, unsupported, kinds = capServers(servers, entries, unsupported, kinds)
-	sub.Name, sub.Notice = shortText(sub.Name), shortTextN(sub.Notice, maxNotice)
+	sub.Name, sub.Notice = shortText(sub.Name), shortNotice(sub.Notice)
 	var coded *Error
 	if err != nil && errors.As(err, &coded) && coded.Notice != "" {
-		sub.Notice = shortTextN(coded.Notice, maxNotice)
+		sub.Notice = shortNotice(coded.Notice)
 	}
 	if err == nil {
 		sub.Unsupported, sub.UnsupportedKinds, sub.Servers = unsupported, kinds, servers
@@ -1172,6 +1172,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		plain.Error, plain.Halt, plain.RetryUnix, plain.taken, plain.Removed = managed.Error, managed.Halt, managed.RetryUnix, managed.taken, managed.Removed // the plain answer is a placeholder; enrol said not to try again
 		if noRetryCodes[managed.Error] {
 			err = &Error{Code: managed.Error} // what the person needs to hear is the refusal, not how the placeholder reads
+			plain.Notice = shortNotice(responseNotice(response.Header.Get("Announce")))
 		}
 	}
 	return plain, err
@@ -1367,7 +1368,7 @@ func responseNotice(value string) string {
 		}
 		value = string(decoded)
 	}
-	return strings.Join(strings.Fields(strings.ToValidUTF8(value, "�")), " ")
+	return strings.ToValidUTF8(value, "�")
 }
 
 func parseInterval(value string) int64 {
@@ -1502,7 +1503,7 @@ func publicCopy(sub Subscription) Subscription {
 	sub.Name, sub.OwnName = shortText(sub.Name), shortText(sub.OwnName)
 	sub.Host = shortText(sub.Host)
 	sub.Error = shortText(sub.Error)
-	sub.Notice = shortTextN(sub.Notice, maxNotice)
+	sub.Notice = shortNotice(sub.Notice)
 	switch sub.Error {
 	case "inactive", "app_disabled":
 	case "offline", "fetch_failed", "server_error", "unsupported_format": // nothing new of the subscription: what the panel said last stands

@@ -41,7 +41,7 @@ export async function inBrowser({ width, height }, work, before = '') {
     const waits = new Map();
     const lost = (why) => { for (const [, tell] of waits) tell({ error: { message: why } }); waits.clear(); };
     ws.onclose = () => lost('the browser is gone');
-    setTimeout(() => { lost('no end in 3 minutes'); ws.close(); }, 180_000).unref();
+    setTimeout(() => { lost('no end in 4 minutes'); ws.close(); }, 240_000).unref();
     ws.onmessage = (m) => { const d = JSON.parse(m.data); waits.get(d.id)?.(d); waits.delete(d.id); };
     const send = (method, params = {}) => new Promise((yes, no) => { if (ws.readyState !== 1) return no(new Error(method + ': the browser is gone')); waits.set(++id, (d) => (d.error ? no(new Error(method + ': ' + d.error.message)) : yes(d.result))); ws.send(JSON.stringify({ id, method, params })); });
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });

@@ -144,11 +144,11 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
       assert.deepEqual([tV, tS, tInf, S.e, S.eS], [W.expired, date ? W.expiredOn(date) : '\u00a0', false, date || '—', W.expired], `${at}: its term still goes on`);
     }
     for (const error of ['offline', 'fetch_failed', 'server_error', 'unsupported_format']) {
-      const v = home({ ...first, error }), reason = W.subErr[stopped];
+      const v = home({ ...first, error }), reason = W.subErr[stopped], brief = reason.split(' · ')[0];
       assert.deepEqual(said(v), drawn(state), `${at}, then ${error}: the reason is forgotten`);
-      assert.equal(v.sub.meta, `${W.keep[error]} · ${reason}`, `${at}, then ${error}: the card`);
+      assert.deepEqual([v.sub.meta, v.subs[0].say], [`${W.keep[error]} · ${reason}`, `${W.keep[error]} · ${brief}`], `${at}, then ${error}: the card, and the list`);
       const s = show(liveSettings(Settings), { subs: [{ ...sub, managed: true, servers: [], ...first, error }], state: { sec: 'sub' } });
-      assert.deepEqual([s.S.st, s.syncT.startsWith(W.keep[error])], [reason, true], `${at}, then ${error}: Settings`);
+      assert.deepEqual([s.S.st, s.syncT.startsWith(W.keep[error])], [brief, true], `${at}, then ${error}: Settings`);
     }
   }
   for (const error of ['', 'offline']) assert.deepEqual(said(home({ error })), drawn({}), `${lang}: an empty subscription that is on, ${error}`);
