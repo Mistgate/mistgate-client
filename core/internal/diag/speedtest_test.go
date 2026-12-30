@@ -467,14 +467,17 @@ func TestSpeedTestUploadPiecesGrow(t *testing.T) {
 func TestSpeedTestCancel(t *testing.T) {
 	host := newSpeedHost(t)
 	before := runtime.NumGoroutine()
-	r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.downTime = 2 * time.Second })
+	// long enough that nothing ends by itself; and a connection that came free would have let another one be dialled for good reason
+	r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.downTime, c.downChunk = 5*time.Second, 32<<20 })
 	if _, err := r.Start(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	r.moving(t)
+	eventually(t, "every connection of the run", func() bool { return r.vpnDials.Load() >= speedTestConnections }) // bytes come before the last one is dialled
 	if again, err := r.Start(context.Background(), false); err != nil || again.State != "running" {
 		t.Errorf("a second start: %+v, %v", again, err)
 	}
+	time.Sleep(50 * time.Millisecond) // one that is too many has shown by now
 	if r.vpnDials.Load() != speedTestConnections {
 		t.Errorf("%d connections, a second start must not add any", r.vpnDials.Load())
 	}
@@ -496,7 +499,7 @@ func TestSpeedTestCancel(t *testing.T) {
 	eventually(t, "the goroutines to end", func() bool { return runtime.NumGoroutine() <= before+2 })
 
 	// cancel and at once again
-	r.config.downTime = 300 * time.Millisecond
+	r.config.downTime, r.config.downChunk = 300*time.Millisecond, 256<<10
 	if _, err := r.Start(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
