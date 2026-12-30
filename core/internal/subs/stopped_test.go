@@ -66,6 +66,12 @@ func TestTheReasonOfAStopOutlivesAFailure(t *testing.T) {
 				client = store.client
 				check(code+", after a restart", code, reason)
 			}
+			// what an older build has saved: no reason of its own
+			stop()
+			store.state.Subscriptions[0].Stopped = ""
+			panel.set(func() { panel.syncStatus = 500 })
+			_, _ = store.Refresh(ctx, sub.ID)
+			check("a failure after an update of the app", "server_error", reason)
 			for what, answer := range answers {
 				stop()
 				panel.set(func() { panel.syncStatus = 500 })

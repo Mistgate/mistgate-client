@@ -719,6 +719,14 @@ func (s *Store) askedInEarnest(ctx context.Context) bool {
 func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubscription, error) {
 	fail := func(code string) (storedSubscription, error) {
 		if !st.Halt { // a stopped subscription keeps saying why it stopped
+			if st.Stopped == "" { // an older build has the reason in the code, or in the notice when the owner has announced nothing
+				switch {
+				case st.Error == "app_disabled":
+					st.Stopped = st.Error
+				case st.Error == "inactive" && (st.Notice == "disabled" || st.Notice == "expired" || st.Notice == "limited"):
+					st.Stopped = st.Notice
+				}
+			}
 			st.Error = code
 		}
 		return st, &Error{Code: code}

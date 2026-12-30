@@ -7,6 +7,7 @@ import type { DCLogic } from './dc';
 import { version } from '../package.json';
 import { coverServer, diagDot, type Sub } from './live';
 import { onAway } from './live-away';
+import { realNow } from './live-clock';
 import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, openSubPage, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
 import { knownOpen, order, withStrip, type Portal } from './live-portal';
@@ -416,8 +417,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     addrs: string[] = []; // of the two proxies, as they are
     // The Subscription section: the subscription shown on Home, with the service's numbers.
     subVals(v: any, u: Sub) {
-      const w = words(), now = Date.now() / 1000, DAY = 86400;
-      const daysLeft = Math.ceil((u.expire_unix - now) / DAY), forever = u.expire_unix === 0, ended = !forever && u.expire_unix <= now;
+      const w = words(), now = realNow(), DAY = 86400; // the term as on Home
+      const daysLeft = Math.ceil((u.expire_unix - now) / DAY), ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now, forever = u.expire_unix === 0 && !ended;
       const capped = u.total_bytes > 0, left = Math.max(0, u.total_bytes - u.used_bytes);
       const why = u.error === 'inactive' || stopped(u) ? whyStopped(u, w.subErr, mask) : u.error && w.subErr[u.error] || '';
       const stale = u.error && (!why || !!w.keep[u.error]); // the last update failed: the saved copy is in use
@@ -425,7 +426,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), logoC: 'hide', iniC: '', host: u.host,
         srcT: u.managed ? 'Mistgate' : u.kind === 'awg' ? w.file : w.link, srcCls: u.managed ? 'src-mg' : 'src-link',
         st: why || (ended ? w.expired : v.S.st), stC: why || ended ? 'bad' : stale ? 'warn' : 'ok', pageCls: u.kind === 'url' ? '' : 'hide',
-        e: forever ? w.lifetime : w.date(u.expire_unix), eS: forever ? w.noEnd : ended ? w.expired : w.left(w.days(daysLeft)),
+        e: forever ? w.lifetime : u.expire_unix ? w.date(u.expire_unix) : '—', eS: forever ? w.noEnd : ended ? w.expired : w.left(w.days(daysLeft)),
         eP: forever ? '100%' : `${Math.max(0, Math.min(100, Math.round((daysLeft / 30) * 100)))}%`, eC: ended ? 'bad' : !forever && daysLeft <= 3 ? 'warn' : '',
         d: capped ? w.size(left) : u.used_bytes ? w.size(u.used_bytes) : '—', dS: capped ? w.leftOf(w.size(u.total_bytes)) : u.used_bytes ? w.used : '',
         dP: capped ? `${Math.round((left / u.total_bytes) * 100)}%` : '100%', dC: capped && left / u.total_bytes < 0.1 ? 'warn' : '',

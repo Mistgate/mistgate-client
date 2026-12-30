@@ -1126,6 +1126,9 @@ await part('names, links and codes', async ({ evaluate, send, load, key, click, 
   await evaluate(`list(${JSON.stringify(was)})`);
   await act(`t.until('the guide', () => t.$('.mg-tg-help:not(.stop)'))`);
   is(JSON.stringify(await evaluate(tab)) === JSON.stringify(guide), 'the guide is not back with the subscription');
+  await evaluate(`(list(subs.slice(1).map((u) => ({ ...u, managed: true, telegram: [], debug: undefined }))), t.rest(200))`); // the tab stays open while another subscription is chosen
+  await openLink('the page of the other subscription', '.mg-tg-help .lsb', PAGE1.replace('zqhost.', 'zqhost2.'));
+  await evaluate(`(list(${JSON.stringify(was.slice(0, 1))}), t.rest(200))`);
   await evaluate('t.flip()');
   await shutLink('the help about proxies', '.mg-tg-help .lsb');
   // the cards of the plan, "Renew subscription" alone and beside "Unblock", and the button of Diagnostics, which goes on saying what is wrong
