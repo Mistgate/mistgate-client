@@ -70,9 +70,23 @@ for file in "$installed" "$plist" "$socket" "$mark"; do [[ ! -e $file ]] || die 
 [[ $(kept) == "$before" ]] || die "the person's data went with the service"
 sudo "$program" uninstall || die "removing what is not there is an error"
 
+# an install that was cut off: the next one goes on from there, and a removal leaves nothing
+half() {
+  sudo dscl . -create /Groups/_mistgate
+  sudo touch /Library/Mistgate/.mistgate-1.tmp /Library/LaunchDaemons/.mistgate-2.tmp
+}
+clean() {
+  [[ -z $(sudo find /Library/Mistgate /Library/LaunchDaemons -name '.mistgate-*') ]] || die "a file of a cut-off install was left behind"
+  ! dscl . -read /Groups/_mistgate >/dev/null 2>&1 || die "the group of a cut-off install was left behind"
+}
+half
+sudo "$program" uninstall
+clean
+half
 # a service that ends at once must not stand in the way of its removal
 sudo "$program" install -verify "" -no-such-flag
 sleep 2
 sudo "$program" uninstall || die "a service that cannot start cannot be removed"
 [[ ! -e $installed && ! -e $plist ]] || die "a service that cannot start was left behind"
+clean
 echo "the service on macOS: ok"

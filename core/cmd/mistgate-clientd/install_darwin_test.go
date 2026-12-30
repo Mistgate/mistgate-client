@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +22,7 @@ func TestTheJobIsWhatLaunchdReads(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"Label": "net.mistgate.clientd", "UserName": "root", "GroupName": "_mistgate", "RunAtLoad": "true",
-		"KeepAlive.SuccessfulExit": "false", "ProgramArguments.0": "/Library/Mistgate/mistgate-clientd",
+		"KeepAlive.SuccessfulExit": "false", "ExitTimeOut": "10", "ProgramArguments.0": "/Library/Mistgate/mistgate-clientd",
 		"ProgramArguments.1": "run", "ProgramArguments.2": "-verify", "ProgramArguments.3": odd,
 	} {
 		out, err := exec.Command("/usr/bin/plutil", "-extract", key, "raw", "-o", "-", path).CombinedOutput()
@@ -44,18 +45,40 @@ func TestTheGroupTakesAFreeNumberOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestAGroupWithMembersIsNotOurs(t *testing.T) {
-	for record, want := range map[string]bool{
-		"RecordName: _mistgate\nPrimaryGroupID: 499\n":               false,
-		"GroupMembership:\nPrimaryGroupID: 499\n":                    false,
-		"GroupMembership: me\nPrimaryGroupID: 499\n":                 true,
-		"GroupMembership:\n me you\nPrimaryGroupID: 499\n":           true,
-		"PrimaryGroupID: 499\nGroupMembers: ABCD-01\n":               true,
-		"PrimaryGroupID: 499\nNestedGroups: ABCDEFAB-CDEF-ABCD-00\n": true,
+func TestAGroupOfOthersIsNotOurs(t *testing.T) {
+	for record, want := range map[string]string{
+		"": "missing",
+		"RecordName: _mistgate\nRecordType: dsRecTypeStandard:Groups\n": "missing", // an install was cut off
+		"RecordName: _mistgate\nPrimaryGroupID: 499\n":                  "ours",
+		"GroupMembership:\nPrimaryGroupID: 400\n":                       "ours",
+		"PrimaryGroupID: 0\n":                                           "refused",
+		"PrimaryGroupID: 20\n":                                          "refused", // staff: no account is written in it by name
+		"PrimaryGroupID: 500\n":                                         "refused",
+		"PrimaryGroupID: odd\n":                                         "refused",
+		"GroupMembership: me\n":                                         "refused",
+		"GroupMembership: me\nPrimaryGroupID: 499\n":                    "refused",
+		"GroupMembership:\n me you\nPrimaryGroupID: 499\n":              "refused",
+		"PrimaryGroupID: 499\nGroupMembers: ABCD-01\n":                  "refused",
+		"PrimaryGroupID: 499\nNestedGroups: ABCDEFAB-CDEF-ABCD-00\n":    "refused",
 	} {
-		if got := groupHasMembers(record); got != want {
-			t.Errorf("%q: %v, want %v", record, got, want)
+		got := "missing"
+		if made, err := ownGroup(record); err != nil {
+			got = "refused"
+		} else if made {
+			got = "ours"
 		}
+		if got != want {
+			t.Errorf("%q: %s, want %s", record, got, want)
+		}
+	}
+}
+
+func TestOnlyAnAnswerMeansThereIsNone(t *testing.T) {
+	_, no := system("/usr/bin/false", "")
+	_, missing := system("/usr/bin/no-such-program", "")
+	_, killed := system("/bin/sh", "-c", "kill -9 $$") // as at the end of the wait
+	if !saidNo(no) || saidNo(missing) || saidNo(killed) || saidNo(nil) {
+		t.Fatalf("no: %v, missing: %v, killed: %v", saidNo(no), saidNo(missing), saidNo(killed))
 	}
 }
 
@@ -63,7 +86,7 @@ func TestInstallIsRootsToDo(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("it would really install")
 	}
-	if install(nil) == nil || uninstall() == nil {
-		t.Fatal("an ordinary account may install or remove the service")
+	if in, out := install(nil), uninstall(); !errors.Is(in, errNotRoot) || !errors.Is(out, errNotRoot) {
+		t.Fatalf("an ordinary account is not refused at once: %v, %v", in, out)
 	}
 }

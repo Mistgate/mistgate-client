@@ -35,6 +35,12 @@ const (
 	lastServiceGID  = 499
 )
 
+// tempFiles are putFile's: a file that is not whole yet.
+const tempFiles = ".mistgate-*.tmp"
+
+// jobStopWait is what launchd gives the service to bring the tunnel down before it kills it.
+const jobStopWait = 10 * time.Second
+
 var errNotRoot = errors.New("root rights required")
 
 // install puts this program in its place, over an earlier one, and has launchd run it with args now and at every start
@@ -68,12 +74,12 @@ func install(args []string) error {
 	if err := putFile(jobFile, bytes.NewReader(job), 0644); err != nil {
 		return err
 	}
-	// an earlier service has run on from its old file: until here a failure leaves it at work
-	if err := stopJob(); err != nil {
-		return err
-	}
 	// a job that was switched off stays off through a new start of it
 	if _, err := system("/bin/launchctl", "enable", "system/"+serviceLabel); err != nil {
+		return err
+	}
+	// an earlier service has run on from its old file: until here a failure leaves it at work
+	if err := stopJob(); err != nil {
 		return err
 	}
 	_, err = system("/bin/launchctl", "bootstrap", "system", jobFile)
@@ -87,12 +93,19 @@ func uninstall() error {
 		return errNotRoot
 	}
 	failed := stopJob()
-	for _, path := range []string{jobFile, programFile, markFile, ipc.SocketPath, ipc.SocketPath + ".lock"} {
+	left := []string{jobFile, programFile, markFile, ipc.SocketPath, ipc.SocketPath + ".lock"}
+	for _, file := range []string{jobFile, programFile} { // of an install that was cut off
+		temps, _ := filepath.Glob(filepath.Join(filepath.Dir(file), tempFiles))
+		left = append(left, temps...)
+	}
+	for _, path := range left {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			failed = errors.Join(failed, err)
 		}
 	}
-	if _, err := groupID(); err == nil {
+	_, there, err := readGroup()
+	failed = errors.Join(failed, err)
+	if there {
 		_, err = system("/usr/bin/dscl", ".", "-delete", "/Groups/"+serviceGroup)
 		failed = errors.Join(failed, err)
 	}
@@ -112,6 +125,7 @@ func jobOf(program string, args []string) ([]byte, error) {
 		"RunAtLoad", true,
 		// after a crash and an error, not after a stop; launchd itself waits 10 s between two starts
 		"KeepAlive", plistDict{"SuccessfulExit", false},
+		"ExitTimeOut", int(jobStopWait.Seconds()),
 		"ProcessType", "Interactive", // the network of the whole Mac goes through it: not to be slowed down as a background job
 	})
 	b.WriteString("</plist>\n")
@@ -128,6 +142,8 @@ func writePlist(b *bytes.Buffer, value any) error {
 	switch v := value.(type) {
 	case string:
 		return text("string", v)
+	case int:
+		return text("integer", strconv.Itoa(v))
 	case bool:
 		b.WriteString("<" + strconv.FormatBool(v) + "/>")
 	case []string:
@@ -155,7 +171,7 @@ func writePlist(b *bytes.Buffer, value any) error {
 
 // putFile replaces a file whole; what is there stays until the new one is on the disk.
 func putFile(path string, from io.Reader, mode os.FileMode) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), ".mistgate-*.tmp")
+	temp, err := os.CreateTemp(filepath.Dir(path), tempFiles)
 	if err != nil {
 		return err
 	}
@@ -170,39 +186,41 @@ func putFile(path string, from io.Reader, mode os.FileMode) error {
 
 // stopJob ends when the service is gone: it brings the tunnel down on its way out.
 func stopJob() error {
-	if !jobLoaded() {
-		return nil
+	if loaded, err := jobLoaded(); err != nil || !loaded {
+		return err
 	}
 	_, err := system("/bin/launchctl", "bootout", "system/"+serviceLabel)
-	for range 100 { // bootout may answer before the end, with an error that says so
-		if !jobLoaded() {
+	for end := time.Now().Add(2 * jobStopWait); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		// bootout may answer before the end, with an error that says so
+		if loaded, err := jobLoaded(); err == nil && !loaded {
 			return nil
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	return errors.Join(errors.New("the service does not stop"), err)
 }
 
-func jobLoaded() bool {
+func jobLoaded() (bool, error) {
 	_, err := system("/bin/launchctl", "print", "system/"+serviceLabel)
-	return err == nil
+	if saidNo(err) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
-// ensureGroup makes the service's group. One that is there is used when nobody is in it: its members' programs would pass
-// the packet filter as the service does.
+// saidNo tells a program's own "there is no such thing" from one that did not run or did not answer in time.
+func saidNo(err error) bool {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	return ok && exit.ExitCode() > 0
+}
+
+// ensureGroup makes the service's group, or finishes one that was left without a number.
 func ensureGroup() error {
-	if gid, err := groupID(); err == nil {
-		if gid == 0 {
-			return errors.New("it is root's own")
-		}
-		out, err := system("/usr/bin/dscl", ".", "-read", "/Groups/"+serviceGroup)
-		if err != nil {
-			return err
-		}
-		if groupHasMembers(out) {
-			return errors.New("it has members")
-		}
-		return nil
+	record, _, err := readGroup()
+	if err != nil {
+		return err
+	}
+	if made, err := ownGroup(record); err != nil || made {
+		return err
 	}
 	out, err := system("/usr/bin/dscl", ".", "-list", "/Groups", "PrimaryGroupID")
 	if err != nil {
@@ -221,13 +239,31 @@ func ensureGroup() error {
 	return err
 }
 
-func groupID() (int, error) {
-	out, err := system("/usr/bin/dscl", ".", "-read", "/Groups/"+serviceGroup, "PrimaryGroupID")
-	if err != nil {
-		return 0, err
+func readGroup() (record string, there bool, err error) {
+	record, err = system("/usr/bin/dscl", ".", "-read", "/Groups/"+serviceGroup)
+	if saidNo(err) {
+		return "", false, nil
 	}
-	_, number, _ := strings.Cut(out, ":")
-	return strconv.Atoi(strings.TrimSpace(number))
+	return record, err == nil, err
+}
+
+// ownGroup says whether the group is there with its number. Anyone else's is refused: the programs of its members, or of
+// the group whose number it shares, would pass the packet filter as the service does.
+func ownGroup(record string) (made bool, err error) {
+	if groupHasMembers(record) {
+		return false, errors.New("it has members")
+	}
+	for _, line := range strings.Split(record, "\n") {
+		number, ok := strings.CutPrefix(line, "PrimaryGroupID:")
+		if !ok {
+			continue
+		}
+		if gid, err := strconv.Atoi(strings.TrimSpace(number)); err != nil || gid < firstServiceGID || gid > lastServiceGID {
+			return false, fmt.Errorf("its number is not one of a service: %s", strings.TrimSpace(number))
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 func groupHasMembers(record string) bool {
