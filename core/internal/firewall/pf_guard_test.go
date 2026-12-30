@@ -122,6 +122,9 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 		if f.failRead {
 			return "", "boom\n", errors.New("exit status 1")
 		}
+		if f.anchor == "" && f.loads == 0 { // no such anchor yet
+			return "", noise + "pfctl: DIOCGETRULES: Invalid argument\n", nil
+		}
 		return f.anchor, "", nil
 	case cmd == "-a "+PFAnchor+" -F all":
 		f.anchor = ""

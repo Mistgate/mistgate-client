@@ -208,8 +208,8 @@ func TestPFLiveServiceConnectionGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := http.Client{Timeout: 40 * time.Second}
-	const size = 40 << 20
-	answer, err := client.Get("https://speed.cloudflare.com/__down?bytes=" + strconv.Itoa(size))
+	const size = 40 << 20 // of a file that the machine gets Go from anyway
+	answer, err := client.Get("https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz")
 	if back := syscall.Setegid(0); back != nil {
 		t.Fatal(back)
 	}
@@ -217,6 +217,9 @@ func TestPFLiveServiceConnectionGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK || answer.ContentLength < size {
+		t.Fatalf("no file to try with: %s, %d bytes", answer.Status, answer.ContentLength)
+	}
 	if _, err := io.CopyN(io.Discard, answer.Body, 1<<20); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +228,7 @@ func TestPFLiveServiceConnectionGoesOn(t *testing.T) {
 	if err := g.Apply(PFConfig{GID: gid}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := io.Copy(io.Discard, answer.Body); err != nil || n != size-1<<20 {
+	if n, err := io.CopyN(io.Discard, answer.Body, size-1<<20); err != nil {
 		t.Errorf("%d bytes more, then %v", n, err)
 	}
 }
