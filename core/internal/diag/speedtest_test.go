@@ -467,14 +467,17 @@ func TestSpeedTestUploadPiecesGrow(t *testing.T) {
 func TestSpeedTestCancel(t *testing.T) {
 	host := newSpeedHost(t)
 	before := runtime.NumGoroutine()
-	r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.downTime = 2 * time.Second })
+	// long enough that nothing ends by itself; and a connection that came free would have let another one be dialled for good reason
+	r := newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.downTime, c.downChunk = 5*time.Second, 32<<20 })
 	if _, err := r.Start(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	r.moving(t)
+	eventually(t, "every connection of the run", func() bool { return host.open.Load() >= speedTestConnections }) // bytes come before the last one is there
 	if again, err := r.Start(context.Background(), false); err != nil || again.State != "running" {
 		t.Errorf("a second start: %+v, %v", again, err)
 	}
+	time.Sleep(50 * time.Millisecond) // one that is too many has shown by now
 	if r.vpnDials.Load() != speedTestConnections {
 		t.Errorf("%d connections, a second start must not add any", r.vpnDials.Load())
 	}
@@ -483,9 +486,8 @@ func TestSpeedTestCancel(t *testing.T) {
 	if state.Via != nil {
 		t.Errorf("a cancelled run gave %+v", state.Via)
 	}
-	if events := r.seen(); events[len(events)-1].Error != "cancelled" {
-		t.Errorf("the last event is %+v", events[len(events)-1])
-	}
+	// the run may be telling its last progress just now: then it tells of the cancel too
+	eventually(t, "the event of the cancel", func() bool { events := r.seen(); return events[len(events)-1].Error == "cancelled" })
 	eventually(t, "every connection to close", func() bool { return host.open.Load() == 0 })
 	time.Sleep(20 * time.Millisecond)
 	dials, asked := r.vpnDials.Load(), host.downs.Load() // a dial or a request on its way at the cancel has shown by now
@@ -496,7 +498,7 @@ func TestSpeedTestCancel(t *testing.T) {
 	eventually(t, "the goroutines to end", func() bool { return runtime.NumGoroutine() <= before+2 })
 
 	// cancel and at once again
-	r.config.downTime = 300 * time.Millisecond
+	r = newSpeedRig(t, host, func(_ *speedRig, c *SpeedTestConfig) { c.downTime = 600 * time.Millisecond })
 	if _, err := r.Start(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}

@@ -63,12 +63,13 @@ func TestFetchMeasuresStallAndCompletion(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	get := func(path string) transfer {
-		return fetch(context.Background(), server.Client(), server.URL+path, freezeBytes, time.Second, 150*time.Millisecond)
+		return fetch(context.Background(), server.Client(), server.URL+path, freezeBytes, 5*time.Second, time.Second)
 	}
 	if got := get("/full"); transferVerdict(got) != "ok" || got.Bytes != freezeBytes {
 		t.Errorf("full = %+v", got)
 	}
-	if got := get("/stall"); transferVerdict(got) != "freeze" || got.Bytes != 16<<10 || got.Idle < 150*time.Millisecond {
+	// the silence is counted from a moment after its timer has been set, so it comes out a little short of the limit
+	if got := get("/stall"); transferVerdict(got) != "freeze" || got.Bytes != 16<<10 || got.Idle < 500*time.Millisecond {
 		t.Errorf("stall = %+v", got)
 	}
 	if got := get("/missing"); transferVerdict(got) != "unknown" || got.Bytes != 0 {
