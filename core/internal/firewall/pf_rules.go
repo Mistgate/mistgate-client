@@ -68,8 +68,7 @@ func PFRules(c PFConfig) (string, error) {
 	line("pass quick on lo0 all no state")
 	// The daemon dials the VPN servers, direct flows and resolvers itself. Its rules sit above the DNS block, so
 	// its own direct DNS questions pass, as permitWireGuardService does on Windows.
-	// sloppy: of a connection that was open before the rules PF has not seen the window scale, and would drop its packets.
-	line("pass out quick proto tcp all group %d flags any keep state (sloppy)", c.GID)
+	line("pass out quick proto tcp all group %d flags any keep state", c.GID)
 	line("pass out quick proto udp all group %d keep state", c.GID)
 
 	// DNS goes only to the nominated servers through the tunnel. These rules stay above the LAN ones, so a

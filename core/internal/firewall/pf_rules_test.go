@@ -20,7 +20,7 @@ func TestPFRulesHoldWithTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state (sloppy)
+pass out quick proto tcp all group 4999 flags any keep state
 pass out quick proto udp all group 4999 keep state
 pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags any keep state
 pass out quick on utun5 inet proto udp to 10.0.0.1 port 53 keep state
@@ -63,7 +63,7 @@ func TestPFRulesHoldBeforeTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state (sloppy)
+pass out quick proto tcp all group 4999 flags any keep state
 pass out quick proto udp all group 4999 keep state
 block return out quick proto { tcp, udp } to any port 53
 pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
@@ -83,7 +83,7 @@ func TestPFRulesDNSOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state (sloppy)
+pass out quick proto tcp all group 4999 flags any keep state
 pass out quick proto udp all group 4999 keep state
 pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags any keep state
 pass out quick on utun5 inet proto udp to 10.0.0.1 port 53 keep state

@@ -192,7 +192,8 @@ func cutsWhatWasOpen(t *testing.T, gid uint32) {
 	}
 }
 
-// The service's own connection that was open before the rules goes on: enough of it to outgrow a window that is not scaled.
+// The service's own connection that was open before the rules goes on, though PF has not seen its window scale (macOS knows no
+// `sloppy`): the rest of the answer is far more than one window.
 func TestPFLiveServiceConnectionGoesOn(t *testing.T) {
 	gid := livePF(t, "run")
 	if err := syscall.Setegid(int(gid)); err != nil { // PF asks for the group a socket was made with
