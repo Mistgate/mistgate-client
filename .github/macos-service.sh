@@ -52,6 +52,7 @@ until_true "the service did not come back after it was killed" restarted
 sudo grep -q '"crashes":\[[0-9]' "$mark" || die "the crash was not noticed"
 
 first=$(pid)
+sudo launchctl disable "system/$job" # as a person may switch it off: an install switches it on
 sudo "$program" install -fake # an update: over a service that runs
 until_true "the service did not come back after a second install" restarted
 sudo grep -q '"crashes":null' "$mark" || die "an update was taken for a crash"
@@ -98,6 +99,7 @@ sudo dscl . -delete /Groups/_mistgate
 half
 # a service that ends at once must not stand in the way of its removal
 sudo "$program" install -verify "" -no-such-flag
+dscl . -read /Groups/_mistgate PrimaryGroupID | grep -q ' 4[0-9][0-9]$' || die "the group was left without a number"
 sleep 2
 sudo "$program" uninstall || die "a service that cannot start cannot be removed"
 [[ ! -e $installed && ! -e $plist ]] || die "a service that cannot start was left behind"
