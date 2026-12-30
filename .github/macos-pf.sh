@@ -2,6 +2,7 @@
 # The kill switch's rules in the real packet filter. For a machine of CI only: it closes the machine's network for seconds
 # at a time. A timer that does not hang on this script opens it again.
 set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true ]] || { echo "for a machine of CI only"; exit 1; }
 cd "$(dirname "$0")/../core"
 
 anchor=com.apple/100.mistgate other=com.apple/200.mgother job=net.mistgate.ci-pf-timer
@@ -29,7 +30,7 @@ PLIST
   sudo rm -f "$fired"
   sudo launchctl bootstrap system "$timer"
 }
-[[ ! -e /Library/Mistgate && -z $(rules "$anchor") ]] || die "the machine has the service or its rules already"
+[[ ! -e /Library/Mistgate && -z $(rules "$anchor") ]] || { echo "the machine has the service or its rules already"; exit 1; }
 mkdir -p /tmp/mistgate-ci
 go test -c -o /tmp/mistgate-ci/pf.test ./internal/firewall
 go build -o /tmp/mistgate-ci/mistgate-clientd ./cmd/mistgate-clientd
@@ -50,7 +51,7 @@ while dscl . -list /Groups PrimaryGroupID | awk '{print $NF}' | grep -qx "$gid";
 
 arm 150
 sudo env MISTGATE_PF_LIVE=run MISTGATE_PF_GID="$gid" /tmp/mistgate-ci/pf.test -test.v -test.run '^TestPFLive' | tee /tmp/mistgate-ci/pf.log
-[[ $(grep -c -- '^--- PASS: TestPFLive' /tmp/mistgate-ci/pf.log) == 3 ]] || die "not all of the tests ran"
+[[ $(grep -c -- '^--- PASS: TestPFLive' /tmp/mistgate-ci/pf.log) == 4 ]] || die "not all of the tests ran"
 
 echo "a removal of the service opens what a dead one left closed, and leaves the rest of PF alone"
 sudo mkdir -p /Library/Mistgate

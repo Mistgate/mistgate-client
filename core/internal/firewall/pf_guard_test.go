@@ -20,9 +20,10 @@ type fakePF struct {
 	next     int
 	failLoad bool
 	failInfo bool
-	failRead bool // the anchor cannot be printed
-	failFree bool // -X fails for a reason of its own
-	detached bool // the main rules lost Apple's line
+	failRead bool   // the anchor cannot be printed
+	failFree bool   // -X fails for a reason of its own
+	detached bool   // the main rules lost Apple's line
+	fail     string // this command fails
 	enables  int
 	loads    int
 	released []string // tokens passed to -X
@@ -49,6 +50,9 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := strings.Join(args, " ")
+	if cmd == f.fail {
+		return "", "boom\n", errors.New("exit status 1")
+	}
 	const noise = "No ALTQ support in kernel\nALTQ related functions disabled\n"
 	switch {
 	case cmd == "-E":
@@ -340,6 +344,45 @@ func TestRefusedRulesOverACrashedRunKeepPFOn(t *testing.T) {
 		t.Fatal("want an error")
 	}
 	wantCloses(t, g, true, true)
+}
+
+func TestPFSwitchedOffAfterACrashIsNotClosed(t *testing.T) {
+	f, disk := newFakePF(), &memStore{}
+	if err := newPFGuard(f, disk).Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	f.Run("", "-d")
+	wantCloses(t, newPFGuard(f, disk), false, true)
+}
+
+func TestAnUnreadableListOfReferencesTakesNoNewOne(t *testing.T) {
+	g, f := applied(t)
+	f.fail = "-s References"
+	if err := g.Check(); err != nil || f.enables != 1 {
+		t.Errorf("%v, enables %d", err, f.enables)
+	}
+}
+
+func TestUnreadableMainRulesAreNotSure(t *testing.T) {
+	g, f := applied(t)
+	f.fail = "-s rules"
+	wantCloses(t, g, true, false)
+}
+
+func TestAFailedFlushIsTold(t *testing.T) {
+	g, f := applied(t)
+	f.fail = "-a " + PFAnchor + " -F all"
+	if g.Remove() == nil {
+		t.Error("the network is still closed, and nobody is told")
+	}
+}
+
+func TestADryRunThatFailsTouchesNothing(t *testing.T) {
+	f := newFakePF()
+	f.fail = "-n -a " + PFAnchor + " -f -"
+	if newPFGuard(f, &memStore{}).Apply(testCfg) == nil || f.enables != 0 || f.anchor != "" {
+		t.Errorf("enables %d, anchor %q", f.enables, f.anchor)
+	}
 }
 
 func TestOthersKeepTheirReference(t *testing.T) {

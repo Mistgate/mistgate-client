@@ -1,7 +1,9 @@
 package firewall
 
 import (
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,6 +189,35 @@ func cutsWhatWasOpen(t *testing.T, gid uint32) {
 	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if n, err := conn.Read(make([]byte, 64)); err == nil {
 		t.Errorf("an answer of %d bytes came through the closed network", n)
+	}
+}
+
+// The service's own connection that was open before the rules goes on: enough of it to outgrow a window that is not scaled.
+func TestPFLiveServiceConnectionGoesOn(t *testing.T) {
+	gid := livePF(t, "run")
+	if err := syscall.Setegid(int(gid)); err != nil { // PF asks for the group a socket was made with
+		t.Fatal(err)
+	}
+	client := http.Client{Timeout: 40 * time.Second}
+	const size = 40 << 20
+	answer, err := client.Get("https://speed.cloudflare.com/__down?bytes=" + strconv.Itoa(size))
+	if back := syscall.Setegid(0); back != nil {
+		t.Fatal(back)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	if _, err := io.CopyN(io.Discard, answer.Body, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	g := newPFGuard(execPFRunner{}, &memStore{})
+	defer func() { _ = g.Remove() }()
+	if err := g.Apply(PFConfig{GID: gid}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := io.Copy(io.Discard, answer.Body); err != nil || n != size-1<<20 {
+		t.Errorf("%d bytes more, then %v", n, err)
 	}
 }
 

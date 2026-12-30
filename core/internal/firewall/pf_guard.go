@@ -105,6 +105,9 @@ func (g *PFGuard) enable() error {
 	return nil
 }
 
+// ponytail: a token is a number that the kernel may give again after a `pfctl -d`, then to somebody else; compare the PID in
+// the list too if that is ever seen.
+
 // hold makes sure that PF is on and that our reference is a live one.
 func (g *PFGuard) hold() (took bool, err error) {
 	if g.token != "" {

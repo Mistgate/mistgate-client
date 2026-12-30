@@ -20,35 +20,35 @@ func TestPFRulesHoldWithTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state
+pass out quick proto tcp all group 4999 flags any keep state (sloppy)
 pass out quick proto udp all group 4999 keep state
 pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags any keep state
 pass out quick on utun5 inet proto udp to 10.0.0.1 port 53 keep state
 pass out quick on utun5 inet6 proto tcp to fd00::1 port 53 flags any keep state
 pass out quick on utun5 inet6 proto udp to fd00::1 port 53 keep state
 block return out quick proto { tcp, udp } to any port 53
-pass quick on utun5 all
+pass quick on utun5 all no state
 pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
 pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state
 pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
-pass out quick inet to 10.0.0.0/8 no state
-pass in quick inet from 10.0.0.0/8 no state
-pass out quick inet to 172.16.0.0/12 no state
-pass in quick inet from 172.16.0.0/12 no state
-pass out quick inet to 192.168.0.0/16 no state
-pass in quick inet from 192.168.0.0/16 no state
-pass out quick inet to 169.254.0.0/16 no state
-pass in quick inet from 169.254.0.0/16 no state
-pass out quick inet to 224.0.0.0/4 no state
-pass in quick inet from 224.0.0.0/4 no state
-pass out quick inet to 255.255.255.255/32 no state
-pass in quick inet from 255.255.255.255/32 no state
-pass out quick inet6 to fc00::/7 no state
-pass in quick inet6 from fc00::/7 no state
-pass out quick inet6 to fe80::/10 no state
-pass in quick inet6 from fe80::/10 no state
-pass out quick inet6 to ff02::/16 no state
-pass in quick inet6 from ff02::/16 no state
+pass out quick inet to 10.0.0.0/8 no state allow-opts
+pass in quick inet from 10.0.0.0/8 no state allow-opts
+pass out quick inet to 172.16.0.0/12 no state allow-opts
+pass in quick inet from 172.16.0.0/12 no state allow-opts
+pass out quick inet to 192.168.0.0/16 no state allow-opts
+pass in quick inet from 192.168.0.0/16 no state allow-opts
+pass out quick inet to 169.254.0.0/16 no state allow-opts
+pass in quick inet from 169.254.0.0/16 no state allow-opts
+pass out quick inet to 224.0.0.0/4 no state allow-opts
+pass in quick inet from 224.0.0.0/4 no state allow-opts
+pass out quick inet to 255.255.255.255/32 no state allow-opts
+pass in quick inet from 255.255.255.255/32 no state allow-opts
+pass out quick inet6 to fc00::/7 no state allow-opts
+pass in quick inet6 from fc00::/7 no state allow-opts
+pass out quick inet6 to fe80::/10 no state allow-opts
+pass in quick inet6 from fe80::/10 no state allow-opts
+pass out quick inet6 to ff02::/16 no state allow-opts
+pass in quick inet6 from ff02::/16 no state allow-opts
 block return out quick all
 block drop in quick all
 `
@@ -63,7 +63,7 @@ func TestPFRulesHoldBeforeTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state
+pass out quick proto tcp all group 4999 flags any keep state (sloppy)
 pass out quick proto udp all group 4999 keep state
 block return out quick proto { tcp, udp } to any port 53
 pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
@@ -83,7 +83,7 @@ func TestPFRulesDNSOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state
+pass out quick proto tcp all group 4999 flags any keep state (sloppy)
 pass out quick proto udp all group 4999 keep state
 pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags any keep state
 pass out quick on utun5 inet proto udp to 10.0.0.1 port 53 keep state

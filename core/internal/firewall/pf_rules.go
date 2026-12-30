@@ -68,7 +68,8 @@ func PFRules(c PFConfig) (string, error) {
 	line("pass quick on lo0 all no state")
 	// The daemon dials the VPN servers, direct flows and resolvers itself. Its rules sit above the DNS block, so
 	// its own direct DNS questions pass, as permitWireGuardService does on Windows.
-	line("pass out quick proto tcp all group %d flags any keep state", c.GID)
+	// sloppy: of a connection that was open before the rules PF has not seen the window scale, and would drop its packets.
+	line("pass out quick proto tcp all group %d flags any keep state (sloppy)", c.GID)
 	line("pass out quick proto udp all group %d keep state", c.GID)
 
 	// DNS goes only to the nominated servers through the tunnel. These rules stay above the LAN ones, so a
@@ -92,7 +93,8 @@ func PFRules(c PFConfig) (string, error) {
 	}
 
 	if c.Tunnel != "" {
-		line("pass quick on %s all", c.Tunnel)
+		// stateless: connections that were open before the rules go on, and none has a state that would let it out elsewhere
+		line("pass quick on %s all no state", c.Tunnel)
 	}
 	// so Wi-Fi switches and sleep/wake can get an address again
 	line("pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state")
@@ -110,9 +112,10 @@ func PFRules(c PFConfig) (string, error) {
 			line("pass in quick %s proto tcp from %s to any port { %s } group %d flags any keep state", family, p, ports, c.GID)
 		}
 		if c.AllowLAN {
-			// stateless: ICMP, TCP and UDP all pass, whether or not the flow began before the anchor loaded
-			line("pass out quick %s to %s no state", family, p)
-			line("pass in quick %s from %s no state", family, p)
+			// stateless: ICMP, TCP and UDP all pass, whether or not the flow began before the anchor loaded. PF drops packets
+			// with IP options unless told otherwise, and those that join a multicast group have one
+			line("pass out quick %s to %s no state allow-opts", family, p)
+			line("pass in quick %s from %s no state allow-opts", family, p)
 		}
 	}
 	// `return` answers at once instead of leaving apps to time out; inbound is dropped silently
