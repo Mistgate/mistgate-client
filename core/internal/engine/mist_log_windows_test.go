@@ -99,7 +99,7 @@ func TestMistLogLines(t *testing.T) {
 			}
 		}
 	}
-	wait("Mist: path "+change+" of 3, cause=transport, recovery_ms=")
+	wait("Mist: path " + change + " of 3, cause=transport, recovery_ms=")
 	for _, c := range open {
 		c.Close()
 	}
