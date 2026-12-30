@@ -79,6 +79,9 @@ jobs:
           go test -c -o /tmp/mistgate-ipc/subs.test ./internal/subs
           sudo /tmp/mistgate-ipc/subs.test -test.v -test.run '^TestRootRefusesADataDirectoryOfOthers$' | tee /tmp/mistgate-ipc/log
           grep -q -- '--- PASS: TestRootRefuses' /tmp/mistgate-ipc/log
+      - name: the kill switch's rules in the real packet filter
+        timeout-minutes: 6
+        run: ../.github/macos-pf.sh
       - name: the service under launchd
         run: ../.github/macos-service.sh
 

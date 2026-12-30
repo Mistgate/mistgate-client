@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/firewall"
 	"github.com/mistgate/mistgate-client/core/internal/ipc"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
 )
@@ -92,7 +93,8 @@ func uninstall() error {
 	if os.Geteuid() != 0 {
 		return errNotRoot
 	}
-	failed := stopJob()
+	// the rules of a service that died may still hold the network closed. Only ours go, PF stays as others have it
+	failed := errors.Join(stopJob(), firewall.NewPFGuard().Remove())
 	left := []string{jobFile, programFile, markFile, ipc.SocketPath, ipc.SocketPath + ".lock"}
 	for _, file := range []string{jobFile, programFile} { // of an install that was cut off
 		temps, _ := filepath.Glob(filepath.Join(filepath.Dir(file), tempFiles))
