@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mistgate/mistgate-client/core/internal/mirrors"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
@@ -76,7 +77,7 @@ const (
 )
 
 // syncReads goes up when this build reads something of a sync answer that the one before did not: see fillVersions.
-const syncReads = 2 // 1: dns.block_max, 2: all of a notice of 1000 characters
+const syncReads = 2 // 1: dns.block_max, 2: all of a notice of 1000 characters, and its lines
 
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
@@ -205,7 +206,7 @@ func shortText(text string) string { return shortTextN(text, 64) }
 // shortTextN is shortText with another limit.
 func shortTextN(text string, limit int) string {
 	text = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
@@ -216,9 +217,17 @@ func shortTextN(text string, limit int) string {
 	return text
 }
 
-// shortNotice keeps what the panel's owner announces, on one line. One that is cut says so.
+// shortNotice keeps what the panel's owner announces, with the owner's paragraphs: lines of their own and at most one empty
+// line in a row. One that is cut says so.
 func shortNotice(text string) string {
-	text = shortTextN(text, maxNotice+1)
+	var lines []string
+	for line := range strings.Lines(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)) {
+		line = shortTextN(line, maxNotice+1)
+		if line != "" || len(lines) > 0 && lines[len(lines)-1] != "" {
+			lines = append(lines, line)
+		}
+	}
+	text = strings.TrimSpace(strings.Join(lines, "\n"))
 	if runes := []rune(text); len(runes) > maxNotice {
 		text = strings.TrimSpace(string(runes[:maxNotice-1])) + "…"
 	}

@@ -1047,7 +1047,8 @@ on a panel that does not send them):
 | subscription | `debug` | `{"intake": bool, "unasked": bool, "request": {"id", "level", "note", "expires_unix"}}`: whether the panel takes debug logs, whether a send without a request is allowed, and the owner's open request. Absent: no intake (see "Debug logs") |
 
 Subscriptions expose `notice` (empty when the panel sent no message), the panel's `Announce` response header decoded
-from plain text or `base64:<value>`.
+from plain text or `base64:<value>`, or the text of a sync: at most 1000 characters, a longer one ends in `…`. It keeps the
+owner's line ends (`\n`, at most one empty line in a row) and has no other control characters.
 Experimental, Windows only: a `dnstunnel` path (a DNS tunnel for allowlisted networks, see `docs/client-api.md`) is a
 `purpose: whitelist` server of protocol `dnstunnel`; it is never in `auto`, and the connection checks and `rtt` skip it.
 A build without the engine reads the path and the sync's `dns_tunnel` resolver block and keeps them, but offers no such

@@ -1368,7 +1368,7 @@ func responseNotice(value string) string {
 		}
 		value = string(decoded)
 	}
-	return strings.Join(strings.Fields(strings.ToValidUTF8(value, "�")), " ")
+	return strings.ToValidUTF8(value, "�")
 }
 
 func parseInterval(value string) int64 {

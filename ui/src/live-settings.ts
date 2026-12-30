@@ -325,6 +325,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // the password is hidden whenever the mode goes on or off, and while it is on, also when nobody sees the window
       this.off.push(Promise.resolve(onHide(() => { this.pwSeen = ''; this.setState({ pwdShow: false }); })), Promise.resolve(onAway(() => { this.pwSeen = ''; this.forceUpdate(); })));
       window.addEventListener('focus', this.askStartup);
+      document.fonts?.addEventListener('loadingdone', this.foldNews); // the lines are others, and a folded text keeps its size
       document.addEventListener('visibilitychange', this.askStartup);
       window.addEventListener('storage', this.chosen);
       void this.loadProxy();
@@ -359,12 +360,15 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       super.componentWillUnmount();
       this.left = true;
       window.removeEventListener('focus', this.askStartup);
+      document.fonts?.removeEventListener('loadingdone', this.foldNews);
+      this.newsSize?.disconnect();
       document.removeEventListener('visibilitychange', this.askStartup);
       window.removeEventListener('storage', this.chosen);
       document.removeEventListener('click', this.onPage, true);
     }
     componentDidUpdate(...a: unknown[]) {
       super.componentDidUpdate?.(...a);
+      this.foldNews();
       if (!this.pwOpen()) this.pwSeen = ''; // the person went on to another section, or subscription: coming back does not open it
       // About: the design names the MIT licence; the code is under AGPL-3.0
       const text = document.querySelector('.sx-row:has(.g-code-brackets) .tx > span');
@@ -414,12 +418,43 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       }
     };
     addrs: string[] = []; // of the two proxies, as they are
+    // The owner's announcement is folded to three lines, by what is drawn: the button is there only when something is folded
+    newsOpen = ''; // the text that is open
+    newsLines = 0;
+    newsCut = 3;
+    newsAt: Element | null = null;
+    newsSize?: ResizeObserver; // folding changes the size too: then the lines are the same, and it ends there
+    foldNews = () => {
+      const at = document.querySelector('.sx-ban.news:not(.hide) .tx > span'), text = at?.firstChild;
+      if (at !== this.newsAt) {
+        this.newsSize?.disconnect();
+        this.newsAt = at;
+        if (at) (this.newsSize ??= new ResizeObserver(() => this.foldNews())).observe(at);
+      }
+      const line = at ? parseFloat(getComputedStyle(at).lineHeight) : 1, lines = at ? Math.round(at.scrollHeight / line) : 0;
+      let cut = 3;
+      const gap = text?.nodeValue?.indexOf('\n\n') ?? -1;
+      if (gap > 0) { // an empty third line would have only the "…"
+        const two = document.createRange();
+        two.setStart(text!, 0);
+        two.setEnd(text!, gap);
+        if (Math.round(two.getBoundingClientRect().height / line) === 2) cut = 2;
+      }
+      if (lines === this.newsLines && cut === this.newsCut) return;
+      Object.assign(this, { newsLines: lines, newsCut: cut });
+      if (lines <= 3) {
+        this.newsOpen = '';
+        // the button goes: the keyboard's place moves to the section's own
+        if (document.activeElement?.closest('.sx-ban')) document.querySelector<HTMLElement>('.sx-ni[aria-current="page"]')?.focus({ preventScroll: true });
+      }
+      this.forceUpdate();
+    };
     // The Subscription section: the subscription shown on Home, with the service's numbers.
     subVals(v: any, u: Sub) {
       const w = words(), now = Date.now() / 1000, DAY = 86400;
       const daysLeft = Math.ceil((u.expire_unix - now) / DAY), ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now, forever = u.expire_unix === 0 && !ended;
       const capped = u.total_bytes > 0, left = Math.max(0, u.total_bytes - u.used_bytes);
-      const why = u.error === 'inactive' || stopped(u) ? whyStopped(u, w.subErr, mask) : u.error && w.subErr[u.error] || '';
+      const why = stopped(u) ? whyStopped(u, w.subErr, true) : u.error && w.subErr[u.error] || '';
       const stale = u.error && (!why || !!w.keep[u.error]); // the last update failed: the saved copy is in use
       Object.assign(v.S, {
         name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), logoC: 'hide', iniC: '', host: u.host,
@@ -437,8 +472,12 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         ...(hidden() ? { name: DOTS, ini: DOT, host: mask(u.host), e: DOTS, eS: ended ? w.expired : '\u00a0', eP: '0%', eC: ended ? 'bad' : '', d: DOTS, dS: '\u00a0', dP: '0%', dC: '' } : {}),
       });
       // what the owner announces, whole, also once it was put away on Home; "mo" as there
-      const news = announced(u);
-      v.B = { show: news ? '' : 'hide', c: 'news bg-megaphone mo', tone: 'lav', t: w.fromOwner, s: mask(news), b: '', bc: 'hide' };
+      const news = announced(u), key = u.id + news;
+      if (this.newsOpen !== key) this.newsOpen = ''; // another text is folded again
+      v.B = {
+        show: news ? '' : 'hide', c: `news bg-megaphone mo ${this.newsOpen ? '' : `cut${this.newsCut}`}`, tone: 'lav', t: w.fromOwner, s: mask(news), b: '', bc: 'hide',
+        long: this.newsLines > 3, open: String(!!this.newsOpen), more: w.newsMore[this.newsOpen ? 1 : 0], tog: () => { this.newsOpen = this.newsOpen ? '' : key; this.forceUpdate(); },
+      };
       const busy = !!this.state?.syncing;
       Object.assign(v, {
         subDim: '', devGrp: 'hide', renaming: false, basicGrp: u.managed ? 'hide' : '', syncGrp: u.kind === 'url' ? '' : 'hide',

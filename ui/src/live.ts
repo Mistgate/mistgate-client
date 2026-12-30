@@ -836,7 +836,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       // then what the VPN's owner announces. "mo" keeps the Persian digit pass off a text that is not ours
       const from = this.adding ? null : this.sub(), news = announced(from);
       if (from && news && !v.bn?.on && newsAway()[from.id] !== markOf(news)) {
-        v.bn = { on: true, icon: 'megaphone', t: words().fromOwner, s: mask(news), sC: 'mo', href: '#', act: '', hasAct: false, tone: 'own', close: once(() => { putNews(from.id, news, this.subsList ?? []); this.forceUpdate(); }) };
+        v.bn = { on: true, icon: 'megaphone', t: words().fromOwner, s: mask(news.replace(/\s*\n\s*/g, ' ')), sC: 'mo', href: '#', act: '', hasAct: false, tone: 'own', close: once(() => { putNews(from.id, news, this.subsList ?? []); this.forceUpdate(); }) };
       }
       // the detector's chip is the design's sample until the detectors exist; meanwhile it says that the VPN came back by itself, or a line of its own says
       // why Auto moved (live-moves.ts)
@@ -941,10 +941,10 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const sel: string = this.st().sel || 'auto';
       const now = realNow();
 
-      // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive gives its status, and the owner's own text after it)
-      // and when it could not be asked again, that comes first: the reason is in the title too
-      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err])
-        || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, mask)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
+      // why the last update of it gave nothing: a stopped subscription says why,
+      // and when it could not be asked again, that comes first: the reason is in the title too. In the list the reason is brief
+      const trouble = (u: Sub, err: string, brief = false) => (err === 'inactive' || err === 'app_disabled' ? whyStopped({ ...u, error: err }, w.subErr, brief) : w.subErr[err])
+        || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, brief)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
         const ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now; // by the panel's word: it may give no date, or one that is still ahead
@@ -980,7 +980,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       if (sub) v.sub = card(sub);
       const rmT = v.subs?.[1]?.rmT ?? 'Remove';
       v.subs = list.map((u) => ({
-        ...card(u), ...this.smVals(u, (err: string) => trouble(u, err), w.synced(w.time(u.updated_unix))), dcKey: u.id, cls: u.id === sub?.id ? 'on' : '', on: u.id === sub?.id ? 'true' : 'false',
+        ...card(u), ...this.smVals(u, (err: string) => trouble(u, err, true), w.synced(w.time(u.updated_unix))), dcKey: u.id, cls: u.id === sub?.id ? 'on' : '', on: u.id === sub?.id ? 'true' : 'false',
         // choosing a subscription also leaves the "add one more" form. (A row comes under the pointer when the name's field goes: see once)
         pick: once(() => { this.adding = false; this.whereOpen = false; this.setState({ liveSub: u.id, subsPop: false, mFor: undefined, sel: 'auto' }, () => this.applySubs(list)); }),
         // the design words the dialog from its own sample at this index: 1 is its "link" sample ("Remove", not "Sign out")

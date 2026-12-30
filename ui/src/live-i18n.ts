@@ -54,6 +54,7 @@ type Words = {
   // that is only on (both with the VPN's name), and the name for a VPN the service cannot name
   otherVpn: { title: string; hard: (name: string) => string; soft: (name: string) => string; unknown: string };
   fromOwner: string; // over what the VPN's owner announces, on Home and in Settings: the words of Main.logic.js (BN.news)
+  newsMore: [more: string, less: string]; // the button under a long one in Settings
   off: string; // a switch that is off, as a short state (the kill switch on the Routes screen)
   modes: [only: string, all: string, smart: string]; // the route modes on Home's chip, worded as on the Routes screen
   // the Routes test line, in the design's own words: the three verdicts, then why (%s: the rule's name)
@@ -120,6 +121,7 @@ const WORDS: Record<string, Words> = {
     pathMtu: { name: "Path MTU", ok: (n) => `${n} bytes · packets pass whole`, warn: (n) => `${n} bytes · less than the tunnel needs; sites may hang`, unknown: "The server doesn’t answer ping · can’t measure" },
     diagFail: { no_subscription: ["Nothing to check yet", "Add a subscription first: the check tests its servers"], offline: ["No internet", "Connect to a network and run the check again"] },
     fromOwner: 'From the VPN owner',
+    newsMore: ['Show full text', 'Show less'],
     otherVpn: { title: 'Another VPN is running', hard: (n) => `${n} is taking all traffic — turn it off, or Mistgate may not work`, soft: (n) => `${n} is on — if sites don’t open, turn it off`, unknown: 'another VPN' },
     off: 'off',
     modes: ['Only selected', 'Everything', 'Smart'],
@@ -184,6 +186,7 @@ const WORDS: Record<string, Words> = {
     pathMtu: { name: "MTU пути", ok: (n) => `${n} байт — пакеты проходят целиком`, warn: (n) => `${n} байт — меньше, чем нужно туннелю; сайты могут зависать`, unknown: "Сервер не отвечает на ping — не измерить" },
     diagFail: { no_subscription: ["Пока нечего проверять", "Сначала добавьте подписку: проверка тестирует её серверы"], offline: ["Нет интернета", "Подключитесь к сети и запустите проверку снова"] },
     fromOwner: 'От владельца VPN',
+    newsMore: ['Показать полностью', 'Свернуть'],
     otherVpn: { title: 'Работает другой VPN', hard: (n) => `${n} забирает весь трафик — выключите его, иначе Mistgate может не работать`, soft: (n) => `${n} включён — если сайты не открываются, выключите его`, unknown: 'другой VPN' },
     off: 'выключен',
     modes: ['Только выбранное', 'Всё', 'Умный'],
@@ -248,6 +251,7 @@ const WORDS: Record<string, Words> = {
     pathMtu: { name: "Yol MTU’su", ok: (n) => `${n} bayt — paketler bütün geçiyor`, warn: (n) => `${n} bayt — tünelin ihtiyacından az; siteler takılabilir`, unknown: "Sunucu ping’e yanıt vermiyor — ölçülemiyor" },
     diagFail: { no_subscription: ["Henüz kontrol edilecek bir şey yok", "Önce bir abonelik ekleyin: kontrol onun sunucularını test eder"], offline: ["İnternet yok", "Bir ağa bağlanın ve kontrolü yeniden başlatın"] },
     fromOwner: 'VPN sahibinden',
+    newsMore: ['Tamamını göster', 'Daralt'],
     otherVpn: { title: 'Başka bir VPN çalışıyor', hard: (n) => `${n} tüm trafiği alıyor — kapatın, yoksa Mistgate çalışmayabilir`, soft: (n) => `${n} açık — siteler açılmazsa kapatın`, unknown: 'başka bir VPN' },
     off: 'kapalı',
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
@@ -312,6 +316,7 @@ const WORDS: Record<string, Words> = {
     pathMtu: { name: "路径 MTU", ok: (n) => `${n} 字节 — 数据包可完整通过`, warn: (n) => `${n} 字节 — 小于隧道所需；网站可能卡住`, unknown: "服务器不响应 ping — 无法测量" },
     diagFail: { no_subscription: ["暂无可检查的内容", "请先添加订阅：检查会测试其中的服务器"], offline: ["无网络连接", "请连接网络后重新检查"] },
     fromOwner: '来自 VPN 所有者',
+    newsMore: ['展开全文', '收起'],
     otherVpn: { title: '另一个 VPN 正在运行', hard: (n) => `${n} 正在接管全部流量——请将其关闭，否则 Mistgate 可能无法工作`, soft: (n) => `${n} 已开启——如果网站打不开，请将其关闭`, unknown: '另一个 VPN' },
     off: '已关闭',
     modes: ['仅所选', '全部', '智能'],
@@ -368,6 +373,7 @@ const WORDS: Record<string, Words> = {
     pathMtu: { name: "MTU مسیر", ok: (n) => `${n} بایت — بسته‌ها کامل عبور می‌کنند`, warn: (n) => `${n} بایت — کمتر از نیاز تونل؛ ممکن است سایت‌ها گیر کنند`, unknown: "سرور به ping پاسخ نمی‌دهد — قابل اندازه‌گیری نیست" },
     diagFail: { no_subscription: ["هنوز چیزی برای بررسی نیست", "ابتدا یک اشتراک اضافه کنید: بررسی، سرورهای آن را می‌آزماید"], offline: ["اینترنت در دسترس نیست", "به یک شبکه وصل شوید و بررسی را دوباره اجرا کنید"] },
     fromOwner: 'از صاحب VPN',
+    newsMore: ['نمایش کامل', 'جمع کردن'],
     otherVpn: { title: 'یک VPN دیگر فعال است', hard: (n) => `${n} تمام ترافیک را می‌گیرد — آن را خاموش کنید، وگرنه ممکن است Mistgate کار نکند`, soft: (n) => `${n} روشن است — اگر سایت‌ها باز نمی‌شوند، آن را خاموش کنید`, unknown: 'VPN دیگر' },
     off: 'خاموش',
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],

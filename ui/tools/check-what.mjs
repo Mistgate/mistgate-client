@@ -84,18 +84,23 @@ for (const [i, id] of order.entries()) {
 for (const id of ['silent', 'nothing', 'ok', 'old', '']) assert.ok(!isCause(id));
 is('expired', 'ended, and no date is told', err('auth_rejected'), sub({ error: 'inactive', notice: 'expired' }), diag()); assert.equal(see(err('auth_rejected'), sub({ error: 'inactive', notice: 'expired' }), diag()).unix, 0);
 is('traffic', 'the panel says it is used up', err('auth_rejected'), sub({ error: 'inactive', notice: 'limited' }), diag());
-// the owner's announcement does not hide why the subscription has stopped, neither here nor in the subscription's own line
+// the owner's announcement does not hide why the subscription has stopped, and is not in the subscription's own line
 is('expired', 'ended, with an announcement', err('auth_rejected'), sub({ error: 'inactive', stopped: 'expired', notice: 'Pay by Friday' }), diag());
 is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error: 'inactive', stopped: 'limited', notice: 'Pay by Friday' }), diag());
 {
-  const says = { limited: 'The traffic is used up' }, open = (x) => x ?? '';
-  const why = (more, mask = open) => whyStopped({ error: 'inactive', ...more }, says, mask);
-  assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }), 'The traffic is used up · Pay by Friday');
-  assert.equal(why({ stopped: 'limited', notice: 'limited' }), 'The traffic is used up');
+  const says = { limited: 'The traffic is used up', device_blocked: 'This device is blocked', user_inactive: 'It is not active' };
+  const why = (more) => whyStopped({ error: 'inactive', ...more }, says);
+  assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }), 'The traffic is used up');
   assert.equal(why({ notice: 'limited' }), 'The traffic is used up', 'an older service');
-  assert.equal(why({ notice: 'Pay by Friday' }), 'Pay by Friday', 'an older service with an announcement');
-  assert.equal(why({ stopped: 'paused', notice: 'Pay by Friday' }), 'Pay by Friday', 'a status without words');
-  assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }, () => '•••'), 'The traffic is used up · •••', 'hidden');
+  assert.equal(why({ notice: 'Pay by Friday' }), says.user_inactive, 'an older service with an announcement');
+  for (const stopped of ['paused', 'device_blocked', 'constructor']) assert.equal(why({ stopped, notice: 'Pay by Friday' }), says.user_inactive, 'a status without words');
+  // brief: without what to do about it, in five languages
+  const all = readFileSync(new URL('../src/live-i18n.ts', import.meta.url), 'utf8').match(/subErr: \{.*?\}(?=,\r?\n)/g).map((x) => JSON.parse(x.slice(8)));
+  assert.equal(all.length, 5);
+  for (const words of all) for (const stopped of ['disabled', 'expired', 'limited', 'app_disabled', 'paused']) {
+    const [full, brief] = [false, true].map((x) => whyStopped({ error: 'inactive', stopped }, words, x));
+    assert.equal(full, words[stopped] ?? words.user_inactive); assert.ok(brief && !/[·•‧]/.test(brief) && (['app_disabled', 'paused'].includes(stopped) ? full.startsWith(brief + ' · ') : full === brief), `${full}: brief is ${brief}`);
+  }
   // Home without servers: whose move it is, and nothing about an update when the owner has stopped it
   const home = (more) => whyBlocked({ error: 'inactive', servers: [], ...more });
   assert.deepEqual([home({ stopped: 'disabled', notice: 'Pay by Friday' }), home({ notice: 'disabled' }), home({ stopped: 'limited' }), home({ error: 'app_disabled' }), home({ stopped: 'expired' })], ['off', 'off', 'over', 'noapp', 'ended']);

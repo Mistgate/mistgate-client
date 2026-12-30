@@ -29,6 +29,7 @@ type fakePanel struct {
 
 	discover bool   // announce the Client API on the plain answer
 	plain    string // the plain subscription body
+	announce string // its Announce header
 	plainOut int    // the link gets this status instead
 
 	enrolEntered chan struct{}
@@ -205,6 +206,7 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.discover {
 			w.Header().Set("Mistgate-Client-Api", "1")
+			w.Header().Set("Announce", p.announce)
 		}
 		_, _ = w.Write([]byte(p.plain))
 	}
@@ -513,10 +515,10 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		// the owner's announcement stands beside the reason, not in its place; and the reason goes with the stop
 		for status, stopped := range map[string]string{"expired": "expired", "disabled": "disabled", "limited": "limited", "active": ""} {
 			panel.set(func() {
-				panel.syncBody = strings.Replace(syncDoc(status), `"v":1`, `"v":1,"notice":{"id":"n","text":"Pay by Friday"}`, 1)
+				panel.syncBody = strings.Replace(syncDoc(status), `"v":1`, `"v":1,"notice":{"id":"n","text":"Pay\nby Friday"}`, 1)
 			})
 			got, err = store.Refresh(ctx, sub.ID)
-			if err != nil || got.Stopped != stopped || got.Notice != "Pay by Friday" || (got.Error == "inactive") != (stopped != "") {
+			if err != nil || got.Stopped != stopped || got.Notice != "Pay\nby Friday" || (got.Error == "inactive") != (stopped != "") {
 				t.Fatalf("%s with an announcement = %#v, %v", status, got, err)
 			}
 		}
@@ -724,16 +726,17 @@ func TestThePlaceholderOfARefusalIsNoNotice(t *testing.T) {
 	ctx := context.Background()
 	panel := newPanel(t, true)
 	store := panel.openStore(t)
-	panel.set(func() { panel.enrolCode = "device_limit" })
+	panel.set(func() { panel.enrolCode, panel.announce = "device_limit", "Pay by Friday" })
 	added, err := store.Add(ctx, panel.link("tok"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	panel.set(func() {
+		panel.announce = "Pay by Monday"
 		panel.plain = "proxies:\n- name: \"Device limit reached\"\n  type: hysteria2\n  server: \"0.0.0.0\"\n  port: 1\n  password: \"off\"\n"
 	})
 	_, _ = store.Refresh(ctx, added.ID)
-	if got := store.List()[0]; got.Error != "device_limit" || got.Notice != added.Notice || len(got.Servers) != 1 {
+	if got := store.List()[0]; got.Error != "device_limit" || got.Notice != "Pay by Monday" || len(got.Servers) != 1 {
 		t.Errorf("after the refusal: %q, notice %q, %d servers", got.Error, got.Notice, len(got.Servers))
 	}
 }
