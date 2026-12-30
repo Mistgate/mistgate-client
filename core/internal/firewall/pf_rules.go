@@ -106,7 +106,7 @@ func PFRules(c PFConfig) (string, error) {
 		}
 		// As on Windows, the proxy a person has opened is reached with the rest of the local network closed. `group` is that
 		// of the listening socket: another program on the port does not get in. The answers go out by the state.
-		if len(c.ProxyPorts) > 0 && !c.AllowLAN && !p.Addr().IsMulticast() && p.Bits() < 32 {
+		if len(c.ProxyPorts) > 0 && !p.Addr().IsMulticast() && p.Bits() < 32 {
 			ports := strings.Trim(strings.Join(strings.Fields(fmt.Sprint(c.ProxyPorts)), ", "), "[]")
 			line("pass in quick %s proto tcp from %s to any port { %s } group %d flags any keep state", family, p, ports, c.GID)
 		}

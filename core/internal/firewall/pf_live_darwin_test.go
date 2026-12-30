@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -180,15 +181,22 @@ func cutsWhatWasOpen(t *testing.T, gid uint32) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	ask := func() error {
+		_, _ = conn.Write([]byte("HEAD / HTTP/1.1\r\nHost: 1.1.1.1\r\n\r\n"))
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, err := conn.Read(make([]byte, 4096)) // the answer is one packet
+		return err
+	}
+	if err := errors.Join(ask(), ask()); err != nil {
+		t.Fatalf("the server does not answer twice on a connection: %v", err)
+	}
 	g := newPFGuard(execPFRunner{}, &memStore{})
 	defer func() { _ = g.Remove() }()
 	if err := g.Apply(PFConfig{GID: gid}); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = conn.Write([]byte("HEAD / HTTP/1.0\r\n\r\n"))
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	if n, err := conn.Read(make([]byte, 64)); err == nil {
-		t.Errorf("an answer of %d bytes came through the closed network", n)
+	if ask() == nil {
+		t.Error("an answer came through the closed network")
 	}
 }
 

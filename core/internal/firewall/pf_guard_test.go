@@ -361,6 +361,10 @@ func TestAnUnreadableListOfReferencesTakesNoNewOne(t *testing.T) {
 	if err := g.Check(); err != nil || f.enables != 1 {
 		t.Errorf("%v, enables %d", err, f.enables)
 	}
+	f.Run("", "-d")
+	if err := g.Check(); err != nil || !f.enabled {
+		t.Errorf("PF was switched off and stays so: %v", err)
+	}
 }
 
 func TestUnreadableMainRulesAreNotSure(t *testing.T) {
