@@ -862,7 +862,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	if b.Status != "active" {
 		st.Error, st.Stopped = "inactive", shortText(b.Status)
 		if st.Notice == "" {
-			st.Notice = shortNotice(b.Status)
+			st.Notice = st.Stopped // the same, letter for letter: the window knows it by that
 		}
 		return st, nil
 	}

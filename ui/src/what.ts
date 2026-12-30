@@ -53,7 +53,7 @@ export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words
 // blocked is of the time before. The text is of another server: the length is not left to the service alone, which cuts it the same way (shortNotice)
 export function announced(sub: Pick<Sub, 'error' | 'notice' | 'stopped'> | null): string {
   const text = sub?.notice?.trim() ?? '';
-  if (sub?.error === 'device_blocked' || CODES.includes(text) || text === sub?.stopped || !/[^\s\p{Cf}]/u.test(text)) return ''; // the last: nothing to see in it
+  if (sub?.error === 'device_blocked' || CODES.includes(text) || text === sub?.stopped || !/[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text)) return ''; // the last: nothing to see in it
   const letters = [...text]; // whole characters, not halves
   return letters.length > 1000 ? letters.slice(0, 999).join('').trim() + '…' : text;
 }

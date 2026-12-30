@@ -522,6 +522,11 @@ func TestClientAPISyncAnswers(t *testing.T) {
 				t.Fatalf("%s with an announcement = %#v, %v", status, got, err)
 			}
 		}
+		// a status that is too long for us is the same in both places: the window knows by that that it is no announcement
+		panel.set(func() { panel.syncBody = syncDoc(strings.Repeat("hold", 50)) })
+		if got, err = store.Refresh(ctx, sub.ID); err != nil || got.Stopped == "" || got.Notice != got.Stopped {
+			t.Fatalf("a long status = %#v, %v", got, err)
+		}
 		if got := publicCopy(Subscription{Error: "device_removed", Stopped: "expired"}); got.Stopped != "" {
 			t.Fatalf("the reason of an earlier stop is still told: %#v", got)
 		}
