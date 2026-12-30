@@ -30,39 +30,45 @@ func socketPath() string {
 }
 
 func runPipeServer(ctx context.Context, server *Server) error {
-	listener, err := listenSocket(socketPath())
+	listener, lock, err := listenSocket(socketPath())
 	if err != nil {
 		return err
 	}
+	defer lock.Close() // after the socket is gone: serveSocket takes it away
 	return serveSocket(ctx, server, listener)
 }
 
-// listenSocket takes the place of a socket that a killed service left behind, and of nothing else. Every account may
-// connect to root's socket, as each caller is checked by its account; a developer's is for the developer.
-func listenSocket(path string) (*net.UnixListener, error) {
+// listenSocket takes the place of a socket that a killed service left behind, and of nothing else. The lock is held as
+// long as the service runs, so a socket that is there while we have it is nobody's. Every account may connect to root's
+// socket, as each caller is checked by its account; a developer's is for the developer.
+func listenSocket(path string) (_ *net.UnixListener, lock *os.File, err error) {
+	lock, err = os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = lock.Close()
+		}
+	}()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return nil, nil, fmt.Errorf("another service runs: %w", err)
+	}
 	info, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	case info.Mode()&os.ModeSocket == 0:
-		return nil, errors.New("the IPC path is taken by something that is not a socket")
+		return nil, nil, errors.New("the IPC path is taken by something that is not a socket")
 	default:
-		conn, dialErr := net.DialTimeout("unix", path, time.Second)
-		if dialErr == nil {
-			_ = conn.Close()
-			return nil, errors.New("another service answers on the IPC socket")
-		}
-		if !errors.Is(dialErr, unix.ECONNREFUSED) {
-			return nil, dialErr
-		}
 		if err := os.Remove(path); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	mode := os.FileMode(0600)
 	if os.Geteuid() == 0 {
@@ -70,9 +76,9 @@ func listenSocket(path string) (*net.UnixListener, error) {
 	}
 	if err := os.Chmod(path, mode); err != nil {
 		_ = listener.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return listener, nil
+	return listener, lock, nil
 }
 
 func serveSocket(ctx context.Context, server *Server, listener *net.UnixListener) error {
@@ -90,13 +96,39 @@ func serveSocket(ctx context.Context, server *Server, listener *net.UnixListener
 	var clients sync.WaitGroup
 	defer clients.Wait()
 	slots := newPipeConnectionSlots()
+	// Any account can make these happen, as often as it likes: they must not fill the log.
+	var toldFailure, toldRefusal time.Time
 	for {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return err
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
+			// One caller's doing (a name of its own that is too long is EINVAL here), or no descriptors for a while: the
+			// service and its tunnel go on.
+			if now := time.Now(); now.Sub(toldFailure) >= time.Minute {
+				toldFailure = now
+				logger.Warn("IPC connection not taken", "error", err)
+			}
+			pause := 100 * time.Millisecond
+			if errors.Is(err, unix.EINVAL) {
+				pause = time.Millisecond // it must not keep the others waiting
+			}
+			time.Sleep(pause)
+			continue
+		}
+		// before a slot is taken: an account that may not connect must not use them up
+		uid, pid, err := peerOf(conn)
+		if err != nil || !server.admits(uid) {
+			_ = conn.Close()
+			if now := time.Now(); now.Sub(toldRefusal) >= time.Minute {
+				toldRefusal = now
+				logger.Warn("IPC caller refused", "trusted", false, "error", err)
+			}
+			continue
 		}
 		permit, acquired := slots.acquire()
 		if !acquired {
@@ -108,12 +140,7 @@ func serveSocket(ctx context.Context, server *Server, listener *net.UnixListener
 			defer clients.Done()
 			holdsPermit := true
 			defer func() { slots.release(permit, holdsPermit) }()
-			admitted, trusted, err := server.checkPeer(conn, servicePath, logger)
-			if !admitted {
-				logger.Warn("IPC caller refused", "trusted", false)
-				_ = conn.Close()
-				return
-			}
+			trusted, err := server.trusts(uid, pid, servicePath, logger)
 			if trusted {
 				slots.releasePermit(permit)
 				holdsPermit = false
@@ -133,30 +160,31 @@ func serveSocket(ctx context.Context, server *Server, listener *net.UnixListener
 	}
 }
 
-// checkPeer asks the kernel who has connected. The account is the boundary: one that is not admitted gets no answer. The
-// program is a second look, which a program of the same account can get around (see docs/ipc.md).
-func (s *Server) checkPeer(conn *net.UnixConn, servicePath string, logger *slog.Logger) (admitted, trusted bool, err error) {
-	uid, pid, err := peerOf(conn)
-	if err != nil {
-		return false, false, err
+// admits: the account is the boundary, and one that is not admitted gets no answer. A service that is not root is a
+// developer's own, for the developer.
+func (s *Server) admits(uid uint32) bool {
+	if s.callerAccess == nil {
+		return uid == uint32(os.Geteuid())
 	}
-	own := s.callerAccess == nil && uid == uint32(os.Geteuid()) // not root: a developer's own service, for the developer
-	if !own && (s.callerAccess == nil || !s.callerAccess.AdmitsUser(uid)) {
-		return false, false, nil
-	}
+	return s.callerAccess.AdmitsUser(uid)
+}
+
+// trusts looks at the program of an admitted account. It is a second look, which a program of the same account can get
+// around (see docs/ipc.md).
+func (s *Server) trusts(uid uint32, pid int, servicePath string, logger *slog.Logger) (bool, error) {
 	callerPath, err := programPath(pid)
 	if err != nil {
-		return true, false, err
+		return false, err
 	}
 	app := isMacApp(callerPath, servicePath, developmentClient())
-	if own {
-		return true, app, nil
+	if s.callerAccess == nil {
+		return app, nil
 	}
 	trusted, writeErr := s.callerAccess.TrustsUser(uid, app)
 	if writeErr != nil {
 		logger.Warn("IPC allow-list write failed", "code", "write_failed")
 	}
-	return true, trusted, nil
+	return trusted, nil
 }
 
 func developmentClient() string {
@@ -166,6 +194,7 @@ func developmentClient() string {
 	return strings.TrimSpace(os.Getenv("MISTGATE_DEV_CLIENT"))
 }
 
+// peerOf asks the kernel who has connected.
 func peerOf(conn *net.UnixConn) (uid uint32, pid int, err error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {

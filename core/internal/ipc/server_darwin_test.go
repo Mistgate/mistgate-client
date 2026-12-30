@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/session"
@@ -40,7 +41,7 @@ func shortDir(t *testing.T) string {
 func startSocket(t *testing.T, path string, access *CallerAccess) (stop func()) {
 	t.Helper()
 	manager := session.NewManager(engine.NewFake(engine.FakeConfig{}), settings.Defaults)
-	listener, err := listenSocket(path)
+	listener, lock, err := listenSocket(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +62,7 @@ func startSocket(t *testing.T, path string, access *CallerAccess) (stop func()) 
 		case <-time.After(5 * time.Second):
 			t.Error("the server did not stop")
 		}
+		_ = lock.Close()
 		manager.Close()
 	}
 	t.Cleanup(stop)
@@ -123,7 +125,7 @@ func TestTheSocketTakesOnlyTheNameThatIsFree(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := listenSocket(path); err == nil {
+	if _, _, err := listenSocket(path); err == nil {
 		t.Fatal("a file was taken for a socket")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "x" {
@@ -140,9 +142,8 @@ func TestTheSocketTakesOnlyTheNameThatIsFree(t *testing.T) {
 	left.SetUnlinkOnClose(false)
 	_ = left.Close() // as a killed service leaves it
 	stop := startSocket(t, path, nil)
-	if second, err := listenSocket(path); err == nil {
-		_ = second.Close()
-		t.Fatal("a second service took the socket of one that answers")
+	if _, _, err := listenSocket(path); err == nil {
+		t.Fatal("a second service took the socket of one that runs")
 	}
 	if got := askSocket(path, "status"); got != "status" {
 		t.Fatalf("the first service answers %q after that", got)
@@ -150,6 +151,44 @@ func TestTheSocketTakesOnlyTheNameThatIsFree(t *testing.T) {
 	stop()
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a stopped service left its socket: %v", err)
+	}
+}
+
+// Go cannot take a connection from a socket whose own name is longer than its address structure, which the kernel allows.
+// Any account can send one, and the service must not end by it.
+func TestTheSocketOutlivesACallerWithALongName(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root's service is TestRootsServiceKnowsTheAccounts")
+	}
+	dir := shortDir(t)
+	path := filepath.Join(dir, "s")
+	startSocket(t, path, nil)
+	address := func(name string) (*[256]byte, uintptr) {
+		var raw [256]byte
+		size := 2 + len(name) + 1
+		raw[0], raw[1] = byte(size), syscall.AF_UNIX
+		copy(raw[2:], name)
+		return &raw, uintptr(size)
+	}
+	for range 3 {
+		fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer syscall.Close(fd)
+		long := filepath.Join(dir, strings.Repeat("x", 150))
+		_ = os.Remove(long)
+		raw, size := address(long)
+		if _, _, errno := syscall.Syscall(syscall.SYS_BIND, uintptr(fd), uintptr(unsafe.Pointer(raw)), size); errno != 0 {
+			t.Fatalf("bind to a long name: %v", errno)
+		}
+		raw, size = address(path)
+		if _, _, errno := syscall.Syscall(syscall.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(raw)), size); errno != 0 {
+			t.Fatalf("connect: %v", errno)
+		}
+	}
+	if got := askSocket(path, "status"); got != "status" {
+		t.Fatalf("after such callers the service answers %q", got)
 	}
 }
 
@@ -201,7 +240,7 @@ func TestRootsServiceKnowsTheAccounts(t *testing.T) {
 	}
 
 	var saved []uint32
-	stop := startSocket(t, path, NewUserAccess(nil, func(uids []uint32) error { saved = uids; return nil }))
+	stop := startSocket(t, path, NewUserAccess(nil, func(uid uint32) ([]uint32, error) { saved = append(saved, uid); return saved, nil }))
 	if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0666 {
 		t.Fatalf("root's socket is %v, %v, want 0666", info.Mode(), err)
 	}

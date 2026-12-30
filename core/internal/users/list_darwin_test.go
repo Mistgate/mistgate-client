@@ -29,6 +29,14 @@ func TestReadWriteUIDs(t *testing.T) {
 	if got, err := ReadUIDs(directory); err != nil || !slices.Equal(got, want[:1]) {
 		t.Fatalf("ReadUIDs of a file with bad lines = (%v, %v), want %v", got, err, want[:1])
 	}
+	for _, damaged := range []string{"", "\n", "5O1\n"} {
+		if err := os.WriteFile(path, []byte(damaged), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadUIDs(directory); err == nil {
+			t.Fatalf("ReadUIDs of %q = %v, want an error: an empty list serves whoever comes first", damaged, got)
+		}
+	}
 }
 
 // A link put in the list's place must not lead the service to another file.

@@ -42,6 +42,21 @@ func TestAPlantedDirectoryIsRefused(t *testing.T) {
 	}
 }
 
+// CI runs it with sudo.
+func TestRootRefusesADataDirectoryInAnOpenPlace(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	parent, err := os.MkdirTemp("/private/tmp", "mg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(parent)
+	if _, err := ClaimDirectory(filepath.Join(parent, "data")); err == nil {
+		t.Fatal("root took a data directory below one that everyone may write to")
+	}
+}
+
 func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
 	for _, path := range []string{"/Library", "/usr/bin", "/"} {
 		if err := onlyRootsWay(path); err != nil {

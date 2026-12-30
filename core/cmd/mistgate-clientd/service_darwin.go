@@ -23,13 +23,30 @@ func defaultDataDir() string { return "/Library/Mistgate/data" }
 func underLaunchd() bool { return os.Geteuid() == 0 && os.Getppid() == 1 }
 
 // openCallerAccess: a service that is not root is a developer's, and has no list. failed: there is a list, and it cannot
-// be read.
+// be read. Then nobody but root is served: an empty list would give the service to whoever comes first.
 func openCallerAccess(dataDir string) (access *ipc.CallerAccess, failed bool) {
 	if os.Geteuid() != 0 {
 		return nil, false
 	}
+	return accessFrom(dataDir)
+}
+
+func accessFrom(dataDir string) (access *ipc.CallerAccess, failed bool) {
 	uids, err := users.ReadUIDs(dataDir)
-	return ipc.NewUserAccess(uids, func(uids []uint32) error { return users.WriteUIDs(dataDir, uids) }), err != nil
+	if err != nil {
+		return ipc.NewUserAccess([]uint32{0}, nil), true
+	}
+	return ipc.NewUserAccess(uids, func(uid uint32) ([]uint32, error) { return recordFirst(dataDir, uid) }), false
+}
+
+// recordFirst writes the account into a list that is still empty: an account that was allowed since is not written over.
+func recordFirst(dataDir string, uid uint32) ([]uint32, error) {
+	uids, err := users.ReadUIDs(dataDir)
+	if err != nil || len(uids) > 0 {
+		return uids, err
+	}
+	uids = []uint32{uid}
+	return uids, users.WriteUIDs(dataDir, uids)
 }
 
 func allowAccount(account string) error {

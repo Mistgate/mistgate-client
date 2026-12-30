@@ -57,7 +57,7 @@ type CallerAccess struct {
 
 	// macOS (user_access.go)
 	allowedUIDs []uint32
-	persistUIDs func([]uint32) error
+	recordUID   func(uint32) ([]uint32, error)
 }
 
 func NewCallerAccess(allowedSIDs []string, persist func([]string) error) *CallerAccess {

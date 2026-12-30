@@ -23,9 +23,10 @@ func isMacApp(callerPath, servicePath, developmentPath string) bool {
 	return strings.EqualFold(path.Base(callerPath), macAppProgram) && path.IsAbs(callerPath) && path.Dir(callerPath) == path.Dir(servicePath)
 }
 
-// NewUserAccess is the account list of the service on macOS, where an account is its user id.
-func NewUserAccess(uids []uint32, persist func([]uint32) error) *CallerAccess {
-	return &CallerAccess{allowedUIDs: slices.Clone(uids), persistUIDs: persist}
+// NewUserAccess is the account list of the service on macOS, where an account is its user id. record writes the first
+// account down and returns the list as it is then: it may have got others since the service started.
+func NewUserAccess(uids []uint32, record func(uid uint32) ([]uint32, error)) *CallerAccess {
+	return &CallerAccess{allowedUIDs: slices.Clone(uids), recordUID: record}
 }
 
 // AdmitsUser says whether an account may connect at all, as the pipe's DACL does on Windows: root, and the listed accounts
@@ -50,13 +51,16 @@ func (a *CallerAccess) TrustsUser(uid uint32, app bool) (bool, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.allowedUIDs) > 0 {
-		return slices.Contains(a.allowedUIDs, uid), nil
+	var err error
+	if len(a.allowedUIDs) == 0 {
+		// It counts even when the write fails: the running service must not take a second account.
+		a.allowedUIDs = []uint32{uid}
+		if a.recordUID != nil {
+			var list []uint32
+			if list, err = a.recordUID(uid); err == nil {
+				a.allowedUIDs = slices.Clone(list)
+			}
+		}
 	}
-	// It counts even when the write fails: the running service must not take a second account.
-	a.allowedUIDs = []uint32{uid}
-	if a.persistUIDs == nil {
-		return true, nil
-	}
-	return true, a.persistUIDs([]uint32{uid})
+	return slices.Contains(a.allowedUIDs, uid), err
 }

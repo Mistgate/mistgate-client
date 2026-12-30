@@ -75,3 +75,26 @@ func TestAllowAddsAnAccountOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestTheListOfAccountsIsNeverGivenAway(t *testing.T) {
+	dir := t.TempDir()
+	access, failed := accessFrom(dir)
+	if failed || !access.AdmitsUser(501) || !access.AdmitsUser(502) {
+		t.Fatal("without a list the first person cannot come")
+	}
+	if err := users.WriteUIDs(dir, []uint32{501}); err != nil { // `allow 501` while the service runs
+		t.Fatal(err)
+	}
+	if trusted, err := access.TrustsUser(502, true); trusted || err != nil {
+		t.Fatalf("502 got (%v, %v) after 501 was allowed", trusted, err)
+	}
+	if uids, err := users.ReadUIDs(dir); err != nil || !slices.Equal(uids, []uint32{501}) {
+		t.Fatalf("the list is %v, %v, want 501", uids, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "users"), []byte("5O1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if access, failed = accessFrom(dir); !failed || access.AdmitsUser(501) || !access.AdmitsUser(0) {
+		t.Fatal("a damaged list serves whoever comes")
+	}
+}

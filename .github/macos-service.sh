@@ -23,7 +23,7 @@ until_true() {
 answers() { [[ $(ask status) == *'"state":"off"'* ]]; }
 pid() { sudo launchctl list "$job" | sed -n 's/.*"PID" = \([0-9]*\);.*/\1/p'; }
 restarted() { local now; now=$(pid); [[ -n $now && $now != "$first" ]] && answers; }
-gone() { ! pgrep -f "$program" >/dev/null; }
+gone() { ! sudo pgrep -f "$program" >/dev/null; }
 
 [[ ! -e /Library/Mistgate && ! -e $socket ]] || die "the machine has the service already"
 mkdir -p "$(dirname "$program")"
@@ -50,6 +50,8 @@ until_true "the service does not answer" answers
 [[ $(stat -f '%Su %Lp' "$mark") == "root 600" ]] || die "the mark: $(stat -f '%Su %Lp' "$mark")"
 ! sudo grep -q '"crashes":\[' "$mark" || die "a first start was taken for a crash"
 
+# there is no kill switch on macOS yet: a saved "always" must not hold the network
+echo '{"kill_switch":"always"}' | sudo tee /Library/Mistgate/data/settings.json >/dev/null
 first=$(pid)
 sudo kill -9 "$first"
 until_true "the service did not come back after it was killed" restarted

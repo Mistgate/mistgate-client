@@ -76,6 +76,9 @@ jobs:
           go test -c -o /tmp/mistgate-ipc/ipc.test ./internal/ipc
           sudo /tmp/mistgate-ipc/ipc.test -test.v -test.run '^TestRootsServiceKnowsTheAccounts$' | tee /tmp/mistgate-ipc/log
           grep -q -- '--- PASS: TestRootsServiceKnowsTheAccounts' /tmp/mistgate-ipc/log
+          go test -c -o /tmp/mistgate-ipc/subs.test ./internal/subs
+          sudo /tmp/mistgate-ipc/subs.test -test.v -test.run '^TestRootRefusesADataDirectoryInAnOpenPlace$' | tee /tmp/mistgate-ipc/log
+          grep -q -- '--- PASS: TestRootRefuses' /tmp/mistgate-ipc/log
       - name: the service under launchd
         run: ../.github/macos-service.sh
 

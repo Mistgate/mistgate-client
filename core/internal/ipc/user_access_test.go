@@ -30,8 +30,8 @@ func TestTheWindowOnMacOSIsKnownByItsPlace(t *testing.T) {
 }
 
 func TestTheFirstAccountWithTheWindowIsRecorded(t *testing.T) {
-	var saved [][]uint32
-	access := NewUserAccess(nil, func(uids []uint32) error { saved = append(saved, uids); return errors.New("disk full") })
+	var saved []uint32
+	access := NewUserAccess(nil, func(uid uint32) ([]uint32, error) { saved = append(saved, uid); return nil, errors.New("disk full") })
 	for _, c := range []struct {
 		name string
 		uid  uint32
@@ -53,8 +53,18 @@ func TestTheFirstAccountWithTheWindowIsRecorded(t *testing.T) {
 	if trusted, err := access.TrustsUser(501, true); !trusted || err != nil {
 		t.Fatalf("the recorded account got (%v, %v) the second time", trusted, err)
 	}
-	if len(saved) != 1 || !slices.Equal(saved[0], []uint32{501}) {
+	if !slices.Equal(saved, []uint32{501}) {
 		t.Fatalf("saved %v, want 501 once", saved)
+	}
+}
+
+func TestAnAccountAllowedSinceTheStartIsNotPushedOut(t *testing.T) {
+	access := NewUserAccess(nil, func(uint32) ([]uint32, error) { return []uint32{501}, nil }) // `allow 501` came first
+	if trusted, err := access.TrustsUser(502, true); trusted || err != nil || access.AdmitsUser(502) {
+		t.Fatalf("502 got (%v, %v), want it refused: the list has 501", trusted, err)
+	}
+	if trusted, _ := access.TrustsUser(501, true); !trusted {
+		t.Fatal("the allowed account is not served")
 	}
 }
 
@@ -71,7 +81,10 @@ func TestAnAccountThatIsNotListedMayNotConnect(t *testing.T) {
 }
 
 func TestOnlyListedAccountsAreServed(t *testing.T) {
-	access := NewUserAccess([]uint32{0, 502, 503}, func([]uint32) error { t.Fatal("a list that is there was written over"); return nil })
+	access := NewUserAccess([]uint32{0, 502, 503}, func(uint32) ([]uint32, error) {
+		t.Fatal("a list that is there was written over")
+		return nil, nil
+	})
 	for uid, want := range map[uint32]bool{0: false, 501: false, 502: true, 503: true} {
 		if trusted, _ := access.TrustsUser(uid, true); trusted != want {
 			t.Errorf("account %d: %v, want %v", uid, trusted, want)
