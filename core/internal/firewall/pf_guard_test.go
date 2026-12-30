@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// fakePF scripts pfctl the way a Mac answered in the real test (pf-RESULT.md): the token is on stderr, `-d` kills
+// fakePF scripts pfctl the way a Mac answered in the real test: the token is on stderr, `-d` kills
 // every token, `-X` of a dead token fails.
 type fakePF struct {
 	mu       sync.Mutex
@@ -24,6 +24,7 @@ type fakePF struct {
 	failFree bool   // -X fails for a reason of its own
 	detached bool   // the main rules lost Apple's line
 	fail     string // this command fails
+	garbled  string // and this one is cut short, but ends as if all were well
 	enables  int
 	loads    int
 	released []string // tokens passed to -X
@@ -50,6 +51,9 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := strings.Join(args, " ")
+	if cmd == f.garbled {
+		return "", "No ALTQ support in kernel\npfctl: DIOCGETRULE: Device busy\n", nil
+	}
 	if cmd == f.fail {
 		return "", "boom\n", errors.New("exit status 1")
 	}
@@ -367,10 +371,14 @@ func TestAnUnreadableListOfReferencesTakesNoNewOne(t *testing.T) {
 	}
 }
 
-func TestUnreadableMainRulesAreNotSure(t *testing.T) {
+func TestWhatCouldNotBeReadIsNotSure(t *testing.T) {
 	g, f := applied(t)
-	f.fail = "-s rules"
-	wantCloses(t, g, true, false)
+	for _, cmd := range []string{"-s rules", "-s info", "-a " + PFAnchor + " -s rules"} {
+		f.fail, f.garbled = cmd, ""
+		wantCloses(t, g, true, false)
+		f.fail, f.garbled = "", cmd
+		wantCloses(t, g, true, false)
+	}
 }
 
 func TestAFailedFlushIsTold(t *testing.T) {

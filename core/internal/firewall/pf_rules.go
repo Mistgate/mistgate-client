@@ -95,9 +95,11 @@ func PFRules(c PFConfig) (string, error) {
 		// stateless: connections that were open before the rules go on, and none has a state that would let it out elsewhere
 		line("pass quick on %s all no state", c.Tunnel)
 	}
-	// so Wi-Fi switches and sleep/wake can get an address again
-	line("pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state")
-	line("pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state")
+	// so Wi-Fi switches and sleep/wake can get an address again: as on Windows, only what cannot reach a server of the internet
+	line("pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67 no state")
+	line("pass in quick inet proto udp from any port 67 to any port 68 no state")
+	line("pass out quick inet6 proto udp from fe80::/10 port 546 to { ff02::1:2, ff05::1:3 } port 547 no state")
+	line("pass in quick inet6 proto udp from fe80::/10 port 547 to fe80::/10 port 546 no state")
 	line("pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state")
 	for _, p := range pfLANPrefixes {
 		family := "inet"

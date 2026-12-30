@@ -28,8 +28,10 @@ pass out quick on utun5 inet6 proto tcp to fd00::1 port 53 flags any keep state
 pass out quick on utun5 inet6 proto udp to fd00::1 port 53 keep state
 block return out quick proto { tcp, udp } to any port 53
 pass quick on utun5 all no state
-pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
-pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67 no state
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick inet6 proto udp from fe80::/10 port 546 to { ff02::1:2, ff05::1:3 } port 547 no state
+pass in quick inet6 proto udp from fe80::/10 port 547 to fe80::/10 port 546 no state
 pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
 pass out quick inet to 10.0.0.0/8 no state allow-opts
 pass in quick inet from 10.0.0.0/8 no state allow-opts
@@ -66,8 +68,10 @@ func TestPFRulesHoldBeforeTunnel(t *testing.T) {
 pass out quick proto tcp all group 4999 flags any keep state
 pass out quick proto udp all group 4999 keep state
 block return out quick proto { tcp, udp } to any port 53
-pass quick proto udp from any port { 67, 68 } to any port { 67, 68 } no state
-pass quick inet6 proto udp from any port { 546, 547 } to any port { 546, 547 } no state
+pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67 no state
+pass in quick inet proto udp from any port 67 to any port 68 no state
+pass out quick inet6 proto udp from fe80::/10 port 546 to { ff02::1:2, ff05::1:3 } port 547 no state
+pass in quick inet6 proto udp from fe80::/10 port 547 to fe80::/10 port 546 no state
 pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
 block return out quick all
 block drop in quick all

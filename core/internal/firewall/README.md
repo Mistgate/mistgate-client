@@ -11,7 +11,7 @@ Everything else is upstream, unchanged: take fixes from there.
 
 macOS: `pf_rules.go`, `pf_guard.go` and `pf_darwin.go` (with their tests) are ours, not WireGuard's: the kill switch's PF
 anchor `com.apple/100.mistgate` (rule text, load/check/remove, the guard that re-enables PF after an outside `pfctl -d`)
-and the `pfctl` runner. Only `pf_darwin.go` is darwin-tagged, so the rest is tested on any host. The engine does not call
+and the `pfctl` runner. Only `pf_darwin.go` and the tests of the real PF are for darwin alone, the rest is tested on any host. The engine does not call
 them yet; `mistgate-clientd uninstall` calls `Remove`. `Apply`, `Remove` and `Closes` stand for `EnableFirewall`,
 `DisableFirewall` and `Closes` of Windows. What differs from Windows:
 

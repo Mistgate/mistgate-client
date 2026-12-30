@@ -53,6 +53,7 @@ var (
 	pfToken    = regexp.MustCompile(`Token\s*:\s*(\d+)`)
 	pfAttached = regexp.MustCompile(`(?m)^anchor "com\.apple/\*" all`)
 	pfDisabled = regexp.MustCompile(`(?m)^Status:\s*Disabled`)
+	pfEnabled  = regexp.MustCompile(`(?m)^Status:\s*Enabled`)
 	// pfctl prints these on every call on a Mac without ALTQ or when it loads rules; they mean nothing
 	pfBenign = []string{
 		"No ALTQ support in kernel",
@@ -66,6 +67,9 @@ var (
 // pfctl runs one command and returns stdout. The error carries stderr without the benign lines.
 func (g *PFGuard) pfctl(stdin string, args ...string) (string, error) {
 	stdout, stderr, err := g.run.Run(stdin, args...)
+	if err == nil && slices.Contains(args, "-s") && strings.Contains(stderr, "DIOC") {
+		err = errors.New("not all of it could be read") // pfctl only prints that the kernel refused, and ends as if all were well
+	}
 	if err == nil {
 		return stdout, nil
 	}
@@ -141,6 +145,9 @@ func (g *PFGuard) mustBeAttached() error {
 
 func (g *PFGuard) anchor() (string, error) {
 	out, err := g.pfctl("", "-a", PFAnchor, "-s", "rules")
+	if err != nil && strings.Contains(err.Error(), "DIOCGETRULES: Invalid argument") { // there is no such anchor
+		return "", nil
+	}
 	return strings.TrimSpace(out), err
 }
 
@@ -162,8 +169,8 @@ func (g *PFGuard) load(rules string) error {
 	return nil
 }
 
-// Apply installs the rules over whatever is in the anchor, ours or of a run that crashed. An error leaves those before in
-// force: Closes says whether they close the network.
+// Apply installs the rules over whatever is in the anchor, ours or of a run that crashed. After an error those before
+// are in force, or the new ones if they could only not be read back: Closes says whether the network is closed.
 func (g *PFGuard) Apply(c PFConfig) error {
 	rules, err := PFRules(c)
 	if err != nil {
@@ -205,14 +212,14 @@ func (g *PFGuard) Closes() (closes, sure bool) {
 		return false, true
 	}
 	info, err := g.pfctl("", "-s", "info")
-	if err != nil {
+	if err != nil || pfEnabled.MatchString(info) == pfDisabled.MatchString(info) {
 		return true, false
 	}
 	attached, err := g.attached()
 	if err != nil {
 		return true, false
 	}
-	return attached && !pfDisabled.MatchString(info), true
+	return attached && pfEnabled.MatchString(info), true
 }
 
 // Check is one guard pass. Outside `pfctl -d` kills our protection and the token with it, so PF is enabled again
