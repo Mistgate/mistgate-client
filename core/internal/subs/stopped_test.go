@@ -85,6 +85,9 @@ func TestTheReasonOfAStopOutlivesAFailure(t *testing.T) {
 					_, _ = store.Refresh(ctx, sub.ID)
 					check("a failure after "+what, "server_error", "")
 				}
+				if kept := store.state.Subscriptions[0].Stopped; kept != answer.stopped {
+					t.Fatalf("%s: the saved subscription still has the reason %q", what, kept)
+				}
 				if answer.error == "device_removed" || answer.error == "device_blocked" || answer.error == "link_changed" { // for a person: a new store
 					panel, store, sub = managedStore(t)
 					client = store.client

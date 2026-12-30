@@ -612,7 +612,7 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 
 // applyDeviceCode records an answer that says what became of this device.
 func applyDeviceCode(st *storedSubscription, code string) {
-	st.Error, st.Halt, st.RetryUnix = code, true, 0
+	st.Error, st.Stopped, st.Halt, st.RetryUnix = code, "", true, 0
 	if code == "device_removed" || code == "device_blocked" {
 		st.Probe, st.ASN = nil, 0 // no panel to report to any more; the person's switch stays
 	}

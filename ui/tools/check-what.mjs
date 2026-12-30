@@ -103,6 +103,12 @@ is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error
   const cause = (stopped, expire_unix, error = 'inactive') => subCause({ ...sub({ error, stopped, expire_unix }), servers: [] }, now);
   assert.deepEqual([cause('limited', now - 60), cause('limited', 0, 'offline'), cause('expired', now + 60, 'offline'), cause('', now - 60, '')], ['traffic', 'traffic', 'expired', 'expired']);
   assert.deepEqual([cause('disabled', now - 60), cause('app_disabled', now - 60, 'app_disabled'), cause('disabled', now - 60, 'offline')], ['', '', ''], 'Diagnostics gives the date for the panel’s reason');
+  // a link that is not managed keeps its servers with this code: its date and traffic still tell why there is no VPN
+  is('expired', 'app_disabled with servers, and the date has passed', OFF, sub({ error: 'app_disabled', expire_unix: now - 5 }), diag());
+  is('traffic', 'app_disabled with servers, and no traffic', OFF, sub({ error: 'app_disabled', used_bytes: 5, total_bytes: 5 }), diag());
+  // a clean check of the time before the stop does not say that everything works
+  is('ok', 'a clean check', OFF, sub(), diag());
+  for (const stopped of ['disabled', 'app_disabled']) for (const expire_unix of [0, now - 5]) for (const s of [OFF, err('no_subscription')]) is('', `${stopped}, after a clean check`, s, sub({ error: 'offline', stopped, expire_unix, servers: [] }), diag());
   for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
 }
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());
