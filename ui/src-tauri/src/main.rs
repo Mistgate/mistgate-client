@@ -218,6 +218,7 @@ fn clipboard_text() -> String {
 // build run from the target folder has none and borrows PowerShell's, as the Tauri plugin does.
 // ponytail: the press is heard only while this process lives and the toast is still its own; one pressed later in the
 // notification centre starts nothing. Upgrade = a COM activator registered by the installer.
+#[cfg(windows)]
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
     use tauri_winrt_notification::Toast;
@@ -235,6 +236,12 @@ fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
         })
         .show()
         .map_err(|_| "the notification could not be shown".to_string())
+}
+#[cfg(not(windows))]
+#[tauri::command]
+fn notify(title: String, body: String) -> Result<(), String> {
+    let _ = (title, body);
+    Err("Windows only".into())
 }
 
 // A program's own icon for its tile on the Routes screen: the picture Windows shows for the exe, as raw pixels the
