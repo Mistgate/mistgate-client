@@ -53,7 +53,7 @@ type Subscription struct {
 	TotalBytes  int64    `json:"total_bytes"`
 	Error       string   `json:"error"`
 	Notice      string   `json:"notice"`
-	Stopped     string   `json:"stopped,omitempty"` // with the error "inactive": the panel's status, whatever Notice holds
+	Stopped     string   `json:"stopped,omitempty"` // why the panel gives no servers: its status, or app_disabled. It outlives requests without an answer
 	Unsupported int      `json:"unsupported"`
 	Managed     bool     `json:"managed"`
 	Servers     []Server `json:"servers"`
@@ -1503,7 +1503,10 @@ func publicCopy(sub Subscription) Subscription {
 	sub.Host = shortText(sub.Host)
 	sub.Error = shortText(sub.Error)
 	sub.Notice = shortTextN(sub.Notice, maxNotice)
-	if sub.Error != "inactive" { // whatever came after the stop has its own code
+	switch sub.Error {
+	case "inactive", "app_disabled":
+	case "offline", "fetch_failed", "server_error", "unsupported_format": // nothing new of the subscription: what the panel said last stands
+	default: // whatever came after the stop has its own code
 		sub.Stopped = ""
 	}
 	sub.Stopped = shortText(sub.Stopped)

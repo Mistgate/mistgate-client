@@ -427,6 +427,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // are switched on in the panel (the panel's own menu and control names, which it shows in English) and a button to
     // the person's page on that panel. The app cannot tell the server's owner from anyone else, nor a panel that has
     // none from one too old to send them, so the words fit all of them.
+    // While the panel keeps the subscription stopped, the empty state gives the reason, and only the button is left here.
     // ponytail: the button opens the subscription page; the panel's admin address is not in what the panel sends.
     paintTgHelp() {
       const empty = document.querySelector('.empty.srv-e:has(> .e-ic path[d^="M21 3"])');
@@ -449,6 +450,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.paintTgOpen(box);
     }
     paintTgOpen(box: Element) {
+      box.classList.toggle('stop', !!whyBlocked(this.sub()));
       box.querySelector('.lsb')?.setAttribute('aria-disabled', String(hidden()));
       box.querySelector('small')?.toggleAttribute('hidden', !hidden());
     }
@@ -575,7 +577,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       return list.find((u) => u.id === this.st().liveSub) ?? list[0] ?? null;
     }
     over = false; // as the list was applied last
-    ended() { const u = this.sub(); return !!u && (u.expire_unix > 0 && u.expire_unix < realNow() || stopped(u) === 'expired'); } // the panel's word counts too: its clock may be ahead of ours
+    // the panel's word comes before the date: it may have stopped the subscription for another reason, and its clock may be ahead of ours
+    ended() { const u = this.sub(), why = whyBlocked(u); return !!u && (why ? why === 'ended' : u.expire_unix > 0 && u.expire_unix < realNow()); }
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
       this.lost.listed(list.length);
@@ -914,7 +917,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const now = realNow();
 
       // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive gives its status, and the owner's own text after it)
-      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err]) || w.stale(w.time(u.updated_unix), w.keep[err]);
+      // and when it could not be asked again, that comes first: the reason is in the title too
+      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err])
+        || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, mask)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
         const ended = u.expire_unix > 0 && (u.expire_unix <= now || stopped(u) === 'expired');

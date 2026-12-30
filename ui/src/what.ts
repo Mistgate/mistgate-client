@@ -36,9 +36,10 @@ const DRIVERS = ['wintun', 'tap-windows', 'vpn adapter']; // not a program's nam
 const FOUND: Cause[] = ['expired', 'traffic', 'removed', 'portal', 'ks', 'offline', 'clock', 'other', 'key', 'server', 'start', 'noflow', 'cert', 'ipv6'];
 export const isCause = (id: Cause) => FOUND.includes(id);
 
-// The panel's status of a subscription it has stopped: "disabled", "expired", "limited". An older service has it in the
-// notice, and only when the owner has announced nothing
-export const stopped = (sub: Pick<Sub, 'error' | 'notice' | 'stopped'>) => sub.error === 'inactive' ? sub.stopped || sub.notice || '' : '';
+// Why the panel has stopped a subscription: "disabled", "expired", "limited", "app_disabled". The service keeps it while the
+// panel cannot be asked again (`error` then says why not). An older one has it in the notice, and only when the owner has
+// announced nothing
+export const stopped = (sub: Pick<Sub, 'error' | 'notice' | 'stopped'>) => sub.stopped || (sub.error === 'inactive' ? sub.notice : sub.error === 'app_disabled' ? sub.error : '') || '';
 // The same in words, and then what the owner has announced: it may say what to do
 export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words: Record<string, string>, mask: (text?: string) => string | undefined): string {
   const code = stopped(sub), own = sub.notice === code ? '' : mask(sub.notice);
@@ -50,13 +51,14 @@ export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words
 export function whyBlocked(sub: Pick<Sub, 'error' | 'notice' | 'stopped' | 'servers'> | null): 'off' | 'over' | 'noapp' | 'ended' | '' {
   if (!sub || sub.servers.length) return '';
   const code = stopped(sub);
-  return code === 'disabled' ? 'off' : code === 'limited' ? 'over' : code === 'expired' ? 'ended' : sub.error === 'app_disabled' ? 'noapp' : '';
+  return code === 'disabled' ? 'off' : code === 'limited' ? 'over' : code === 'expired' ? 'ended' : code === 'app_disabled' ? 'noapp' : '';
 }
 
 // why the subscription itself gives no VPN
 export function subCause(sub: Sub, now: number): 'expired' | 'traffic' | 'removed' | '' {
-  if (sub.expire_unix > 0 && sub.expire_unix <= now || stopped(sub) === 'expired') return 'expired';
-  if (stopped(sub) === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
+  const code = stopped(sub);
+  if (code !== 'limited' && sub.expire_unix > 0 && sub.expire_unix <= now || code === 'expired') return 'expired'; // as Home: the panel's reason comes before the date
+  if (code === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
   return sub.error === 'device_removed' ? 'removed' : '';
 }
 

@@ -840,7 +840,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		return st, nil
 	}
 	if b.Reason == "app_disabled" { // the owner switched the app off for this person: no servers, the device and its
-		st.Error = b.Reason // key stay, and the usual sync brings the servers back when it is switched on again
+		st.Error, st.Stopped = b.Reason, b.Reason // key stay, and the usual sync brings the servers back when it is switched on again
 		return st, nil
 	}
 	seen := make(map[string]bool)

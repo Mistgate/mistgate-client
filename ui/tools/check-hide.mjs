@@ -1116,6 +1116,16 @@ await part('names, links and codes', async ({ evaluate, send, load, key, click, 
   await evaluate(`list(subs.map((u) => ({ ...u, telegram: [], debug: undefined })))`);
   await act(`t.until('the help', () => t.$('.mg-tg-help .lsb'))`);
   await openLink('the help about proxies', '.mg-tg-help .lsb', PAGE1);
+  // stopped by the panel, and the panel cannot be asked again: the reason and the button, with no guide; and the guide is back with the subscription
+  const tab = `[...t.$('.mg-tg-help').closest('.empty').querySelectorAll('b, p, ol, button')].filter((x) => x.checkVisibility()).map((x) => x.localName + ':' + x.textContent)`, guide = await evaluate(tab), was = await evaluate('subs');
+  is(guide.length === 5 && guide.some((x) => x.startsWith('ol:')), `the proxies tab of a subscription that is on: ${guide}`);
+  await evaluate(`list(subs.map((u) => ({ ...u, error: 'offline', stopped: 'disabled', servers: [] })))`);
+  await act(`t.until('the reason', () => t.$('.mg-tg-help.stop'))`);
+  is(JSON.stringify(await evaluate(tab)) === JSON.stringify(['b:Подписка отключена владельцем VPN', guide.at(-1)]), `the proxies tab of a stopped subscription: ${await evaluate(tab)}`);
+  await openLink('the page of a stopped subscription', '.mg-tg-help .lsb', PAGE1);
+  await evaluate(`list(${JSON.stringify(was)})`);
+  await act(`t.until('the guide', () => t.$('.mg-tg-help:not(.stop)'))`);
+  is(JSON.stringify(await evaluate(tab)) === JSON.stringify(guide), 'the guide is not back with the subscription');
   await evaluate('t.flip()');
   await shutLink('the help about proxies', '.mg-tg-help .lsb');
   // the cards of the plan, "Renew subscription" alone and beside "Unblock", and the button of Diagnostics, which goes on saying what is wrong

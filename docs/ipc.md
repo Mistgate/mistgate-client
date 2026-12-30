@@ -1096,13 +1096,18 @@ A managed subscription reports its state in `error`; `subs.refresh` also returns
 | `offline`, `fetch_failed` | any | kept | goes on | Cannot reach the panel; the saved servers still work |
 | `server_error` | any | kept | goes on | The panel's server answered with an error; the saved servers still work |
 | `unsupported_format` | true | kept | goes on | This panel is newer than the app; update the app |
-| `inactive` | true | none | goes on | The subscription is not active; `stopped` is the status (`disabled`, `expired`, `limited`); `notice` is the owner's announcement, or the same status when there is none |
+| `inactive` | true | none | goes on | The subscription is not active; `stopped` is the status (`disabled`, `expired`, `limited`), see below; `notice` is the owner's announcement, or the same status when there is none |
 | `app_disabled` | true | none | goes on | The owner switched the app off for this person; the device stays, and the servers return by themselves when it is switched on |
 | `link_changed` | true | kept | stopped | The panel's link has changed; add the new link (same panel) to keep this one |
 | `device_blocked` | true | none | stopped, one request about every 6 hours and at a connect | This device is blocked by the owner; once unblocked it comes back by itself |
 | `device_removed` | false | none | stopped | This device was removed; refresh to enrol again |
 | `device_exists`, `device_limit` | false | the plain ones | stopped; a session that reaches no server and the window that comes to the front still ask for other paths | The panel did not accept this device (the code says why); refresh by hand to try again |
 | `user_inactive`, `app_disabled`, `client_api_off`, `device_blocked` | false | the plain ones | stopped, one attempt a day | The panel did not accept this device, and the owner can undo it by switching the subscription or the app back on or unblocking the device; the service asks again 24 hours after each refusal, and a refresh by hand works at any time |
+
+`stopped` (absent when empty) is why the panel gives the subscription no servers: `disabled`, `expired`, `limited`, or `app_disabled` of a
+managed one. It stands with `inactive` and `app_disabled`, and stays when a later request brings nothing new of the
+subscription, over a restart of the service too: `error` is then `offline`, `fetch_failed`, `server_error` or
+`unsupported_format`, there are still no servers, and the window says both. Any other answer of the panel replaces it or takes it away.
 
 After `device_removed` the subscription has `"removed": true` until the panel takes the device again, whatever `error` becomes
 later. The service asks nothing for such a subscription by itself, since the panel makes the device anew at any request that

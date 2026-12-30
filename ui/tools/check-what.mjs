@@ -44,7 +44,7 @@ process.on('unhandledRejection', (err) => lost.push(err));
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_766_620_000_000 });
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise(setImmediate); };
 
-const { what, isCause, whyStopped, whyBlocked } = await import('../src/what.ts');
+const { what, isCause, whyStopped, whyBlocked, subCause } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
 const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
 const { connectVPN } = await import('../src/live-settings.ts'), { disconnectVPN, noteAsk } = await import('../src/asks.ts'), { unblock } = await import('../src/unblock.ts');
@@ -100,6 +100,8 @@ is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error
   const home = (more) => whyBlocked({ error: 'inactive', servers: [], ...more });
   assert.deepEqual([home({ stopped: 'disabled', notice: 'Pay by Friday' }), home({ notice: 'disabled' }), home({ stopped: 'limited' }), home({ error: 'app_disabled' }), home({ stopped: 'expired' })], ['off', 'off', 'over', 'noapp', 'ended']);
   assert.deepEqual([home({ stopped: 'paused' }), home({ error: '' }), home({ error: 'app_disabled', servers: SERVERS }), whyBlocked(null)], ['', '', '', '']);
+  const cause = (stopped, expire_unix, error = 'inactive') => subCause({ ...sub({ error, stopped, expire_unix }), servers: [] }, now);
+  assert.deepEqual([cause('limited', now - 60), cause('limited', 0, 'offline'), cause('expired', now + 60, 'offline'), cause('', now - 60, '')], ['traffic', 'traffic', 'expired', 'expired']);
   for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
 }
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());

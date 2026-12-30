@@ -129,6 +129,28 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     assert.deepEqual([other.state.liveSub, other.state.sel], pick, `${lang}: Home opened again forgets the choice`);
   }
 
+  // a subscription that the panel has stopped: Home says the panel's reason, whatever its date is and also when the panel
+  // could not be asked again; then the card and Settings say that too. One that is on and empty may be an update
+  const home = (more) => { const h = open(); h.applySubs([{ ...sub, managed: true, servers: [], ...more }]); return h.renderVals(); };
+  const drawn = (state) => { const v = show(Main, { state: { svN: 0, ...state } }); return [v.blkT, v.blkS, v.seS, v.isExpired, v.tgeT, v.tgeS]; };
+  const said = (v) => [v.blkT, v.blkS, v.seS, v.isExpired, v.tgeT, v.tgeS], W = words();
+  const REASONS = { disabled: { si: 0, subst: 'off' }, limited: { si: 0, subst: 'over' }, app_disabled: { si: 0, subst: 'noapp' }, expired: { si: 4, subst: 'ended' } };
+  for (const [stopped, state] of Object.entries(REASONS)) for (const expire_unix of [0, now - 3600, now + 3600]) {
+    const at = `${lang}, ${stopped}, the date ${expire_unix && expire_unix - now}`;
+    const first = { error: stopped === 'app_disabled' ? stopped : 'inactive', stopped, expire_unix };
+    assert.deepEqual(said(home(first)), drawn(state), `${at}: Home says something else`);
+    if (expire_unix > now && stopped === 'expired') assert.equal(home(first).sub.tV, W.expired, `${at}: its days are still counted`);
+    for (const error of ['offline', 'fetch_failed', 'server_error', 'unsupported_format']) {
+      const v = home({ ...first, error }), reason = W.subErr[stopped];
+      assert.deepEqual(said(v), drawn(state), `${at}, then ${error}: the reason is forgotten`);
+      assert.equal(v.sub.meta, `${W.keep[error]} · ${reason}`, `${at}, then ${error}: the card`);
+      const s = show(liveSettings(Settings), { subs: [{ ...sub, managed: true, servers: [], ...first, error }], state: { sec: 'sub' } });
+      assert.deepEqual([s.S.st, s.syncT.startsWith(W.keep[error])], [reason, true], `${at}, then ${error}: Settings`);
+    }
+  }
+  for (const error of ['', 'offline']) assert.deepEqual(said(home({ error })), drawn({}), `${lang}: an empty subscription that is on, ${error}`);
+  assert.deepEqual(said(home({ expire_unix: now - 3600 })), drawn({ si: 4 }), `${lang}: the date has passed, and the panel has not said so`);
+
   // reconnecting promises nothing about the traffic, and leaves no gap
   const again = { live: status('reconnecting'), subsList: [sub], state: { phase: 'ing', cs: 'rec' } };
   for (const props of [{}, { why: 'sleep' }]) assert.equal(show(Home, { ...again, props }).csS, '', `${lang}: a promise is back under "Reconnecting…"`);
