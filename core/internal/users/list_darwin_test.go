@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -13,11 +14,11 @@ func TestReadWriteUIDs(t *testing.T) {
 		t.Fatalf("ReadUIDs without a file = (%v, %v), want an empty list", got, err)
 	}
 	want := []uint32{501, 502}
-	if err := WriteUIDs(directory, want); err != nil {
+	if err := writeUIDs(directory, want); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := ReadUIDs(directory); err != nil || !slices.Equal(got, want) {
-		t.Fatalf("ReadUIDs after WriteUIDs = (%v, %v), want %v", got, err, want)
+		t.Fatalf("ReadUIDs after writeUIDs = (%v, %v), want %v", got, err, want)
 	}
 	path := filepath.Join(directory, fileName)
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
@@ -39,6 +40,27 @@ func TestReadWriteUIDs(t *testing.T) {
 	}
 }
 
+func TestTwoWhoAddAnAccountAtOnceBothStay(t *testing.T) {
+	directory := t.TempDir()
+	var added sync.WaitGroup
+	var want []uint32
+	for i := range 20 {
+		uid := uint32(501 + i)
+		want = append(want, uid)
+		added.Go(func() {
+			if _, err := ChangeUIDs(directory, func(uids []uint32) []uint32 { return append(uids, uid) }); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	added.Wait()
+	got, err := ReadUIDs(directory)
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("the list is %v, %v, want all 20 accounts", got, err)
+	}
+}
+
 // A link put in the list's place must not lead the service to another file.
 func TestUIDListIsNotReadThroughALink(t *testing.T) {
 	directory, elsewhere := t.TempDir(), filepath.Join(t.TempDir(), "list")
@@ -51,7 +73,7 @@ func TestUIDListIsNotReadThroughALink(t *testing.T) {
 	if got, err := ReadUIDs(directory); err == nil {
 		t.Fatalf("read %v through a link", got)
 	}
-	if err := WriteUIDs(directory, []uint32{502}); err == nil {
+	if err := writeUIDs(directory, []uint32{502}); err == nil {
 		t.Fatal("wrote over a link")
 	}
 }

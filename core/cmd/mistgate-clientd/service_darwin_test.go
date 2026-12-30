@@ -82,7 +82,7 @@ func TestTheListOfAccountsIsNeverGivenAway(t *testing.T) {
 	if failed || !access.AdmitsUser(501) || !access.AdmitsUser(502) {
 		t.Fatal("without a list the first person cannot come")
 	}
-	if err := users.WriteUIDs(dir, []uint32{501}); err != nil { // `allow 501` while the service runs
+	if err := allowIn(dir, 501); err != nil { // `allow 501` while the service runs
 		t.Fatal(err)
 	}
 	if trusted, err := access.TrustsUser(502, true); trusted || err != nil {

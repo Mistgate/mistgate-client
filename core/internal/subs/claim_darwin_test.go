@@ -16,9 +16,15 @@ func TestClaimedDirectoryIsForTheServiceAlone(t *testing.T) {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0700 {
 			t.Fatalf("mode %v, %v, want 0700", info.Mode(), err)
 		}
-		if err := os.Chmod(path, 0777); err != nil {
+		if err := os.Chmod(path, 0755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.Chmod(path, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ClaimDirectory(path); err == nil {
+		t.Fatal("a directory where others could have put links was taken")
 	}
 }
 
@@ -52,8 +58,11 @@ func TestRootRefusesADataDirectoryOfOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(parent)
-	if _, err := ClaimDirectory(filepath.Join(parent, "data")); err == nil {
+	if _, err := ClaimDirectory(filepath.Join(parent, "new", "data")); err == nil {
 		t.Fatal("root took a data directory below one that everyone may write to")
+	}
+	if made, _ := os.ReadDir(parent); len(made) != 0 {
+		t.Fatal("root made a folder in a place it refused")
 	}
 
 	path := "/private/var/root/mistgate-test" // a place that is root's alone
@@ -76,13 +85,13 @@ func TestRootRefusesADataDirectoryOfOthers(t *testing.T) {
 }
 
 func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
-	for _, path := range []string{"/Library", "/usr/bin", "/"} {
+	for _, path := range []string{"/Library", "/usr/bin", "/", "/Library/no/such"} {
 		if err := onlyRootsWay(path); err != nil {
 			t.Errorf("%s: %v", path, err)
 		}
 	}
 	// a link; open to everyone; open to administrators; of another account
-	for _, path := range []string{"/tmp", "/private/tmp", "/Applications", t.TempDir(), "/no/such"} {
+	for _, path := range []string{"/tmp", "/private/tmp", "/Applications", t.TempDir(), "/private/tmp/no/such"} {
 		if err := onlyRootsWay(path); err == nil {
 			t.Errorf("%s was taken for a place where only root can make a name", path)
 		}

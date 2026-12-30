@@ -41,12 +41,12 @@ func accessFrom(dataDir string) (access *ipc.CallerAccess, failed bool) {
 
 // recordFirst writes the account into a list that is still empty: an account that was allowed since is not written over.
 func recordFirst(dataDir string, uid uint32) ([]uint32, error) {
-	uids, err := users.ReadUIDs(dataDir)
-	if err != nil || len(uids) > 0 {
-		return uids, err
-	}
-	uids = []uint32{uid}
-	return uids, users.WriteUIDs(dataDir, uids)
+	return users.ChangeUIDs(dataDir, func(uids []uint32) []uint32 {
+		if len(uids) > 0 {
+			return uids
+		}
+		return []uint32{uid}
+	})
 }
 
 func allowAccount(account string) error {
@@ -65,14 +65,15 @@ func allowIn(dataDir string, uid uint32) error {
 	if err != nil {
 		return errors.New("the data directory could not be secured")
 	}
-	uids, err := users.ReadUIDs(dataDir)
-	if err != nil {
+	if _, err := users.ReadUIDs(dataDir); err != nil {
 		return errors.New("cannot read allowed users")
 	}
-	if slices.Contains(uids, uid) {
-		return nil
-	}
-	if err := users.WriteUIDs(dataDir, append(uids, uid)); err != nil {
+	if _, err := users.ChangeUIDs(dataDir, func(uids []uint32) []uint32 {
+		if slices.Contains(uids, uid) {
+			return uids
+		}
+		return append(uids, uid)
+	}); err != nil {
 		return errors.New("cannot write allowed users")
 	}
 	return nil

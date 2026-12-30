@@ -86,7 +86,8 @@ launchd. Installing it (`install`, `uninstall`) is not written yet.
   from the next start of the service, or from the moment the first caller would be written: a list that is there by then is
   taken and not written over. A list that cannot be read, or has no account in it, serves nobody but root until it is
   removed. While the list is empty any person's account may connect; with a list, a connection
-  of an account that is not on it is closed without an answer (root may connect and read the status).
+  of an account that is not on it is closed without an answer (root may connect and read the status). A connection that
+  another account had before the list got its first entry stays, untrusted, until it ends.
 - One service at a time: it holds a lock on `/var/run/mistgate.sock.lock` while it runs.
 - The program of the caller comes from the kernel too (`LOCAL_PEERPID` and the path of that process). It is the window when
   it is `/Applications/Mistgate.app/Contents/MacOS/mistgate`, or `mistgate` in the service's own directory, or, for a
@@ -94,8 +95,8 @@ launchd. Installing it (`install`, `uninstall`) is not written yet.
 - The boundary is the account. The program is a second look only: a program of an allowed account can start the window's
   file in its own place after it has connected, or drive the window, so it can do what the window can.
 - The window must check the other end: the account of the socket's peer has to be root (0).
-- The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or a folder
-  above it where somebody else may write is refused, and the service does not start.
+- The data directory is `/Library/Mistgate/data`, root's alone (0700). A link, a directory of another account, or one where
+  somebody else may write, itself or a folder above it, is refused, and the service does not start.
 - There is no kill switch yet: the setting is "off" and cannot be switched on.
 
 ## Methods (v0)

@@ -141,6 +141,10 @@ func serveSocket(ctx context.Context, server *Server, listener *net.UnixListener
 			holdsPermit := true
 			defer func() { slots.release(permit, holdsPermit) }()
 			trusted, err := server.trusts(uid, pid, servicePath, logger)
+			if !server.admits(uid) { // the first account was recorded meanwhile, and it is another one
+				_ = conn.Close()
+				return
+			}
 			if trusted {
 				slots.releasePermit(permit)
 				holdsPermit = false
