@@ -18,7 +18,7 @@ import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { whyStopped } from './what';
+import { stopped, whyBlocked, whyStopped } from './what';
 import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
@@ -575,7 +575,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       return list.find((u) => u.id === this.st().liveSub) ?? list[0] ?? null;
     }
     over = false; // as the list was applied last
-    ended() { const u = this.sub(); return !!u && u.expire_unix > 0 && u.expire_unix < realNow(); }
+    ended() { const u = this.sub(); return !!u && (u.expire_unix > 0 && u.expire_unix < realNow() || stopped(u) === 'expired'); } // the panel's word counts too: its clock may be ahead of ours
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
       this.lost.listed(list.length);
@@ -590,7 +590,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       pref.set('sub', sub?.id ?? '');
       pref.set('server', sel);
       if (other) drawProtocol(); // the tray's icon goes by the choice too
-      this.setState({ si: !sub || this.adding ? 5 : expired ? 4 : 0, svN: sub?.servers.length ? 8 : 0, subst: 'ok', liveSub: sub?.id, sel });
+      this.setState({ si: !sub || this.adding ? 5 : expired ? 4 : 0, svN: sub?.servers.length ? 8 : 0, subst: whyBlocked(sub) || 'ok', liveSub: sub?.id, sel });
       const ids = sub ? sub.id + ':' + sub.servers.map((n) => n.id).join(',') : '';
       if (sub && ids !== hostsFor) {
         hostsFor = ids;
@@ -917,7 +917,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err]) || w.stale(w.time(u.updated_unix), w.keep[err]);
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
-        const ended = u.expire_unix > 0 && u.expire_unix <= now;
+        const ended = u.expire_unix > 0 && (u.expire_unix <= now || stopped(u) === 'expired');
         const forever = u.expire_unix === 0;
         const st = forever ? w.noEndCap : ended ? w.expired : w.left(w.days(daysLeft));
         const tone = ended ? 'bad' : !forever && daysLeft <= 3 ? 'warn' : '';

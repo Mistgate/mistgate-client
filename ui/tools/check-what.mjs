@@ -44,7 +44,7 @@ process.on('unhandledRejection', (err) => lost.push(err));
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_766_620_000_000 });
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise(setImmediate); };
 
-const { what, isCause, whyStopped } = await import('../src/what.ts');
+const { what, isCause, whyStopped, whyBlocked } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
 const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
 const { connectVPN } = await import('../src/live-settings.ts'), { disconnectVPN, noteAsk } = await import('../src/asks.ts'), { unblock } = await import('../src/unblock.ts');
@@ -96,6 +96,10 @@ is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error
   assert.equal(why({ notice: 'Pay by Friday' }), 'Pay by Friday', 'an older service with an announcement');
   assert.equal(why({ stopped: 'paused', notice: 'Pay by Friday' }), 'Pay by Friday', 'a status without words');
   assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }, () => '•••'), 'The traffic is used up · •••', 'hidden');
+  // Home without servers: whose move it is, and nothing about an update when the owner has stopped it
+  const home = (more) => whyBlocked({ error: 'inactive', servers: [], ...more });
+  assert.deepEqual([home({ stopped: 'disabled', notice: 'Pay by Friday' }), home({ notice: 'disabled' }), home({ stopped: 'limited' }), home({ error: 'app_disabled' }), home({ stopped: 'expired' })], ['off', 'off', 'over', 'noapp', 'ended']);
+  assert.deepEqual([home({ stopped: 'paused' }), home({ error: '' }), home({ error: 'app_disabled', servers: SERVERS }), whyBlocked(null)], ['', '', '', '']);
   for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
 }
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());
