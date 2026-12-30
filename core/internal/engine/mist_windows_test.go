@@ -194,7 +194,7 @@ func TestMistPinnedRoutes(t *testing.T) {
 		{Host: "192.0.2.4", Port: 443, URL: "https://192.0.2.4:443/mist/v1"},
 	}}
 	routes, err := resolveMist(t.Context(), p, netip.ParseAddr)
-	if err != nil || len(routes.urls) != 1 || routes.first.String() != "192.0.2.4:443" {
+	if err != nil || len(routes.urls) != 1 || len(routes.all) != 2 || routes.first.String() != "192.0.2.4:443" {
 		t.Fatal("failed entry prevented alternate path")
 	}
 	tr := routes.transport("", func(context.Context, netip.AddrPort) (net.Conn, error) { t.Fatal("unexpected dial"); return nil, nil })

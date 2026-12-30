@@ -3,10 +3,12 @@ package engine
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -50,18 +52,35 @@ func TestMistLogLines(t *testing.T) {
 	a, b := entry(), entry()
 	tr := a.Client().Transport.(*http.Transport).Clone()
 	tr.Proxy = nil
-	o, err := startMist(t.Context(), mistPaths{urls: []string{a.URL + "/mist/v1", b.URL + "/mist/v1"}}, key, tr)
+	o, err := startMist(t.Context(), mistPaths{
+		all:  []string{"https://missing.example.test:443/mist/v1", a.URL + "/mist/v1", b.URL + "/mist/v1"},
+		urls: []string{a.URL + "/mist/v1", b.URL + "/mist/v1"},
+	}, key, tr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	limit := o.client.Stats().StreamLimit
-	var open []net.Conn
-	for range limit {
-		c, err := o.dialProxy(t.Context(), "example.com", 443)
+	flow, err := o.ListenUDP(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := []io.Closer{flow}
+	target := netip.MustParseAddrPort("192.0.2.1:443")
+	for i, connect := range []func() (io.Closer, error){
+		func() (io.Closer, error) { return o.dialProxy(t.Context(), "example.com", 443) },
+		func() (io.Closer, error) { return o.DialTCP(t.Context(), target) },
+		func() (io.Closer, error) { return flow, flow.WriteTo([]byte{1}, target) },
+	} {
+		c, err := connect()
 		if err != nil {
 			t.Fatal(err)
 		}
 		open = append(open, c)
+		o.log.mu.Lock()
+		peak := o.log.peak
+		o.log.mu.Unlock()
+		if peak != i+1 {
+			t.Fatalf("connection %d is not counted: the peak is %d", i+1, peak)
+		}
 	}
 	if _, err := o.dialProxy(t.Context(), "example.com", 443); err == nil {
 		t.Fatal("no limit")
@@ -76,7 +95,7 @@ func TestMistLogLines(t *testing.T) {
 			}
 		}
 	}
-	wait("Mist: path 1 -> 2 of 2, cause=transport, recovery_ms=")
+	wait("Mist: path 2 -> 3 of 3, cause=transport, recovery_ms=")
 	for _, c := range open {
 		c.Close()
 	}
@@ -101,7 +120,7 @@ func TestMistLogLines(t *testing.T) {
 	wait("peak=1 limit=3 refused=0 minutes=0 ended=false")
 	o.Close()
 	wait("refused=0 minutes=0 ended=true")
-	if s := out.String(); strings.Contains(s, "127.0.0.1") || strings.Contains(s, "example.com") {
+	if s := out.String(); strings.Contains(s, "127.0.0.1") || strings.Contains(s, "example") || strings.Contains(s, "192.0.2.1") {
 		t.Errorf("an address in the log:\n%s", s)
 	}
 	t.Log("\n" + out.String())

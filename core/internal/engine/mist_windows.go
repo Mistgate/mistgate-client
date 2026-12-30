@@ -23,6 +23,7 @@ import (
 // HTTP client only dials these addresses, including on subsequent path changes.
 // The original names stay in the URLs for certificate verification.
 type mistPaths struct {
+	all         []string // of the profile, also those whose address was not found
 	urls        []string
 	byAuthority map[string]netip.AddrPort
 	first       netip.AddrPort
@@ -35,6 +36,7 @@ func resolveMist(ctx context.Context, p *profile.Mist, resolve func(string) (net
 			if ctx.Err() != nil {
 				return mistPaths{}, ctx.Err()
 			}
+			routes.all = append(routes.all, entry.URL)
 			ip, err := resolve(entry.Host)
 			if err != nil || !ip.IsValid() {
 				continue
@@ -90,7 +92,7 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 	timer := time.AfterFunc(mistStartWait, cancel)
 	// Every connection and UDP flow of the computer is a stream, and a browser alone fills the default of 64. The
 	// server's own limit applies as well: one that allows fewer gives fewer.
-	log := newMistLog(paths.urls)
+	log := newMistLog(paths.all)
 	client, err := mist.NewClientWithOptions(runCtx, paths.urls, key, &http.Client{Transport: tr}, session.Options{MaxStreams: session.MaxStreamLimit, OnEvent: log.switched})
 	if !timer.Stop() && err == nil {
 		client.Close()
