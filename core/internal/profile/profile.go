@@ -28,7 +28,8 @@ type Profile struct {
 	AWG     *AWG
 	VLESS   *VLESS
 	TT      *TrustTunnel
-	Mist    *Mist `json:"-"`
+	Mist    *Mist      `json:"-"`
+	DNST    *DNSTunnel // experimental DNS tunnel path; nil for every other
 	Verify  string
 	// From a panel's client API: how the path reaches the server (direct, relay, warp); empty when not known.
 	Via string
@@ -37,9 +38,13 @@ type Profile struct {
 	PanelSplit []DNSSplit
 	// The panel's preset blocks the ad names of geosite:category-ads-all.
 	PanelBlockAds bool
+	// The preset blocks the messenger Max (geo.MaxDomains).
+	PanelBlockMax bool
 	// The preset's DoH resolver: its https URL and the addresses of its host (maybe none); empty URL for none.
 	PanelDoH    string
 	PanelDoHIPs []netip.Addr
+	// The sync's dns_tunnel block, for a dnstunnel path: the engine takes its resolvers from it (Endpoints).
+	PanelDNST *DNSTunnelResolvers
 	// The panel said no IPv6 leaves through this path (ipv6_egress false): the engine takes its word and does not probe.
 	NoIPv6 bool
 }
@@ -101,22 +106,16 @@ func ParseHy2(raw string) (*Hy2, error) {
 		return nil, errors.New("invalid Hysteria2 URI")
 	}
 	ports := ""
-	basePort := ""
-	var err error
-	if primary, rangeText, hasRange := strings.Cut(portText, ","); hasRange {
-		basePort = primary
-		ports = rangeText
-	} else if _, err := parsePort(portText); err == nil {
-		basePort = portText
-	} else {
-		ports, basePort, err = parsePortRange(portText)
-		if err != nil {
+	portText = strings.TrimSuffix(portText, ",") // "443,": the range of a template that was left empty
+	port, err := parsePort(portText)
+	if err != nil {
+		if ports, port, err = PortList(portText); err != nil {
 			return nil, errors.New("Hysteria2 URI has an invalid server port")
 		}
-	}
-	port, err := parsePort(basePort)
-	if err != nil {
-		return nil, errors.New("Hysteria2 URI has an invalid server port")
+		// "443,20000-30000": the port of the server and its range, as panels write it
+		if primary, rest, _ := strings.Cut(ports, ","); !strings.ContainsRune(primary, '-') && strings.ContainsRune(rest, '-') && !strings.ContainsRune(rest, ',') {
+			ports = rest
+		}
 	}
 	parseable := scheme + "://" + userinfo + host + ":" + strconv.Itoa(int(port)) + rest[authorityEnd:]
 	u, err := url.Parse(parseable)
@@ -128,12 +127,7 @@ func ParseHy2(raw string) (*Hy2, error) {
 		if len(queryPorts) != 1 {
 			return nil, errors.New("Hysteria2 URI has an invalid port range")
 		}
-		ports, _, err = parsePortRange(queryPorts[0])
-		if err != nil {
-			return nil, errors.New("Hysteria2 URI has an invalid port range")
-		}
-	} else if ports != "" {
-		ports, _, err = parsePortRange(ports)
+		ports, _, err = PortList(queryPorts[0])
 		if err != nil {
 			return nil, errors.New("Hysteria2 URI has an invalid port range")
 		}
@@ -202,20 +196,28 @@ func splitHostPortText(value string) (host, port string, ok bool) {
 	return value[:colon], value[colon+1:], true
 }
 
-func parsePortRange(value string) (string, string, error) {
-	parts := strings.Split(strings.TrimSpace(value), "-")
-	if len(parts) != 2 {
-		return "", "", errors.New("invalid port range")
+// PortList reads the ports that a Hysteria2 client hops over: ports and ranges ("443", "20000-30000"), separated by commas
+// or, as Mihomo also has it, by slashes. It returns them as the engine takes them, and the first port.
+func PortList(value string) (ports string, first uint16, err error) {
+	parts := strings.Split(strings.ReplaceAll(value, "/", ","), ",")
+	for i, part := range parts {
+		from, to, isRange := strings.Cut(strings.TrimSpace(part), "-")
+		low, err := parsePort(strings.TrimSpace(from))
+		if err != nil {
+			return "", 0, errors.New("invalid port list")
+		}
+		if parts[i] = strconv.Itoa(int(low)); isRange {
+			high, err := parsePort(strings.TrimSpace(to))
+			if err != nil || low > high {
+				return "", 0, errors.New("invalid port list")
+			}
+			parts[i] += "-" + strconv.Itoa(int(high))
+		}
+		if i == 0 {
+			first = low
+		}
 	}
-	from, err := parsePort(strings.TrimSpace(parts[0]))
-	if err != nil {
-		return "", "", err
-	}
-	to, err := parsePort(strings.TrimSpace(parts[1]))
-	if err != nil || from > to {
-		return "", "", errors.New("invalid port range")
-	}
-	return strconv.Itoa(int(from)) + "-" + strconv.Itoa(int(to)), strconv.Itoa(int(from)), nil
+	return strings.Join(parts, ","), first, nil
 }
 
 func parsePort(value string) (uint16, error) {

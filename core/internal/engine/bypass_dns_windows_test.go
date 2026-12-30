@@ -83,8 +83,20 @@ func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	if answer := chain.exchange(context.Background(), query); gradeAnswer(answer) != dnsGood {
 		t.Fatalf("answer = %v", answer)
 	}
-	if failing.calls.Load() != 1 || truncated.calls.Load() != 1 || stub.calls.Load() != 1 || doh.calls.Load() != 1 {
-		t.Fatal("not every step was asked in order")
+	// the race returns on the good answer; the others are counted as their goroutines run
+	settled := func(want func() bool) bool {
+		for range 100 {
+			if want() {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	if !settled(func() bool {
+		return failing.calls.Load() == 1 && truncated.calls.Load() == 1 && stub.calls.Load() == 1 && doh.calls.Load() == 1
+	}) {
+		t.Fatal("not every sticky step was asked")
 	}
 	// a sticky step that answered is asked first now
 	_ = chain.exchange(context.Background(), query)
@@ -94,7 +106,7 @@ func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	// and only for a while
 	chain.until = time.Now().Add(-time.Second)
 	_ = chain.exchange(context.Background(), query)
-	if failing.calls.Load() != 2 {
+	if !settled(func() bool { return failing.calls.Load() == 2 }) {
 		t.Fatalf("after the stick: %d", failing.calls.Load())
 	}
 	// a step past the sticky ones does not stick
@@ -102,6 +114,20 @@ func TestDNSChainOrderStubsAndStick(t *testing.T) {
 	_ = chain.exchange(context.Background(), query)
 	if !chain.until.IsZero() {
 		t.Fatal("a plain UDP step stuck")
+	}
+
+	// a sticky step that hangs (DoH cut by the network) does not hold the others' answer
+	hang := &fakeStep{answer: func([]byte) []byte { time.Sleep(time.Hour); return nil }}
+	raced := &dnsChain{steps: []dnsStep{hang, doh}, sticky: 2}
+	done := make(chan []byte, 1)
+	go func() { done <- raced.exchange(context.Background(), query) }()
+	select {
+	case answer := <-done:
+		if gradeAnswer(answer) != dnsGood || raced.first != 1 {
+			t.Fatalf("raced = %v, stuck to %d", answer, raced.first)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a hanging sticky step held the answer")
 	}
 
 	// nothing good: the best seen comes back, a stub over NXDOMAIN (a local name the physical resolver knows)
@@ -359,5 +385,64 @@ func TestBypassProbeResolvesThroughTheChain(t *testing.T) {
 	nothing := &dnsChain{steps: []dnsStep{&fakeStep{answer: func([]byte) []byte { return nil }}}}
 	if addrs, err := bypassProbe(nothing).Resolve(ctx, "example.com"); err == nil || len(addrs) != 0 {
 		t.Fatalf("Resolve with no answer = %v, %v", addrs, err)
+	}
+}
+
+// Some networks send plain UDP to 8.8.8.8 or 1.1.1.1 to the national resolver, which answers NXDOMAIN for blocked names
+// first and fast: a slower server's addresses still win, and a NXDOMAIN every server gives stays NXDOMAIN.
+func TestDirectStepForgedNXDOMAIN(t *testing.T) {
+	query := dnsQuery(t, 1, "youtube.com", dnsmessage.TypeA, dnsmessage.ClassINET)
+	real := dnsAnswerA(t, query, "142.250.74.46")
+	noName := withRcode(real, 3, false)
+	noName[7] = 0 // no answer records
+	forged := append([]byte(nil), noName...)
+	forged[2] |= 0x04 // AA, as the redirector sets it
+	at := func(answers map[string][]byte, slow string) directStep {
+		var servers []netip.Addr
+		for s := range answers {
+			servers = append(servers, netip.MustParseAddr(s))
+		}
+		return directStep{
+			servers: func() []netip.Addr { return servers },
+			via: func(ctx context.Context, server netip.AddrPort, _ []byte) []byte {
+				if server.Addr().String() == slow {
+					time.Sleep(50 * time.Millisecond)
+				}
+				return answers[server.Addr().String()]
+			},
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		answers map[string][]byte
+		slow    string
+		want    int
+	}{
+		{"forged with AA, real later", map[string][]byte{"1.1.1.1": forged, "8.8.8.8": forged, "9.9.9.9": real}, "9.9.9.9", dnsGood},
+		{"redirected without AA, real later", map[string][]byte{"8.8.8.8": noName, "9.9.9.9": real}, "9.9.9.9", dnsGood},
+		{"no such name anywhere", map[string][]byte{"1.1.1.1": noName, "9.9.9.9": noName}, "9.9.9.9", dnsNoName},
+		{"only the redirected ones, without AA", map[string][]byte{"1.1.1.1": noName, "8.8.8.8": nil}, "8.8.8.8", dnsNoName},
+		{"only forged answers", map[string][]byte{"1.1.1.1": forged, "8.8.8.8": forged}, "", dnsNone},
+	} {
+		if got := gradeAnswer(at(c.answers, c.slow).ask(context.Background(), query)); got != c.want {
+			t.Errorf("%s: grade %d, want %d", c.name, got, c.want)
+		}
+	}
+	// NXDOMAIN from a server no path redirects is taken at once, without the wait for the rest
+	start := time.Now()
+	step := directStep{
+		servers: func() []netip.Addr {
+			return []netip.Addr{netip.MustParseAddr("9.9.9.9"), netip.MustParseAddr("192.0.2.1")}
+		},
+		via: func(ctx context.Context, server netip.AddrPort, _ []byte) []byte {
+			if server.Addr().String() == "9.9.9.9" {
+				return noName
+			}
+			<-ctx.Done()
+			return nil
+		},
+	}
+	if got := gradeAnswer(step.ask(context.Background(), query)); got != dnsNoName || time.Since(start) > time.Second {
+		t.Errorf("grade %d after %s", got, time.Since(start))
 	}
 }

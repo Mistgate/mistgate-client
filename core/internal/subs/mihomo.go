@@ -111,7 +111,8 @@ func refusedProfile(proxies []any) (string, bool) {
 		server := strings.TrimSpace(stringValue(proxy["server"]))
 		portValue, hasPort := field(proxy, "port")
 		port, portErr := strconv.Atoi(stringValue(portValue))
-		badPort := hasPort && portErr == nil && (port == 0 || port == 1)
+		badPort := hasPort && portErr == nil && (port == 0 || port == 1) &&
+			!(strings.ToLower(stringValue(proxy["type"])) == "hysteria2" && stringValue(proxy["ports"]) != "")
 		if server != "0.0.0.0" && server != "127.0.0.1" && server != "::" && !badPort {
 			return "", false
 		}
@@ -197,6 +198,7 @@ func parseVLESSProxy(proxy map[string]any) (*profile.VLESS, error) {
 			settings["alpn"] = list
 		}
 	}
+	extra := map[string]any{} // of xhttp
 	switch strings.ToLower(text("network")) {
 	case "", "tcp":
 		settings["transport"] = "raw"
@@ -227,6 +229,11 @@ func parseVLESSProxy(proxy map[string]any) (*profile.VLESS, error) {
 	case "xhttp":
 		opts := section("xhttp-opts")
 		settings["transport"], settings["path"], settings["host"], settings["mode"] = "xhttp", stringValue(opts["path"]), stringValue(opts["host"]), stringValue(opts["mode"])
+		for key, name := range xhttpOptions {
+			if value, ok := opts[key]; ok {
+				extra[name] = value
+			}
+		}
 	default:
 		return nil, &profile.VLESSError{Reason: profile.ReasonTransport, Text: "unsupported VLESS network"}
 	}
@@ -237,13 +244,43 @@ func parseVLESSProxy(proxy map[string]any) (*profile.VLESS, error) {
 	if err != nil {
 		return nil, errors.New("invalid VLESS proxy")
 	}
-	return profile.ParseVLESS(encoded)
+	path, err := profile.ParseVLESS(encoded)
+	if err != nil || len(extra) == 0 {
+		return path, err
+	}
+	if encoded, err = json.Marshal(extra); err != nil {
+		return nil, errors.New("invalid VLESS proxy")
+	}
+	if err := path.SetXHTTPExtra(encoded); err != nil {
+		return nil, err
+	}
+	return path, nil
+}
+
+// xhttpOptions are Mihomo's names of what profile.XHTTPExtra reads, and Xray's.
+var xhttpOptions = map[string]string{
+	"headers": "headers", "no-grpc-header": "noGRPCHeader", "x-padding-bytes": "xPaddingBytes",
+	"x-padding-obfs-mode": "xPaddingObfsMode", "x-padding-key": "xPaddingKey",
+	"x-padding-header": "xPaddingHeader", "x-padding-placement": "xPaddingPlacement", "x-padding-method": "xPaddingMethod",
+	"uplink-http-method": "uplinkHTTPMethod", "session-placement": "sessionIDPlacement", "session-key": "sessionIDKey",
+	"seq-placement": "seqPlacement", "seq-key": "seqKey", "uplink-data-placement": "uplinkDataPlacement", "uplink-data-key": "uplinkDataKey",
+	"uplink-chunk-size": "uplinkChunkSize", "sc-max-each-post-bytes": "scMaxEachPostBytes",
 }
 
 func parseHy2Proxy(proxy map[string]any) (*profile.Hy2, error) {
 	host := strings.TrimSpace(stringValue(proxy["server"]))
 	password := stringValue(proxy["password"])
 	port, err := proxyPort(proxy["port"])
+	ports := ""
+	if value, ok := field(proxy, "ports"); ok && stringValue(value) != "" {
+		list, first, listErr := profile.PortList(stringValue(value))
+		if listErr != nil {
+			return nil, errors.New("invalid Hysteria2 port range")
+		}
+		if ports = list; err != nil { // Mihomo needs no port beside the ports
+			port, err = first, nil
+		}
+	}
 	if host == "" || password == "" || err != nil {
 		return nil, errors.New("incomplete Hysteria2 proxy")
 	}
@@ -251,6 +288,7 @@ func parseHy2Proxy(proxy map[string]any) (*profile.Hy2, error) {
 	out := &profile.Hy2{
 		Host:       host,
 		Port:       port,
+		Ports:      ports,
 		Auth:       password,
 		ServerName: strings.TrimSpace(stringValue(proxy["sni"])),
 		Obfs:       strings.ToLower(strings.TrimSpace(stringValue(proxy["obfs"]))),
@@ -274,14 +312,8 @@ func parseHy2Proxy(proxy map[string]any) (*profile.Hy2, error) {
 			return nil, errors.New("invalid Hysteria2 TLS setting")
 		}
 	}
-	if value, ok := field(proxy, "ports"); ok {
-		out.Ports, err = checkedPortRange(stringValue(value))
-		if err != nil {
-			return nil, errors.New("invalid Hysteria2 port range")
-		}
-	}
 	if value, ok := field(proxy, "hop-interval"); ok {
-		out.HopInterval, err = secondsDuration(value)
+		out.HopInterval, err = hopInterval(value)
 		if err != nil {
 			return nil, errors.New("invalid Hysteria2 hop interval")
 		}
@@ -475,22 +507,6 @@ func proxyPort(value any) (uint16, error) {
 	return uint16(port), nil
 }
 
-func checkedPortRange(value string) (string, error) {
-	parts := strings.Split(strings.TrimSpace(value), "-")
-	if len(parts) != 2 {
-		return "", errors.New("invalid port range")
-	}
-	from, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 16)
-	if err != nil || from == 0 {
-		return "", errors.New("invalid port range")
-	}
-	to, err := strconv.ParseUint(strings.TrimSpace(parts[1]), 10, 16)
-	if err != nil || to < from {
-		return "", errors.New("invalid port range")
-	}
-	return strconv.FormatUint(from, 10) + "-" + strconv.FormatUint(to, 10), nil
-}
-
 func boolValue(value any) (bool, error) {
 	switch value := value.(type) {
 	case bool:
@@ -500,6 +516,20 @@ func boolValue(value any) (bool, error) {
 	default:
 		return false, errors.New("invalid boolean")
 	}
+}
+
+// hopInterval: of "15-30", a random interval, the shorter one. Less than 5 seconds counts as 5, as in Mihomo: the engine
+// takes no less.
+func hopInterval(value any) (time.Duration, error) {
+	text, _ := scalarString(value)
+	from, to, isRange := strings.Cut(text, "-")
+	interval, err := secondsDuration(from)
+	if err == nil && isRange {
+		var other time.Duration
+		other, err = secondsDuration(to)
+		interval = min(interval, other)
+	}
+	return max(interval, 5*time.Second), err
 }
 
 func secondsDuration(value any) (time.Duration, error) {

@@ -2,5 +2,7 @@
 
 package proxy
 
+import "context"
+
 // FirewallRule: only Windows has the rule.
-func FirewallRule(bool) error { return nil }
+func FirewallRule(context.Context, []int) error { return nil }

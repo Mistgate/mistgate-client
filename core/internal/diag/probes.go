@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -357,7 +358,10 @@ func dnsVerdict(local, doh map[string]dnsAnswer, checked, replaced int) string {
 	return "ok"
 }
 
-func makeDNSQuery(name string) ([]byte, uint16, error) {
+func makeDNSQuery(name string) ([]byte, uint16, error) { return buildDNSQuery(name, false) }
+
+// buildDNSQuery makes an A question; nsid adds an OPT record asking for the resolver's NSID (EDNS option 3, empty).
+func buildDNSQuery(name string, nsid bool) ([]byte, uint16, error) {
 	name = strings.TrimSuffix(strings.TrimSpace(name), ".") + "."
 	questionName, err := dnsmessage.NewName(name)
 	if err != nil {
@@ -370,6 +374,15 @@ func makeDNSQuery(name string) ([]byte, uint16, error) {
 	}
 	if err := builder.Question(dnsmessage.Question{Name: questionName, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}); err != nil {
 		return nil, 0, err
+	}
+	if nsid {
+		if err := builder.StartAdditionals(); err != nil {
+			return nil, 0, err
+		}
+		header := dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName("."), Class: 1232} // the class of an OPT record is the UDP size
+		if err := builder.OPTResource(header, dnsmessage.OPTResource{Options: []dnsmessage.Option{{Code: 3}}}); err != nil {
+			return nil, 0, err
+		}
 	}
 	query, err := builder.Finish()
 	return query, id, err
@@ -454,4 +467,132 @@ func checkForeign(ctx context.Context, physical interfaceInfo, config Config) (t
 
 func foreignVerdictMessage(total, open int) string {
 	return fmt.Sprintf("total=%d open=%d", total, open)
+}
+
+// DNSSpoof names a domain whose plain-UDP answer from a public resolver looks forged, and the signs that say so.
+type DNSSpoof struct {
+	Name  string   `json:"name"`
+	Signs []string `json:"signs"`
+}
+
+// The signs, as codes the panel and the window read.
+const (
+	signNXDomainVsDoH = "nxdomain_vs_doh" // plain DNS says NXDOMAIN, DoH gives an address
+	signAA            = "aa"              // the NXDOMAIN carries the authoritative-answer flag: a public resolver never sets it
+	signNSIDIxRu      = "nsid_ix_ru"      // the EDNS NSID ends in .ix.ru (MSK-IX); the real Google says gpdns-*
+)
+
+// spoofResolvers are the public resolvers whose plain UDP/53 is redirected to a national resolver in Russian networks.
+var spoofResolvers = []netip.Addr{netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("1.1.1.1")}
+
+type dnsSigns struct{ NXDomain, AA, NSIDIxRu bool }
+
+// parseDNSSigns reads from a response what tells a forged NXDOMAIN: the flag and the NSID option of the OPT record.
+func parseDNSSigns(message []byte, id uint16) (dnsSigns, error) {
+	var parser dnsmessage.Parser
+	header, err := parser.Start(message)
+	if err != nil {
+		return dnsSigns{}, err
+	}
+	if header.ID != id || !header.Response {
+		return dnsSigns{}, errors.New("DNS response mismatch")
+	}
+	signs := dnsSigns{NXDomain: header.RCode == dnsmessage.RCodeNameError, AA: header.Authoritative}
+	for _, skip := range []func() error{parser.SkipAllQuestions, parser.SkipAllAnswers, parser.SkipAllAuthorities} {
+		if err := skip(); err != nil && !errors.Is(err, dnsmessage.ErrSectionDone) {
+			return dnsSigns{}, err
+		}
+	}
+	extra, err := parser.AllAdditionals()
+	if err != nil {
+		return signs, nil // the flags stand without the OPT record
+	}
+	for _, resource := range extra {
+		opt, ok := resource.Body.(*dnsmessage.OPTResource)
+		if !ok {
+			continue
+		}
+		for _, option := range opt.Options {
+			if option.Code == 3 && strings.HasSuffix(strings.ToLower(strings.TrimRight(string(option.Data), ".\x00")), ".ix.ru") {
+				signs.NSIDIxRu = true
+			}
+		}
+	}
+	return signs, nil
+}
+
+// spoofCodes: DoH gave an address, and some resolver answered NXDOMAIN with the flag or the NSID. nil when it is not forged.
+func spoofCodes(answers []dnsSigns) []string {
+	var nx, aa, ix bool
+	for _, a := range answers {
+		if a.NXDomain {
+			nx, aa, ix = true, aa || a.AA, ix || a.NSIDIxRu
+		}
+	}
+	if !nx || !aa && !ix {
+		return nil
+	}
+	codes := []string{signNXDomainVsDoH}
+	if aa {
+		codes = append(codes, signAA)
+	}
+	if ix {
+		codes = append(codes, signNSIDIxRu)
+	}
+	return codes
+}
+
+// checkDNSSpoof asks 8.8.8.8 and 1.1.1.1 over plain UDP for every name DoH resolved, from the physical adapter.
+func checkDNSSpoof(ctx context.Context, physical interfaceInfo, config Config, doh map[string]dnsAnswer) []DNSSpoof {
+	type result struct {
+		name  string
+		signs dnsSigns
+		ok    bool
+	}
+	results := make(chan result, len(doh)*len(spoofResolvers))
+	count := 0
+	for name, trusted := range doh {
+		if len(trusted.Addresses) == 0 {
+			continue
+		}
+		for _, server := range spoofResolvers {
+			count++
+			go func(name string, server netip.Addr) {
+				item := result{name: name}
+				defer safe.Recover("diag")
+				defer func() { results <- item }()
+				query, id, err := buildDNSQuery(name, true)
+				if err != nil {
+					return
+				}
+				queryCtx, cancel := context.WithTimeout(ctx, config.DNSTimeout)
+				defer cancel()
+				response, err := dnsExchange(queryCtx, server, query, physical)
+				if err != nil {
+					return
+				}
+				item.signs, err = parseDNSSigns(response, id)
+				item.ok = err == nil
+			}(name, server)
+		}
+	}
+	byName := make(map[string][]dnsSigns)
+	for i := 0; i < count; i++ {
+		select {
+		case item := <-results:
+			if item.ok {
+				byName[item.name] = append(byName[item.name], item.signs)
+			}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	var spoofed []DNSSpoof
+	for name, answers := range byName {
+		if codes := spoofCodes(answers); codes != nil {
+			spoofed = append(spoofed, DNSSpoof{Name: name, Signs: codes})
+		}
+	}
+	slices.SortFunc(spoofed, func(a, b DNSSpoof) int { return strings.Compare(a.Name, b.Name) })
+	return spoofed
 }

@@ -49,44 +49,75 @@ class Component extends DCLogic {
     this.tk = setTimeout(() => next(1), 620);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s0 = this.st(), pr = this.props;
     const theme = (s0.theme || pr.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[pr.accent] ? pr.accent : 'lavender';
-    const state = s0.ts || pr.state || 'on';
+    const stR = s0.ts || pr.state || 'on', state = { pzd: 'pz', pze: 'error' }[stR] || stR, isPz = state === 'pz'; // pzd: до завтра, pze: кончилась, а VPN не подключился
+    const pzUi = state === 'on' ? (s0.pzUi !== undefined ? s0.pzUi : pr.pause || 'none') : 'none', pzBz = pzUi === 'busy', pzF = pzUi === 'fail';
     const BRS = {"polar": {"name": "Polar VPN", "host": "polar.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%232f6fed'/%3E%3Cpath d='M24 8.5l3.7 11.8L39.5 24l-11.8 3.7L24 39.5l-3.7-11.8L8.5 24l11.8-3.7z' fill='%23fff'/%3E%3C/svg%3E", "shape": "round", "ini": "P", "dark": {"raw": "#2f6fed", "accent": "#558efa", "ink": "#0c0c0e", "text": "#558efb", "moved": true, "c_ink": 6.2, "c_text": 5.8}, "light": {"raw": "#2f6fed", "accent": "#2f6fed", "ink": "#ffffff", "text": "#2f6fed", "moved": false, "c_ink": 4.5, "c_text": 4.5}}, "sunline": {"name": "Sunline", "host": "sunline.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 44'%3E%3Ccircle cx='22' cy='22' r='9' fill='%23ffb800'/%3E%3Cg stroke='%23ffb800' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M22 3.5v4.5M22 36v4.5M3.5 22H8M36 22h4.5M9 9l3.2 3.2M31.8 31.8L35 35M35 9l-3.2 3.2M12.2 31.8L9 35'/%3E%3C/g%3E%3Ctext x='50' y='30' font-family='Arial,Helvetica,sans-serif' font-size='24' font-weight='700' letter-spacing='-.5' fill='%231b1b1f'%3Esunline%3C/text%3E%3C/svg%3E", "shape": "wide", "ini": "S", "dark": {"raw": "#ffd400", "accent": "#ffd400", "ink": "#0c0c0e", "text": "#ffd400", "moved": false, "c_ink": 13.7, "c_text": 12.7}, "light": {"raw": "#ffd400", "accent": "#efc705", "ink": "#0c0c0e", "text": "#8a7203", "moved": true, "c_ink": 12.0, "c_text": 4.7}}, "onyx": {"name": "Onyx Net", "host": "onyx.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23141416'/%3E%3Ccircle cx='24' cy='24' r='10.5' fill='none' stroke='%23fff' stroke-width='5'/%3E%3C/svg%3E", "shape": "square", "ini": "O", "dark": {"raw": "#141416", "accent": "#929294", "ink": "#0c0c0e", "text": "#929295", "moved": true, "c_ink": 6.3, "c_text": 5.9}, "light": {"raw": "#141416", "accent": "#141416", "ink": "#ffffff", "text": "#141416", "moved": false, "c_ink": 18.4, "c_text": 18.4}}};
     const BR = BRS[pr.brand] || null, BT = BR ? BR[theme] : null;
     const view = s0.vw || pr.view || 'fly';
     const tk = s0.tk || pr.toast || 'n1';
-    const SERV = [["خودکار", "خودکار", "", 39, "", ""], ["ru", "روسیه", "", 12, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""], ["de", "آلمان", "", 39, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["de2", "آلمان", " 2", 44, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["nl", "هلند", " · آمستردام", 48, "/blob/36a15227713f5fed7fa96d99b57f5075.svg", "کند"], ["be", "بلاروس", "", 58, "/blob/04222ed858541273845e5c24792dfe0c.svg", ""], ["ru2", "روسیه", " 2", 15, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""]];
+    const SERV = [["auto", "خودکار", "", 39, "", ""], ["ru", "روسیه", "", 12, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""], ["de", "آلمان", "", 39, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["de2", "آلمان", " 2", 44, "/blob/b9d142e1783ba5a3056edc5da7cdd20f.svg", ""], ["nl", "هلند", " · آمستردام", 48, "/blob/36a15227713f5fed7fa96d99b57f5075.svg", "کند"], ["be", "بلاروس", "", 58, "/blob/04222ed858541273845e5c24792dfe0c.svg", ""], ["ru2", "روسیه", " 2", 15, "/blob/a658d425a4f899c328a7d60b130a9949.svg", ""]];
     SERV.push(['wl', 'هلند', '', 0, '/blob/36a15227713f5fed7fa96d99b57f5075.svg', '']);
     const wlK = s0.wl !== undefined ? s0.wl : (pr.wl || 'none'), wlHas = wlK !== 'none';
-    const sel = s0.sel || (wlK === 'on' ? 'wl' : 'خودکار');
+    const sel = s0.sel || (wlK === 'on' ? 'wl' : 'auto');
     const DE = SERV.find((x) => x[0] === 'de');
-    const node = sel === 'خودکار' ? DE : SERV.find((x) => x[0] === sel);
-    const QUICK = {"recent": ["خودکار", "de", "nl", "ru", "be", "ru2"], "fast": ["خودکار", "ru", "ru2", "de", "de2", "be"]};
-    const LIST = (QUICK[pr.quick] || QUICK.recent).map((id) => SERV.find((x) => x[0] === id)).slice(0, wlHas ? 5 : 6);
+    const node = sel === 'auto' ? DE : SERV.find((x) => x[0] === sel);
+    const QUICK = {"recent": ["auto", "de", "nl", "ru", "be", "ru2"], "fast": ["auto", "ru", "ru2", "de", "de2", "be"]};
+    const LIST = (QUICK[pr.quick] || QUICK.recent).map((id) => SERV.find((x) => x[0] === id)).slice(0, (wlHas ? 5 : 6) - (pzUi === 'ask' ? 1 : 0));
     const sw = !!s0.sw && state === 'ing';
     const nodeT = node[1] + node[2];
     const step = s0.step || 0;
     const STEPS = ['در حال بررسی اشتراک', 'امتحان Hysteria2 به %s'.replace('%s', node[1]), '‏UDP مسدود است — VLESS · TCP را امتحان می‌کنیم', 'در حال راه‌اندازی تونل'];
+    // причина неудачи словами главного окна; ks и error — причина не названа
+    const WHY = { error: 'هیچ سروری پاسخ نمی‌دهد', key: 'سرور کلید را نپذیرفت', addr: 'نشانی سرور پیدا نشد', nodata: 'از طریق VPN چیزی باز نمی‌شود', start: '‏VPN روی این رایانه اجرا نشد', cert: 'سرور تأیید نشد', ipv6: 'این سرور به IPv6 نیاز دارد', proto: 'پروتکل انتخاب‌شده در اشتراک شما نیست', clock: 'ساعت رایانه را بررسی کنید', kskey: 'اینترنت مسدود است: سرور کلید را نپذیرفت', offline: 'اینترنت نیست', svc: 'سرویس پاسخ نمی‌دهد' }, why = s0.why || pr.why || 'error';
     const HX = {
       on: { k: 'متصل', t: '0:42:19', tC: 'tm', s: nodeT + ' · VLESS · TCP', menuT: 'متصل', menuS: nodeT + ' · 0:42', menuAct: 'قطع اتصال', tip: '‏Mistgate · متصل به %s'.replace('%s', node[1]), orb: 'قطع اتصال' },
       off: { k: 'متصل نیست', t: '‏VPN خاموش است', tC: '', s: 'برای اتصال دکمه را بزنید', menuT: '‏VPN خاموش است', menuS: 'آخرین سرور: ' + node[1], menuAct: 'اتصال', tip: '‏Mistgate · VPN خاموش است', orb: 'اتصال' },
       ing: { k: sw ? 'تغییر سرور' : 'در حال اتصال', t: sw ? 'در حال تغییر…' : 'در حال اتصال…', tC: '', s: 'به %s'.replace('%s', nodeT), menuT: 'در حال اتصال…', menuS: nodeT, menuAct: 'لغو', tip: '‏Mistgate · در حال اتصال…', orb: 'لغو' },
-      error: { k: 'اتصال ممکن نیست', t: 'هیچ سروری پاسخ نمی‌دهد', tC: '', s: '12 راه روی 8 سرور امتحان شد', menuT: 'هیچ سروری پاسخ نمی‌دهد', menuS: 'همچنان در پس‌زمینه تلاش می‌شود', menuAct: 'تلاش دوباره', tip: '‏Mistgate · هیچ سروری پاسخ نمی‌دهد', orb: 'تلاش دوباره' },
+      error: { k: 'اتصال ممکن نیست', t: WHY[why], tC: '', s: '12 راه روی 8 سرور امتحان شد', menuT: WHY[why], menuS: 'شاید شبکه جلوی VPN را می‌گیرد', menuAct: 'تلاش دوباره', tip: '‏Mistgate · ' + WHY[why], orb: 'تلاش دوباره' },
       ks: { k: 'کلید قطع اضطراری', t: 'اینترنت مسدود است', tC: '', s: 'چیزی از این رایانه خارج نمی‌شود', menuT: 'اینترنت مسدود است', menuS: 'کلید قطع اضطراری روشن است', menuAct: 'اتصال', tip: '‏Mistgate · تا روشن‌شدن VPN اینترنت مسدود است', orb: 'اتصال' } };
-    const H = HX[state];
+    if (why === 'proto') Object.assign(HX.error, { tC: WHY.proto.length > 34 ? 'long' : '', s: '', menuS: '' });
+    if (why === 'kskey') Object.assign(HX.ks, { t: WHY.kskey, tC: 'long', menuT: WHY.kskey, tip: '‏Mistgate · ' + WHY.kskey });
+    if (why === 'svc') Object.assign(HX.off, { t: WHY.svc, s: 'برای رفع مشکل، Mistgate را باز کنید', menuT: WHY.svc, menuS: 'برای رفع مشکل، Mistgate را باز کنید', menuAct: 'بازکردن Mistgate', tip: '‏Mistgate · ' + WHY.svc, orb: 'بازکردن Mistgate' });
+    // сеть просит войти (cpe: браузер и так дойдёт до страницы) и открыта для входа (cpf: закрыть не вышло)
+    const cpL = s0.cpLeft === undefined ? 272 : s0.cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpW = 'به نظر می‌رسد این شبکه ورود می‌خواهد', cpP = 'صفحهٔ ورود آن را باز کنید', cpX = 'شبکه بسته نشد. دوباره تلاش می‌کنیم', cpN = why === 'cpf' ? cpX : 'اینترنت اکنون بدون VPN است';
+    HX.cpa = { k: HX.off.k, t: cpW, tC: cpW.length > 36 ? 'long' : '', s: why === 'cpe' ? cpP : '۵ دقیقه اینترنت بدون VPN', menuT: 'شبکه ورود می‌خواهد', menuS: cpP, menuAct: HX.ks.menuAct, tip: '‏Mistgate · شبکه ورود می‌خواهد', orb: HX.ks.orb };
+    HX.cpb = { k: 'وارد شبکه شوید', t: cpT, tC: 'tm', s: cpN, menuT: 'وارد شبکه شوید', menuS: cpN, menuAct: HX.ks.menuAct, tip: '‏Mistgate · ' + cpN, orb: HX.ks.orb };
+    // пауза (pz: u время окончания, d завтра или нет, left и of секунды, open сеть открыта, end кончилась): отсчёт на карточке, список и вопрос на её месте
+    const x = stR === 'pzd' ? { u: '6:00', d: 'tomorrow', left: 52559, of: 52560 } : stR === 'pze' ? { end: 'yes' } : {};
+    const D = Object.assign({ u: '15:40', d: '', left: 872, of: 900, open: true, always: false, end: '', can: true, terms: [['15:40', ''], ['16:25', ''], ['6:00', 'tomorrow']] }, x, this.st().pz);
+    const say = (a, b) => (D.d === 'tomorrow' ? b : a).replace('%s', D.u), U = (t) => (t[1] ? "فردا ساعت %s" : "ساعت %s").replace('%s', t[0]), long = D.left >= 3600, z2 = (n) => String(n).padStart(2, '0');
+    const t = Math.max(0, s0.pzT === undefined ? 0 : s0.pzT), pzAt = say("ساعت %s روشن می‌شود", "فردا ساعت %s روشن می‌شود"), pzN = D.open ? "اینترنت اکنون بدون VPN است" : "اینترنت تا وصل‌شدن VPN مسدود است";
+    const pzT = long ? Math.floor(D.left / 3600) + " ساعت " + Math.floor(D.left / 60) % 60 + " دقیقه" : Math.floor(D.left / 60) + ':' + z2(D.left % 60);
+    HX.pz = { k: "‏VPN در حالت مکث است", t: pzT, tC: long ? 'tm pz-hm' : 'tm', s: pzAt, menuT: "‏VPN در حالت مکث است", menuS: pzAt, menuAct: "اکنون روشن شود", tip: "‏Mistgate · مکث تا %s".replace('%s', U([D.u, D.d === 'tomorrow'])), orb: ("‏VPN در حالت مکث است. " + pzAt + ". اکنون روشن شود").replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]) };
+    if (D.end) {
+      Object.assign(HX.ing, { k: "مکث تمام شد", s: pzN, menuS: pzN }); HX.ks.k = "مکث تمام شد";
+      Object.assign(HX.error, { k: "مکث تمام شد", t: "‏VPN وصل نشد", s: pzN, menuT: "مکث تمام شد، VPN وصل نشد", menuS: pzN, tip: "‏Mistgate · مکث تمام شد، VPN وصل نشد" });
+    }
+    // a wrong clock is said after a pause too; ckRun: the service still tries by itself, so the button stops it
+    if (why === 'clock') Object.assign(HX.error, { t: WHY.clock, menuT: WHY.clock, tip: '‏Mistgate · ' + WHY.clock }, s0.ckRun ? { menuAct: HX.ing.menuAct, orb: HX.ing.orb } : {});
+    if (pzBz) Object.assign(HX.on, { t: "در حال مکث…", tC: '', menuT: "در حال مکث…", tip: "‏Mistgate · در حال مکث…" });
+    const pzSet = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.tk); this.tk = setTimeout(() => this.setState({ ts: 'pz', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
+    const pz = { open: pzUi === 'open', ask: pzUi === 'ask', sheet: pzUi === 'open' || pzUi === 'ask', card: pzUi !== 'open' && pzUi !== 'ask', shC: pzUi === 'ask' ? 'q' : '', bC: state === 'on' && D.can && !pzBz ? '' : 'hide', q: "تا %s اینترنت این رایانه بدون VPN خواهد بود. سپس Mistgate دوباره آن را مسدود می‌کند و وصل می‌شود. «قطع اینترنت بدون VPN» روی «همیشه» می‌ماند".replace('%s', U(D.terms[t])),
+      go: () => this.setState({ pzUi: 'open' }), no: () => this.setState({ pzUi: 'none' }), yes: pzSet(t), now: () => this.connect(),
+      list: ["15 دقیقه", "1 ساعت", "تا فردا"].map((n, k) => ({ t: n, u: "تا %s".replace('%s', D.terms[k][0]), n: ['15', '1', ''][k], c: ['o-m', 'o-h', 'o-d'][k], go: D.always || pr.pause === 'ask' ? () => this.setState({ pzUi: 'ask', pzT: k }) : pzSet(k) })) };
+    // сеть открыта и без входа, хотя kill switch должен её держать: состояние прежнее, вторая строка и подсказка об этом; maybe: она может быть и закрыта, под кнопками состояния «Снять блокировку»
+    const net = s0.net || pr.net, H = net === 'stuck' || net === 'maybe' ? Object.assign({}, HX[state], { s: cpX, menuS: cpX, tip: '‏Mistgate · ' + cpX }) : HX[state];
     const wlSel = wlHas && sel === 'wl';
     if (wlSel) { HX.on.s = 'برای لیست‌های سفید · از طریق DNS، کند'; }
     const toggle = () => { clearTimeout(this.tk); if (state === 'on' || state === 'ing') this.setState({ ts: 'off' }); else this.connect(); };
     const rows = LIST.map((x) => ({ n: x[1], suf: x[2], ms: x[3], flag: x[4], c: x[0] === sel ? 'on' : '', on: x[0] === sel ? 'true' : 'false',
-      fgC: x[0] === 'خودکار' ? 'au' : '', imC: x[0] === 'خودکار' ? 'hide' : '', auC: x[0] === 'خودکار' ? '' : 'hide',
+      fgC: x[0] === 'auto' ? 'au' : '', imC: x[0] === 'auto' ? 'hide' : '', auC: x[0] === 'auto' ? '' : 'hide',
       v: x[5], vC: x[5] ? '' : 'hide',
-      nowC: state === 'on' && sel === 'خودکار' && x[0] === node[0] ? '' : 'hide',
-      go: () => { const to = x[0] === 'خودکار' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
+      nowC: state === 'on' && sel === 'auto' && x[0] === node[0] ? '' : 'hide',
+      go: () => { const to = x[0] === 'auto' ? DE[0] : x[0]; if (state === 'on' && to !== node[0]) this.switchTo(x[0]); else this.setState({ sel: x[0] }); } }));
     const wl = { has: wlHas, c: wlSel ? 'on' : '', on: wlSel ? 'true' : 'false', nowC: wlSel && state === 'on' ? '' : 'hide', root: wlSel ? 'wl-on' : '', go: () => { if (state === 'on' && !wlSel) this.switchTo('wl'); else this.setState({ sel: 'wl' }); } };
-    const S = { spd: state === 'on' ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide' };
+    const S = { spd: state === 'on' && !pzF ? '' : 'hide', pzf: pzF ? '' : 'hide', pz: isPz ? '' : 'hide', off: state === 'off' ? '' : 'hide', ing: state === 'ing' ? '' : 'hide', err: state === 'error' ? '' : 'hide', ks: state === 'ks' ? '' : 'hide', cpa: state === 'cpa' ? '' : 'hide', cpb: state === 'cpb' ? '' : 'hide', nb: net === 'maybe' && state !== 'ks' ? '' : 'hide' };
     const dv = {}, dvSet = {};
     const dvOpt = (k, v, on, f) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = f; };
     ['off', 'ing', 'on', 'error', 'ks'].forEach((v) => dvOpt('st', v, state === v, () => { clearTimeout(this.tk); if (v === 'ing') this.connect(); else this.setState({ ts: v }); }));
@@ -96,9 +127,10 @@ class Component extends DCLogic {
     dvOpt('wl', 'none', !wlHas, () => this.setState({ wl: 'none', sel: sel === 'wl' ? 'auto' : sel, vw: 'fly' })); dvOpt('wl', 'yes', wlHas && !wlSel, () => this.setState({ wl: 'yes', sel: sel === 'wl' ? 'auto' : sel, vw: 'fly' })); dvOpt('wl', 'on', wlSel, () => this.setState({ wl: 'yes', sel: 'wl', ts: 'on', vw: 'fly' }));
     const tsC = {}; ['n0', 'n1', 'n2', 'n3', 'n4'].forEach((k) => { tsC[k] = k === tk ? '' : 'hide'; });
     return {
-      theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], state: state,
-      brStyle: BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '', brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'اشتراک من', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
-      unblock: () => this.setState({ ts: 'off' }),
+      theme: theme, accent: accent, logo: BR ? BR.logo : logos[accent], logoS: BR ? BR.logo : small[accent], state: state,
+      tsR: state === 'cpa' ? 'off' : state === 'cpb' ? 'off cp-b' : isPz ? 'off pz-b2' : pzBz ? 'on pz-bz' : state, pz: pz, cpOpen: () => this.setState({ ts: 'cpb', cpLeft: 300 }), cpDone: () => this.connect(),
+      brStyle: (state === 'cpb' ? '--cp:' + (cpL / 3).toFixed(2) + '%;' : isPz ? '--cp:' + Math.min(100, D.left / D.of * 100).toFixed(2) + '%;' : '') + (BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : ''), brLogoC: BR ? 'br br-' + BR.shape : '', brAlt: BR ? BR.name : '', subName: BR ? BR.name : 'اشتراک من', H: H, S: S, rows: rows, toggle: toggle, orbLabel: H.orb,
+      unblock: () => this.setState({ ts: 'off', net: 'closed' }),
       isFly: view === 'fly', isMenu: view === 'menu', isTip: view === 'tip', isToast: view === 'toast', tsC: tsC,
       mgiC: view === 'fly' || view === 'menu' ? 'act' : (view === 'tip' ? 'hov' : ''), tipTxt: H.tip,
       iconClick: () => this.setState({ vw: view === 'fly' ? 'tip' : 'fly' }),

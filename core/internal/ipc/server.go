@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,14 +52,16 @@ type BypassFuncs struct {
 type Server struct {
 	Manager      *session.Manager
 	Diag         *diag.Runner
+	Speed        *diag.SpeedTest // speed.*
 	Subs         *subs.Store
 	Settings     *settings.Store
 	Geo          *geo.Store
 	Routes       func() geo.Routes
-	Check        func(name string) geo.Check // routes.check
-	Apps         func() []engine.AppInfo     // apps.list
-	Bypass       BypassFuncs                 // bypass.get, bypass.check
-	Ping         PingFunc                    // servers.ping
+	Check        func(name string) geo.Check          // routes.check
+	Apps         func() []engine.AppInfo              // apps.list
+	Flows        func(state string) engine.LiveResult // flows.now; state is the session's
+	Bypass       BypassFuncs                          // bypass.get, bypass.check
+	Ping         PingFunc                             // servers.ping
 	Logs         *LogStore
 	Proxy        *proxy.Proxy
 	Report       *probereport.Reporter // report.*
@@ -66,9 +69,14 @@ type Server struct {
 	QueueSize    int
 	callerAccess *CallerAccess
 
+	proxyTurn sync.Mutex // one change of the proxy's settings at a time, from the choice of a port to the listener on it
+
 	debugMu   sync.Mutex
 	debugSnap *debugSnapshot // the bundle of the latest debug.preview
 }
+
+// freePortTries is how many ports proxy.free_port tries to start the proxy on.
+const freePortTries = 5
 
 func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 	if !trusted {
@@ -87,6 +95,13 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 	}
 	client := newClient(conn, queueSize)
 	defer client.close()
+	openedLogin := false
+	defer func() {
+		// The window that opened the network for a sign-in is gone, and with it the count the person was shown.
+		if openedLogin {
+			_, _ = s.Manager.CloseLogin(context.Background(), false)
+		}
+	}()
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -105,6 +120,9 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 			subscription.Close()
 		}
 	}()
+	// for a speed test the window asks for: it ends with the connection
+	connection, gone := context.WithCancel(ctx)
+	defer gone()
 	reader := bufio.NewReaderSize(conn, 32*1024)
 	slow := make(chan struct{}, 4)
 	for {
@@ -144,7 +162,12 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 			default: // all the side lanes are busy: this one waits in line
 			}
 		}
-		result, nextSubscription, rpcError := s.dispatch(ctx, request, trusted)
+		openedLogin = openedLogin || trusted && request.Method == "portal.open" // before it runs: it may open and then panic
+		callContext := ctx
+		if request.Method == "speed.run" {
+			callContext = connection
+		}
+		result, nextSubscription, rpcError := s.dispatch(callContext, request, trusted)
 		response := Response{ID: request.ID, Result: result, Error: rpcError}
 		encoded, marshalErr := MarshalResponse(response)
 		if marshalErr != nil {
@@ -174,7 +197,17 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn, trusted bool) {
 
 // slowMethods wait on the network for seconds.
 var slowMethods = map[string]bool{
-	"servers.ping": true, "servers.hosts": true, "subs.preview": true, "subs.add": true, "subs.refresh": true, "subs.remove": true, "apps.list": true, "debug.send": true, "debug.decline": true, "report.send": true,
+	"servers.ping": true, "servers.hosts": true, "subs.preview": true, "subs.add": true, "subs.refresh": true, "subs.remove": true, "apps.list": true, "flows.now": true, "debug.send": true, "debug.decline": true, "report.send": true,
+}
+
+// sessionError is the session's own code, where it has one.
+func sessionError(err error, message string) *RPCError {
+	code := "service_error"
+	var codeError *session.CodeError
+	if errors.As(err, &codeError) {
+		code = codeError.Code
+	}
+	return &RPCError{Code: code, Message: message}
 }
 
 // dispatch answers one call; a panic in it is that call's error, not the end of the service.
@@ -254,31 +287,69 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			}
 		}
 		if s.Settings != nil {
-			// what "connect when Windows starts" will connect to, and that the user left the VPN on
+			// what "connect at startup" will connect to, and that the user left the VPN on
 			server, _ := json.Marshal(target.Server)
 			sub, _ := json.Marshal(target.Sub)
 			_, _ = s.Settings.Set(map[string]json.RawMessage{"last_server": server, "last_sub": sub, "last_on": json.RawMessage(`true`)})
 		}
 		status, err := s.Manager.Connect(ctx, target)
 		if err != nil {
-			code := "service_error"
-			var codeError *session.CodeError
-			if errors.As(err, &codeError) {
-				code = codeError.Code
-			}
-			return nil, nil, &RPCError{Code: code, Message: "connection could not be started"}
+			return nil, nil, sessionError(err, "connection could not be started")
 		}
 		return status, nil, nil
 	case "disconnect":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
 		}
+		if s.Settings != nil {
+			s.Settings.SwitchedOff()
+		}
 		status, err := s.Manager.Disconnect(ctx)
 		if err != nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "connection could not be stopped"}
 		}
-		if s.Settings != nil {
-			_, _ = s.Settings.Set(map[string]json.RawMessage{"last_on": json.RawMessage(`false`), "last_up": json.RawMessage(`false`)})
+		return status, nil, nil
+	case "pause":
+		var params struct {
+			For       string `json:"for"`
+			Confirmed bool   `json:"confirmed"`
+		}
+		if !decodeParams(request.Params, &params) || params.For != "15m" && params.For != "1h" && params.For != "tomorrow" {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.Pause(ctx, params.For, params.Confirmed)
+		if err != nil {
+			return nil, nil, sessionError(err, "the VPN could not be paused")
+		}
+		return status, nil, nil
+	case "pause.end":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.EndPause(ctx)
+		if err != nil {
+			return nil, nil, sessionError(err, "connection could not be started")
+		}
+		return status, nil, nil
+	case "portal.open":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.OpenLogin(ctx)
+		if err != nil {
+			return nil, nil, sessionError(err, "the network could not be opened for a sign-in")
+		}
+		return status, nil, nil
+	case "portal.close":
+		var params struct {
+			SignedIn bool `json:"signed_in"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		status, err := s.Manager.CloseLogin(ctx, params.SignedIn)
+		if err != nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the network could not be closed"}
 		}
 		return status, nil, nil
 	case "settings.get":
@@ -289,6 +360,22 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings store is unavailable"}
 		}
 		return s.Settings.Get(), nil, nil
+	case "damaged.get":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		return s.damaged(), nil, nil
+	case "damaged.seen":
+		var params struct {
+			File string `json:"file"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		if rpcError := s.damagedSeen(params.File); rpcError != nil {
+			return nil, nil, rpcError
+		}
+		return s.damaged(), nil, nil
 	case "routes.get":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
@@ -365,6 +452,18 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			apps = []engine.AppInfo{}
 		}
 		return map[string]any{"apps": apps}, nil, nil // not logged: the paths show what the user runs
+	case "flows.now":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		if s.Flows == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the list of connections is unavailable"}
+		}
+		status, err := s.Manager.Status(ctx)
+		if err != nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "could not read connection status"}
+		}
+		return s.Flows(status.State), nil, nil // not logged: the paths show what the user runs
 	case "routes.check":
 		var params struct {
 			Site string `json:"site"`
@@ -426,6 +525,15 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Settings == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings store is unavailable"}
 		}
+		aboutProxy := false
+		for _, key := range []string{"proxy", "proxy_lan", "proxy_local_login", "proxy_socks_port", "proxy_http_port"} {
+			_, asked := patch[key]
+			aboutProxy = aboutProxy || asked
+		}
+		if aboutProxy {
+			s.proxyTurn.Lock()
+			defer s.proxyTurn.Unlock()
+		}
 		configured, err := s.Settings.Set(patch)
 		if errors.Is(err, settings.ErrBadParams) {
 			return nil, nil, badParams()
@@ -434,12 +542,15 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return nil, nil, &RPCError{Code: "service_error", Message: "settings could not be saved"}
 		}
 		// the proxy follows its switches before this answer goes out, so a proxy.get right after sees the result
-		_, onKey := patch["proxy"]
-		_, lanKey := patch["proxy_lan"]
-		if s.Proxy != nil && (onKey || lanKey) {
+		if s.Proxy != nil && aboutProxy {
 			s.Proxy.Reload()
 		}
 		return configured, nil, nil
+	case "history.get":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		return s.Manager.Moves(), nil, nil
 	case "proxy.get", "proxy.password":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
@@ -460,6 +571,34 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			s.Logger.Debug("proxy state read", "clients", state.Clients)
 		}
 		return state, nil, nil
+	case "proxy.free_port":
+		var params struct {
+			Port string `json:"port"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		if s.Proxy == nil || s.Settings == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "local proxy is unavailable"}
+		}
+		s.proxyTurn.Lock()
+		defer s.proxyTurn.Unlock()
+		// A program may take the port between the search and the start: then the proxy has failed again, and the search goes
+		// on from there. Port 0: it listens, or there is nothing to find.
+		for range freePortTries {
+			setting, port, ok := s.Proxy.FreePort(params.Port)
+			if !ok {
+				return nil, nil, badParams()
+			}
+			if port == 0 {
+				break
+			}
+			if _, err := s.Settings.Set(map[string]json.RawMessage{setting: json.RawMessage(strconv.Itoa(port))}); err != nil {
+				return nil, nil, &RPCError{Code: "service_error", Message: "settings could not be saved"}
+			}
+			s.Proxy.Reload()
+		}
+		return s.Proxy.State(), nil, nil
 	case "diag.run":
 		var params struct {
 			Sub string `json:"sub"`
@@ -482,6 +621,32 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 			return s.Diag.Cancel(), nil, nil
 		}
 		return s.Diag.Get(), nil, nil
+	case "speed.run":
+		var params struct {
+			Direct bool `json:"direct"`
+		}
+		if !decodeParams(request.Params, &params) {
+			return nil, nil, badParams()
+		}
+		if s.Speed == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the speed test is unavailable"}
+		}
+		state, err := s.Speed.Start(ctx, params.Direct) // cancelled when the connection is gone
+		if err != nil {
+			return nil, nil, &RPCError{Code: "no_vpn_result", Message: "measure through the VPN first"}
+		}
+		return state, nil, nil
+	case "speed.get", "speed.cancel":
+		if !emptyParams(request.Params) {
+			return nil, nil, badParams()
+		}
+		if s.Speed == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "the speed test is unavailable"}
+		}
+		if request.Method == "speed.cancel" {
+			return s.Speed.Cancel(), nil, nil
+		}
+		return s.Speed.Get(), nil, nil
 	case "log.get":
 		if !emptyParams(request.Params) {
 			return nil, nil, badParams()
@@ -533,7 +698,7 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Subs == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "subscription store is unavailable"}
 		}
-		var result any
+		var result subs.Subscription
 		var err error
 		if request.Method == "subs.preview" {
 			result, err = s.Subs.Preview(ctx, *params.Text)
@@ -543,10 +708,11 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if err != nil {
 			return nil, nil, subscriptionRPCError(err)
 		}
-		return result, nil, nil
+		return result.Shown(), nil, nil
 	case "subs.refresh":
 		var params struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Auto bool   `json:"auto"`
 		}
 		if !decodeParams(request.Params, &params) || params.ID == "" {
 			return nil, nil, badParams()
@@ -554,7 +720,27 @@ func (s *Server) handle(ctx context.Context, request Request, trusted bool) (any
 		if s.Subs == nil {
 			return nil, nil, &RPCError{Code: "service_error", Message: "subscription store is unavailable"}
 		}
-		result, err := s.Subs.Refresh(ctx, params.ID)
+		refresh := s.Subs.Refresh
+		if params.Auto {
+			refresh = s.Subs.RefreshInBackground
+		}
+		result, err := refresh(ctx, params.ID)
+		if err != nil {
+			return nil, nil, subscriptionRPCError(err)
+		}
+		return result.Shown(), nil, nil
+	case "subs.rename":
+		var params struct {
+			ID   string  `json:"id"`
+			Name *string `json:"name"`
+		}
+		if !decodeParams(request.Params, &params) || params.ID == "" || params.Name == nil {
+			return nil, nil, badParams()
+		}
+		if s.Subs == nil {
+			return nil, nil, &RPCError{Code: "service_error", Message: "subscription store is unavailable"}
+		}
+		result, err := s.Subs.Rename(params.ID, *params.Name)
 		if err != nil {
 			return nil, nil, subscriptionRPCError(err)
 		}
@@ -931,18 +1117,21 @@ func (c *clientConn) closeLocked() {
 	})
 }
 
-func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
+func Run(ctx context.Context, manager *session.Manager, logger *slog.Logger, store *subs.Store, settingsStore *settings.Store, diagnostics *diag.Runner, speed *diag.SpeedTest, logs *LogStore, geoStore *geo.Store, routes func() geo.Routes, check func(string) geo.Check, apps func() []engine.AppInfo, flows func(string) engine.LiveResult, ping PingFunc, localProxy *proxy.Proxy, callerAccess *CallerAccess, bypass BypassFuncs) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if logger == nil {
 		logger = slog.Default()
 	}
-	server := &Server{Manager: manager, Diag: diagnostics, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
+	server := &Server{Manager: manager, Diag: diagnostics, Speed: speed, Logger: logger.With("src", "ipc"), Subs: store, Settings: settingsStore, Geo: geoStore, Routes: routes, Check: check, Apps: apps, Flows: flows, Ping: ping, Bypass: bypass, Logs: logs, Proxy: localProxy, callerAccess: callerAccess}
 	if store != nil {
 		server.Report = &probereport.Reporter{Subs: store, Log: logger.With("src", "report")}
 	}
 	if diagnostics != nil {
 		defer diagnostics.Cancel()
+	}
+	if speed != nil {
+		defer speed.Cancel()
 	}
 	if store != nil {
 		go func() {

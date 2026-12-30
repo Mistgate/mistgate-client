@@ -31,6 +31,7 @@ func (*Real) Start(context.Context, Target, func(Step)) (Info, error) {
 
 func (*Real) Stop()                                   {}
 func (*Real) Hold() bool                              { return false }
+func (*Real) SupportsHold() bool                      { return false }
 func (*Real) Reapply()                                {}
 func (*Real) Stats() Traffic                          { return Traffic{} }
 func (*Real) Received() uint64                        { return 0 }
@@ -42,6 +43,8 @@ func (*Real) Next(Target, string) (string, bool)      { return "", false }
 func (*Real) Select(Target) (Selection, bool)         { return Selection{}, false }
 func (*Real) Stale() bool                             { return false }
 func (*Real) EffectiveRoute(settings.Settings) string { return "all" }
+
+func (*Real) RoutePath(settings.Settings, Target, string) string { return "" }
 
 // BypassState: off Windows the bypass is never on, the window still gets the catalogue.
 func (r *Real) BypassState(catalog bool) BypassState {
@@ -71,8 +74,8 @@ func (*Real) Fastest(context.Context, Target, string) (string, bool) { return ""
 
 func (*Real) Measure(context.Context, []string) (map[string]time.Duration, []string) { return nil, nil }
 
+// LiveFlows: off Windows nothing is counted.
+func (*Real) LiveFlows(string) LiveResult { return LiveResult{Source: "none", Apps: []LiveApp{}} }
+
 func (*Real) DialVPN(context.Context, string, uint16) (net.Conn, error) { return nil, ErrNoTunnel }
 func (*Real) HomeAddr() string                                          { return "" }
-
-// HasIPv6: off Windows nothing says otherwise.
-func HasIPv6() bool { return true }

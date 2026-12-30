@@ -6,6 +6,24 @@ export type Lang = (typeof LANGS)[number];
 const html = import.meta.glob('./*/*.html', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
 const logic = import.meta.glob('./*/*.logic.js', { import: 'default' }) as Record<string, () => Promise<any>>;
 
+// Support asks for diagnostics: the design's message (RuAskBanB) under the subscription's name on Home and above the
+// check on Diagnostics, and its window (live-ask.ts). The canvas has them on boards of their own, so they are put into the
+// screens here; the words come from the live logic, and the design's mock shows neither. On Home the same message also says
+// what a damaged file cost (live-damaged.ts).
+const ASK = `<sc-if value="{{ask.on}}"><section class="ak-m {{ask.c}}" role="status"><span class="tx"><b>{{ask.title}}</b><span dir="auto">{{ask.why}}</span></span><span class="ak-r"><button class="addb" onClick="{{ask.open}}">{{ask.view}}</button><sc-if value="{{ask.hide}}"><button class="ak-n" onClick="{{ask.hide}}">{{ask.later}}</button></sc-if></span></section></sc-if>`;
+const ASK_WIN = '<sc-if value="{{askFor}}"><dc-import name="AskWin" a="{{askFor}}" close="{{askClose}}"></dc-import></sc-if>';
+// "What to do" (live-diag.ts): one reason and its button, in the place of the check's summary (the design's RuDiag, block W).
+const WHAT = `<sc-if value="{{W.on}}"><div class="ck-done wd rise">
+<sc-if value="{{W.note}}"><p class="wd-n" role="status"><span class="gl g-xmark-circle" aria-hidden="true"></span><span>{{W.note}}</span></p></sc-if>
+<div class="wd-h {{W.tone}}" role="status"><span class="wd-ic"><span class="gl g-{{W.i}}" aria-hidden="true"></span></span><span class="tx"><b title="{{W.t}}">{{W.t}}</b><span>{{W.s}}</span></span></div>
+<sc-if value="{{W.b}}"><button class="cta wd-go {{W.bC}}" onClick="{{W.go}}" aria-disabled="{{W.dis}}" title="{{W.bT}}" aria-label="{{W.bT}}" aria-describedby="{{W.by}}"><span>{{W.b0}}<bdi>{{W.bn}}</bdi>{{W.b1}}</span></button></sc-if>
+<sc-if value="{{W.hid}}"><small class="wd-hf" id="wd-hf">{{W.hid}}</small></sc-if>
+<sc-if value="{{W.tip}}"><p class="wd-tip"><span class="gl g-smartphone-device" aria-hidden="true"></span><span>{{W.tip}}</span></p></sc-if>
+<div class="sum {{W.sumC}}"><sc-for list="{{facts}}" as="f"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for></div>
+<div class="wd-f {{W.ftC}}"><span>{{W.when}}</span><button class="{{W.reC}}" onClick="{{start}}" aria-disabled="{{sp.busy}}" aria-label="{{W.re}}" title="{{W.re}}"><span class="gl g-refresh" aria-hidden="true"></span></button><button class="{{sumCls}}" onClick="{{copySum}}" aria-label="{{copyTxt2}}" title="{{copyTxt2}}"><span class="gl g-copy" aria-hidden="true"></span></button><sc-if value="{{W.more}}"><button class="wd-m" onClick="{{W.moreGo}}">{{W.more}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></sc-if></div>
+</div></sc-if>`.replace(/\n/g, '');
+const before = (markup: string, tag: string, add: string) => markup.replace(tag, () => add + tag);
+
 // The screens of one language, with its stylesheet and fonts (Farsi is mirrored, Chinese has its own font stack).
 export async function loadScreens(lang: Lang) {
   const css = lang === 'fa'
@@ -17,12 +35,14 @@ export async function loadScreens(lang: Lang) {
   const [, ...loaded] = await Promise.all([css, ...files.map(async (file) => {
     const name = file.slice(lang.length + 3, -5);
     let markup = await html[file]();
+    if (name === 'Main') markup = before(markup, '<div class="sv-tabs">', ASK);
+    if (name === 'Diag') markup = before(before(before(markup, '<div class="ck">', ASK), '<sc-if value="{{repShown}}"', ASK_WIN), '<sc-if value="{{isDone}}"', WHAT);
     if (name === 'Settings') {
       // The protocol radio group becomes a list: six ways do not fit one row, and the design's sliding plate counts
-      // at most five buttons. The words are the translation's own; Mist stays hidden until a subscription has it.
+      // at most five buttons. The words are the translation's own; what the subscription has not is hidden.
       markup = markup.replace(/<div class="pick" role="radiogroup" aria-label="([^"]*)">((?:(?!<\/div>).)*prSet\.auto(?:(?!<\/div>).)*)<\/div>/, (_, label: string, buttons: string) => {
-        const options = [...buttons.matchAll(/onClick="\{\{prSet\.(\w+)\}\}">([^<]*)<\/button>/g)].map(([, key, word]) => `<option value="${key}">${word}</option>`);
-        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{mistHide}}">Mist</option></select>`;
+        const options = [...buttons.matchAll(/onClick="\{\{prSet\.(\w+)\}\}">([^<]*)<\/button>/g)].map(([, key, word]) => `<option value="${key}"${key === 'auto' ? '' : ` hidden="{{prHide.${key}}}"`}>${word}</option>`);
+        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
       });
     }
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;

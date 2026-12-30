@@ -18,14 +18,17 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | github.com/apernet/hysteria/core/v2 | v2.12.3 | MIT |
 | github.com/apernet/hysteria/extras/v2 | v2.12.3 | MIT |
 | github.com/apernet/quic-go | v0.62.1-0.20260912175848-73339f7edbb9 | MIT |
+| github.com/BurntSushi/toml | v1.4.1-0.20240526193622-a339e1f7089c | MIT |
 | github.com/google/btree | v1.1.3 | Apache-2.0 |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause |
 | github.com/juju/ratelimit | v1.0.2 | LGPL-3.0 with a linking exception |
-| github.com/klauspost/compress | v1.20.1 | Apache-2.0 |
+| github.com/klauspost/compress | v1.20.4 | Apache-2.0 |
 | github.com/klauspost/cpuid/v2 | v2.4.2 | MIT |
 | github.com/Microsoft/go-winio | v0.6.2 | MIT |
 | github.com/miekg/dns | v1.1.73 | BSD-3-Clause |
+| github.com/mistgate/mist | v1.0.0-rc.2 | AGPL-3.0 |
+| github.com/mistgate/mistgate-bypass | v0.0.0-20261226184838-fedb18f21c5d | AGPL-3.0 |
 | github.com/molecule-man/go-brrr | v1.2.0 | MIT |
 | github.com/pires/go-proxyproto | v0.16.0 | Apache-2.0 |
 | github.com/quic-go/qpack | v0.6.0 | MIT |
@@ -33,17 +36,17 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | github.com/stretchr/objx | v0.5.3 | MIT |
 | github.com/stretchr/testify | v1.12.1 | MIT |
 | github.com/xtls/reality | v0.0.0-20261108101329-4bb46b2afd8b | MPL-2.0 |
-| github.com/xtls/xray-core | v1.260327.1-0.20261109052709-676eaf66f8f0 | MPL-2.0 |
+| github.com/xtls/xray-core, built from our fork [github.com/Mistgate/Xray-core](https://github.com/Mistgate/Xray-core/tree/66e16d25229f) | v0.0.0-20261123133952-66e16d25229f | MPL-2.0 |
 | github.com/yuin/gopher-lua | v1.1.2 | MIT |
 | go.yaml.in/yaml/v3 | v3.0.5 | Apache-2.0 |
 | go4.org/netipx | v0.0.0-20231129151722-fdeea329fbba | BSD-3-Clause |
-| golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
 | golang.org/x/crypto/x509roots/fallback | v0.0.0-20261020153306-9f2b28d4331a | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20240506185415-9bf2ced13842 | BSD-3-Clause |
-| golang.org/x/net | v0.62.0 | BSD-3-Clause |
-| golang.org/x/sync | v0.24.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/sync | v0.25.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | golang.org/x/time | v0.15.0 | BSD-3-Clause |
 | golang.zx2c4.com/wintun | v0.0.0-20230126152724-0fa3db229ce2 | MIT |
 | golang.zx2c4.com/wireguard/windows | v1.1.1 | MIT |
@@ -53,6 +56,9 @@ This list is made by `ui/tools/licences.mjs` (`pnpm licences`) from the dependen
 | gvisor.dev/gvisor | v0.0.0-20260122175437-89a5d21be8f0 | Apache-2.0 |
 | layeh.com/gopher-luar | v1.0.11 | MPL-2.0 |
 | lukechampine.com/blake3 | v1.4.1 | MIT |
+| masterdnsvpn-go, built from our fork [github.com/Mistgate/MasterDnsVPN](https://github.com/Mistgate/MasterDnsVPN/tree/2072170d6da3) | v0.0.0-20261225120551-2072170d6da3 | MIT |
+
+The source of a fork is at its link: the exact commit the service is built from.
 
 The Go standard library and runtime: BSD-3-Clause.
 

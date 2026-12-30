@@ -2,7 +2,6 @@
 // carries inside and runs silently. Built from this same crate with the "setup" feature (tools/setup-build.mjs).
 // ponytail: the installer inside carries the window's program a second time (about 10 MB more to download); one
 // payload for both is the upgrade, at the price of doing the installer's own work (files, registry, uninstaller) here.
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -11,43 +10,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+use crate::elevate::{open_to_user, run_as_admin, wide, Ran};
+
 static PAYLOAD: &[u8] = include_bytes!(env!("MG_SETUP_PAYLOAD"));
 static BUSY: AtomicBool = AtomicBool::new(false);
 const NO_WINDOW: u32 = 0x0800_0000;
 const UNINSTALL_KEY: &str = r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mistgate";
-
-fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
-    text.encode_wide().chain(Some(0)).collect()
-}
 
 /// A folder the installer may be pointed at: on a drive letter, nothing a command line would read as its own.
 fn valid(path: &str) -> bool {
     let b = path.as_bytes();
     b.len() > 3 && b.len() < 200 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
         && !path.chars().any(|c| c.is_control() || "\"<>|?*/".contains(c)) && !path[2..].contains(':') && !path.ends_with('\\')
-}
-
-/// Whether a program without the administrator's rights could swap the folder for its own. The service in it runs
-/// as the system, so such a folder would hand the system to any program of the user. Asked of Windows directly:
-/// may this (unelevated) program delete or rename what lies in any folder above? The folder's own contents are
-/// closed by the installer (installer.nsh).
-/// ponytail: a setup started as administrator cannot ask this way and lets every folder through; the installer's
-/// own closing of the folder still holds there.
-fn open_to_user(path: &str) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, OPEN_EXISTING};
-    use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
-    if unsafe { IsUserAnAdmin() } != 0 {
-        return false;
-    }
-    Path::new(path).ancestors().skip(1).filter(|above| above.exists()).any(|above| unsafe {
-        let handle = CreateFileW(wide(above.as_os_str()).as_ptr(), 0x40 /* FILE_DELETE_CHILD */, 7, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, std::ptr::null_mut());
-        if handle == INVALID_HANDLE_VALUE {
-            return false;
-        }
-        CloseHandle(handle);
-        true
-    })
 }
 
 /// The SID of the account this program runs as ("S-1-5-21-…"), asked of Windows' own whoami.
@@ -156,9 +130,6 @@ async fn setup_install(path: String, desktop: bool) -> Outcome {
 }
 
 fn install(path: &str, desktop: bool) -> Outcome {
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
-    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     let failed = |code: u32| Outcome { state: "failed", code };
     let dir = std::env::temp_dir().join(format!("mistgate-setup-{}", std::process::id()));
     let file = dir.join("Mistgate Setup.exe");
@@ -182,24 +153,10 @@ fn install(path: &str, desktop: bool) -> Outcome {
         // and the permission prompt may be answered by another account than the one that will use the app.
         let user = own_sid().map(|sid| format!("/USER={sid} ")).unwrap_or_default();
         let args = format!("/S {}{}/D={}", if desktop { "" } else { "/NODESK " }, user, path);
-        let (verb, exe, args) = (wide("runas".as_ref()), wide(file.as_os_str()), wide(args.as_ref()));
-        unsafe {
-            let mut run: SHELLEXECUTEINFOW = std::mem::zeroed();
-            run.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-            run.fMask = SEE_MASK_NOCLOSEPROCESS;
-            run.lpVerb = verb.as_ptr();
-            run.lpFile = exe.as_ptr();
-            run.lpParameters = args.as_ptr();
-            if ShellExecuteExW(&mut run) == 0 || run.hProcess.is_null() {
-                let error = GetLastError();
-                if error == ERROR_CANCELLED { Outcome { state: "denied", code: error } } else { failed(error) }
-            } else {
-                WaitForSingleObject(run.hProcess, INFINITE);
-                let mut code = 1u32;
-                GetExitCodeProcess(run.hProcess, &mut code);
-                CloseHandle(run.hProcess);
-                if code == 0 { Outcome { state: "ok", code } } else { failed(code) }
-            }
+        match run_as_admin(&file, &args, None) {
+            Ran::Ended(0) => Outcome { state: "ok", code: 0 },
+            Ran::Ended(code) | Ran::NotStarted(code) => failed(code),
+            Ran::Denied(code) => Outcome { state: "denied", code },
         }
     };
     drop(held);

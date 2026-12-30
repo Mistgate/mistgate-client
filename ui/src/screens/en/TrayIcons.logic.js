@@ -2,7 +2,7 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     return { accent: accent, logo: logos[accent] };
   }

@@ -55,6 +55,7 @@ func fetchDial(ctx context.Context, network, address string) (net.Conn, error) {
 	for _, candidate := range addresses {
 		conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.String(), port))
 		if dialErr == nil {
+			Remember(host, candidate)
 			return conn, nil
 		}
 		if err = dialErr; ctx.Err() != nil {
@@ -64,22 +65,26 @@ func fetchDial(ctx context.Context, network, address string) (net.Conn, error) {
 	return nil, err
 }
 
+// lookupHost: the system resolver, the own one, then Fallback (DoH, TCP/53, the address that worked last). A private
+// address is allowed (a panel at home), 0.0.0.0 is a block page and counts as no answer.
 func lookupHost(ctx context.Context, host string) ([]netip.Addr, error) {
 	limited, cancel := context.WithTimeout(ctx, systemLookupLimit)
 	addresses, err := systemLookup(limited, host)
 	cancel()
-	if err == nil && len(addresses) != 0 {
+	if addresses = Keep(addresses, notUnspecified); err == nil && len(addresses) != 0 {
 		return addresses, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	addresses, err = ownLookup(ctx, host)
-	if err == nil && len(addresses) == 0 {
-		err = errors.New("no address")
+	if addresses = Keep(addresses, notUnspecified); err == nil && len(addresses) != 0 {
+		return addresses, nil
 	}
-	return addresses, err
+	return Fallback(ctx, host, notUnspecified)
 }
+
+func notUnspecified(address netip.Addr) bool { return !address.IsUnspecified() }
 
 func noLinkLocal(_, address string, _ syscall.RawConn) error {
 	if target, err := netip.ParseAddrPort(address); err == nil && target.Addr().Unmap().IsLinkLocalUnicast() {

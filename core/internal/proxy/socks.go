@@ -74,13 +74,13 @@ func (p *Proxy) socksHandshake(s *session) (host string, port uint16, ok bool) {
 	if _, err := io.ReadFull(s, methods); err != nil {
 		return "", 0, false
 	}
-	// A login that is offered is checked even on this machine, so a client with an old password is told so.
+	// A login that is offered is checked even when none is needed, so a client with an old password is told so.
 	switch {
 	case slices.Contains(methods, 2):
 		if _, err := s.Write([]byte{5, 2}); err != nil || !p.socksLogin(s) {
 			return "", 0, false
 		}
-	case slices.Contains(methods, 0) && s.local:
+	case slices.Contains(methods, 0) && p.withoutLogin(s):
 		if _, err := s.Write([]byte{5, 0}); err != nil {
 			return "", 0, false
 		}
@@ -153,7 +153,7 @@ func (p *Proxy) socksLogin(s *session) bool {
 	if _, err := io.ReadFull(s, password); err != nil {
 		return false
 	}
-	if !p.credsOK(string(user), string(password)) {
+	if !p.credsOK(s, string(user), string(password)) {
 		p.authFailed(s)
 		_, _ = s.Write([]byte{1, 1})
 		return false

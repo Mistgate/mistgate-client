@@ -2,12 +2,12 @@
 <div class="mg app t-{{theme}} a-{{accent}}">
 
   <nav class="rail" aria-label="Sections">
-    <img class="rlogo {{brLogoC}}" src="{{logo}}" alt="{{brAlt}}" width="32" height="32">
+    <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="Main.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">Home</span></a>
     <a class="rb" href="Routes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Routes</span></a>
     <a class="rb on" href="Diag.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Diagnostics</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="Settings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Settings</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Personal info is hidden. Press “Show” at the top</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -19,10 +19,19 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Hide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="Main.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="Main.dc.html" title="{{tbs.w}}"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}"><span>{{tbs.m}}</span><b>{{tbs.n}}</b></span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Personal info hidden</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Show</button></div>
+    </sc-if>
     <div class="cap">
       <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
       <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
@@ -35,7 +44,7 @@
         <h1 class="h1x">Diagnostics</h1>
         <p class="rt-sub">Find out why something doesn’t work</p>
         <sc-if value="{{asked}}" hint-placeholder-val="{{false}}">
-          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>Your admin asked for diagnostics</b><span>To help with your connection</span></span><button class="addb sm2" onClick="{{openRep}}">Review</button></div>
+          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>The VPN owner asked for diagnostics</b><span>To help with your connection</span></span><button class="addb sm2" onClick="{{openRep}}">Review</button></div>
         </sc-if>
 
         <div class="ck">
@@ -44,7 +53,7 @@
               <div class="radar" aria-hidden="true"><i></i><i></i><i></i><span class="sweep"></span><span class="gl g-activity" aria-hidden="true"></span></div>
               <b>Check your network</b>
               <p>Tests every server and looks for blocking, speed limits and replaced addresses. About 2½ minutes — you stay connected</p>
-              <button class="cta" onClick="{{start}}">Check network</button>
+              <button class="cta" onClick="{{start}}" aria-disabled="{{sp.busy}}">Check network</button>
               <p class="ck-last">Not checked on this network yet</p>
             </div>
           </sc-if>
@@ -68,7 +77,7 @@
               <div class="sum">
                 <sc-for list="{{facts}}" as="f" hint-placeholder-count="4"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for>
               </div>
-              <button class="cta ck-go" onClick="{{start}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span class="cg-t"><b>Re-test servers</b><small>Full network check again in 48 min</small></span></button>
+              <button class="cta ck-go" onClick="{{start}}" aria-disabled="{{sp.busy}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span class="cg-t"><b>Re-test servers</b><small>Full network check again in 48 min</small></span></button>
               <div class="ck-meta"><span><span class="gl g-clock" aria-hidden="true"></span>Checked 2 min ago</span><button class="lnk2 {{sumCls}}" onClick="{{copySum}}"><span class="gl g-copy" aria-hidden="true"></span>{{copyTxt2}}</button></div>
             </div>
           </sc-if>
@@ -84,7 +93,7 @@
         <sc-if value="{{isMg}}" hint-placeholder-val="{{true}}">
         <div class="anon {{anonBox}}">
           <span class="tx"><b>Help find blocks</b><span>{{anonTxt}}<sc-if value="{{anonMore}}" hint-placeholder-val="{{false}}"> <a class="anon-l" href="Settings.dc.html">What’s sent</a></sc-if></span></span>
-          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data with My subscription"></button>
+          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data"></button>
         </div>
         </sc-if>
       </section>
@@ -92,9 +101,18 @@
       <section class="lcard dg-r" aria-label="Results">
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>Results</button>
-          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log<span class="k">3 new</span></button>
+          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log</button>
+          <sc-if value="{{mv.has}}" hint-placeholder-val="{{true}}"><button class="{{tCls.mv}}" role="tab" aria-selected="{{tOn.mv}}" onClick="{{tPick.mv}}"><span class="gl g-data-transfer-both" aria-hidden="true"></span>Server changes</button></sc-if>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
+          <section class="ex-sp {{sp.c}}" aria-label="Speed">
+            <div class="ex-g" dir="ltr"><svg viewBox="0 0 360 262" aria-hidden="true"><sc-for list="{{sp.ticks}}" as="l" hint-placeholder-count="72"><line x1="{{l.a}}" y1="{{l.b}}" x2="{{l.c}}" y2="{{l.d}}" class="{{l.k}}"></line></sc-for><sc-for list="{{sp.nums}}" as="m" hint-placeholder-count="5"><text x="{{m.x}}" y="{{m.y}}">{{m.n}}</text></sc-for></svg><div class="ex-v {{sp.bigC}}"><b>{{sp.big}}</b></div><p dir="auto" title="{{sp.unit}}">{{sp.unit}}</p></div>
+            <div class="ex-s">
+              <div class="ex-st" role="status" aria-atomic="true"><div class="ex-h"><b>{{sp.t}}</b><span>{{sp.s}}</span></div><sc-if value="{{sp.hasDuo}}" hint-placeholder-val="{{false}}"><div class="ex-d"><sc-for list="{{sp.duo}}" as="d" hint-placeholder-count="2"><div class="{{d.c}}"><span>{{d.l}}</span><b>{{d.n}}<i class="ex-u">{{d.u}}</i></b></div></sc-for></div></sc-if></div>
+              <div class="ex-b"><sc-if value="{{sp.isGo}}" hint-placeholder-val="{{false}}"><button class="{{sp.goC}}" onClick="{{sp.go}}" aria-disabled="{{sp.wait}}" aria-describedby="sp-mb">Measure speed</button></sc-if><sc-if value="{{sp.isRun}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{sp.stop}}">Stop</button></sc-if><sc-if value="{{sp.isOff}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{sp.connect}}" aria-disabled="{{sp.conn}}">Connect</button></sc-if><sc-if value="{{sp.isAsk}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{sp.back}}">Cancel</button><button class="addb sm2" onClick="{{sp.direct}}" aria-disabled="{{sp.wait}}" aria-describedby="sp-mb">Measure without VPN</button></sc-if><sc-if value="{{sp.isLink}}" hint-placeholder-val="{{false}}"><button class="ex-lk" onClick="{{sp.ask}}" aria-disabled="{{sp.wait}}">Compare without VPN</button></sc-if></div>
+              <sc-if value="{{sp.mb}}" hint-placeholder-val="{{false}}"><p class="ex-tf" id="sp-mb">{{sp.mb}}</p></sc-if>
+            </div>
+          </section>
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
             <div class="dres">
               <div class="best {{bestCls}}"><span class="gl g-star" aria-hidden="true"></span><span class="tx"><b>Best on your network</b><span>{{R.best}}</span></span><button class="lsb sm">Use it</button></div>
@@ -122,6 +140,7 @@
               </div>
               <p class="sec-h">Network<span class="n {{netCls}}">{{R.netSum}}</span></p>
               <div class="dlist">
+              <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">Ask for help</button></sc-if></div></div></sc-if>
               <sc-for list="{{netRows}}" as="x" hint-placeholder-count="4">
                 <div class="dr {{x.oc}}">
                   <button class="dr-b" onClick="{{x.tog}}" aria-expanded="{{x.ox}}">
@@ -135,6 +154,13 @@
                     <div class="dr-d {{x.ddc}}">
                       <div class="hops {{x.hpc}}" aria-label="Route hops"><span class="hop {{x.hc.0}}"><i></i><small>1</small></span><span class="hop {{x.hc.1}}"><i></i><small>2</small></span><span class="hop {{x.hc.2}}"><i></i><small>3</small></span><span class="hop {{x.hc.3}}"><i></i><small>4</small></span><span class="hop {{x.hc.4}}"><i></i><small>5</small></span><span class="hop {{x.hc.5}}"><i></i><small>6</small></span><span class="hop {{x.hc.6}}"><i></i><small>7</small></span><span class="hop {{x.hc.7}}"><i></i><small>8</small></span><span class="hop {{x.hc.8}}"><i></i><small>9</small></span><span class="hop {{x.hc.9}}"><i></i><small>10</small></span><span class="hop {{x.hc.10}}"><i></i><small>11</small></span></div>
                       <div class="pths {{x.ppc}}"><p class="pths-h">Ways to this server</p><div class="pth {{x.p0.c}}"><span class="pth-n">{{x.p0.n}}</span><span class="pth-m">{{x.p0.m}}</span><span class="vchip sm {{x.p0.vc}}"><span class="gl g-{{x.p0.vi}}" aria-hidden="true"></span>{{x.p0.vt}}</span></div><div class="pth {{x.p1.c}}"><span class="pth-n">{{x.p1.n}}</span><span class="pth-m">{{x.p1.m}}</span><span class="vchip sm {{x.p1.vc}}"><span class="gl g-{{x.p1.vi}}" aria-hidden="true"></span>{{x.p1.vt}}</span></div><div class="pth {{x.p2.c}}"><span class="pth-n">{{x.p2.n}}</span><span class="pth-m">{{x.p2.m}}</span><span class="vchip sm {{x.p2.vc}}"><span class="gl g-{{x.p2.vi}}" aria-hidden="true"></span>{{x.p2.vt}}</span></div><div class="pth {{x.p3.c}}"><span class="pth-n">{{x.p3.n}}</span><span class="pth-m">{{x.p3.m}}</span><span class="vchip sm {{x.p3.vc}}"><span class="gl g-{{x.p3.vi}}" aria-hidden="true"></span>{{x.p3.vt}}</span></div></div>
+                      <div class="dnsx {{x.dxc}}">
+                        <div class="dx-map vp-{{x.dx.vpk}} {{x.dx.cmpC}}"><span class="dx-you">{{x.dx.you}}</span><i class="dx-fk" aria-hidden="true"><i class="dx-sb"></i></i><span class="dx-tr a" aria-hidden="true"><i class="dx-w"></i><em class="dx-pv">{{x.dx.prov}}</em><i class="dx-w cut"></i><i class="dx-en"></i></span><span class="dx-tx a"><b><span class="gl g-xmark-circle" aria-hidden="true"></span>{{x.dx.cmpAv}}</b><small>{{x.dx.cmpA}}<i class="dx-now {{x.dx.laC}}">{{x.dx.now}}</i></small></span><span class="dx-tr b" aria-hidden="true"><i class="dx-w"></i><i class="dx-en"></i></span><span class="dx-tx b"><b><span class="gl g-check-circle" aria-hidden="true"></span>{{x.dx.cmpBv}}</b><small>{{x.dx.cmpBt}}<i class="dx-now {{x.dx.lbC}}">{{x.dx.now}}</i></small></span></div>
+                        <div class="dx-g {{x.dx.rpC}}"><span class="dx-l">{{x.dx.gRp}}</span><code class="dx-c {{x.dx.r0c}}">{{x.dx.r0}}</code><code class="dx-c {{x.dx.r1c}}">{{x.dx.r1}}</code><code class="dx-c {{x.dx.r2c}}">{{x.dx.r2}}</code><span class="dx-more {{x.dx.rmc}}">{{x.dx.rm}}</span></div>
+                        <div class="dx-g {{x.dx.spC}}"><span class="dx-l">{{x.dx.gSp}}</span><code class="dx-c {{x.dx.c0c}}">{{x.dx.c0}}</code><code class="dx-c {{x.dx.c1c}}">{{x.dx.c1}}</code><code class="dx-c {{x.dx.c2c}}">{{x.dx.c2}}</code><span class="dx-more {{x.dx.cmc}}">{{x.dx.cm}}</span></div>
+                        <div class="dx-ft"><p class="dx-tip {{x.dx.tipC}}"><span class="gl g-{{x.dx.tipG}}" aria-hidden="true"></span><span>{{x.dx.tip}}</span></p><button class="dx-wb {{x.dx.whyC}}" onClick="{{x.dx.whyTog}}" aria-expanded="{{x.dx.whyX}}">{{x.dx.why}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+                        <sc-if value="{{x.dx.whyOpen}}" hint-placeholder-val="{{false}}"><div class="dx-signs"><p class="dx-s"><b>{{x.dx.s0t}}</b><span>{{x.dx.s0d}}</span></p><p class="dx-s {{x.dx.s1c}}"><b>{{x.dx.s1t}}</b><span>{{x.dx.s1d}}</span></p><p class="dx-s {{x.dx.s2c}}"><b>{{x.dx.s2t}}</b><span>{{x.dx.s2d}}</span></p><p class="dx-wp">{{x.dx.whyP}}</p></div></sc-if>
+                      </div>
                       <p class="dl-l {{x.l0c}}">{{x.l0}}</p><p class="dl-l {{x.l1c}}">{{x.l1}}</p>
                       <p class="conf {{x.cc}}"><span class="gl g-community" aria-hidden="true"></span>{{x.conf}}</p>
                     </div>
@@ -145,6 +171,7 @@
             </div>
           </sc-if>
           <sc-if value="{{noRes}}" hint-placeholder-val="{{false}}">
+            <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dlist"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">Ask for help</button></sc-if></div></div></div></sc-if>
             <div class="empty">
               <span class="e-ic"><span class="gl g-shield-search" aria-hidden="true"></span></span>
               <b>{{emT}}</b>
@@ -153,13 +180,35 @@
             </div>
           </sc-if>
         </sc-if>
+        <sc-if value="{{mv.on}}" hint-placeholder-val="{{false}}">
+          <sc-if value="{{mv.list}}" hint-placeholder-val="{{true}}">
+            <div class="mvs">
+              <sc-for list="{{mv.days}}" as="d" hint-placeholder-count="2">
+                <p class="mv-d">{{d.t}}</p><div class="mv-l">
+                <sc-for list="{{d.rows}}" as="m" hint-placeholder-count="2">
+                  <sc-if value="{{m.one}}" hint-placeholder-val="{{true}}"><div class="mv-r" data-n="{{m.n}}"><time>{{m.at}}</time><span class="mv-n {{m.nC}}" aria-hidden="true"><img src="{{m.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{m.t}}"><i>{{m.t0}}</i><bdi>{{m.tn}}</bdi><i>{{m.t1}}</i><em class="mv-now {{m.nowC}}">now</em></b><span class="mv-w {{m.wC}}" title="{{m.w}}"><i>{{m.w0}}</i><bdi>{{m.wn}}</bdi><i>{{m.w1}}</i></span></span></div></sc-if>
+                  <sc-if value="{{m.many}}" hint-placeholder-val="{{false}}">
+                    <div class="mv-r mv-gr" data-n="{{m.n}}"><time></time><span class="mv-n cnt" aria-hidden="true">{{m.k}}</span><div class="mv-g {{m.c}}">
+                      <div class="mv-gh"><button class="mv-gb" onClick="{{m.tog}}" aria-expanded="{{m.x}}"><b>{{m.t}}</b><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><p class="{{m.whyC}}">This happens when the connection is unstable. A check will tell more</p><button class="lsb sm" onClick="{{mv.check}}">Check network</button></div>
+                      <sc-if value="{{m.open}}" hint-placeholder-val="{{false}}"><div class="mv-in"><sc-for list="{{m.sub}}" as="q" hint-placeholder-count="3"><div class="mv-r" data-n="{{q.n}}"><time>{{q.at}}</time><span class="mv-n {{q.nC}}" aria-hidden="true"><img src="{{q.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{q.t}}"><i>{{q.t0}}</i><bdi>{{q.tn}}</bdi><i>{{q.t1}}</i><em class="mv-now {{q.nowC}}">now</em></b><span class="mv-w {{q.wC}}" title="{{q.w}}"><i>{{q.w0}}</i><bdi>{{q.wn}}</bdi><i>{{q.w1}}</i></span></span></div></sc-for></div></sc-if>
+                    </div></div>
+                  </sc-if>
+                </sc-for></div>
+              </sc-for>
+            </div>
+            <sc-if value="{{mv.disk}}" hint-placeholder-val="{{true}}"><p class="mv-ft">Kept for 7 days on this PC</p></sc-if>
+          </sc-if>
+          <sc-if value="{{mv.load}}" hint-placeholder-val="{{false}}"><div class="mvs mv-sk" role="status" aria-label="Loading the history"><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p></div></sc-if>
+          <sc-if value="{{mv.empty}}" hint-placeholder-val="{{false}}"><div class="empty mv-e"><p>{{mv.emptyT}}</p></div></sc-if>
+          <sc-if value="{{mv.err}}" hint-placeholder-val="{{false}}"><div class="empty mv-e" role="status"><p>Couldn’t load the history</p><button class="lsb" onClick="{{mv.retry}}">Try again</button></div></sc-if>
+        </sc-if>
         <sc-if value="{{isLog}}" hint-placeholder-val="{{false}}">
           <div class="lgbar">
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="Search the log" aria-label="Search the log"></label>
             <div class="lgf" role="tablist" aria-label="Level">
               <button class="{{lfCls.all}}" onClick="{{lfPick.all}}">All</button>
-              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Warnings<span class="k">3</span></button>
-              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Errors<span class="k">1</span></button>
+              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Warnings<sc-if value="{{lfN.warn}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.warn}}</span></sc-if></button>
+              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Errors<sc-if value="{{lfN.error}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.error}}</span></sc-if></button>
             </div>
           </div>
           <div class="lg">
@@ -170,7 +219,7 @@
           </div>
           <div class="lgfoot">
             <button class="lvb {{liveCls}}" onClick="{{toggleLive}}"><i aria-hidden="true"></i>{{liveTxt}}</button>
-            <span class="lgn">{{logN}} entries · last 24 hours</span>
+            <span class="lgn">{{logN}} entries</span>
             <button class="lsb sm"><span class="gl g-copy" aria-hidden="true"></span><span>Copy</span></button>
             <button class="lsb sm"><span class="gl g-download" aria-hidden="true"></span><span>Save</span></button>
             <button class="lsb sm ghost">Clear</button>
@@ -182,7 +231,7 @@
 
   <sc-if value="{{repShown}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{closeRep}}"></div>
-    <div class="sheet" role="dialog" aria-label="Ask your admin for help">
+    <div class="sheet" role="dialog" aria-label="Ask the VPN owner for help">
       <sc-if value="{{repForm}}" hint-placeholder-val="{{true}}">
         <div class="sh-h"><div class="tx"><b>{{shTitle}}</b><span>{{shSub}}</span></div><button class="back" onClick="{{closeRep}}" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
         <p class="sh-p">{{shP}}</p>
@@ -196,15 +245,15 @@
         <div class="sh-f">
           <button class="lnk2"><span class="gl g-eye" aria-hidden="true"></span>Show contents</button>
           <span class="sz">{{repSize}}</span>
-          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>Send to admin</button></sc-if>
+          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>Send to the owner</button></sc-if>
           <sc-if value="{{intakeOff}}" hint-placeholder-val="{{false}}"><button class="addb" onClick="{{closeRep}}"><span class="gl g-download" aria-hidden="true"></span>Save as file</button></sc-if>
         </div>
-        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>Your admin doesn’t accept diagnostics in the app yet. Save the file and send it to them</p></sc-if>
+        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>The VPN owner doesn’t accept diagnostics in the app yet. Save the file and send it to them</p></sc-if>
       </sc-if>
       <sc-if value="{{repSent}}" hint-placeholder-val="{{false}}">
         <div class="sent rise">
           <span class="sent-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg></span>
-          <b>Sent to your admin</b>
+          <b>Sent to the VPN owner</b>
           <p>Give this code to support so they can find your diagnostics</p>
           <div class="code"><span>MG-7K3F</span><button class="lsb {{copyCls}}" onClick="{{copy}}"><span class="gl g-copy" aria-hidden="true"></span><span>{{copyTxt}}</span></button></div>
           <button class="lsb" onClick="{{closeRep}}">Done</button>
@@ -216,10 +265,14 @@
 </div>
   <div class="dev dtop" role="toolbar" aria-label="Prototype states">
     <div class="dg"><span class="dl">Check</span><div class="ds"><button class="{{dv.ck_idle}}" onClick="{{dvSet.ck_idle}}">Not run</button><button class="{{dv.ck_run}}" onClick="{{dvSet.ck_run}}">Running</button><button class="{{dv.ck_issues}}" onClick="{{dvSet.ck_issues}}">Issues</button><button class="{{dv.ck_good}}" onClick="{{dvSet.ck_good}}">All good</button></div></div>
-    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button></div></div>
+    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button><button class="{{dv.tb_mv}}" onClick="{{dvSet.tb_mv}}">Changes</button></div></div>
+    <div class="dg"><span class="dl">DNS</span><div class="ds"><button class="{{dv.dn_auto}}" onClick="{{dvSet.dn_auto}}">As is</button><button class="{{dv.dn_replaced}}" onClick="{{dvSet.dn_replaced}}">Stubs</button><button class="{{dv.dn_spoof}}" onClick="{{dvSet.dn_spoof}}">Spoofed</button><button class="{{dv.dn_both}}" onClick="{{dvSet.dn_both}}">Both</button></div></div>
+    <div class="dg"><span class="dl">Crashes</span><div class="ds"><button class="{{dv.cr_none}}" onClick="{{dvSet.cr_none}}">None</button><button class="{{dv.cr_one}}" onClick="{{dvSet.cr_one}}">One</button><button class="{{dv.cr_many}}" onClick="{{dvSet.cr_many}}">Several</button><button class="{{dv.cr_often}}" onClick="{{dvSet.cr_often}}">Often</button></div></div>
+    <div class="dg"><span class="dl">VPN</span><div class="ds"><button class="{{dv.vp_on}}" onClick="{{dvSet.vp_on}}">On</button><button class="{{dv.vp_off}}" onClick="{{dvSet.vp_off}}">Off</button></div></div>
   </div>
   <div class="dev" role="toolbar" aria-label="Report states">
     <div class="dg"><span class="dl">Debug report</span><div class="ds"><button class="{{dv.rp_closed}}" onClick="{{dvSet.rp_closed}}">Closed</button><button class="{{dv.rp_open}}" onClick="{{dvSet.rp_open}}">Open</button><button class="{{dv.rp_sent}}" onClick="{{dvSet.rp_sent}}">Sent</button><button class="{{dv.rp_off}}" onClick="{{dvSet.rp_off}}">Intake off</button><button class="{{dv.rp_asked}}" onClick="{{dvSet.rp_asked}}">Admin asks</button></div></div>
+    <div class="dg"><span class="dl">Speed</span><div class="ds"><button class="{{dv.sp_idle}}" onClick="{{dvSet.sp_idle}}">Not yet</button><button class="{{dv.sp_run}}" onClick="{{dvSet.sp_run}}">Running</button><button class="{{dv.sp_ok}}" onClick="{{dvSet.sp_ok}}">Steady</button><button class="{{dv.sp_fast}}" onClick="{{dvSet.sp_fast}}">Fast</button><button class="{{dv.sp_drop}}" onClick="{{dvSet.sp_drop}}">Dropped</button><button class="{{dv.sp_err}}" onClick="{{dvSet.sp_err}}">No answer</button><button class="{{dv.sp_off}}" onClick="{{dvSet.sp_off}}">VPN off</button><button class="{{dv.sp_ask}}" onClick="{{dvSet.sp_ask}}">Question</button><button class="{{dv.sp_cmp}}" onClick="{{dvSet.sp_cmp}}">Compared</button></div></div>
     <div class="dg"><span class="dl">Mode</span><div class="ds"><button class="{{dv.md_mg}}" onClick="{{dvSet.md_mg}}">Mistgate</button><button class="{{dv.md_basic}}" onClick="{{dvSet.md_basic}}">Basic</button></div></div>
     <div class="dg"><span class="dl">Theme</span><div class="ds"><button class="{{dv.th_dark}}" onClick="{{dvSet.th_dark}}">Dark</button><button class="{{dv.th_light}}" onClick="{{dvSet.th_light}}">Light</button></div></div>
   </div>

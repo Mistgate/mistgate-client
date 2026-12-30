@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"hash/crc32"
@@ -28,15 +28,15 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/probereport"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/proxy"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/session"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
-	"github.com/mistgate/mistgate-client/core/internal/users"
 )
 
 func main() {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "usage: mistgate-clientd run [-fake] [-data <dir>] [-verify host:port] | allow <SID> | install [run flags] | uninstall")
+		fmt.Fprintln(os.Stderr, "usage: mistgate-clientd run [-fake] [-data <dir>] [-verify host:port] | allow <"+accountWord+"> | install [run flags] | uninstall")
 		os.Exit(2)
 	}
 	if len(os.Args) < 2 {
@@ -45,7 +45,7 @@ func main() {
 	switch os.Args[1] {
 	case "allow":
 		if len(os.Args) != 3 {
-			fmt.Fprintln(os.Stderr, "usage: mistgate-clientd allow <SID>")
+			fmt.Fprintln(os.Stderr, "usage: mistgate-clientd allow <"+accountWord+">")
 			os.Exit(2)
 		}
 		if err := allowAccount(os.Args[2]); err != nil {
@@ -119,18 +119,85 @@ func savedServerGone(configured settings.Settings, profiles func() ([]profile.Pr
 	return !found
 }
 
+// endedBySubscription: the person left the VPN on, a restart would bring it back (by one of the two settings, or by the
+// kill switch, as shouldResumeAtStart does for a tunnel that was up), and the subscription has no path for it now (it ran
+// out). The service begins the connect: it ends at once with no_subscription, with the network open but for "always", and then comes
+// back by itself when the subscription is renewed, as it would without the restart.
+func endedBySubscription(configured settings.Settings, profiles func() ([]profile.Profile, error)) bool {
+	kept := configured.Restore || configured.Autoconnect || configured.KillSwitchNow() != "off"
+	return configured.LastOn && configured.LastServer != "" && configured.Mode != "bypass" && kept && savedServerGone(configured, profiles)
+}
+
+// deadLinksWait is how long a connect waits for all the dead links together.
+const deadLinksWait = 3 * time.Second
+
+// newSession is the session with its two looks at the subscription a target belongs to.
+func newSession(eng engine.Engine, store *subs.Store, configured func() settings.Settings, routes session.RouteState) *session.Manager {
+	manager := session.NewManager(eng, configured, routes)
+	lastSub := func(target engine.Target) string {
+		if target.Sub != "" {
+			return target.Sub
+		}
+		return configured().LastSub
+	}
+	manager.BeforeConnect = func(ctx context.Context, target engine.Target) {
+		list := store.List()
+		if sub := subscriptionOf(list, target.Server, lastSub(target)); sub != "" {
+			store.RefreshBeforeConnect(ctx, sub)
+			return
+		}
+		if configured().Mode == "bypass" { // it uses no subscription
+			return
+		}
+		// Auto among all: a dead link that works again could stay unknown for a day, so each of them is asked
+		list = slices.DeleteFunc(list, func(sub subs.Subscription) bool { return sub.Error != "bad_link" })
+		end := time.Now().Add(deadLinksWait)
+		for i, sub := range list {
+			if ctx.Err() != nil {
+				return
+			}
+			// an equal share of the time that is left: one that does not answer must not take it from the others
+			share, cancel := context.WithTimeout(ctx, time.Until(end)/time.Duration(len(list)-i))
+			store.RefreshBeforeConnect(share, sub.ID)
+			cancel()
+		}
+	}
+	manager.SubState = func(target engine.Target) (state session.SubState) {
+		state.Paths, state.Plan, state.Valid, state.Synced = store.Renewal(target.Server, lastSub(target))
+		state.Enrolled = store.Enrolled(target.Server, lastSub(target))
+		return state
+	}
+	return manager
+}
+
+// openHistory is the history of the moves between servers, tied to the subscriptions: it goes with them.
+func openHistory(dataDir string, store *subs.Store) *session.History {
+	history := session.OpenHistory(dataDir)
+	history.SubOf = func(path string) string { return subscriptionOf(store.List(), path, "") }
+	history.Subs = func() (ids []string) {
+		for _, sub := range store.List() {
+			ids = append(ids, sub.ID)
+		}
+		return ids
+	}
+	history.Flush() // the last run may have ended before the moves of a removed subscription were off the disk
+	return history
+}
+
 // keepLastUp writes last_up from the session's own states: connected sets it, a session that ended in an error (the
 // network is open then) clears it. "off" is left alone: the service says it when it stops too, and a disconnect the
 // person asked for clears the flag where it is handled. "blocked" keeps it: the network is held, as it will be again.
-func keepLastUp(statuses <-chan session.Event, store *settings.Store) {
+// up hears what came up.
+func keepLastUp(statuses <-chan session.Event, store *settings.Store, up func(bypass bool)) {
 	for event := range statuses {
 		status, ok := event.Data.(session.Status)
 		if !ok || status.State != "connected" && status.State != "error" {
 			continue
 		}
-		if up := status.State == "connected"; store.Get().LastUp != up {
-			_, _ = store.Set(map[string]json.RawMessage{"last_up": json.RawMessage(strconv.FormatBool(up))})
+		if status.State == "connected" {
+			up(status.Route == "bypass")
 		}
+		store.SetLastUp(status.State == "connected")
 	}
 }
 
@@ -139,6 +206,14 @@ func keepLastUp(statuses <-chan session.Event, store *settings.Store) {
 // goes for a session that no server answers: the paths may have changed. The panel allows 30 requests an hour per
 // device: one in this window is at most 6, and both causes share it.
 const refreshAfterRejection = 10 * time.Minute
+
+// The server may take the renewed key back only after the panel says that it was renewed, and the next refresh of the
+// subscription's own may be hours away. So a session that a refusal ended gets one more refresh, a little after the pause
+// the session keeps between its attempts; a key that stays refused, no more than one an hour.
+const (
+	onceMoreAfter = session.RefusalRetry + 30*time.Second
+	onceMoreEvery = time.Hour
+)
 
 // subscriptionOf is the subscription of the server a status names; the one the person connected through when the status
 // names none (a first connect that failed).
@@ -158,7 +233,8 @@ func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID strin
 	last := make(map[string]time.Time)
 	for event := range statuses {
 		status, ok := event.Data.(session.Status)
-		if !ok || status.Error != "auth_rejected" && status.Error != "no_server_answers" || status.State != "reconnecting" && status.State != "error" {
+		if !ok || status.Error != "auth_rejected" && status.Error != "no_server_answers" ||
+			status.State != "reconnecting" && status.State != "error" && status.State != "blocked" {
 			continue
 		}
 		sub := subOf(status.ServerID)
@@ -167,6 +243,74 @@ func refreshOnRejection(statuses <-chan session.Event, subOf func(serverID strin
 		}
 		last[sub] = now()
 		refresh(sub, status.Error == "no_server_answers")
+	}
+}
+
+// askForSession is the refresh of refreshOnRejection. A session that no server answered hears that it began and how it ended.
+func askForSession(ctx context.Context, store *subs.Store, manager *session.Manager) func(sub string, noAnswer bool) {
+	return func(sub string, noAnswer bool) {
+		go func() {
+			if !noAnswer {
+				_, _ = store.RefreshInBackground(ctx, sub) // the store tells the session when the profiles changed
+				return
+			}
+			if !store.LeftAlone(sub) { // else nothing is asked, and it hears only the end
+				manager.Resync("running")
+			}
+			manager.Resync(store.Resync(ctx, sub))
+		}()
+	}
+}
+
+// refreshOnceMore asks for one refresh of the subscription some time after a refusal that ended the session, and not
+// oftener than `every` while the key stays refused and the subscription stays as it was (look gives its id and a mark of
+// what it is): after a renewal the server may be late again, and that is worth a request of its own. It is called off by a connection, a disconnect and any new attempt;
+// `wanted` is asked last: under the kill switch a disconnect looks like an ended session (blocked, kill_switch). refresh
+// must not wait for the network: this loop drains the session's events.
+func refreshOnceMore(statuses <-chan session.Event, look func(serverID string) (sub, mark string), wanted func() bool, refresh func(sub string), after, every time.Duration) {
+	var timer *time.Timer // nil: none is set
+	var due <-chan time.Time
+	var sub, mark, askedMark string
+	var asked time.Time
+	callOff := func() {
+		if timer != nil {
+			timer.Stop()
+			timer, due = nil, nil
+		}
+	}
+	defer callOff()
+	for {
+		select {
+		case event, open := <-statuses:
+			if !open {
+				return
+			}
+			status, ok := event.Data.(session.Status)
+			if !ok {
+				continue
+			}
+			switch status.State {
+			case "connected":
+				callOff()
+				asked = time.Time{}
+			case "off", "connecting", "reconnecting", "paused":
+				callOff()
+			case "error", "blocked":
+				if status.Error != "auth_rejected" || timer != nil {
+					continue
+				}
+				if sub, mark = look(status.ServerID); sub != "" && (asked.IsZero() || mark != askedMark || time.Since(asked) >= every) {
+					timer = time.NewTimer(after)
+					due = timer.C
+				}
+			}
+		case <-due:
+			timer, due = nil, nil
+			if wanted() {
+				asked, askedMark = time.Now(), mark
+				refresh(sub)
+			}
+		}
 	}
 }
 
@@ -214,17 +358,6 @@ func keepCrashOutput(dataDir string) {
 	}
 }
 
-func defaultDataDir() string {
-	base := os.Getenv("ProgramData")
-	if base == "" {
-		base = os.TempDir()
-		if runtime.GOOS == "windows" {
-			base = `C:\ProgramData`
-		}
-	}
-	return filepath.Join(base, "Mistgate")
-}
-
 // run owns the lifecycle; the context ends it (Ctrl+C in a console, a stop request as a Windows service).
 func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents <-chan time.Duration) error {
 	// before anything is written there: a folder planted by another user is not used. When the name is held by a
@@ -234,19 +367,9 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		fmt.Fprintln(os.Stderr, "the data directory could not be secured")
 		return err
 	}
-	var callerAccess *ipc.CallerAccess
-	allowListReadFailed := false
-	if isLocalSystemProcess() {
-		allowedSIDs, err := users.Read(dataDir)
-		if err != nil {
-			allowedSIDs = nil
-			allowListReadFailed = true
-		}
-		callerAccess = ipc.NewCallerAccess(allowedSIDs, func(sids []string) error {
-			return users.Write(dataDir, sids)
-		})
-	}
+	callerAccess, allowListReadFailed := openCallerAccess(dataDir)
 	keepCrashOutput(dataDir)
+	safe.CachePath = filepath.Join(dataDir, "resolved-hosts.json") // the last working address of each host
 	var eventMu sync.RWMutex
 	var eventHub *session.Hub
 	logs := ipc.NewLogStore()
@@ -276,10 +399,16 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 		fmt.Fprintln(os.Stderr, "cannot open the data directory:", err)
 		return err
 	}
-	settingsStore, err := settings.Open(dataDir)
+	settingsStore, err := settings.OpenForPlatform(dataDir, runtime.GOOS) // macOS: no kill switch yet
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot open settings:", err)
 		return err
+	}
+	thisRun, last := beginServiceRun()
+	defer thisRun.stoppedWith(ctx)()
+	crashes := diag.OpenCrashLog(dataDir)
+	if last.crashed { // at once: the next run is not told of it
+		crashes.Add(last.often)
 	}
 	geoStore, err := geo.Open(dataDir)
 	if err != nil {
@@ -295,10 +424,11 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	var dialVPN func(context.Context, string, uint16) (net.Conn, error)
 	var homeAddr func() string
 	var bypass ipc.BypassFuncs
+	var flows func(state string) engine.LiveResult
 	// the list's numbers: a round trip, not a session (VLESS and TrustTunnel: one TCP connect)
 	ping := ipc.PingFunc(diag.Latency)
 	if useFake {
-		// MG_FAKE_BYPASS: how the checks of the bypass end ("", allowlist, closed, exhausted)
+		// MG_FAKE_BYPASS: how the checks of the bypass end ("", allowlist, closed, exhausted, stalls)
 		fake := engine.NewFake(engine.FakeConfig{
 			StepDelay: 300 * time.Millisecond,
 			Mode:      func() string { return settingsStore.Get().Mode },
@@ -307,6 +437,10 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			Bypass:    os.Getenv("MG_FAKE_BYPASS"),
 		})
 		eng = fake
+		flows = func(state string) engine.LiveResult { // the fake engine carries nothing: the source only
+			source := engine.LiveSource(state, state == "connected", state == "blocked")
+			return engine.LiveResult{Source: source, Apps: []engine.LiveApp{}}
+		}
 		dialVPN = fake.DialVPN
 		homeAddr = func() string { return "" }
 		routeState.Effective = func(configured settings.Settings) string {
@@ -334,6 +468,7 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	} else {
 		real := engine.NewReal(store.Profiles, settingsStore.Get, geoStore, verify)
 		eng = real
+		flows = real.LiveFlows
 		real.AllowDest = proxy.AllowedAddr
 		real.BypassMemory = filepath.Join(dataDir, "bypass-memory.json")
 		real.OnBypass = publishBypass
@@ -366,16 +501,33 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return ids
 		},
 	}
-	manager := session.NewManager(eng, settingsStore.Get, routeState)
+	history := openHistory(dataDir, store)
+	defer history.Flush() // after the manager has closed, as the memory
+	routeState.History = history
+	routeState.Pauses = session.Pauses{Dir: dataDir, Boot: sinceBoot, Zone: systemZone}
+	manager := newSession(eng, store, settingsStore.Get, routeState)
 	defer manager.Close()
+	manager.Portal = &session.Portal{Ask: diag.AskLogin, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }}
 	// a sync says it leaves outside the tunnel only with the VPN off: connecting, a held network and a tunnel that is up
 	// or coming back all send it through the tunnel or not at all
-	store.Direct = func() bool {
+	way := func() string {
 		status, err := manager.Status(ctx)
-		return err == nil && (status.State == "off" || status.State == "error")
+		switch {
+		case err != nil:
+			return ""
+		case status.State == "off" || status.State == "error" || status.State == "paused":
+			return "direct"
+		case status.State == "connected":
+			return "tunnel"
+		}
+		return "held"
 	}
+	store.Direct = func() bool { return way() == "direct" }
+	store.Way = func() string { key, _ := diag.NetworkKey(memory.Salt()); return way() + " " + key }
+	geoStore.SetWay(store.Way)
 	// a path whose address is IPv6 is marked for the window when the device has none
 	store.IPv6 = engine.HasIPv6
+	store.Online = func() bool { _, kind := diag.NetworkKey(memory.Salt()); return kind != "" || engine.HasIPv6() }
 	// the panel's ASN is the network's: note which network the device was in when the sync brought it
 	store.ASNSeen = func(sub string) {
 		key, _ := diag.NetworkKey(memory.Salt())
@@ -401,38 +553,35 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 	eventHub = manager.Events()
 	eventMu.Unlock()
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
-		go keepLastUp(statuses.C, settingsStore) // ends when the manager closes its hub
+		go keepLastUp(statuses.C, settingsStore, thisRun.up) // ends when the manager closes its hub
+	}
+	subInUse := func(serverID string) string {
+		return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
 	}
 	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
-		go refreshOnRejection(statuses.C, func(serverID string) string {
-			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
-		}, func(sub string, noAnswer bool) {
-			go func() {
-				if !noAnswer {
-					store.Refresh(ctx, sub) // the store tells the session when the profiles changed
-					return
-				}
-				manager.Resync("running")
-				manager.Resync(store.Resync(ctx, sub))
-			}()
-		}, time.Now)
+		go refreshOnceMore(statuses.C, func(serverID string) (sub, mark string) {
+			sub = subInUse(serverID)
+			paths, plan, valid, _ := store.Renewal(serverID, sub)
+			return sub, paths + " " + plan + strconv.FormatBool(valid)
+		}, func() bool { return settingsStore.Get().LastOn }, func(sub string) {
+			go func() { _ = store.RefreshQuietly(ctx, sub) }()
+		}, onceMoreAfter, onceMoreEvery)
 	}
-	if configured := settingsStore.Get(); shouldResumeAtStart(configured) || shouldConnectAtStart(configured) {
-		target := engine.Target{Server: configured.LastServer, Protocol: "auto", Sub: configured.LastSub}
-		resume := shouldResumeAtStart(configured)
-		if resume && savedServerGone(configured, store.Profiles) {
-			// nothing to hold the network for; and the flag must not bring the hold back at every start
-			_, _ = settingsStore.Set(map[string]json.RawMessage{"last_up": json.RawMessage("false")})
-			resume = false
-		}
-		if resume {
-			_, _ = manager.Resume(ctx, target)
-		} else if shouldConnectAtStart(configured) {
-			_, _ = manager.ConnectAtStart(ctx, target)
-		}
+	if statuses, err := manager.Events().Subscribe([]string{"status"}); err == nil {
+		go refreshOnRejection(statuses.C, subInUse, askForSession(ctx, store, manager), time.Now)
+	}
+	configured := settingsStore.Get()
+	begin, forget := whatConnectsAtStart(configured, last, store.Profiles)
+	if last.crashed {
+		logger.Warn("the service ended without being stopped", "often", last.often, "vpn_was_up", configured.LastUp, "now", begin)
+	}
+	if !goOnWithPause(ctx, manager, configured, last) {
+		beginAtStart(ctx, manager, begin, forget, settingsStore, thisRun)
 	}
 	reporter := &probereport.Reporter{Subs: store, Log: logger.With("src", "report"), Memory: memory}
 	go everyHour(ctx, func() {
+		history.Moves() // drops what is older than 7 days, also when no window asks
+		crashes.Prune()
 		reportFindings(ctx, func() (session.Status, error) { return manager.Status(ctx) }, func(serverID string) string {
 			return subscriptionOf(store.List(), serverID, settingsStore.Get().LastSub)
 		}, func() (string, string) { return diag.NetworkKey(memory.Salt()) }, func(ctx context.Context, sub, key string, mobile bool) {
@@ -448,19 +597,49 @@ func run(ctx context.Context, useFake bool, dataDir, verify string, powerEvents 
 			return status.Server
 		}
 		return ""
-	}, Logger: logger.With("src", "diag")}, func(state diag.State) {
+	}, NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key }, Crashes: crashes.Get, Logger: logger.With("src", "diag")}, func(state diag.State) {
 		manager.Events().Publish("diag", state)
 		if state.State == "done" { // a finished check goes to the panel when the person has the switch on
 			go reporter.Auto(context.Background(), state.Result)
 		}
 	})
+	// "Measure the speed": only on speed.run, never by itself
+	speed := diag.NewSpeedTest(diag.SpeedTestConfig{
+		DialVPN: func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+			conn, err := dialVPN(ctx, host, port)
+			if errors.Is(err, engine.ErrNoTunnel) {
+				err = diag.ErrSpeedNoTunnel
+			}
+			return conn, err
+		},
+		Connected: func() (string, string) {
+			status, err := manager.Status(ctx)
+			if err != nil || status.State != "connected" || status.Route == "bypass" { // a bypass session has no tunnel
+				return "", ""
+			}
+			return status.ServerID, status.Server
+		},
+		Session: func() string {
+			status, err := manager.Status(ctx)
+			if err != nil {
+				return ""
+			}
+			return strconv.FormatInt(status.SinceUnix, 10)
+		},
+		NetworkKey: func() string { key, _ := diag.NetworkKey(memory.Salt()); return key },
+		Blocked: func() bool {
+			status, err := manager.Status(ctx)
+			return err != nil || status.InternetClosed(settingsStore.Get().KillSwitchNow())
+		},
+		Logger: logger.With("src", "diag"),
+	}, func(state diag.SpeedTestState) { manager.Events().Publish("speed", state) })
 	localProxy := proxy.New(proxy.Config{
 		Dir: dataDir, Settings: settingsStore.Get, Dial: dialVPN, Host: homeAddr,
 		Firewall: proxy.FirewallRule, Logger: logger.With("src", "proxy"),
 	})
 	defer localProxy.Close()
 	localProxy.Reload()
-	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, logs, geoStore, routes, check, apps, ping, localProxy, callerAccess, bypass); err != nil {
+	if err := ipc.Run(ctx, manager, logger, store, settingsStore, diagnostics, speed, logs, geoStore, routes, check, apps, flows, ping, localProxy, callerAccess, bypass); err != nil {
 		logger.With("src", "ipc").Error("service stopped", "error", err)
 		return err
 	}

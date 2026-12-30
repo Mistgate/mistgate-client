@@ -56,6 +56,8 @@ func TestBuildParts(t *testing.T) {
 	var result diag.Result
 	result.AtUnix = now.Unix() - 60
 	result.Route.Verdict, result.DNS.Verdict = "ok", "replaced"
+	result.DNS.Spoofed = true
+	result.DNS.SpoofedDomains = []diag.DNSSpoof{{Name: "www.youtube.com", Signs: []string{"nxdomain_vs_doh", "aa"}}, {Name: "whatsapp.com", Signs: []string{"nxdomain_vs_doh", "nsid_ix_ru"}}}
 	result.Servers = []diag.Server{{ID: "pth_1", Protocol: "hysteria2", Verdict: "ok", RTTMS: 41, Reason: "dial 198.51.100.9:443 refused"}}
 	long := strings.Repeat("é", 700) // 1400 bytes
 	b, err := Build(Input{
@@ -92,6 +94,8 @@ func TestBuildParts(t *testing.T) {
 			}
 		case l.Src == "note" && l.Msg != "it drops at [removed]":
 			t.Errorf("note %q", l.Msg)
+		case l.Msg == "network dns" && (l.KV["status"] != "replaced" || l.KV["reason"] != "nxdomain_vs_doh,aa,nsid_ix_ru" || l.KV["count"] != "2"):
+			t.Errorf("dns line %#v", l)
 		case l.Msg == "server path" && (l.KV["server"] != "pth_1" || l.KV["via"] != "relay" || l.KV["ms"] != "41" || l.KV["reason"] != "dial [removed]:443 refused"):
 			t.Errorf("server line %#v", l)
 		case l.Src == "core" && (l.Lvl != "info" || len(l.Msg) != 1024):
@@ -111,6 +115,27 @@ func TestBuildParts(t *testing.T) {
 	}
 	if _, err = Build(Input{Parts: []string{"everything"}}); err == nil {
 		t.Error("unknown part accepted")
+	}
+}
+
+func TestCrashesOfTheServiceGoAsTimesOnly(t *testing.T) {
+	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC).Unix()
+	many := []int64{at}
+	for i := range 11 {
+		many = append(many, at-int64(i+1)*3600)
+	}
+	b, err := Build(Input{Parts: []string{"system"}, Crashes: many})
+	if err != nil || len(b.Lines) != 2 {
+		t.Fatalf("%v %v", b.Lines, err)
+	}
+	l := b.Lines[1]
+	if !strings.HasPrefix(l.Msg, "service crashes in 7 days, the last at 2027-01-02T03:04Z 2027-01-02T02:04Z") ||
+		strings.Count(l.Msg, "Z") != 10 || strings.Contains(l.Msg, removedText) || l.KV["count"] != "12" || l.Src != "system" {
+		t.Fatalf("%+v", l)
+	}
+	// not without the part it belongs to
+	if b, err = Build(Input{Parts: []string{"checks"}, Note: "x", Crashes: many}); err != nil || len(b.Lines) != 1 {
+		t.Fatalf("%v %v", b.Lines, err)
 	}
 }
 
@@ -167,6 +192,26 @@ func TestScrubPathsAndHosts(t *testing.T) {
 	} {
 		if got := scrub(in); strings.Contains(got, bad) {
 			t.Errorf("scrub(%q) = %q, still holds %q", in, got, bad)
+		}
+	}
+}
+
+// A letter may take three bytes, and the panel keeps 1024 bytes of a line: nothing of a long note may be lost.
+func TestLongNoteGoesWhole(t *testing.T) {
+	for _, note := range []string{strings.Repeat("ab ", 333) + "c", strings.Repeat("не работает ", 83) + "всё!", strings.Repeat("断线了。", 250)} {
+		bundle, err := Build(Input{Note: note})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, l := range bundle.Lines {
+			if l.Src != "note" || len(l.Msg) > 1024 || !utf8.ValidString(l.Msg) {
+				t.Errorf("a line of %d bytes from %q", len(l.Msg), l.Src)
+			}
+			got += l.Msg
+		}
+		if got != note {
+			t.Errorf("%d characters came as %d", utf8.RuneCountInString(note), utf8.RuneCountInString(got))
 		}
 	}
 }

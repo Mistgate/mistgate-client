@@ -264,8 +264,16 @@ func normalizeFlowName(name string) string {
 	return name
 }
 
+func bypassTLSPort(port uint16) bool {
+	switch port {
+	case 443, 2053, 2083, 2087, 2096, 8443:
+		return true
+	}
+	return false
+}
+
 func sniffTCPName(conn net.Conn, port uint16) (string, []byte) {
-	if port != 80 && port != 443 {
+	if port != 80 && !bypassTLSPort(port) {
 		return "", nil
 	}
 	deadline := time.Now().Add(300 * time.Millisecond)
@@ -273,7 +281,7 @@ func sniffTCPName(conn net.Conn, port uint16) (string, []byte) {
 	for len(data) < maxSniffBytes {
 		var name string
 		var complete bool
-		if port == 443 {
+		if bypassTLSPort(port) {
 			name, complete = parseTLSClientHello(data)
 		} else {
 			name, complete = parseHTTPHost(data)
@@ -292,7 +300,7 @@ func sniffTCPName(conn net.Conn, port uint16) (string, []byte) {
 		}
 		if err != nil {
 			var name string
-			if port == 443 {
+			if bypassTLSPort(port) {
 				name, _ = parseTLSClientHello(data)
 			} else {
 				name, _ = parseHTTPHost(data)
@@ -316,7 +324,7 @@ type rememberedDNSName struct {
 
 const rememberedNamesPerAddress = 4
 
-// ponytail: encrypted DNS hides its answers from this cache; upgrade = observe a local DNS proxy, while TCP uses SNI.
+// ponytail: encrypted DNS hides its answers from this cache; TCP and QUIC flows are read for their name instead.
 type dnsMemory struct {
 	mu      sync.Mutex
 	entries map[netip.Addr]dnsEntry
@@ -369,7 +377,7 @@ type RouteExplanation struct{ Route, Why, DNS string }
 
 // ExplainRoute mirrors the forwarder's flow and DNS decisions. An absent address leaves the
 // address-dependent smart decision unknown; name-only rules still apply.
-func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo.Set, rules *geo.SiteRules, split []profile.DNSSplit, bypass, doh, directDNS bool) RouteExplanation {
+func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo.Set, rules *geo.SiteRules, split []profile.DNSSplit, bypass, doh, directDNS bool, own func() netip.Addr) RouteExplanation {
 	verdict := rules.ByName(mode, name)
 	out := RouteExplanation{Route: "vpn", Why: "default", DNS: "tunnel"}
 	if doh {
@@ -408,7 +416,7 @@ func ExplainRoute(address netip.Addr, name, mode, regionName string, region *geo
 	}
 	dnsRoute, _ := geo.DecideName(name, mode, regionName, rules, bypass)
 	if dnsRoute == geo.NameDirect && !(mode == "selected" && appsListed(mode, rules)) && directDNS {
-		resolver, kind := nameResolverKind(name, regionName, split, func(collection string) bool { return rules.InPanelSite(collection, name) })
+		resolver, kind := nameResolverKind(name, regionName, split, func(collection string) bool { return rules.InPanelSite(collection, name) }, own)
 		if resolver.IsValid() {
 			out.DNS = kind
 		}
@@ -423,7 +431,7 @@ func OfflineDebugRoutes(mode, region string, rules *geo.SiteRules) []DebugRoute 
 	}
 	var routes []DebugRoute
 	for _, site := range debugSites {
-		decision := ExplainRoute(netip.Addr{}, site.name, mode, region, nil, rules, nil, false, false, false)
+		decision := ExplainRoute(netip.Addr{}, site.name, mode, region, nil, rules, nil, false, false, false, nil)
 		routes = append(routes, DebugRoute{site.label, decision.Route, decision.Why, ""})
 	}
 	return routes
@@ -477,6 +485,7 @@ func appRule(mode string, rules *geo.SiteRules, path string) appVerdict {
 	if rules == nil || path == "" {
 		return appNone
 	}
+	path = geo.AppKey(path)
 	switch mode {
 	case "smart":
 		if _, ok := rules.DirectApps[path]; ok {

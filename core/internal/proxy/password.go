@@ -7,6 +7,8 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 )
 
 const passwordFile = "proxy.json"
@@ -41,19 +43,23 @@ func validPassword(value string) bool {
 	return true
 }
 
-// readPassword is "" when there is no usable file; the next enable makes a new password.
-func readPassword(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, passwordFile))
+// readPassword is "" when there is no usable file; the next enable makes a new password. An error: there is a file that
+// cannot be read now, so nobody may write another password over it.
+func readPassword(read func(string) ([]byte, error), dir string) (string, error) {
+	data, err := read(filepath.Join(dir, passwordFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var stored struct {
 		Password string `json:"password"`
 	}
 	if json.Unmarshal(data, &stored) != nil || !validPassword(stored.Password) {
-		return ""
+		return "", nil
 	}
-	return stored.Password
+	return stored.Password, nil
 }
 
 // writePassword keeps the password next to the settings, in the data directory whose access the subscription store
@@ -86,7 +92,7 @@ func writePassword(dir, password string) error {
 	if err != nil {
 		return errors.New("cannot write the proxy file")
 	}
-	if os.Rename(temp.Name(), filepath.Join(dir, passwordFile)) != nil {
+	if aside.Replace(temp.Name(), filepath.Join(dir, passwordFile)) != nil {
 		return errors.New("cannot replace the proxy file")
 	}
 	return nil

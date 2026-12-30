@@ -26,11 +26,19 @@ panel branches, not released yet). The client implements enrol, sync, the block 
 
 ## Capabilities
 
-`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; probe=1`
+`X-Mistgate-Caps: v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2; dnstunnel=1`
 
 A list of `name=version`. The panel does not hand out what is not listed (Gecko obfuscation only to clients that
-announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`), so a new protocol or feature appears without a new format
-version. `v` is this API's version. The experimental Windows engine also announces `mist=1`.
+announce it, the AmneziaWG version by what is listed, VLESS paths only to `vless=1`, TrustTunnel paths only to `trusttunnel=1`, DNS tunnel paths only to `dnstunnel=1`, which only the Windows client announces: it alone has the engine), so a new protocol or feature appears without a new format
+version. `v` is this API's version. The Windows client also announces `mist=1`.
+
+## Mirrors
+
+An accepted sync may include a panel public key and mirror base URLs, which the client stores with the subscription. The client seals the sync request to the panel's public key and opens the panel's sealed answer; the mirror only forwards the encrypted bytes (see `core/internal/mirrors`).
+
+The same link through a known mirror is the same subscription. Any other link through a mirror is a link of its own, because the mirror list is only the panel's word.
+
+The client tries mirrors when the base fails to answer as the panel: for example, a network error, timeout, redirect, 404, or an unrecognizable response. Each mirror has 10 seconds, the whole operation has 40 seconds, and automatic sync tries at most three mirrors; a manual sync can try more within the total deadline. Mirror paths are secret and are not shown or logged. The quick refresh before a connect never asks mirrors; enrol, leave, debug and probe always go to the base.
 
 ## Discovery
 
@@ -113,6 +121,12 @@ The panel answers in this order:
    `304` all count): `429 too_many_requests` with `Retry-After`.
 3. `401 device_removed` (removed on the page, by the admin, or by `leave`) and `401 device_blocked`: the client stops
    and tells the user. Only `device_removed` means removed.
+   After `device_blocked` it asks again with the same key about every 6 hours (70 to 130 % of that, by chance) and when
+   the person connects, at most once in 5 minutes. An unblocked device stays revoked, so its old key then gets
+   `device_removed`: only in that order the client enrols again by itself, once, with a new key. A device blocked before
+   it had a key asks by its link once a day. Any other `device_removed` waits for the person.
+   The enrolment goes to the panel's own address, never to a mirror: while only a mirror answers, the block stays. An
+   enrolment without an answer is made again with the same `device_key`.
 4. `sync` only: `401 link_changed` (the person's link was rotated since enrolment). The way out:
    `POST <new link>/client/enrol` with the old key as Bearer and a NEW `device_key`; the device keeps its slot and
    credentials. `leave` still works under `link_changed`.
@@ -152,11 +166,12 @@ The body (stable key order; the client ignores fields it does not know):
   "dns": { "transport": "plain|dot|doh",
            "servers": [ { "transport": "plain|dot|doh", "address": "…", "ips": ["…"] } ],
            "split": [ { "suffixes": ["ru"], "geo": ["cn"], "servers": [ ] } ],
-           "split_direct": false, "block_ads": false, "ipv4_only": false },
+           "split_direct": false, "block_ads": false, "block_max": false, "ipv4_only": false },
+  "dns_tunnel": { "ttl": 86400, "client_asn": 0, "resolvers": [ { "addr": "system" } ] },
   "servers": [
     { "id": "srv_…", "country": "DE", "city": "Frankfurt", "load": "low|medium|high",
       "paths": [
-        { "id": "pth_…", "protocol": "hysteria2|awg|vless|trusttunnel", "via": "direct|relay|warp", "ipv6": false, "settings": { } }
+        { "id": "pth_…", "protocol": "hysteria2|awg|vless|trusttunnel|dnstunnel", "via": "direct|relay|warp", "ipv6": false, "settings": { } }
       ] }
   ]
 }
@@ -182,8 +197,19 @@ The body (stable key order; the client ignores fields it does not know):
   `geosite:category-ads-all` (loaded like any list, from the cache, downloaded when stale) before every other rule and in
   every route mode: their DNS questions are answered with no address; in `smart` and `selected` the name inside a
   flow is read as well. In `all` only the DNS questions are checked, so a program that does not ask the system's DNS
-  gets nothing blocked there; AmneziaWG then also runs behind the client's forwarder. `dns` is absent when the status is not
+  gets nothing blocked there; AmneziaWG then also runs behind the client's forwarder. `block_max` true (absent from an older
+  panel: false) blocks `max.ru` and `oneme.ru`, the messenger Max, with every name under them, just as early and with the
+  same limits. No address is blocked. `dns` is absent when the status is not
   `active` or the panel has no usable preset.
+- `dns_tunnel` (**experimental**), for `dnstunnel` paths: `{ "ttl": 86400, "client_asn": 64496,
+  "resolvers": [ { "addr": "system" }, { "addr": "192.0.2.53:53", "proto": "udp", "asn": [64496], "operator": "…" } ] }`.
+  `addr` is `system` (the DNS servers of the physical interface, IPv4 only) or an IP or `IP:port` (port 53 by default);
+  a host name, a CIDR or an unusable address is dropped. `proto` is empty or `udp`; `tcp`, `doh` and the like drop the
+  entry. At most 64 entries are kept; a dropped entry does not fail the sync. `asn` and `operator` are kept. The client
+  gives the engine the list as addresses (`profile.DNSTunnelResolvers.Endpoints`): entries whose `asn` holds
+  `client_asn` first, the rest in order, no duplicates. `ttl` is kept but an expired list is NOT deleted (under an
+  allowlist the panel cannot be reached; an old list beats none). A sync with no block keeps the list while it still
+  carries a `dnstunnel` path, and drops it otherwise.
 - `servers` is `[]` unless the status is `active`. With another status the answer is still `200`, with the status,
   plan, brand, notice, probe and debug.
 - Ids are opaque and stable. A server is one exit node; its IPv6 entry and each relay are more **paths** of the same
@@ -239,6 +265,25 @@ The body (stable key order; the client ignores fields it does not know):
 - `mist` (Windows, managed subscriptions only) requires `mist=1`. Its settings contain one per-device credential
   and up to eight HTTPS entry URLs for the same exit. See [Mist v1](mist-v1.md) for the schema, trust model
   and local checks.
+- `dnstunnel` (DNS tunnel, **experimental**, Windows only): `{ "v": 1, "domain": "k3x9ab.t.example.com",
+  "key": "<kid>.<base64url>", "server_public_key": "<43 base64url>", "udp": false, "kbps_hint": 200 }`. A slow path for networks that pass only an allowlist
+  of sites, sent with `purpose: "whitelist"`; the client treats the path as a whitelist path whatever `purpose` says, so
+  it is never in Auto. `v` is the format version of the path settings (1; the client reads no other). `server_public_key` is the static X25519
+  public key of the node that serves the zone, one per node: 32 bytes as 43 characters of base64url without padding, or
+  64 of hex. `v` other than 1, a missing or malformed
+  `server_public_key`, or a `domain` that is not a DNS name (two or more labels of letters, digits and
+  inner hyphens) makes the path unsupported; `key` is an opaque non-empty string, never parsed, logged or put in an error;
+  `udp` is ignored (always false); `kbps_hint` is optional; unknown fields are ignored. The client reads these fields in
+  one place (`profile.ParseDNSTunnelPath`). The Windows client announces `dnstunnel=1` in `X-Mistgate-Caps` and offers
+  the path; a build without the engine does not announce it, and a path of this kind that arrives all the same is read
+  but counted in `unsupported`, not offered (`subs.dnsTunnelEngine`). What the engine does with the path: the client
+  library of the tunnel (`mgdns`, wire version 2) gets `domain` as its one zone, `key` as the credential and
+  `server_public_key` as given, and the addresses of `dns_tunnel.resolvers` as its resolvers; a path with no usable
+  resolver on the current network fails like a server that does not answer. The server never refuses: a wrong key, a
+  wrong zone and a network that drops the queries are the same silence to the client, which reports `no_server_answers`
+  and asks for the subscription again (`resync`, at most once in 10 minutes). The tunnel carries TCP and the DNS
+  questions of the programs (the tunnel's server resolves them, whatever DNS the preset or the person names); UDP is
+  refused.
 
 **AmneziaWG keys.** The panel generates the device's key pairs and delivers them in `sync` (the owner's ruling). A
 key the client makes itself would be a later capability.
@@ -353,8 +398,8 @@ optional, string values only, at most 16 keys; an unknown top-level field is a `
 8192 bytes, `msg` up to 1024 bytes, and of `kv` only `path`, `server`, `protocol`, `via`, `engine`, `phase`, `state`,
 `reason`, `code`, `err`, `mode`, `version`, `count`, `ms`, `bytes`, `attempt`, `net`, `event`, `status`, `http` (values
 up to 160 characters). Limits: 1 MiB on the wire, 4 MiB and 20000 lines unpacked, `ts` within now-30 days..now+1 day.
-The client builds the bundle (`system`, `checks` and `log` parts and the person's note), scrubs it again, and shows it
-to the person before sending.
+The client builds the bundle (`system`, `checks` and `log` parts and the person's note), scrubs it again, and lets
+the person read it, line for line, before sending.
 
 Answers: `200 {"id": "dbr_…", "lines": N, "dropped_kv": M}` (`200` again for a request already answered); a decoy for
 an unknown key; `429 too_many_requests`; `401 device_removed|device_blocked|link_changed`; `403 cross_origin`;

@@ -16,12 +16,12 @@
 <div class="mg app t-{{theme}} a-{{accent}}">
 
   <nav class="rail" aria-label="Sections">
-    <img class="rlogo {{brLogoC}}" src="{{logo}}" alt="{{brAlt}}" width="32" height="32">
+    <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="Main.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">Home</span></a>
     <a class="rb" href="Routes.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Routes</span></a>
     <a class="rb on" href="Diag.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Diagnostics</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="Settings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Settings</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Personal info is hidden. Press “Show” at the top</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -33,10 +33,19 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Hide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="Main.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="Main.dc.html" title="{{tbs.w}}"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}"><span>{{tbs.m}}</span><b>{{tbs.n}}</b></span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Personal info hidden</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Show</button></div>
+    </sc-if>
     <div class="cap">
       <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
       <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
@@ -49,7 +58,7 @@
         <h1 class="h1x">Diagnostics</h1>
         <p class="rt-sub">Find out why something doesn’t work</p>
         <sc-if value="{{asked}}" hint-placeholder-val="{{false}}">
-          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>Your admin asked for diagnostics</b><span>To help with your connection</span></span><button class="addb sm2" onClick="{{openRep}}">Review</button></div>
+          <div class="ask rise"><span class="gl g-user-badge-check" aria-hidden="true"></span><span class="tx"><b>The VPN owner asked for diagnostics</b><span>To help with your connection</span></span><button class="addb sm2" onClick="{{openRep}}">Review</button></div>
         </sc-if>
 
         <div class="ck">
@@ -58,7 +67,7 @@
               <div class="radar" aria-hidden="true"><i></i><i></i><i></i><span class="sweep"></span><span class="gl g-activity" aria-hidden="true"></span></div>
               <b>Check your network</b>
               <p>Tests every server and looks for blocking, speed limits and replaced addresses. About 2½ minutes — you stay connected</p>
-              <button class="cta" onClick="{{start}}">Check network</button>
+              <button class="cta" onClick="{{start}}" aria-disabled="{{sp.busy}}">Check network</button>
               <p class="ck-last">Not checked on this network yet</p>
             </div>
           </sc-if>
@@ -82,7 +91,7 @@
               <div class="sum">
                 <sc-for list="{{facts}}" as="f" hint-placeholder-count="4"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for>
               </div>
-              <button class="cta ck-go" onClick="{{start}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span class="cg-t"><b>Re-test servers</b><small>Full network check again in 48 min</small></span></button>
+              <button class="cta ck-go" onClick="{{start}}" aria-disabled="{{sp.busy}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span class="cg-t"><b>Re-test servers</b><small>Full network check again in 48 min</small></span></button>
               <div class="ck-meta"><span><span class="gl g-clock" aria-hidden="true"></span>Checked 2 min ago</span><button class="lnk2 {{sumCls}}" onClick="{{copySum}}"><span class="gl g-copy" aria-hidden="true"></span>{{copyTxt2}}</button></div>
             </div>
           </sc-if>
@@ -98,7 +107,7 @@
         <sc-if value="{{isMg}}" hint-placeholder-val="{{true}}">
         <div class="anon {{anonBox}}">
           <span class="tx"><b>Help find blocks</b><span>{{anonTxt}}<sc-if value="{{anonMore}}" hint-placeholder-val="{{false}}"> <a class="anon-l" href="Settings.dc.html">What’s sent</a></sc-if></span></span>
-          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data with My subscription"></button>
+          <button class="sw {{anonCls}}" role="switch" aria-checked="{{anonOn}}" onClick="{{toggleAnon}}" aria-label="Help find blocks: share anonymous data"></button>
         </div>
         </sc-if>
       </section>
@@ -106,9 +115,18 @@
       <section class="lcard dg-r" aria-label="Results">
         <div class="utabs" role="tablist" aria-label="View">
           <button class="{{tCls.res}}" role="tab" aria-selected="{{tOn.res}}" onClick="{{tPick.res}}"><span class="gl g-check-circle" aria-hidden="true"></span>Results</button>
-          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log<span class="k">3 new</span></button>
+          <button class="{{tCls.log}}" role="tab" aria-selected="{{tOn.log}}" onClick="{{tPick.log}}"><span class="gl g-journal-page" aria-hidden="true"></span>Log</button>
+          <sc-if value="{{mv.has}}" hint-placeholder-val="{{true}}"><button class="{{tCls.mv}}" role="tab" aria-selected="{{tOn.mv}}" onClick="{{tPick.mv}}"><span class="gl g-data-transfer-both" aria-hidden="true"></span>Server changes</button></sc-if>
         </div>
         <sc-if value="{{isRes}}" hint-placeholder-val="{{true}}">
+          <section class="ex-sp {{sp.c}}" aria-label="Speed">
+            <div class="ex-g" dir="ltr"><svg viewBox="0 0 360 262" aria-hidden="true"><sc-for list="{{sp.ticks}}" as="l" hint-placeholder-count="72"><line x1="{{l.a}}" y1="{{l.b}}" x2="{{l.c}}" y2="{{l.d}}" class="{{l.k}}"></line></sc-for><sc-for list="{{sp.nums}}" as="m" hint-placeholder-count="5"><text x="{{m.x}}" y="{{m.y}}">{{m.n}}</text></sc-for></svg><div class="ex-v {{sp.bigC}}"><b>{{sp.big}}</b></div><p dir="auto" title="{{sp.unit}}">{{sp.unit}}</p></div>
+            <div class="ex-s">
+              <div class="ex-st" role="status" aria-atomic="true"><div class="ex-h"><b>{{sp.t}}</b><span>{{sp.s}}</span></div><sc-if value="{{sp.hasDuo}}" hint-placeholder-val="{{false}}"><div class="ex-d"><sc-for list="{{sp.duo}}" as="d" hint-placeholder-count="2"><div class="{{d.c}}"><span>{{d.l}}</span><b>{{d.n}}<i class="ex-u">{{d.u}}</i></b></div></sc-for></div></sc-if></div>
+              <div class="ex-b"><sc-if value="{{sp.isGo}}" hint-placeholder-val="{{false}}"><button class="{{sp.goC}}" onClick="{{sp.go}}" aria-disabled="{{sp.wait}}" aria-describedby="sp-mb">Measure speed</button></sc-if><sc-if value="{{sp.isRun}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{sp.stop}}">Stop</button></sc-if><sc-if value="{{sp.isOff}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{sp.connect}}" aria-disabled="{{sp.conn}}">Connect</button></sc-if><sc-if value="{{sp.isAsk}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{sp.back}}">Cancel</button><button class="addb sm2" onClick="{{sp.direct}}" aria-disabled="{{sp.wait}}" aria-describedby="sp-mb">Measure without VPN</button></sc-if><sc-if value="{{sp.isLink}}" hint-placeholder-val="{{false}}"><button class="ex-lk" onClick="{{sp.ask}}" aria-disabled="{{sp.wait}}">Compare without VPN</button></sc-if></div>
+              <sc-if value="{{sp.mb}}" hint-placeholder-val="{{false}}"><p class="ex-tf" id="sp-mb">{{sp.mb}}</p></sc-if>
+            </div>
+          </section>
           <sc-if value="{{hasRes}}" hint-placeholder-val="{{true}}">
             <div class="dres">
               <div class="best {{bestCls}}"><span class="gl g-star" aria-hidden="true"></span><span class="tx"><b>Best on your network</b><span>{{R.best}}</span></span><button class="lsb sm">Use it</button></div>
@@ -136,6 +154,7 @@
               </div>
               <p class="sec-h">Network<span class="n {{netCls}}">{{R.netSum}}</span></p>
               <div class="dlist">
+              <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">Ask for help</button></sc-if></div></div></sc-if>
               <sc-for list="{{netRows}}" as="x" hint-placeholder-count="4">
                 <div class="dr {{x.oc}}">
                   <button class="dr-b" onClick="{{x.tog}}" aria-expanded="{{x.ox}}">
@@ -149,6 +168,13 @@
                     <div class="dr-d {{x.ddc}}">
                       <div class="hops {{x.hpc}}" aria-label="Route hops"><span class="hop {{x.hc.0}}"><i></i><small>1</small></span><span class="hop {{x.hc.1}}"><i></i><small>2</small></span><span class="hop {{x.hc.2}}"><i></i><small>3</small></span><span class="hop {{x.hc.3}}"><i></i><small>4</small></span><span class="hop {{x.hc.4}}"><i></i><small>5</small></span><span class="hop {{x.hc.5}}"><i></i><small>6</small></span><span class="hop {{x.hc.6}}"><i></i><small>7</small></span><span class="hop {{x.hc.7}}"><i></i><small>8</small></span><span class="hop {{x.hc.8}}"><i></i><small>9</small></span><span class="hop {{x.hc.9}}"><i></i><small>10</small></span><span class="hop {{x.hc.10}}"><i></i><small>11</small></span></div>
                       <div class="pths {{x.ppc}}"><p class="pths-h">Ways to this server</p><div class="pth {{x.p0.c}}"><span class="pth-n">{{x.p0.n}}</span><span class="pth-m">{{x.p0.m}}</span><span class="vchip sm {{x.p0.vc}}"><span class="gl g-{{x.p0.vi}}" aria-hidden="true"></span>{{x.p0.vt}}</span></div><div class="pth {{x.p1.c}}"><span class="pth-n">{{x.p1.n}}</span><span class="pth-m">{{x.p1.m}}</span><span class="vchip sm {{x.p1.vc}}"><span class="gl g-{{x.p1.vi}}" aria-hidden="true"></span>{{x.p1.vt}}</span></div><div class="pth {{x.p2.c}}"><span class="pth-n">{{x.p2.n}}</span><span class="pth-m">{{x.p2.m}}</span><span class="vchip sm {{x.p2.vc}}"><span class="gl g-{{x.p2.vi}}" aria-hidden="true"></span>{{x.p2.vt}}</span></div><div class="pth {{x.p3.c}}"><span class="pth-n">{{x.p3.n}}</span><span class="pth-m">{{x.p3.m}}</span><span class="vchip sm {{x.p3.vc}}"><span class="gl g-{{x.p3.vi}}" aria-hidden="true"></span>{{x.p3.vt}}</span></div></div>
+                      <div class="dnsx {{x.dxc}}">
+                        <div class="dx-map vp-{{x.dx.vpk}} {{x.dx.cmpC}}"><span class="dx-you">{{x.dx.you}}</span><i class="dx-fk" aria-hidden="true"><i class="dx-sb"></i></i><span class="dx-tr a" aria-hidden="true"><i class="dx-w"></i><em class="dx-pv">{{x.dx.prov}}</em><i class="dx-w cut"></i><i class="dx-en"></i></span><span class="dx-tx a"><b><span class="gl g-xmark-circle" aria-hidden="true"></span>{{x.dx.cmpAv}}</b><small>{{x.dx.cmpA}}<i class="dx-now {{x.dx.laC}}">{{x.dx.now}}</i></small></span><span class="dx-tr b" aria-hidden="true"><i class="dx-w"></i><i class="dx-en"></i></span><span class="dx-tx b"><b><span class="gl g-check-circle" aria-hidden="true"></span>{{x.dx.cmpBv}}</b><small>{{x.dx.cmpBt}}<i class="dx-now {{x.dx.lbC}}">{{x.dx.now}}</i></small></span></div>
+                        <div class="dx-g {{x.dx.rpC}}"><span class="dx-l">{{x.dx.gRp}}</span><code class="dx-c {{x.dx.r0c}}">{{x.dx.r0}}</code><code class="dx-c {{x.dx.r1c}}">{{x.dx.r1}}</code><code class="dx-c {{x.dx.r2c}}">{{x.dx.r2}}</code><span class="dx-more {{x.dx.rmc}}">{{x.dx.rm}}</span></div>
+                        <div class="dx-g {{x.dx.spC}}"><span class="dx-l">{{x.dx.gSp}}</span><code class="dx-c {{x.dx.c0c}}">{{x.dx.c0}}</code><code class="dx-c {{x.dx.c1c}}">{{x.dx.c1}}</code><code class="dx-c {{x.dx.c2c}}">{{x.dx.c2}}</code><span class="dx-more {{x.dx.cmc}}">{{x.dx.cm}}</span></div>
+                        <div class="dx-ft"><p class="dx-tip {{x.dx.tipC}}"><span class="gl g-{{x.dx.tipG}}" aria-hidden="true"></span><span>{{x.dx.tip}}</span></p><button class="dx-wb {{x.dx.whyC}}" onClick="{{x.dx.whyTog}}" aria-expanded="{{x.dx.whyX}}">{{x.dx.why}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+                        <sc-if value="{{x.dx.whyOpen}}" hint-placeholder-val="{{false}}"><div class="dx-signs"><p class="dx-s"><b>{{x.dx.s0t}}</b><span>{{x.dx.s0d}}</span></p><p class="dx-s {{x.dx.s1c}}"><b>{{x.dx.s1t}}</b><span>{{x.dx.s1d}}</span></p><p class="dx-s {{x.dx.s2c}}"><b>{{x.dx.s2t}}</b><span>{{x.dx.s2d}}</span></p><p class="dx-wp">{{x.dx.whyP}}</p></div></sc-if>
+                      </div>
                       <p class="dl-l {{x.l0c}}">{{x.l0}}</p><p class="dl-l {{x.l1c}}">{{x.l1}}</p>
                       <p class="conf {{x.cc}}"><span class="gl g-community" aria-hidden="true"></span>{{x.conf}}</p>
                     </div>
@@ -159,6 +185,7 @@
             </div>
           </sc-if>
           <sc-if value="{{noRes}}" hint-placeholder-val="{{false}}">
+            <sc-if value="{{cr.on}}" hint-placeholder-val="{{false}}"><div class="dlist"><div class="dr nod ex-cr"><div class="dr-b"><span class="mono sand"><span class="gl g-restart" aria-hidden="true"></span></span><span class="tx"><b>{{cr.t}}</b><span>{{cr.s}}</span></span><sc-if value="{{cr.help}}" hint-placeholder-val="{{false}}"><button class="addb sm" onClick="{{cr.go}}">Ask for help</button></sc-if></div></div></div></sc-if>
             <div class="empty">
               <span class="e-ic"><span class="gl g-shield-search" aria-hidden="true"></span></span>
               <b>{{emT}}</b>
@@ -167,13 +194,35 @@
             </div>
           </sc-if>
         </sc-if>
+        <sc-if value="{{mv.on}}" hint-placeholder-val="{{false}}">
+          <sc-if value="{{mv.list}}" hint-placeholder-val="{{true}}">
+            <div class="mvs">
+              <sc-for list="{{mv.days}}" as="d" hint-placeholder-count="2">
+                <p class="mv-d">{{d.t}}</p><div class="mv-l">
+                <sc-for list="{{d.rows}}" as="m" hint-placeholder-count="2">
+                  <sc-if value="{{m.one}}" hint-placeholder-val="{{true}}"><div class="mv-r" data-n="{{m.n}}"><time>{{m.at}}</time><span class="mv-n {{m.nC}}" aria-hidden="true"><img src="{{m.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{m.t}}"><i>{{m.t0}}</i><bdi>{{m.tn}}</bdi><i>{{m.t1}}</i><em class="mv-now {{m.nowC}}">now</em></b><span class="mv-w {{m.wC}}" title="{{m.w}}"><i>{{m.w0}}</i><bdi>{{m.wn}}</bdi><i>{{m.w1}}</i></span></span></div></sc-if>
+                  <sc-if value="{{m.many}}" hint-placeholder-val="{{false}}">
+                    <div class="mv-r mv-gr" data-n="{{m.n}}"><time></time><span class="mv-n cnt" aria-hidden="true">{{m.k}}</span><div class="mv-g {{m.c}}">
+                      <div class="mv-gh"><button class="mv-gb" onClick="{{m.tog}}" aria-expanded="{{m.x}}"><b>{{m.t}}</b><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><p class="{{m.whyC}}">This happens when the connection is unstable. A check will tell more</p><button class="lsb sm" onClick="{{mv.check}}">Check network</button></div>
+                      <sc-if value="{{m.open}}" hint-placeholder-val="{{false}}"><div class="mv-in"><sc-for list="{{m.sub}}" as="q" hint-placeholder-count="3"><div class="mv-r" data-n="{{q.n}}"><time>{{q.at}}</time><span class="mv-n {{q.nC}}" aria-hidden="true"><img src="{{q.f}}" alt=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg><span class="gl g-antenna-signal"></span></span><span class="tx"><b class="mv-p" title="{{q.t}}"><i>{{q.t0}}</i><bdi>{{q.tn}}</bdi><i>{{q.t1}}</i><em class="mv-now {{q.nowC}}">now</em></b><span class="mv-w {{q.wC}}" title="{{q.w}}"><i>{{q.w0}}</i><bdi>{{q.wn}}</bdi><i>{{q.w1}}</i></span></span></div></sc-for></div></sc-if>
+                    </div></div>
+                  </sc-if>
+                </sc-for></div>
+              </sc-for>
+            </div>
+            <sc-if value="{{mv.disk}}" hint-placeholder-val="{{true}}"><p class="mv-ft">Kept for 7 days on this PC</p></sc-if>
+          </sc-if>
+          <sc-if value="{{mv.load}}" hint-placeholder-val="{{false}}"><div class="mvs mv-sk" role="status" aria-label="Loading the history"><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><i class="h"></i><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p><p><i></i><i></i><i></i></p></div></sc-if>
+          <sc-if value="{{mv.empty}}" hint-placeholder-val="{{false}}"><div class="empty mv-e"><p>{{mv.emptyT}}</p></div></sc-if>
+          <sc-if value="{{mv.err}}" hint-placeholder-val="{{false}}"><div class="empty mv-e" role="status"><p>Couldn’t load the history</p><button class="lsb" onClick="{{mv.retry}}">Try again</button></div></sc-if>
+        </sc-if>
         <sc-if value="{{isLog}}" hint-placeholder-val="{{false}}">
           <div class="lgbar">
             <label class="search lgs"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="Search the log" aria-label="Search the log"></label>
             <div class="lgf" role="tablist" aria-label="Level">
               <button class="{{lfCls.all}}" onClick="{{lfPick.all}}">All</button>
-              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Warnings<span class="k">3</span></button>
-              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Errors<span class="k">1</span></button>
+              <button class="{{lfCls.warn}}" onClick="{{lfPick.warn}}"><i class="lvd warn" aria-hidden="true"></i>Warnings<sc-if value="{{lfN.warn}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.warn}}</span></sc-if></button>
+              <button class="{{lfCls.error}}" onClick="{{lfPick.error}}"><i class="lvd error" aria-hidden="true"></i>Errors<sc-if value="{{lfN.error}}" hint-placeholder-val="{{true}}"><span class="k">{{lfN.error}}</span></sc-if></button>
             </div>
           </div>
           <div class="lg">
@@ -184,7 +233,7 @@
           </div>
           <div class="lgfoot">
             <button class="lvb {{liveCls}}" onClick="{{toggleLive}}"><i aria-hidden="true"></i>{{liveTxt}}</button>
-            <span class="lgn">{{logN}} entries · last 24 hours</span>
+            <span class="lgn">{{logN}} entries</span>
             <button class="lsb sm"><span class="gl g-copy" aria-hidden="true"></span><span>Copy</span></button>
             <button class="lsb sm"><span class="gl g-download" aria-hidden="true"></span><span>Save</span></button>
             <button class="lsb sm ghost">Clear</button>
@@ -196,7 +245,7 @@
 
   <sc-if value="{{repShown}}" hint-placeholder-val="{{false}}">
     <div class="scrim" onClick="{{closeRep}}"></div>
-    <div class="sheet" role="dialog" aria-label="Ask your admin for help">
+    <div class="sheet" role="dialog" aria-label="Ask the VPN owner for help">
       <sc-if value="{{repForm}}" hint-placeholder-val="{{true}}">
         <div class="sh-h"><div class="tx"><b>{{shTitle}}</b><span>{{shSub}}</span></div><button class="back" onClick="{{closeRep}}" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
         <p class="sh-p">{{shP}}</p>
@@ -210,15 +259,15 @@
         <div class="sh-f">
           <button class="lnk2"><span class="gl g-eye" aria-hidden="true"></span>Show contents</button>
           <span class="sz">{{repSize}}</span>
-          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>Send to admin</button></sc-if>
+          <sc-if value="{{intakeOn}}" hint-placeholder-val="{{true}}"><button class="addb" onClick="{{sendRep}}"><span class="gl g-send-diagonal" aria-hidden="true"></span>Send to the owner</button></sc-if>
           <sc-if value="{{intakeOff}}" hint-placeholder-val="{{false}}"><button class="addb" onClick="{{closeRep}}"><span class="gl g-download" aria-hidden="true"></span>Save as file</button></sc-if>
         </div>
-        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>Your admin doesn’t accept diagnostics in the app yet. Save the file and send it to them</p></sc-if>
+        <sc-if value="{{offWarn}}" hint-placeholder-val="{{false}}"><p class="sh-warn"><span class="gl g-warning-circle" aria-hidden="true"></span>The VPN owner doesn’t accept diagnostics in the app yet. Save the file and send it to them</p></sc-if>
       </sc-if>
       <sc-if value="{{repSent}}" hint-placeholder-val="{{false}}">
         <div class="sent rise">
           <span class="sent-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12.5 4 4 8-9"/></svg></span>
-          <b>Sent to your admin</b>
+          <b>Sent to the VPN owner</b>
           <p>Give this code to support so they can find your diagnostics</p>
           <div class="code"><span>MG-7K3F</span><button class="lsb {{copyCls}}" onClick="{{copy}}"><span class="gl g-copy" aria-hidden="true"></span><span>{{copyTxt}}</span></button></div>
           <button class="lsb" onClick="{{closeRep}}">Done</button>
@@ -230,18 +279,44 @@
 </div>
   <div class="dev dtop" role="toolbar" aria-label="Prototype states">
     <div class="dg"><span class="dl">Check</span><div class="ds"><button class="{{dv.ck_idle}}" onClick="{{dvSet.ck_idle}}">Not run</button><button class="{{dv.ck_run}}" onClick="{{dvSet.ck_run}}">Running</button><button class="{{dv.ck_issues}}" onClick="{{dvSet.ck_issues}}">Issues</button><button class="{{dv.ck_good}}" onClick="{{dvSet.ck_good}}">All good</button></div></div>
-    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button></div></div>
+    <div class="dg"><span class="dl">Tab</span><div class="ds"><button class="{{dv.tb_res}}" onClick="{{dvSet.tb_res}}">Results</button><button class="{{dv.tb_log}}" onClick="{{dvSet.tb_log}}">Log</button><button class="{{dv.tb_mv}}" onClick="{{dvSet.tb_mv}}">Changes</button></div></div>
+    <div class="dg"><span class="dl">DNS</span><div class="ds"><button class="{{dv.dn_auto}}" onClick="{{dvSet.dn_auto}}">As is</button><button class="{{dv.dn_replaced}}" onClick="{{dvSet.dn_replaced}}">Stubs</button><button class="{{dv.dn_spoof}}" onClick="{{dvSet.dn_spoof}}">Spoofed</button><button class="{{dv.dn_both}}" onClick="{{dvSet.dn_both}}">Both</button></div></div>
+    <div class="dg"><span class="dl">Crashes</span><div class="ds"><button class="{{dv.cr_none}}" onClick="{{dvSet.cr_none}}">None</button><button class="{{dv.cr_one}}" onClick="{{dvSet.cr_one}}">One</button><button class="{{dv.cr_many}}" onClick="{{dvSet.cr_many}}">Several</button><button class="{{dv.cr_often}}" onClick="{{dvSet.cr_often}}">Often</button></div></div>
+    <div class="dg"><span class="dl">VPN</span><div class="ds"><button class="{{dv.vp_on}}" onClick="{{dvSet.vp_on}}">On</button><button class="{{dv.vp_off}}" onClick="{{dvSet.vp_off}}">Off</button></div></div>
   </div>
   <div class="dev" role="toolbar" aria-label="Report states">
     <div class="dg"><span class="dl">Debug report</span><div class="ds"><button class="{{dv.rp_closed}}" onClick="{{dvSet.rp_closed}}">Closed</button><button class="{{dv.rp_open}}" onClick="{{dvSet.rp_open}}">Open</button><button class="{{dv.rp_sent}}" onClick="{{dvSet.rp_sent}}">Sent</button><button class="{{dv.rp_off}}" onClick="{{dvSet.rp_off}}">Intake off</button><button class="{{dv.rp_asked}}" onClick="{{dvSet.rp_asked}}">Admin asks</button></div></div>
+    <div class="dg"><span class="dl">Speed</span><div class="ds"><button class="{{dv.sp_idle}}" onClick="{{dvSet.sp_idle}}">Not yet</button><button class="{{dv.sp_run}}" onClick="{{dvSet.sp_run}}">Running</button><button class="{{dv.sp_ok}}" onClick="{{dvSet.sp_ok}}">Steady</button><button class="{{dv.sp_fast}}" onClick="{{dvSet.sp_fast}}">Fast</button><button class="{{dv.sp_drop}}" onClick="{{dvSet.sp_drop}}">Dropped</button><button class="{{dv.sp_err}}" onClick="{{dvSet.sp_err}}">No answer</button><button class="{{dv.sp_off}}" onClick="{{dvSet.sp_off}}">VPN off</button><button class="{{dv.sp_ask}}" onClick="{{dvSet.sp_ask}}">Question</button><button class="{{dv.sp_cmp}}" onClick="{{dvSet.sp_cmp}}">Compared</button></div></div>
     <div class="dg"><span class="dl">Mode</span><div class="ds"><button class="{{dv.md_mg}}" onClick="{{dvSet.md_mg}}">Mistgate</button><button class="{{dv.md_basic}}" onClick="{{dvSet.md_basic}}">Basic</button></div></div>
     <div class="dg"><span class="dl">Theme</span><div class="ds"><button class="{{dv.th_dark}}" onClick="{{dvSet.th_dark}}">Dark</button><button class="{{dv.th_light}}" onClick="{{dvSet.th_light}}">Light</button></div></div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log"],"default":"res","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"check":{"editor":"enum","options":["idle","run","issues","good"],"default":"issues","section":"State"},"tab":{"editor":"enum","options":["res","log","mv"],"default":"res","section":"State"},"hist":{"editor":"enum","options":["week","load","empty","error"],"default":"week","section":"State"},"report":{"editor":"enum","options":["closed","open","sent","off","asked"],"default":"closed","section":"State"},"mode":{"editor":"enum","options":["mg","basic"],"default":"mg","section":"State"},"anon":{"editor":"enum","options":["off","on","fresh","sending","old"],"default":"off","section":"State"},"op":{"editor":"enum","options":["known","unknown"],"default":"known","section":"State"},"dns":{"editor":"enum","options":["auto","ok","replaced","spoof","both"],"default":"auto","section":"State"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"crash":{"editor":"enum","options":["none","one","many","often"],"default":"none","section":"State"},"speed":{"editor":"enum","options":["idle","run","ok","fast","drop","err","off","ask","cmp"],"default":"idle","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
+  dnsScroll() {
+    const k = ((this.state || {}).dns || this.props.dns || 'auto') + ((this.state || {}).ck || this.props.check || '');
+    if (this.dnsSeen === k || typeof document === 'undefined') return;
+    const r = document.querySelector('.dr.dx-row'), sc = r && r.closest('.dres');
+    if (!sc) return;
+    this.dnsSeen = k;
+    sc.scrollTop = Math.max(0, r.offsetTop - sc.offsetTop - 44);
+  }
+  componentDidMount() { this.dnsScroll(); }
+  componentDidUpdate() { this.dnsScroll(); }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN is paused until tomorrow, %s", night: "VPN is paused until %s" }[P.d] || "VPN is paused, turns on at %s").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Turn on now", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Couldn’t close the network. Trying again' : 'You’re online without the VPN', a = no ? w : w + '. Closes in ', z = no ? '' : '';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'Unblock internet' : 'Close now', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   start() {
     clearTimeout(this.tk);
     this.setState({ ck: 'run', step: 0, t0: 0 });
@@ -253,34 +328,90 @@ class Component extends DCLogic {
     };
     this.tk = setTimeout(() => go(0), 30);
   }
+  // ---- the speed card: what it shows for `d` (in the app live-speed.ts gives the real one). m: idle, run, ok, drop, err, off, ask, cmp;
+  // n: the number on the scale; ghost: the one behind it (before the drop, without VPN); top: the scale holds at least this; mb: what one measurement may use (not known yet: its line is empty and keeps its place)
+  spCard(d) {
+    const T = { dot: ".", unit: "Mbps", at: "Mbps, server: {s}", direct: "Mbps direct", idle: "Press to measure", idleS: "Not measured yet", run: "Measuring…", runS: "Internet will slow down during the test", ok: "Down through VPN, {p}", okN: "Down through VPN", even: "The speed is steady", drop: "It started at {a} Mbps, then dropped to {b}: this happens when the internet provider limits speed", err: "The test server did not respond", errS: "This does not affect VPN", off: "VPN is not running now", ask: "The test without VPN goes direct", askS: "The test server will see your IP", cmp: "Down: with and without VPN", via: "Through VPN", wo: "Without VPN", down: "Down", up: "Up", mb: "The test will use up to {n} MB of traffic" };
+    const m = d.m, run = m === 'run', fin = m === 'ok' || m === 'drop' || m === 'cmp', n = d.n, ghost = d.ghost;
+    const f = (x) => { const r = Math.round(x * 10) / 10; return x == null ? '–' : !r ? '0' : r < 10 ? r.toFixed(1).replace('.', T.dot) : String(Math.round(x)); }, whole = (x) => (Math.round(x) ? String(Math.round(x)) : f(x));
+    // the scale grows by itself: the first one that holds the speed; above the last the arc is full
+    const MX = [100, 250, 500, 1000].find((x) => Math.max(n || 0, ghost || 0, d.top || 0) <= x) || 1000, DV = MX === 250 || MX === 500 ? 5 : 4, TK = DV === 5 ? 75 : 72;
+    const at = (part, r) => { const a = (210 - part * 240) * Math.PI / 180; return [180 + r * Math.cos(a), 172 - r * Math.sin(a)].map((x) => Math.round(x * 10) / 10); };
+    const ticks = Array.from({ length: TK + 1 }, (_, i) => { const c = i / TK * MX, p = at(i / TK, i % (TK / DV) ? 138 : 132), o = at(i / TK, 156); return { a: p[0], b: p[1], c: o[0], d: o[1], k: n && c <= n ? (run && d.direct ? 'd' : 'v') : ghost && c <= ghost ? (m === 'cmp' ? 'd' : 'g') : '' }; });
+    const nums = Array.from({ length: DV + 1 }, (_, i) => { const p = at(i / DV, 108); return { n: i * MX / DV, x: p[0], y: Math.round((p[1] + 7) * 10) / 10 }; });
+    const big = f(n), tile = (l, x, c) => ({ l: l, n: run ? '…' : f(x), u: run || x == null ? '' : ' ' + T.unit, c: c }), now = (k) => (run && d.stage === k ? 'ex-now' : '');
+    return { c: 's-' + m, ticks: ticks, nums: nums, big: big, bigC: big.length > 3 ? 'n' + big.length : '', unit: run && d.direct ? T.direct : d.srv ? T.at.replace('{s}', () => d.srv) : T.unit,
+      t: d.t || { idle: T.idle, run: T.run, err: T.err, off: T.off, ask: T.ask, cmp: T.cmp }[m] || (d.proto ? T.ok.replace('{p}', () => d.proto) : T.okN),
+      s: d.t ? '' : { idle: T.idleS, run: T.runS, ok: d.odd ? '' : T.even, drop: T.drop.replace('{a}', whole(d.first)).replace('{b}', whole(d.last)), err: T.errS, ask: T.askS }[m] || '',
+      hasDuo: fin || run, duo: m === 'cmp' ? [tile(T.via, n, 'v'), tile(T.wo, ghost, 'd')] : [tile(T.down, n, now('down')), tile(T.up, d.up, now('up'))],
+      isGo: m === 'idle' || m === 'err' || fin, goC: fin ? 'lsb' : 'addb sm', isRun: run, isOff: m === 'off', isAsk: m === 'ask', isLink: !!d.link && (m === 'ok' || m === 'drop' || m === 'err'), mb: m === 'off' ? '' : d.mb ? T.mb.replace('{n}', d.mb) : '\u00a0' };
+  }
   renderVals() {
-    const logos = { lavender: '/_blob/9d2de0afb8b6790d36f13bd1b5071b3e', mint: '/_blob/f5477c216f0b7d12589860c6f5adf390', sand: '/_blob/84fb7f3b6f7f889d48124b78851ff2f5', rose: '/_blob/7fa8f33903a47546f9d5876df83ca7c1' };
+    const logos = { lavender: '/_blob/6ef4c77f36aa9977e02df940710cd927', mint: '/_blob/09c2a9bb0dad197bb7fb694ef7f33290', sand: '/_blob/b9e010d7d63c780ea38384a1c2e964c7', rose: '/_blob/eb7240c9392ca2ed249e9f90e72dd8c5' };
+    const small = { lavender: '/_blob/54a817c60f33e9ba794d9eb0d9450640', mint: '/_blob/aea9305f35a20443aee4a0a095bc9378', sand: '/_blob/db16a5ee37a493f59020e0c978c65af3', rose: '/_blob/5a5d97952d4a0f37364e4ddb954977f2' }; // up to 32 px
     const s0 = this.st();
     const theme = (s0.theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const ck = s0.ck || this.props.check || 'issues';
     const tab = s0.tab || this.props.tab || 'res';
     const rep = s0.rep || this.props.report || 'closed';
-    const RES = {"issues": {"srv": [{"flag": "/_blob/b9d142e1783ba5a3056edc5da7cdd20f", "name": "Germany", "v": "ok", "alt": "", "meta": "Works over VLESS · TCP — 2 of 4 ways get through", "paths": [{"n": "VLESS · TCP · direct", "v": "ok", "m": "38 ms · 12.4 Mbps"}, {"n": "VLESS · TCP · via RU relay", "v": "ok", "m": "61 ms · 9.8 Mbps"}, {"n": "Hysteria2 · direct", "v": "blocked", "m": "UDP gets no answer"}, {"n": "Hysteria2 · WARP exit", "v": "blocked", "m": "UDP gets no answer"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/36a15227713f5fed7fa96d99b57f5075", "name": "Netherlands · Amsterdam", "v": "slow", "alt": "", "meta": "Hysteria2 speed drops after a few seconds; VLESS · TCP is fine", "paths": [{"n": "Hysteria2 · direct", "v": "slow", "m": "Losses grow without latency · 3.1 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "48 ms · 11.0 Mbps"}, {"n": "AmneziaWG · direct", "v": "app", "m": "Mistgate couldn’t start this protocol"}], "conf": "Seen by 214 people on your provider", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/bdbee2951b5491a7a4a74a2804d772f2", "name": "Romania", "v": "freeze", "alt": "", "meta": "Connects, then downloads stop after 64 KB", "paths": [{"n": "VLESS · TCP · direct", "v": "freeze", "m": "Idle 6 s after 64 KB"}, {"n": "VLESS · XHTTP · direct", "v": "freeze", "m": "Idle 6 s after 64 KB"}], "conf": "Looks like DPI cutting long connections", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/858b6a863219a306c2c367366862ba62", "name": "Finland · Helsinki", "v": "down", "alt": "", "meta": "The server itself doesn’t answer — this is not a block", "paths": [{"n": "AmneziaWG · direct", "v": "down", "m": "No answer from the server"}, {"n": "VLESS · TCP · direct", "v": "down", "m": "Connection refused by the server"}], "conf": "Others see the same — your provider already knows", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/3dc63fca4e387768181c89cb6ede9a4a", "name": "Poland", "v": "config", "alt": "", "meta": "The subscription has wrong settings for this server. Only your provider can fix it", "paths": [{"n": "VLESS · TCP · direct", "v": "config", "m": "Key rejected by the server"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": ["Tell my provider", "Sent to your provider"]}], "net": [{"flag": "", "name": "Blocking on the route", "v": "blocked", "alt": "Found at hop 6", "meta": "Long downloads from foreign sites may stall. Mistgate keeps you on VLESS · TCP", "paths": [], "conf": "Seen by 1,204 people on your provider", "g": "shield-search", "tone": "sand", "hops": [{"n": "1", "c": "ok"}, {"n": "2", "c": "ok"}, {"n": "3", "c": "ok"}, {"n": "4", "c": "ok"}, {"n": "5", "c": "ok"}, {"n": "6", "c": "bad"}, {"n": "7", "c": "off"}, {"n": "8", "c": "off"}, {"n": "9", "c": "off"}, {"n": "10", "c": "off"}, {"n": "11", "c": "off"}], "lines": ["Blocked test address is cut at hop 6 of 11", "Control address passes every hop"], "hasFlag": false, "term": "DPI · ТСПУ", "act": []}, {"flag": "", "name": "Fast protocols", "v": "blocked", "alt": "", "meta": "Hysteria2 and AmneziaWG won’t work on this network. Mistgate uses VLESS · TCP instead", "paths": [], "conf": "Typical for mobile internet of your provider", "g": "antenna-signal", "tone": "sky", "hops": [], "lines": ["QUIC and AmneziaWG get no answer", "TCP 443 works on all servers"], "hasFlag": false, "term": "UDP", "act": []}, {"flag": "", "name": "Games and voice chat", "v": "slow", "alt": "Limited", "meta": "Matchmaking and voice chat may fail in some games", "paths": [], "conf": "", "g": "gamepad", "tone": "lav", "hops": [], "lines": ["NAT type: moderate — some games can’t host a match", "Voice chat may connect only one way"], "hasFlag": false, "term": "NAT", "act": ["Turn on Game mode", "Game mode is on"]}, {"flag": "", "name": "Your Wi-Fi", "v": "net", "alt": "Losing packets", "meta": "About 8% of packets are lost before they reach your provider — move closer to the router", "paths": [], "conf": "", "g": "wifi", "tone": "sky", "hops": [], "lines": ["Losses happen between this PC and the router, not at the provider", "Router answers in 3–140 ms, normally under 10 ms"], "hasFlag": false, "term": "", "act": []}, {"flag": "", "name": "Site addresses", "v": "ok", "alt": "Not replaced", "meta": "Nobody replaces the addresses of sites you open", "paths": [], "conf": "", "g": "dns", "tone": "mint", "hops": [], "lines": ["Checked 40 popular sites — no answer was replaced", "DNS goes through VPN, your provider can’t see it"], "hasFlag": false, "term": "DNS", "act": []}, {"flag": "", "name": "Speed limits", "v": "ok", "alt": "Not seen", "meta": "Speed stays steady during the session", "paths": [], "conf": "", "g": "activity", "tone": "neu", "hops": [], "lines": ["Speed held at 11–12 Mbps for a full minute", "No drop after the first megabytes"], "hasFlag": false, "term": "Throttling", "act": []}, {"flag": "", "name": "Foreign sites", "v": "ok", "alt": "Open", "meta": "Foreign sites aren’t cut off on this network", "paths": [], "conf": "", "g": "list", "tone": "sand", "hops": [], "lines": ["48 of 48 foreign test sites open", "Mobile whitelist mode isn’t on now"], "hasFlag": false, "term": "Whitelists", "act": []}], "title": "Connected, with limits", "sub": "Fast protocols are blocked here", "tone": "warn", "facts": [["antenna-signal", "Network", "Mobile · Example Mobile", ""], ["server", "Servers", "2 of 5 work", "warn"], ["shield-search", "Blocking", "Detected", "bad"], ["gamepad", "Games", "Limited", "warn"]], "srvSum": "2 of 5 work", "netSum": "4 issues", "best": "VLESS · TCP to Amsterdam — works for 94% of people on your provider"}, "good": {"srv": [{"flag": "/_blob/b9d142e1783ba5a3056edc5da7cdd20f", "name": "Germany", "v": "ok", "alt": "", "meta": "All 4 ways work · fastest over Hysteria2", "paths": [{"n": "Hysteria2 · direct", "v": "ok", "m": "31 ms · 48.2 Mbps"}, {"n": "Hysteria2 · WARP exit", "v": "ok", "m": "44 ms · 30.5 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "36 ms · 21.0 Mbps"}, {"n": "VLESS · TCP · via RU relay", "v": "ok", "m": "58 ms · 14.2 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/36a15227713f5fed7fa96d99b57f5075", "name": "Netherlands · Amsterdam", "v": "ok", "alt": "", "meta": "All 3 ways work", "paths": [{"n": "Hysteria2 · direct", "v": "ok", "m": "42 ms · 39.0 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "47 ms · 18.3 Mbps"}, {"n": "AmneziaWG · direct", "v": "ok", "m": "45 ms · 33.1 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/bdbee2951b5491a7a4a74a2804d772f2", "name": "Romania", "v": "ok", "alt": "", "meta": "Both ways work", "paths": [{"n": "VLESS · TCP · direct", "v": "ok", "m": "63 ms · 15.7 Mbps"}, {"n": "VLESS · XHTTP · direct", "v": "ok", "m": "66 ms · 12.2 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/858b6a863219a306c2c367366862ba62", "name": "Finland · Helsinki", "v": "ok", "alt": "", "meta": "Both ways work", "paths": [{"n": "AmneziaWG · direct", "v": "ok", "m": "39 ms · 35.5 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "41 ms · 19.9 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}], "net": [{"flag": "", "name": "Blocking on the route", "v": "ok", "alt": "Not found", "meta": "Test addresses pass every hop", "paths": [], "conf": "", "g": "shield-search", "tone": "sand", "hops": [{"n": "1", "c": "ok"}, {"n": "2", "c": "ok"}, {"n": "3", "c": "ok"}, {"n": "4", "c": "ok"}, {"n": "5", "c": "ok"}, {"n": "6", "c": "ok"}, {"n": "7", "c": "ok"}, {"n": "8", "c": "ok"}, {"n": "9", "c": "ok"}, {"n": "10", "c": "ok"}, {"n": "11", "c": "ok"}], "lines": ["Test and control addresses pass all 11 hops"], "hasFlag": false, "term": "DPI · ТСПУ", "act": []}, {"flag": "", "name": "Fast protocols", "v": "ok", "alt": "Work", "meta": "Hysteria2 and AmneziaWG work here", "paths": [], "conf": "", "g": "antenna-signal", "tone": "sky", "hops": [], "lines": ["QUIC and AmneziaWG answer on all servers"], "hasFlag": false, "term": "UDP", "act": []}, {"flag": "", "name": "Games and voice chat", "v": "ok", "alt": "Work fine", "meta": "Games and voice chat connect normally", "paths": [], "conf": "", "g": "gamepad", "tone": "lav", "hops": [], "lines": ["NAT type: open", "Matches and voice chat connect both ways"], "hasFlag": false, "term": "NAT", "act": []}, {"flag": "", "name": "Site addresses", "v": "ok", "alt": "Not replaced", "meta": "Nobody replaces the addresses of sites you open", "paths": [], "conf": "", "g": "dns", "tone": "mint", "hops": [], "lines": ["Checked 40 popular sites — no answer was replaced", "DNS goes through VPN, your provider can’t see it"], "hasFlag": false, "term": "DNS", "act": []}, {"flag": "", "name": "Speed limits", "v": "ok", "alt": "Not seen", "meta": "Speed stays steady during the session", "paths": [], "conf": "", "g": "activity", "tone": "neu", "hops": [], "lines": ["Speed held at 11–12 Mbps for a full minute", "No drop after the first megabytes"], "hasFlag": false, "term": "Throttling", "act": []}, {"flag": "", "name": "Foreign sites", "v": "ok", "alt": "Open", "meta": "Foreign sites aren’t cut off on this network", "paths": [], "conf": "", "g": "list", "tone": "sand", "hops": [], "lines": ["48 of 48 foreign test sites open", "Mobile whitelist mode isn’t on now"], "hasFlag": false, "term": "Whitelists", "act": []}], "title": "Everything works", "sub": "Nothing is blocked, all servers answer", "tone": "ok", "facts": [["wifi", "Network", "Wi-Fi · Example Telecom", ""], ["server", "Servers", "4 of 4 work", "ok"], ["shield-search", "Blocking", "None", "ok"], ["gamepad", "Games", "Work fine", "ok"]], "srvSum": "4 of 4 work", "netSum": "all clear", "best": "Hysteria2 to Germany — fastest for people on your provider"}};
-    const VD = {"ok": ["Works", "check-circle", "ok"], "slow": ["Slowed down", "dashboard-speed", "warn"], "freeze": ["Freezes", "snow-flake", "ice"], "blocked": ["Blocked", "prohibition", "bad"], "down": ["Server down", "cloud-xmark", "neu"], "config": ["Config error", "wrench", "lav"], "net": ["Your network", "wifi-off", "sand"], "app": ["App error", "bug", "slate"]};
+    const RES = {"issues": {"srv": [{"flag": "/_blob/b9d142e1783ba5a3056edc5da7cdd20f", "name": "Germany", "v": "ok", "alt": "", "meta": "Works over VLESS · TCP — 2 of 4 ways get through", "paths": [{"n": "VLESS · TCP · direct", "v": "ok", "m": "38 ms · 12.4 Mbps"}, {"n": "VLESS · TCP · via RU relay", "v": "ok", "m": "61 ms · 9.8 Mbps"}, {"n": "Hysteria2 · direct", "v": "blocked", "m": "UDP gets no answer"}, {"n": "Hysteria2 · WARP exit", "v": "blocked", "m": "UDP gets no answer"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/36a15227713f5fed7fa96d99b57f5075", "name": "Netherlands · Amsterdam", "v": "slow", "alt": "", "meta": "Hysteria2 speed drops after a few seconds; VLESS · TCP is fine", "paths": [{"n": "Hysteria2 · direct", "v": "slow", "m": "Losses grow without latency · 3.1 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "48 ms · 11.0 Mbps"}, {"n": "AmneziaWG · direct", "v": "app", "m": "Mistgate couldn’t start this protocol"}], "conf": "Seen by 214 people on your internet provider", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/bdbee2951b5491a7a4a74a2804d772f2", "name": "Romania", "v": "freeze", "alt": "", "meta": "Connects, then downloads stop after 64 KB", "paths": [{"n": "VLESS · TCP · direct", "v": "freeze", "m": "Idle 6 s after 64 KB"}, {"n": "VLESS · XHTTP · direct", "v": "freeze", "m": "Idle 6 s after 64 KB"}], "conf": "Looks like DPI cutting long connections", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/858b6a863219a306c2c367366862ba62", "name": "Finland · Helsinki", "v": "down", "alt": "", "meta": "The server itself doesn’t answer — this is not a block", "paths": [{"n": "AmneziaWG · direct", "v": "down", "m": "No answer from the server"}, {"n": "VLESS · TCP · direct", "v": "down", "m": "Connection refused by the server"}], "conf": "Others see the same — the VPN owner already knows", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/3dc63fca4e387768181c89cb6ede9a4a", "name": "Poland", "v": "config", "alt": "", "meta": "The subscription has wrong settings for this server. Only the VPN owner can fix it", "paths": [{"n": "VLESS · TCP · direct", "v": "config", "m": "Key rejected by the server"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": ["Tell the VPN owner", "Sent to the VPN owner"]}], "net": [{"flag": "", "name": "Blocking on the route", "v": "blocked", "alt": "Found at hop 6", "meta": "Long downloads from foreign sites may stall. Mistgate keeps you on VLESS · TCP", "paths": [], "conf": "Seen by 1,204 people on your internet provider", "g": "shield-search", "tone": "sand", "hops": [{"n": "1", "c": "ok"}, {"n": "2", "c": "ok"}, {"n": "3", "c": "ok"}, {"n": "4", "c": "ok"}, {"n": "5", "c": "ok"}, {"n": "6", "c": "bad"}, {"n": "7", "c": "off"}, {"n": "8", "c": "off"}, {"n": "9", "c": "off"}, {"n": "10", "c": "off"}, {"n": "11", "c": "off"}], "lines": ["Blocked test address is cut at hop 6 of 11", "Control address passes every hop"], "hasFlag": false, "term": "DPI · ТСПУ", "act": []}, {"flag": "", "name": "Fast protocols", "v": "blocked", "alt": "", "meta": "Hysteria2 and AmneziaWG won’t work on this network. Mistgate uses VLESS · TCP instead", "paths": [], "conf": "Typical for mobile internet of your provider", "g": "antenna-signal", "tone": "sky", "hops": [], "lines": ["QUIC and AmneziaWG get no answer", "TCP 443 works on all servers"], "hasFlag": false, "term": "UDP", "act": []}, {"flag": "", "name": "Games and voice chat", "v": "slow", "alt": "Limited", "meta": "Matchmaking and voice chat may fail in some games", "paths": [], "conf": "", "g": "gamepad", "tone": "lav", "hops": [], "lines": ["NAT type: moderate — some games can’t host a match", "Voice chat may connect only one way"], "hasFlag": false, "term": "NAT", "act": ["Turn on Game mode", "Game mode is on"]}, {"flag": "", "name": "Your Wi-Fi", "v": "net", "alt": "Losing packets", "meta": "About 8% of packets are lost before they reach your internet provider — move closer to the router", "paths": [], "conf": "", "g": "wifi", "tone": "sky", "hops": [], "lines": ["Losses happen between this PC and the router, not at the internet provider", "Router answers in 3–140 ms, normally under 10 ms"], "hasFlag": false, "term": "", "act": []}, {"flag": "", "name": "Site addresses", "v": "net", "alt": "Your internet provider intercepts", "meta": "Your internet provider replaces plain DNS. Mistgate switched to DoH, sites open as usual", "paths": [], "conf": "", "g": "dns", "tone": "sand", "hops": [], "lines": ["Yandex DNS: plain is replaced, DoH works", "DNS inside VPN works"], "hasFlag": false, "term": "DNS", "act": []}, {"flag": "", "name": "Speed limits", "v": "ok", "alt": "Not seen", "meta": "Speed stays steady during the session", "paths": [], "conf": "", "g": "activity", "tone": "neu", "hops": [], "lines": ["Speed held at 11–12 Mbps for a full minute", "No drop after the first megabytes"], "hasFlag": false, "term": "Throttling", "act": []}, {"flag": "", "name": "Foreign sites", "v": "ok", "alt": "Open", "meta": "Foreign sites aren’t cut off on this network", "paths": [], "conf": "", "g": "list", "tone": "sand", "hops": [], "lines": ["48 of 48 foreign test sites open", "Mobile whitelist mode isn’t on now"], "hasFlag": false, "term": "Whitelists", "act": []}], "title": "Connected, with limits", "sub": "Fast protocols are blocked here", "tone": "warn", "facts": [["antenna-signal", "Network", "Mobile · Example Mobile", ""], ["server", "Servers", "2 of 5 work", "warn"], ["shield-search", "Blocking", "Detected", "bad"], ["gamepad", "Games", "Limited", "warn"]], "srvSum": "2 of 5 work", "netSum": "5 problems", "best": "VLESS · TCP to Amsterdam — works for 94% of people on your internet provider"}, "good": {"srv": [{"flag": "/_blob/b9d142e1783ba5a3056edc5da7cdd20f", "name": "Germany", "v": "ok", "alt": "", "meta": "All 4 ways work · fastest over Hysteria2", "paths": [{"n": "Hysteria2 · direct", "v": "ok", "m": "31 ms · 48.2 Mbps"}, {"n": "Hysteria2 · WARP exit", "v": "ok", "m": "44 ms · 30.5 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "36 ms · 21.0 Mbps"}, {"n": "VLESS · TCP · via RU relay", "v": "ok", "m": "58 ms · 14.2 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/36a15227713f5fed7fa96d99b57f5075", "name": "Netherlands · Amsterdam", "v": "ok", "alt": "", "meta": "All 3 ways work", "paths": [{"n": "Hysteria2 · direct", "v": "ok", "m": "42 ms · 39.0 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "47 ms · 18.3 Mbps"}, {"n": "AmneziaWG · direct", "v": "ok", "m": "45 ms · 33.1 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/bdbee2951b5491a7a4a74a2804d772f2", "name": "Romania", "v": "ok", "alt": "", "meta": "Both ways work", "paths": [{"n": "VLESS · TCP · direct", "v": "ok", "m": "63 ms · 15.7 Mbps"}, {"n": "VLESS · XHTTP · direct", "v": "ok", "m": "66 ms · 12.2 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}, {"flag": "/_blob/858b6a863219a306c2c367366862ba62", "name": "Finland · Helsinki", "v": "ok", "alt": "", "meta": "Both ways work", "paths": [{"n": "AmneziaWG · direct", "v": "ok", "m": "39 ms · 35.5 Mbps"}, {"n": "VLESS · TCP · direct", "v": "ok", "m": "41 ms · 19.9 Mbps"}], "conf": "", "g": "", "tone": "", "hops": [], "lines": [], "hasFlag": true, "term": "", "act": []}], "net": [{"flag": "", "name": "Blocking on the route", "v": "ok", "alt": "Not found", "meta": "Test addresses pass every hop", "paths": [], "conf": "", "g": "shield-search", "tone": "sand", "hops": [{"n": "1", "c": "ok"}, {"n": "2", "c": "ok"}, {"n": "3", "c": "ok"}, {"n": "4", "c": "ok"}, {"n": "5", "c": "ok"}, {"n": "6", "c": "ok"}, {"n": "7", "c": "ok"}, {"n": "8", "c": "ok"}, {"n": "9", "c": "ok"}, {"n": "10", "c": "ok"}, {"n": "11", "c": "ok"}], "lines": ["Test and control addresses pass all 11 hops"], "hasFlag": false, "term": "DPI · ТСПУ", "act": []}, {"flag": "", "name": "Fast protocols", "v": "ok", "alt": "Work", "meta": "Hysteria2 and AmneziaWG work here", "paths": [], "conf": "", "g": "antenna-signal", "tone": "sky", "hops": [], "lines": ["QUIC and AmneziaWG answer on all servers"], "hasFlag": false, "term": "UDP", "act": []}, {"flag": "", "name": "Games and voice chat", "v": "ok", "alt": "Work fine", "meta": "Games and voice chat connect normally", "paths": [], "conf": "", "g": "gamepad", "tone": "lav", "hops": [], "lines": ["NAT type: open", "Matches and voice chat connect both ways"], "hasFlag": false, "term": "NAT", "act": []}, {"flag": "", "name": "Site addresses", "v": "ok", "alt": "Not replaced", "meta": "DNS servers answer correctly", "paths": [], "conf": "", "g": "dns", "tone": "mint", "hops": [], "lines": ["Yandex DNS: works directly", "DNS inside VPN works, no interception"], "hasFlag": false, "term": "DNS", "act": []}, {"flag": "", "name": "Speed limits", "v": "ok", "alt": "Not seen", "meta": "Speed stays steady during the session", "paths": [], "conf": "", "g": "activity", "tone": "neu", "hops": [], "lines": ["Speed held at 11–12 Mbps for a full minute", "No drop after the first megabytes"], "hasFlag": false, "term": "Throttling", "act": []}, {"flag": "", "name": "Foreign sites", "v": "ok", "alt": "Open", "meta": "Foreign sites aren’t cut off on this network", "paths": [], "conf": "", "g": "list", "tone": "sand", "hops": [], "lines": ["48 of 48 foreign test sites open", "Mobile whitelist mode isn’t on now"], "hasFlag": false, "term": "Whitelists", "act": []}], "title": "Everything works", "sub": "Nothing is blocked, all servers answer", "tone": "ok", "facts": [["wifi", "Network", "Wi-Fi · Example Telecom", ""], ["server", "Servers", "4 of 4 work", "ok"], ["shield-search", "Blocking", "None", "ok"], ["gamepad", "Games", "Work fine", "ok"]], "srvSum": "4 of 4 work", "netSum": "all clear", "best": "Hysteria2 to Germany — fastest for people on your internet provider"}};
+    const VD = {"ok": ["Works", "check-circle", "ok"], "slow": ["Slowed down", "dashboard-speed", "warn"], "freeze": ["Freezes", "snow-flake", "ice"], "blocked": ["Blocked", "prohibition", "bad"], "down": ["Server down", "cloud-xmark", "neu"], "config": ["Config error", "wrench", "lav"], "net": ["Your network", "wifi-off", "sand"], "app": ["App error", "bug", "slate"], "spoof": ["DNS spoofing", "git-fork", "warn"], "spoofc": ["DNS spoofing", "git-fork", "sand"]};
     const md = s0.md || this.props.mode || 'mg';
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'Connected' : (vp === 'ing' ? 'Connecting…' : 'VPN is off'), m: vp === 'on' ? 'Germany' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'Connect VPN' : 'Disconnect VPN',
+    const tbs = { w: 'Open Home', n: '', c: 'v-' + vp, t: vp === 'on' ? 'Connected' : (vp === 'ing' ? 'Connecting…' : 'VPN is off'), m: vp === 'on' ? 'Germany' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'Connect VPN' : 'Disconnect VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const opU = this.props.op === 'unknown' && md === 'mg', full = md === 'mg' && !opU;
     const key = ck === 'good' ? 'good' : 'issues';
-    const R = RES[key];
-    const open = s0.open || (key === 'issues' ? { net0: true, srv0: true } : {});
+    let R = RES[key];
+    // подмена DNS (спека PR #45): ok | replaced | spoof | both; без значения строка остаётся как в наборе
+    const DX = {"vt": "DNS spoofing", "vtBoth": "Stubs and spoofing", "vtRepl": "Stubs instead of addresses", "metaOn": "Your internet provider forges DNS. Inside the VPN this doesn’t affect you", "metaOff": "Your internet provider forges DNS. Without VPN, apps get wrong answers", "metaBoth": "Stubs instead of 2 addresses, 2 more names are “not found”", "metaRepl": "2 of 11 addresses come back as your internet provider’s stubs", "cmpA": "Plain DNS", "cmpAv": "Site not found", "cmpB": "Over DoH", "cmpBv": "Site found", "gSp": "Not found", "gRp": "Stubs", "cnt": "{n} of 11", "tipOn": "Nothing to do", "tipOff": "Turn on VPN or DoH in Windows", "why": "How we know", "whyP": "Checked {c} names, {n} were not found. Requests to 8.8.8.8 and 1.1.1.1 are redirected to a national resolver on the way", "signs": [["Answers disagree", "Plain DNS says the site doesn’t exist, but over DoH it is found"], ["Wrong flag", "The answer is marked authoritative. A public resolver can’t answer that way"], ["Wrong signature", "The answer is signed by a *.ix.ru server, not by Google or Cloudflare"]], "sum1": "1 note", "sum4": "4 issues", "prov": "internet provider", "now": "now", "viaVpn": "Over VPN", "you": "You"};
+    const dnsK = s0.dns || this.props.dns || 'auto';
+    const DNS_DATA = { checked: 11, spoofed: ['web.whatsapp.com', 'whatsapp.com', 'www.youtube.com', 'youtube.com'], replaced: ['blocked.example.com', 'media.example.com'],
+      signs: { 'web.whatsapp.com': ['nxdomain_vs_doh', 'aa', 'nsid_ix_ru'], 'whatsapp.com': ['nxdomain_vs_doh', 'aa', 'nsid_ix_ru'], 'www.youtube.com': ['nxdomain_vs_doh', 'aa', 'nsid_ix_ru'], 'youtube.com': ['nxdomain_vs_doh', 'aa'] } };
+    const dnsI = R.net.findIndex((x) => x.g === 'dns');
+    if (dnsK !== 'auto' && dnsK !== 'ok' && dnsI >= 0) {
+      const von = vp !== 'off', both = dnsK === 'both', sp = dnsK !== 'replaced';
+      // www. и поддомены уже названного имени сворачиваем в одно имя, показываем до трёх, дальше «+N»
+      const fold = (a) => a.map((n) => n.replace(/^www\./, '')).filter((n, i, arr) => arr.indexOf(n) === i && !arr.some((m) => m !== n && n.endsWith('.' + m))).sort();
+      const spN = both ? ['whatsapp.com', 'youtube.com'] : fold(DNS_DATA.spoofed), rpN = DNS_DATA.replaced;
+      const chips = (a, p) => { const o = {}; [0, 1, 2].forEach((k) => { o[p + k] = a[k] || ''; o[p + k + 'c'] = a[k] ? '' : 'hide'; }); o[p + 'm'] = a.length > 3 ? '+' + (a.length - 3) : ''; o[p + 'mc'] = a.length > 3 ? '' : 'hide'; return o; };
+      const wo = !!s0.why;
+      // признаки показываем только те, что пришли хотя бы у одного имени
+      const hasSign = (k) => Object.keys(DNS_DATA.signs).some((n) => DNS_DATA.signs[n].indexOf(k) >= 0);
+      const dx = Object.assign({ cmpA: DX.cmpA, cmpAv: DX.cmpAv, cmpB: DX.cmpB, cmpBv: DX.cmpBv, cmpC: sp ? '' : 'hide', laC: von ? 'hide' : '', lbC: von ? '' : 'hide', vpk: von ? 'on' : 'off', prov: DX.prov, now: DX.now, cmpBt: von ? DX.viaVpn : DX.cmpB, you: DX.you, gSp: DX.gSp, gRp: DX.gRp,
+        spC: sp ? '' : 'hide', rpC: sp && !both ? 'hide' : '', spN: '', rpN: '',
+        tip: von ? DX.tipOn : DX.tipOff, tipG: von ? 'shield-check' : 'info-circle', tipC: von ? 'ok' : 'warn',
+        why: DX.why, whyP: DX.whyP.replace('{c}', DNS_DATA.checked).replace('{n}', both ? 2 : DNS_DATA.spoofed.length), whyC: sp ? (wo ? 'open' : '') : 'hide', whyOpen: wo && sp, whyX: wo ? 'true' : 'false', whyTog: () => this.setState({ why: !wo }),
+        s0t: DX.signs[0][0], s0d: DX.signs[0][1], s1t: DX.signs[1][0], s1d: DX.signs[1][1], s2t: DX.signs[2][0], s2d: DX.signs[2][1], s1c: hasSign('aa') ? '' : 'hide', s2c: hasSign('nsid_ix_ru') ? '' : 'hide' }, chips(spN, 'c'), chips(rpN, 'r'));
+      // с VPN это справка, а не поломка: вердикт песочный, счётчик раздела и заголовок экрана не меняются
+      const calm = dnsK === 'spoof' && von;
+      const row = Object.assign({}, R.net[dnsI], { v: both || !sp ? 'blocked' : (calm ? 'spoofc' : 'spoof'), alt: both ? DX.vtBoth : (sp ? DX.vt : DX.vtRepl),
+        meta: both ? DX.metaBoth : (!sp ? DX.metaRepl : (von ? DX.metaOn : DX.metaOff)), tone: 'sand', lines: [], conf: '', dx: dx });
+      const wasBad = R.net[dnsI].v !== 'ok';
+      R = Object.assign({}, R, { net: R.net.map((x, i) => i === dnsI ? row : x), netSum: key === 'good' ? (calm ? R.netSum : DX.sum1) : (calm && wasBad ? DX.sum4 : R.netSum) });
+    }
+    const dnsWarn = key === 'good' && dnsK !== 'auto' && dnsK !== 'ok' && !(dnsK === 'spoof' && vp !== 'off');
+    // ---- the service was started again after a crash (a sample; in the app live-diag.ts gives it). Often is not "all good" any more
+    const crK = s0.cr || this.props.crash || 'none', often = crK === 'often';
+    if (often && R.tone === 'ok') R = Object.assign({}, R, { tone: 'warn', title: "Needs attention", sub: "The Mistgate service keeps stopping" });
+    const cr = { on: crK !== 'none', t: often ? "The service keeps stopping" : "Mistgate service restarted after a crash", s: often ? "Ask the VPN owner for help" : crK === 'one' ? "Once in 7 days, today at 14:20" : "3 times in 7 days, last today at 14:20", help: often, go: () => this.setState({ rep: 'open' }) };
+    // ---- the speed (a sample)
+    const spK = s0.sp || this.props.speed || 'idle', spM = vp === 'off' || spK === 'off' && !s0.vp ? 'off' : spK === 'fast' ? 'ok' : spK === 'off' ? 'idle' : spK, spGo = (k) => () => this.setState({ sp: k });
+    const sp = Object.assign(this.spCard({ m: spM, n: spK === 'fast' ? 412 : { run: 64, ok: 86, drop: 12, ask: 86, cmp: 86 }[spM], ghost: { drop: 90, cmp: 94 }[spM], up: spK === 'fast' ? 376 : spM === 'drop' ? 38 : 41, stage: 'down', first: 90, last: 12, srv: RES.issues.srv[0].name, proto: 'VLESS · TCP', mb: 260, link: spM !== 'err' }),
+      { wait: ck === 'run' ? 'true' : 'false', busy: spM === 'run' ? 'true' : 'false', conn: 'false', go: spGo('run'), stop: spGo('idle'), connect: () => { this.setState({ sp: 'idle' }); tbs.go(); }, ask: spGo('ask'), back: spGo('ok'), direct: spGo('cmp') });
+    const DX0 = { whyOpen: false };
+    const open = s0.open || (dnsK !== 'auto' && dnsK !== 'ok' && dnsI >= 0 ? { ['net' + dnsI]: true } : (key === 'issues' ? { net0: true, srv0: true } : {}));
     const acted = s0.acted || {};
     const mk = (arr, pfx) => arr.map((x, i) => {
-      const id = pfx + i, o = !!open[id], d = VD[x.v], hasD = !!(x.lines.length || x.hops.length || x.paths.length || (x.conf && full));
+      const id = pfx + i, o = !!open[id], d = VD[x.v], hasD = !!(x.dx || x.lines.length || x.hops.length || x.paths.length || (x.conf && full));
       const ps = [0, 1, 2, 3].map((k) => { const q = x.paths[k]; if (!q) return { c: 'hide', n: '', m: '', vc: '', vi: '', vt: '' }; const dv = VD[q.v]; return { c: '', n: q.n, m: q.m, vc: dv[2], vi: dv[1], vt: dv[0] }; });
       return Object.assign({}, x, { vt: x.alt || d[0], vi: d[1], vc: d[2], hc: x.hops.map((h) => h.c), hpc: x.hops.length ? '' : 'hide', ppc: x.paths.length ? '' : 'hide',
         p0: ps[0], p1: ps[1], p2: ps[2], p3: ps[3], l0: x.lines[0] || '', l1: x.lines[1] || '', l0c: x.lines[0] ? '' : 'hide', l1c: x.lines[1] ? '' : 'hide',
-        cc: x.conf && (full || x.conf.indexOf('Looks like') === 0) ? '' : 'hide', ddc: (x.lines.length || x.hops.length || x.paths.length || x.conf) ? '' : 'hide',
-        isOpen: o && hasD, oc: (o && hasD ? 'open' : '') + (hasD ? '' : ' nod'), ox: o ? 'true' : 'false', fc: x.hasFlag ? 'flag' : '', ic: x.hasFlag ? '' : 'hide', gc: x.hasFlag ? 'hide' : '',
+        cc: x.conf && (full || x.conf.indexOf('Looks like') === 0) ? '' : 'hide', dx: x.dx || DX0, dxc: x.dx ? '' : 'hide', ddc: (x.dx || x.lines.length || x.hops.length || x.paths.length || x.conf) ? '' : 'hide',
+        isOpen: o && hasD, oc: (o && hasD ? 'open' : '') + (hasD ? '' : ' nod') + (x.dx ? ' dx-row' : ''), ox: o ? 'true' : 'false', fc: x.hasFlag ? 'flag' : '', ic: x.hasFlag ? '' : 'hide', gc: x.hasFlag ? 'hide' : '',
         termC: x.term ? '' : 'hide', actC: x.act.length && (md === 'mg' || !x.hasFlag) ? '' : 'hide', actT: x.act[0] || '', actDone: x.act[1] || '', actBtnC: acted[id] ? 'hide' : '', actOkC: acted[id] ? '' : 'hide',
         actGo: () => this.setState({ acted: Object.assign({}, acted, { [id]: true }) }),
         tog: () => { if (hasD) this.setState({ open: Object.assign({}, open, { [id]: !o }) }); } });
@@ -292,7 +423,8 @@ class Component extends DCLogic {
     const LOG = [["14:02:11", "info", "guard", "Germany \u00b7 VLESS \u00b7 TCP is healthy, rtt 38 ms"], ["14:02:09", "info", "guard", "Netherlands \u2192 VLESS \u00b7 TCP (udp_blocked)"], ["14:02:08", "warn", "guard", "Netherlands \u00b7 Hysteria2: no QUIC answer, 3 tries"], ["14:01:58", "info", "detect", "tspuprobe: hop 6 cuts the test address, control ok"], ["14:01:41", "info", "detect", "dns: system and DoH answers match (3/3)"], ["14:01:33", "error", "path", "Romania: download stalled at 64 KiB, idle 6 s"], ["14:01:20", "info", "net", "interface: Wi-Fi \u2192 Mobile hotspot, metered"], ["14:01:19", "info", "core", "network changed, rechecking paths"], ["14:00:02", "info", "sub", "subscription synced, 8 servers, no changes"], ["13:58:52", "info", "guard", "Germany: rtt back to 41 ms"], ["13:58:47", "warn", "guard", "Germany: rtt jump 38 \u2192 210 ms, watching"], ["13:55:10", "info", "core", "connected \u00b7 Germany \u00b7 VLESS \u00b7 TCP"], ["13:55:08", "info", "core", "route found in 1.9 s (3 candidates)"], ["13:55:06", "info", "core", "connect requested by user"]];
     const lf = s0.lf || 'all';
     const LV = { info: 'INFO', warn: 'WARN', error: 'ERR' };
-    const logRows = LOG.filter((r) => lf === 'all' || (lf === 'warn' ? r[1] !== 'info' : r[1] === 'error')).map((r) => ({ t: r[0], lv: r[1], lvT: LV[r[1]], src: r[2], msg: r[3] }));
+    const inLog = (f) => LOG.filter((r) => f === 'all' || (f === 'warn' ? r[1] !== 'info' : r[1] === 'error'));
+    const logRows = inLog(lf).map((r) => ({ t: r[0], lv: r[1], lvT: LV[r[1]], src: r[2], msg: r[3] }));
     const PARTS = [["cpu", "System", "App, service and Windows versions, settings"], ["clock", "Timeline", "Connection states and route changes, last 24 h"], ["activity", "Paths", "Latency, losses and errors for each route"], ["shield-search", "Checks", "Latest diagnostics results"], ["network", "Network", "Interfaces, routes, DNS, firewall state"], ["journal-page", "Service log", "Last 24 h, secrets already removed"]];
     const poff = s0.poff || {};
     const parts = PARTS.map((p, i) => ({ g: p[0], name: p[1], sub: p[2], cls: poff[i] ? '' : 'on', on: poff[i] ? 'false' : 'true', flip: () => this.setState({ poff: Object.assign({}, poff, { [i]: !poff[i] }) }) }));
@@ -301,43 +433,55 @@ class Component extends DCLogic {
     // отчёты о блокировках: выключено, включено и уже отправляли, включено и ещё не отправляли, идёт отправка, панель не принимает
     const anonK = s0.anonK !== undefined ? s0.anonK : (this.props.anon || 'off');
     const anon = anonK !== 'off' && anonK !== 'old';
-    const ANON = { off: 'Off · nothing is sent. Turn on to anonymously show My subscription what’s blocked here', on: 'On · last report sent today at 13:58.', fresh: 'On · nothing has been sent yet.', sending: 'On · sending a report now…', old: 'Your provider’s panel doesn’t support this yet' };
+    const ANON = { off: 'Off · nothing is sent. Turn on to anonymously show My subscription what’s blocked here', on: 'On · last report sent today at 13:58.', fresh: 'On · nothing has been sent yet.', sending: 'On · sending a report now…', old: 'The VPN owner’s panel doesn’t support this yet' };
     const dv = {}, dvSet = {};
     const devOpt = (k, v, on, fn) => { dv[k + '_' + v] = on ? 'on' : ''; dvSet[k + '_' + v] = fn; };
     ['idle', 'run', 'issues', 'good'].forEach((v) => devOpt('ck', v, ck === v, () => { clearTimeout(this.tk); this.setState({ ck: v, step: v === 'run' ? 1 : 0, open: v === 'issues' ? { net0: true } : {} }); }));
-    ['res', 'log'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
+    ['res', 'log', 'mv'].forEach((v) => devOpt('tb', v, tab === v, () => this.setState({ tab: v })));
+    ['auto', 'replaced', 'spoof', 'both'].forEach((v) => devOpt('dn', v, dnsK === v || (v === 'auto' && dnsK === 'ok'), () => this.setState({ dns: v, open: null, why: false })));
+    ['none', 'one', 'many', 'often'].forEach((v) => devOpt('cr', v, crK === v, () => this.setState({ cr: v })));
+    ['idle', 'run', 'ok', 'fast', 'drop', 'err', 'off', 'ask', 'cmp'].forEach((v) => devOpt('sp', v, spK === v, () => this.setState({ sp: v })));
+    ['on', 'off'].forEach((v) => devOpt('vp', v, (vp === 'off') === (v === 'off'), () => { clearTimeout(this.vt); this.setState({ vp: v }); }));
     ['closed', 'open', 'sent', 'off', 'asked'].forEach((v) => devOpt('rp', v, rep === v, () => this.setState({ rep: v, copied: false })));
     ['mg', 'basic'].forEach((v) => devOpt('md', v, md === v, () => this.setState({ md: v, rep: 'closed' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
-    const T = ['res', 'log'], tCls = {}, tOn = {}, tPick = {};
+    const T = ['res', 'log', 'mv'], tCls = {}, tOn = {}, tPick = {};
     T.forEach((k) => { tCls[k] = k === tab ? 'on' : ''; tOn[k] = k === tab ? 'true' : 'false'; tPick[k] = () => this.setState({ tab: k }); });
+    // ---- server changes, the newest first (a sample; in the app live-moves.ts gives them)
+    const hK = s0.hist || this.props.hist || 'week', gO = !!s0.mvO, FR = "Frankfurt", AM = "Amsterdam", FF = { [FR]: RES.issues.srv[0].flag, [AM]: RES.issues.srv[1].flag };
+    const mvR = (n, at, name, t, why, wn) => ({ one: true, many: false, n: n, at: at, f: FF[name] || '', nC: FF[name] ? '' : 'pr', t: t[0] + name + t[1], t0: t[0], tn: name, t1: t[1], nowC: n === 9 ? '' : 'hide', w: why[0] + wn + why[1], w0: why[0], wn: wn, w1: why[1], wC: '' });
+    const mvTo = ["Switched to ", ""], mvPr = ["Changed protocol to ", ""], mvNo = ["", " didn’t answer"], mvCut = ["the connection to ", " dropped"];
+    const mv = { has: true, on: tab === 'mv', list: hK === 'week', load: hK === 'load', empty: hK === 'empty', err: hK === 'error', disk: true, emptyT: "The server hasn’t changed in 7 days", retry: () => this.setState({ hist: 'week' }), check: () => { this.setState({ tab: 'res' }); this.start(); },
+      days: [{ t: "Today", rows: [mvR(9, '14:32', AM, mvTo, mvNo, FR), mvR(8, '12:47', 'VLESS', mvPr, mvNo, 'Hysteria2')] },
+        { t: "Yesterday", rows: [{ one: false, many: true, n: 5, k: 3, whyC: '', c: gO ? 'open' : '', open: gO, x: gO ? 'true' : 'false', tog: () => this.setState({ mvO: !gO }), t: "The server changed 3 times between 19:27 and 20:14", sub: [mvR(7, '20:14', FR, mvTo, mvCut, AM), mvR(6, '19:50', AM, mvTo, mvNo, FR), mvR(5, '19:27', FR, mvTo, mvNo, AM)] }] }] };
     const LF = ['all', 'warn', 'error'], lfCls = {}, lfPick = {};
     LF.forEach((k) => { lfCls[k] = k === lf ? 'on' : ''; lfPick[k] = () => this.setState({ lf: k }); });
     const done = ck === 'issues' || ck === 'good';
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent],
+      dv: dv, dvSet: dvSet, theme: theme, accent: accent, logo: logos[accent], logoS: small[accent],
       isIdle: ck === 'idle', isRun: ck === 'run', isDone: done,
-      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · operator unknown' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' ? 'warn' : 'okc',
+      R: R, facts: R.facts.map((f, i) => ({ g: f[0], k: f[1], v: i === 0 && !full ? f[2].split(' · ')[0] + (opU ? ' · operator unknown' : '') : f[2], c: f[3] })), srvRows: mk(R.srv, 'srv'), netRows: mk(R.net, 'net'), netCls: key === 'issues' || dnsWarn ? 'warn' : cr.on ? 'hide' : 'okc', cr: cr, sp: sp,
       hasRes: done, noRes: !done, emBtn: 'hide',
       emT: ck === 'run' ? 'Results will appear here' : 'No results yet', emS: ck === 'run' ? 'Servers first, then blocking, fast protocols, addresses and foreign sites' : 'Start the check on the left — verdicts for every server and for your network will show up here',
       ovTxt: done ? 'Checked 2 min ago' : (ck === 'run' ? 'Checking now…' : 'Not checked yet'), rTitle: tab === 'log' ? 'Service log' : 'Results',
       steps: steps, runPct: [10, 32, 54, 74, 90][step] + '%', runTime: 'About ' + ['2½ min', '1 min 50 s', '1 min 10 s', '40 s', '15 s'][step] + ' left · you stay connected',
       start: () => this.start(), cancel: () => { clearTimeout(this.tk); this.setState({ ck: 'idle' }); },
-      isRes: tab === 'res', isLog: tab === 'log', tCls: tCls, tOn: tOn, tPick: tPick,
-      logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length,
+      isRes: tab === 'res', isLog: tab === 'log', mv: mv, tCls: tCls, tOn: tOn, tPick: tPick,
+      logRows: logRows, lfCls: lfCls, lfPick: lfPick, logN: logRows.length, lfN: { warn: inLog('warn').length, error: inLog('error').length },
       liveCls: s0.paused ? 'off' : '', liveTxt: s0.paused ? 'Paused' : 'Live', toggleLive: () => this.setState({ paused: !s0.paused }),
       anonCls: anon ? 'on' : '', anonOn: anon ? 'true' : 'false', toggleAnon: () => { if (anonK !== 'old') this.setState({ anonK: anon ? 'off' : 'fresh' }); }, anonBox: anonK === 'old' ? 'dis' : '', anonMore: anon,
       repShown: rep === 'open' || rep === 'off' || rep === 'sent', repForm: rep === 'open' || rep === 'off', repSent: rep === 'sent',
       intakeOn: rep === 'open' && md === 'mg', intakeOff: rep === 'off' || md === 'basic', offWarn: rep === 'off' && md === 'mg', asked: rep === 'asked' && md === 'mg',
       isMg: md === 'mg', showHelp: ck !== 'good' && ck !== 'run' && !(rep === 'asked' && md === 'mg'), bestCls: full ? '' : 'hide',
-      helpTxt: md === 'mg' ? 'Send diagnostics to the admin of your subscription' : 'Save diagnostics to a file and send it to whoever helps you',
+      helpTxt: md === 'mg' ? 'Send diagnostics to the VPN owner' : 'Save diagnostics to a file and send it to whoever helps you',
       helpBtn: md === 'mg' ? 'Ask for help' : 'Save file',
-      shTitle: md === 'mg' ? 'Ask your admin for help' : 'Save diagnostics', shSub: md === 'mg' ? 'Diagnostics go only to the admin of vpn.example.com' : 'Stays on this computer until you share it',
-      shP: md === 'mg' ? 'Your admin sees how the connection behaved, so they can help you.' : 'Choose what goes into the file. You decide who gets it.',
+      shTitle: md === 'mg' ? 'Ask the VPN owner for help' : 'Save diagnostics', shSub: md === 'mg' ? 'Diagnostics go only to the owner of vpn.example.com' : 'Stays on this computer until you share it',
+      shP: md === 'mg' ? 'The VPN owner sees how the connection behaved, so they can help you.' : 'Choose what goes into the file. You decide who gets it.',
       anonTxt: ANON[anonK] || ANON.off,
       copyTxt2: s0.sumCopied ? 'Copied' : 'Copy summary', sumCls: s0.sumCopied ? 'done' : '', copySum: () => this.setState({ sumCopied: true }),
       openRep: () => this.setState({ rep: 'open' }), closeRep: () => this.setState({ rep: 'closed' }), sendRep: () => this.setState({ rep: 'sent', copied: false }),
-      tbs: tbs, rdDiag: 'hide', rdSet: 'hide',
+      tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: 'hide', rdSet: 'hide',
       parts: parts, repSize: 'About ' + size + ' KB',
       copyCls: s0.copied ? 'done' : '', copyTxt: s0.copied ? 'Copied' : 'Copy', copy: () => this.setState({ copied: true })
     };

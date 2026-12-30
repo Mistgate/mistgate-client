@@ -15,13 +15,13 @@
 <div class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
-    <img class="rlogo {{brLogoC}}" src="{{logo}}" alt="{{brAlt}}" width="32" height="32">
+  <nav class="rail" aria-label="Bölümler">
+    <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="TrMain.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">Ana sayfa</span></a>
     <a class="rb on" href="TrRoutes.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Rotalar</span></a>
     <a class="rb" href="TrDiag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Tanılama</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="TrSettings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Ayarlar</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Abonelik sayfası</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Abonelik sayfası<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Kişisel bilgiler gizli. Üstteki “Göster” düğmesine basın</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -34,14 +34,23 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Gizle"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="TrMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="TrMain.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="TrMain.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="TrMain.dc.html" title="{{tbs.w}}"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}"><span>{{tbs.m}}</span><b>{{tbs.n}}</b></span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Kişisel bilgiler gizli</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Göster</button></div>
+    </sc-if>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="Tepsiye küçült"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="Ekranı kapla"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="Pencereyi kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -49,7 +58,7 @@
       <section class="rt-l">
         <h1 class="h1x">Rotalar</h1>
         <p class="rt-sub">VPN’den neyin geçeceğine karar verin</p>
-        <div class="mgrp" role="radiogroup" aria-label="Routing mode">
+        <div class="mgrp" role="radiogroup" aria-label="Rota modu">
           <div class="mrow {{mExc}}">
             <button class="mr-b" role="radio" aria-checked="{{isExc}}" onClick="{{setExc}}">
               <span class="rd" aria-hidden="true"></span>
@@ -57,7 +66,7 @@
             </button>
             <sc-if value="{{isExc}}" hint-placeholder-val="{{true}}">
               <div class="reg">
-                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="Local sites of {{R.name}}. Change region">
+                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="{{R.name}} yerel siteleri. Bölgeyi değiştir">
                   <sc-if value="{{R.hasFlag}}" hint-placeholder-val="{{true}}"><img class="rfl" src="{{R.flag}}" alt="" width="20" height="20"></sc-if>
                   <sc-if value="{{R.noFlag}}" hint-placeholder-val="{{false}}"><span class="rfl none"><span class="gl g-internet" aria-hidden="true"></span></span></sc-if>
                   <span>{{R.chip}}</span>
@@ -66,7 +75,7 @@
                 </button>
                 <p class="reg-up {{regUpCls}}">{{regUp}}</p>
                 <sc-if value="{{regOpen}}" hint-placeholder-val="{{false}}">
-                  <div class="regpop" role="listbox" aria-label="Region">
+                  <div class="regpop" role="listbox" aria-label="Bölge">
                     <p class="pop-h">Hangi yerel siteler doğrudan kalsın</p>
                     <sc-for list="{{regs}}" as="r" hint-placeholder-count="5">
                       <button class="ro {{r.cls}}" role="option" aria-selected="{{r.on}}" onClick="{{r.pick}}">
@@ -95,23 +104,24 @@
           </div>
         </div>
 
+        <div class="ex-lbw"><button class="ex-lb" onClick="{{fl.go}}" aria-haspopup="dialog"><span class="mono sky"><span class="gl g-activity" aria-hidden="true"></span></span><span class="tx"><b>Şu an ne çalışıyor</b><span>Çevrim içi programlar ve yolları</span></span><svg class="i ex-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
         <div class="chk2">
           <label class="search chk-in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" value="{{chk}}" placeholder="Sitenin nereden gittiğini denetle" aria-label="Sitenin nereden gittiğini denetle" spellcheck="false"><button class="cres {{res.cls}}" onClick="{{nextChk}}" title="{{res.why}}"><i aria-hidden="true"></i>{{res.short}}</button></label>
           <p class="cwhy">{{res.why}}</p>
         </div>
       </section>
 
-      <section class="lcard" aria-label="Rules">
+      <section class="lcard" aria-label="Kurallar">
         <sc-if value="{{notAll}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{notLists}}" hint-placeholder-val="{{true}}">
           <div class="rh">
             <div class="rh-t"><b>{{cardTitle}}</b></div>
             <div class="rh-a">
-              <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="Download fresh lists now · last update 2 hours ago"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
-              <button class="lsb" onClick="{{openLists}}" title="Manage list sources"><span class="gl g-list" aria-hidden="true"></span><span>Listeler</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+              <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="{{updT}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
+              <button class="lsb" onClick="{{openLists}}" title="Liste kaynakları"><span class="gl g-list" aria-hidden="true"></span><span>Listeler</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
           </div>
-          <div class="utabs" role="tablist" aria-label="What to route">
+          <div class="utabs" role="tablist" aria-label="Neler yönlendirilsin">
             <button class="{{vCls.col}}" role="tab" aria-selected="{{vOn.col}}" onClick="{{vPick.col}}"><span class="gl g-view-grid" aria-hidden="true"></span>Koleksiyonlar<span class="k">{{cnt}}</span></button>
             <button class="{{vCls.apps}}" role="tab" aria-selected="{{vOn.apps}}" onClick="{{vPick.apps}}"><span class="gl g-app-window" aria-hidden="true"></span>Uygulamalar<span class="k">{{appCnt}}</span></button>
             <button class="{{vCls.sites}}" role="tab" aria-selected="{{vOn.sites}}" onClick="{{vPick.sites}}"><span class="gl g-internet" aria-hidden="true"></span>Siteler<span class="k">{{siteCnt}}</span></button>
@@ -120,9 +130,9 @@
 
           <sc-if value="{{isCol}}" hint-placeholder-val="{{true}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="88 koleksiyonda ara" aria-label="Search collections"></label>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="88 koleksiyonda ara" aria-label="Koleksiyon ara"></label>
             </div>
-            <div class="cats {{catM}}" role="tablist" aria-label="Categories" style="--px:{{catX}}px;--pw:{{catW}}px">
+            <div class="cats {{catM}}" role="tablist" aria-label="Kategoriler" style="--px:{{catX}}px;--pw:{{catW}}px">
               <sc-for list="{{cats}}" as="c" hint-placeholder-count="6">
                 <button class="cat {{c.cls}}" role="tab" aria-selected="{{c.on}}" onClick="{{c.pick}}"><span class="gl g-{{c.g}}" aria-hidden="true"></span>{{c.label}}</button>
               </sc-for>
@@ -139,8 +149,8 @@
 
           <sc-if value="{{isApps}}" hint-placeholder-val="{{false}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="{{appTotal}} uygulamada ara" aria-label="Search apps"></label>
-              <button class="lsb" title="Choose a program file"><span class="gl g-folder-plus" aria-hidden="true"></span><span>.exe ekle</span></button>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="{{appTotal}} uygulamada ara" aria-label="Uygulama ara"></label>
+              <button class="lsb" title="Program dosyası seç"><span class="gl g-folder-plus" aria-hidden="true"></span><span>.exe ekle</span></button>
             </div>
             <sc-if value="{{hasApps}}" hint-placeholder-val="{{true}}">
               <p class="found"><span class="pulse" aria-hidden="true"></span>Bu bilgisayarda {{appTotal}} uygulama bulundu · önce çalışanlar<button class="lnk">Yeniden tara</button></p>
@@ -165,7 +175,7 @@
 
           <sc-if value="{{isSites}}" hint-placeholder-val="{{false}}">
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="Site ekleyin, örn. example.com" aria-label="Add a site" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="Site ekleyin, örn. example.com" aria-label="Site ekle" spellcheck="false"></label>
               <button class="addb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ekle</button>
             </div>
             <p class="hint">Alt alan adları dahildir. Birkaçını birden yapıştırın — her satıra bir tane</p>
@@ -176,11 +186,11 @@
             <p class="sec-h">Siteleriniz<span class="n">{{siteCnt}}</span></p>
             <div class="slist">
               <sc-for list="{{sites}}" as="s" hint-placeholder-count="2">
-                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="Remove {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="{{s.name}} öğesini kaldır"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
               </sc-for>
             </div>
             </sc-if>
-            <p class="sec-h">Trafiğinize göre öneriler<span class="n new">otomatik</span></p>
+            <p class="sec-h">Bu yolda açılmayanlar<span class="n new">otomatik</span><small>Liste yalnızca bu bilgisayarda</small></p>
             <div class="slist">
               <sc-for list="{{sugs}}" as="s" hint-placeholder-count="3">
                 <div class="site sug"><span class="mono sand"><span class="gl g-flash" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="addb sm" onClick="{{s.add}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ekle</button></div>
@@ -201,7 +211,7 @@
               </div>
             </div>
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="Liste bağlantısı yapıştırın — .txt, .lst, .srs, geosite" aria-label="List link" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="Liste bağlantısı yapıştırın — .txt, .lst, .srs, geosite" aria-label="Liste bağlantısı" spellcheck="false"></label>
               <button class="addb" onClick="{{addList}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ekle</button>
             </div>
             <p class="hint">Alan adları, IP’ler ve alt ağlar. Yinelenenler otomatik birleştirilir</p>
@@ -210,8 +220,8 @@
                 <div class="src {{o.cls}}">
                   <span class="mono {{o.tone}}"><span class="gl g-{{o.g}}" aria-hidden="true"></span></span>
                   <span class="tx"><b><span class="rn">{{o.name}}</span><span class="rtag {{o.biCls}}">Yerleşik</span></b><span class="{{o.mcls}}">{{o.meta}}<sc-if value="{{o.err}}" hint-placeholder-val="{{false}}"><button class="lnk" onClick="{{o.retry}}">Yeniden dene</button></sc-if></span></span>
-                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="Remove {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
-                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="Use {{o.name}}"></button>
+                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="{{o.name}} öğesini kaldır"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
+                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="{{o.name}} öğesini kullan"></button>
                 </div>
               </sc-for>
             </div>
@@ -226,7 +236,7 @@
             <div class="rh-t"><b>{{allT}}</b></div>
             <span class="rh-n {{offN}}"><i aria-hidden="true"></i>Bağlanınca başlar</span>
           </div>
-          <div class="sch rise {{schCls}}" aria-label="Every app and site goes through the encrypted tunnel; nothing goes direct">
+          <div class="sch rise {{schCls}}" aria-label="Tüm uygulamalar ve siteler şifreli tünelden geçer; doğrudan giden yok">
             <svg viewBox="0 0 520 250" aria-hidden="true">
               <path class="ln" d="M82 100 H164"/>
               <path class="tube" d="M236 100 H318"/>
@@ -261,6 +271,27 @@
       </section>
     </main>
   </div>
+  <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{fl.shut}}"></div>
+    <div class="sheet ex-lv" role="dialog" aria-modal="true" aria-label="Şu an ne çalışıyor" aria-busy="{{fl.wait}}" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>Şu an ne çalışıyor</b></div><button class="back" onClick="{{fl.shut}}" aria-label="Kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+      <sc-if value="{{fl.off}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>VPN kapalı, her şey doğrudan gidiyor</span></p></sc-if>
+      <sc-if value="{{fl.all}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>“Her şey” modunda program kuralları geçerli değil: her şey VPN üzerinden gider</span></p></sc-if>
+      <sc-if value="{{fl.wait}}" hint-placeholder-val="{{false}}"><div class="ex-em"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span></div></sc-if>
+      <sc-if value="{{fl.none}}" hint-placeholder-val="{{false}}"><div class="ex-em" role="status"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span><b>Şu an bir şey çalışmıyor</b></div></sc-if>
+      <sc-if value="{{fl.list}}" hint-placeholder-val="{{true}}">
+      <div class="ex-l ex-ls">
+        <sc-for list="{{fl.rows}}" as="a" hint-placeholder-count="6">
+          <div class="ex-ap {{a.oc}}">
+            <button class="ex-r" onClick="{{a.tog}}" aria-expanded="{{a.ox}}"><span class="mono {{a.tone}}"><span class="gl g-{{a.g}}" aria-hidden="true"></span></span><span class="tx"><b title="{{a.name}}" dir="auto">{{a.name}}</b></span><span class="ex-rl {{a.rc}}">Kural</span><span class="ex-wy {{a.wc}}"><i aria-hidden="true"></i>{{a.way}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <sc-if value="{{a.open}}" hint-placeholder-val="{{false}}"><div class="ex-ad"><span>{{a.cnt}}<em class="{{a.nc}}">{{a.note}}</em></span><sc-if value="{{a.can}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{a.rule}}">{{a.ruT}}</button></sc-if><sc-if value="{{a.did}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{a.drop}}">Kuralı kaldır</button></sc-if></div></sc-if>
+          </div>
+        </sc-for>
+      </div>
+      </sc-if>
+      <p class="ex-n"><span class="gl g-lock" aria-hidden="true"></span><span>Liste bu pencere açıkken yaşar. Hiçbir yere kaydedilmez ya da gönderilmez</span></p>
+    </div>
+  </sc-if>
 
 </div>
   <div lang="en" class="dev" role="toolbar" aria-label="Prototype states">
@@ -271,9 +302,21 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"live":{"editor":"enum","options":["closed","list","row","rule","system","empty"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN yarın %s saatine kadar duraklatıldı", night: "VPN %s saatine kadar duraklatıldı" }[P.d] || "VPN duraklatıldı, %s saatinde açılır").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Şimdi aç", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Ağ kapatılamadı. Yeniden deneniyor' : 'İnternet şu anda VPN’siz', a = no ? w : w + '. ', z = no ? '' : ' sonra kapanacak';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'İnternet engelini kaldır' : 'Şimdi kapat', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   componentDidMount() { this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.catPill(); }
   // плашка активной категории: ширина по тексту, поэтому положение меряем, а не считаем по номеру
@@ -287,19 +330,32 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "VPN ile", D: "Doğrudan", B: "Atlatma", M: "Karışık" }, C = { V: "7 bağlantı VPN ile", D: "4 bağlantı doğrudan", B: "2 bağlantı atlatma ile", M: "5 bağlantı VPN ile, 2 doğrudan" };
+    const N = { V: "Kural: her zaman VPN ile", D: "Kural: her zaman doğrudan", no: "Program belirlenemedi, bu yüzden kural eklenemez" }, A = { V: "Her zaman VPN ile", D: "Her zaman doğrudan" }, SYS = "Sistem hizmeti";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
     setTimeout(() => this.setState({ upd: 'done' }), 1600);
   }
   renderVals() {
-    const logos = { lavender: '/_blob/9d2de0afb8b6790d36f13bd1b5071b3e', mint: '/_blob/f5477c216f0b7d12589860c6f5adf390', sand: '/_blob/84fb7f3b6f7f889d48124b78851ff2f5', rose: '/_blob/7fa8f33903a47546f9d5876df83ca7c1' };
+    const logos = { lavender: '/_blob/6ef4c77f36aa9977e02df940710cd927', mint: '/_blob/09c2a9bb0dad197bb7fb694ef7f33290', sand: '/_blob/b9e010d7d63c780ea38384a1c2e964c7', rose: '/_blob/eb7240c9392ca2ed249e9f90e72dd8c5' };
+    const small = { lavender: '/_blob/54a817c60f33e9ba794d9eb0d9450640', mint: '/_blob/aea9305f35a20443aee4a0a095bc9378', sand: '/_blob/db16a5ee37a493f59020e0c978c65af3', rose: '/_blob/5a5d97952d4a0f37364e4ddb954977f2' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const s0 = this.st();
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'Bağlı' : (vp === 'ing' ? 'Bağlanıyor…' : 'VPN kapalı'), m: vp === 'on' ? 'Almanya' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'VPN’e bağlan' : 'VPN’i kapat',
+    const tbs = { w: 'Ana sayfayı aç', n: '', c: 'v-' + vp, t: vp === 'on' ? 'Bağlı' : (vp === 'ing' ? 'Bağlanıyor…' : 'VPN kapalı'), m: vp === 'on' ? 'Almanya' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'VPN’e bağlan' : 'VPN’i kapat',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const mode = s0.mode || this.props.mode || 'except';
@@ -364,11 +420,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "Sağlayıcınızdan", "Mistgate seçer ve güncel tutar", true], ["itdog", "itdoginfo/allow-domains", "Topluluk listeleri, her gün güncellenir", false], ["hoax", "hoaxisr/rulesets", "sing-box kural setleri", false], ["url", "Özel URL", "Kendi liste bağlantınız", false]];
+    const SRC = [["prov", "VPN sahibinden", "Mistgate seçer ve güncel tutar", true], ["itdog", "itdoginfo/allow-domains", "Topluluk listeleri, her gün güncellenir", false], ["hoax", "hoaxisr/rulesets", "sing-box kural setleri", false], ["url", "Özel URL", "Kendi liste bağlantınız", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate sağlayıcısı", "shield-check", "lav", 52140, "2 sa önce güncellendi", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 sa önce güncellendi", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Dün güncellendi", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Bağlantınız · 2 sa önce güncellendi", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Güncellenemedi · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN sahibi", "shield-check", "lav", 52140, "2 sa önce güncellendi", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 sa önce güncellendi", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Dün güncellendi", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Bağlantınız · 2 sa önce güncellendi", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Güncellenemedi · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('tr-TR');
@@ -406,12 +462,13 @@ class Component extends DCLogic {
     [0, 1].forEach((v) => devOpt('si', v, siN === v && !s0.sites, () => this.setState({ siN: v, sites: undefined, sugGone: undefined, view: 'sites' })));
     ['ru', 'cn', 'other'].forEach((v) => devOpt('rg', v, reg === v, () => this.setState({ reg: v, mode: 'except', view: 'col' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet,
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'Yalnızca seçilenler' : 'Akıllı mod',
-      theme: theme, accent: accent, logo: logos[accent], tbs: tbs, rdDiag: '', rdSet: 'hide',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),
@@ -419,7 +476,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'Yazıcılar ve diğer ev cihazlarına erişilemeyebilir' : 'Bazı %s bankaları ve hizmetleri yabancı adresleri engelliyor'.replace('%s', R.adj),
       allT: vp === 'on' ? 'Tüm trafik VPN üzerinden gider' : 'Tüm trafik VPN üzerinden gidecek', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'Almanya' : 'Sunucu', srvSub: vp === 'on' ? 'VLESS · TCP' : 'bağlı değil',
-      tunSub: vp === 'on' ? 'şifreli tünel' : 'tünel kapalı', ksSub: vp === 'on' ? 'açık · sızıntı yok' : 'VPN ile açılır', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'şifreli tünel' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "VPN duraklatıldı" : 'tünel kapalı', ksSub: vp === 'on' ? 'açık · sızıntı yok' : 'VPN ile açılır', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'Ev cihazları' : '%s siteleri'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'VPN üzerinden gider' : 'Doğrudan gider, VPN’siz',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'Yerel listeler bugün 09:12’de güncellendi', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),
@@ -427,7 +484,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? 'az önce' : '2 sa önce'),
+      updTxt: upd === 'busy' ? 'güncelleniyor' : (upd === 'done' ? 'az önce' : '2 sa önce'),
       updLong: upd === 'busy' ? '88 koleksiyon güncelleniyor…' : (upd === 'done' ? 'Az önce güncellendi · 88 koleksiyon' : '2 saat önce güncellendi · 88 koleksiyon'),
       updBtn: upd === 'busy' ? 'Güncelleniyor…' : 'Şimdi güncelle', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? 'Güncelleniyor…' : (upd === 'done' ? 'Güncellendi' : 'Tümünü güncelle'),
@@ -438,6 +495,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, 'Az önce eklendi', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

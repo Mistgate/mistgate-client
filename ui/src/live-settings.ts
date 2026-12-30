@@ -3,18 +3,33 @@
 // choices to the service. What the service has no setting for yet stays the design's local switch.
 import { clock as hhmm, named as withName, reportOff, reportState, type ReportSub } from './report';
 import { updates } from './updates';
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
 import { version } from '../package.json';
-import type { Sub } from './live';
+import { coverServer, diagDot, type Sub } from './live';
+import { onAway } from './live-away';
+import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, openSubPage, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
+import { knownOpen, order, withStrip, type Portal } from './live-portal';
+import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
+import { disconnectVPN, noteAsk } from './asks';
+import { protocolsOf } from './protocol';
+import { withHotkey } from './live-hotkey';
+import { withQr } from './live-qr';
+import { stopped, whyStopped } from './what';
+import { withTransfer } from './live-transfer';
 
-type Status = { state: string; server: string; server_id?: string; protocol?: string; route?: string };
+type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
-type Proxy = { on: boolean; lan: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; error: string };
+type Proxy = { on: boolean; lan: boolean; local_login?: boolean; host: string; socks_port: number; http_port: number; user: string; password: string; socks_error: PortError; http_error: PortError; guess?: true }; // local_login: an older service has none; guess: not the service's answer, what is expected of it
+type PortError = '' | 'port_busy' | 'port_reserved'; // each of the two proxies starts and fails on its own
+// the two ports in the design's order: as proxy.free_port names it, its field in proxy.get, why it does not work, its setting, its input
+const PORTS = [['socks', 'socks_port', 'socks_error', 'proxy_socks_port', 'px-s'], ['http', 'http_port', 'http_error', 'proxy_http_port', 'px-h']] as const;
 type Settings = { kill_switch: 'off' | 'while' | 'always'; lan: boolean; protocol: 'auto' | 'hysteria2' | 'awg' | 'vless' | 'trusttunnel' | 'mist'; game: boolean; autoconnect: boolean; whitelist_auto?: boolean };
+
+// The last press of "Save" or "Find a free one" for a port. port: the one to save, or the one that did not work, and why.
+// lost: it was refused, or no answer came, or no port was found
+type Asked = { find: boolean; port: number; error: PortError; lost: boolean };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -33,26 +48,61 @@ function setLang(lang: string) {
   location.reload();
 }
 
-// What the shell (the Rust side) keeps for the window: whether the × hides to the tray, and the Run key.
-// "Connect when Windows starts" is both halves: the window starts with Windows, and the service connects on its own.
+// What the shell (the Rust side) keeps for the window: whether the × hides to the tray. The window's start with Windows is
+// not kept here: the Run key itself says it, as the installer or the switch left it.
 const flag = (key: string, fallback: boolean) => (pref.get(key) ? pref.get(key) === '1' : fallback);
-export const shellPrefs = () => ({ auto: flag('auto', false), min: flag('min', true), tray: flag('tray', true) });
-function applyShell(changed?: 'auto' | 'min' | 'tray') {
-  const p = shellPrefs();
-  void invoke('shell_prefs', { closeToTray: p.tray });
-  if (changed === 'auto' || changed === 'min') void invoke('autostart', { enabled: p.auto, minimized: p.min }).catch(() => {});
-}
+export const shellPrefs = () => ({ min: flag('min', true), tray: flag('tray', true) });
+const applyShell = () => void invoke('shell_prefs', { closeToTray: shellPrefs().tray });
+let written: Promise<unknown> = Promise.resolve(); // one write at a time: the last press is the last one written
+const startWithWindows = (enabled: boolean) => (written = written.then(() => invoke('autostart', { enabled, minimized: shellPrefs().min })).catch(() => {}));
+// "Start minimized" is a part of the Run value. Windows is asked for it first: something else may have removed it since the
+// switch was drawn, and it must not come back by this
+const rewriteStart = () => (written = written.then(() => invoke<boolean>('autostart_on')).then((on) => on === true && invoke('autostart', { enabled: true, minimized: shellPrefs().min })).catch(() => {}));
 export function startShell() {
   applyShell();
   startNotify();
   void listen<string>('mg://nav', (e) => window.dispatchEvent(new CustomEvent('mg-nav', { detail: e.payload })));
-  // "Subscription page" in the side bar of every screen: the design links its sample address. The page of the
-  // subscription shown is opened in the browser; a subscription without a page (pasted servers, a config) has none.
-  document.addEventListener('click', (e) => {
-    if (!(e.target as Element | null)?.closest?.('a.rb.sub')) return;
+  // "Subscription page" in the side bar, "Renew subscription", the plan's cards on Home, Settings > Subscription: the
+  // design links its sample address. The page of the subscription shown is opened in the browser; a subscription
+  // without a page (pasted servers, a config) has none. "Where do I get a link?" has its own answer (live.ts).
+  const page = (e: MouseEvent) => {
+    const a = (e.target as Element | null)?.closest?.(`a[href="${PAGE}"]:not(.onb-alt a)`);
+    if (e.button > 1 || !a) return;
     e.preventDefault();
-    void rpc<{ url: string }>('subs.link', { id: pref.get('sub') }).then((r) => invoke('open_url', { url: r.url }), () => {});
-  }, true);
+    openSubPage(pref.get('sub')).catch(() => {}); // not while personal things are hidden: the link says so, and where to show them
+  };
+  document.addEventListener('click', page, true);
+  document.addEventListener('auxclick', page, true); // the middle button opens a link too
+  const download = (e: MouseEvent) => {
+    if (e.button > 1 || !(e.target as Element | null)?.closest?.(`a[href="${DOWNLOAD}"]`)) return;
+    e.preventDefault();
+    void invoke('open_url', { url: DOWNLOAD }).catch(() => {});
+  };
+  document.addEventListener('click', download, true);
+  document.addEventListener('auxclick', download, true);
+  // The window is shown or focused again: the subscription on screen is asked for now, not at its next sync. A panel's, so
+  // that what support asks (diagnostics) is seen soon: at most once in 10 minutes, the panel limits the syncs of a device.
+  // And any that gives no VPN, since it may have been renewed just now: at most once in 5; the service connects by itself.
+  let asked = 0, failed = 0, looking = false;
+  const fresh = async () => {
+    const since = Date.now() - asked;
+    if (document.hidden || looking || since < 5 * 60_000 || Date.now() - failed < 60_000) return;
+    looking = true;
+    try {
+      const [{ subs }, s] = await Promise.all([rpc<{ subs: Sub[] }>('subs.list'), rpc<{ state: string; error: string; route?: string }>('status')]);
+      const u = subs.find((x) => x.id === pref.get('sub')) ?? subs[0];
+      if (s.state === 'sign_in') return; // the network is open for its page: nothing goes out beside the VPN on its own
+      // this device's own trouble with the panel: a refresh by hand
+      if (!u || u.kind !== 'url' || u.removed || ['device_removed', 'device_blocked', 'link_changed'].includes(u.error)) return;
+      const ended = (s.route === 'bypass' || ['off', 'error', 'blocked', 'paused'].includes(s.state)) // the bypass is no VPN
+        && (u.expire_unix > 0 && u.expire_unix * 1000 < Date.now() || !u.servers.length || s.error === 'auth_rejected');
+      if (!ended && (!u.managed || since < 10 * 60_000)) return;
+      await rpc('subs.refresh', { id: u.id, auto: true });
+      asked = Date.now();
+    } catch { failed = Date.now(); /* a look a minute later asks again */ } finally { looking = false; }
+  };
+  window.addEventListener('focus', fresh);
+  document.addEventListener('visibilitychange', fresh);
   // Quit: "exit" is 'keep' (the VPN stays on, the default) or 'disconnect'.
   // ponytail: no control for it in the design yet, and no "ask" (that needs a designed dialog).
   void listen('mg://quit', async () => {
@@ -62,28 +112,46 @@ export function startShell() {
 }
 
 // What a press on "connect" does on the VPN's screens. The service takes its mode from the setting, and the setting stays
-// `bypass` after the bypass was switched off, so the VPN's own button puts it back first.
-export async function connectVPN(params: object) {
+// `bypass` after the bypass was switched off, so the VPN's own button puts it back first. A chosen server that the
+// subscription has no more is Auto here too: only Home corrects the kept choice, and it may not be open.
+// may: asked at the last moment, for the person may have cancelled since; false sends nothing.
+export async function connectVPN(params: { server: string; sub: string }, may = () => true) {
+  if (params.server !== 'auto') {
+    const list = await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]);
+    const servers = list.find((u) => u.id === params.sub)?.servers ?? [];
+    if (servers.length && !servers.some((x) => x.id === params.server)) params = { ...params, server: 'auto' };
+  }
   const s = await rpc<{ mode?: string }>('settings.get').catch(() => null);
+  if (!may()) return null;
   if (s?.mode === 'bypass') await rpc('settings.set', { mode: 'vpn' });
+  if (!may()) return null;
+  noteAsk();
   return rpc('connect', params);
 }
 
+// All that the pill in the title bar says, and what a press of it does. Beside the bar "Personal info hidden" there may be no room for all of it
+export const pillHint = (tbs: { t: string; m: string; n: string; w: string }) => `${tbs.t} · ${tbs.m}${tbs.n}`.replace(/\d+/g, (x) => (+x).toLocaleString(document.documentElement.lang)) + '\n' + tbs.w;
+
 // The chip in the title bar of every screen but Home: connected or not, where to, and a button for it.
 export function liveChip(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveChip extends (Base as any) {
+  return class LiveChip extends (withStrip(Base) as any) {
     off: Promise<UnlistenFn>[] = [];
     server = '';
     proto = '';
     serverId = ''; // the server in use: names repeat, ids do not
+    last: Status | null = null;
+    open = false; // traffic goes out beside the VPN, and the service says so
+    subs: Sub[] = [];
+    sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
       super.componentDidMount?.();
+      const ask = () => { const newest = this.seq.ask(); rpc<Status>('status').then((s) => { if (newest()) this.status(s); }, () => { if (newest()) this.status({ state: 'off', server: '', gone: true }); }); };
       this.off = [
         listen<Status>('mg://status', (e) => this.status(e.payload)),
         // the service went away or came back: no status event tells of it
-        listen<{ up: boolean }>('mg://service', (e) => (e.payload.up ? rpc<Status>('status').then((s) => this.status(s), () => {}) : this.status({ state: 'off', server: '' }))),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else this.status({ state: 'off', server: '', gone: true }); }),
       ];
-      rpc<Status>('status').then((s) => this.status(s), () => this.status({ state: 'off', server: '' }));
+      ask();
       this.mounted();
     }
     componentWillUnmount() {
@@ -92,20 +160,26 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     }
     mounted() {}
     status(s: Status) {
+      this.open = knownOpen(s);
       if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
+      this.last = s;
       this.server = s.state === 'connected' ? s.server : '';
       this.proto = s.state === 'connected' ? s.protocol ?? '' : '';
       this.serverId = s.state === 'connected' ? s.server_id ?? '' : '';
       this.setState({ vp: s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing' : 'off' });
+      super.status(s);
     }
     renderVals() {
       const v = super.renderVals();
+      if (v.rdDiag === '') v.rdDiag = diagDot(this.sub(), this.last); // Diagnostics itself has none
       if (v.tbs) {
         const off = (this.state?.vp ?? 'on') === 'off';
+        const name = this.server && hidden() ? coverServer(this.server, this.serverId) : this.server, n = (hidden() && / \p{Nd}+$/u.exec(name)?.[0]) || '';
         Object.assign(v.tbs, {
-          m: this.server, mc: this.server ? '' : 'hide',
-          go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : rpc('disconnect')).catch(() => {}),
+          m: name.slice(0, name.length - n.length), n, mc: this.server ? '' : 'hide', // the number is by itself: it is there even where the country is cut (app.css)
+          go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
+        if (hidden() && this.server) v.tbs.w = pillHint(v.tbs);
       }
       return v;
     }
@@ -134,25 +208,147 @@ function upText(Base: typeof DCLogic, up: string) {
 const mb = (bytes: number) => (bytes / 2 ** 20).toFixed(1);
 
 export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveSettings extends (liveChip(Base) as any) {
+  return class LiveSettings extends (liveChip(withHotkey(withTransfer(withQr(Base)))) as any) {
     subs: Sub[] = [];
     proxy: Proxy | null = null;
-    loadProxy = () => rpc<Proxy>('proxy.get').then((p) => { this.proxy = p; this.setState({ px: !p.on ? 'off' : p.lan ? 'lan' : 'on' }); }, () => {});
-    // the proxy starts and stops a moment after the setting changes: ask again once it has
-    setProxy(patch: object) { void rpc('settings.set', patch).then(this.loadProxy).then(() => setTimeout(this.loadProxy, 700), () => {}); }
+    pwSeen = ''; // where its eye was pressed while personal info is hidden. Apart from the eye's own state, for neither opens the other's
+    pwHere() { return `${this.state?.sec} ${this.sub()?.id} ${this.proxy?.on}`; } // off, its rows are only out of sight
+    pwOpen() { return this.pwSeen === this.pwHere(); }
+    pxAsk = 0; // an answer to proxy.get that was asked for before a newer one, or before a change, is old
+    loadProxy = async () => {
+      if (this.left) return; // a moment later another screen may be open
+      const mine = ++this.pxAsk;
+      await rpc<Proxy>('proxy.get').then((p) => { if (mine === this.pxAsk && !this.left) this.showProxy(p); }, () => {});
+    };
+    // The service may finish after its answer, and after we have stopped waiting for one: asked again a moment later
+    readProxy = () => this.loadProxy().then(() => { setTimeout(this.loadProxy, 700); });
+    // into the design's own state: the saved ports. What is typed and not saved yet (pVal) stays, unless it is what is saved now
+    showProxy(p: Proxy, more: object = {}) {
+      this.proxy = p;
+      this.pxAsk++;
+      const saved = PORTS.map(([, port]) => String(p[port]));
+      this.setState((old: any) => ({
+        px: !p.on ? 'off' : p.lan ? 'lan' : 'on', pHost: p.on && p.lan && p.host ? p.host : '127.0.0.1', pSaved: saved, pErr: PORTS.map(([, , error]) => p[error] ?? ''),
+        pVal: saved.map((port, i) => (old?.pVal?.[i] === port ? null : old?.pVal?.[i] ?? null)), ...(p.guess ? {} : { pFail: this.failed(p) }), ...(this.pwAsked ? {} : { pw: !!p.local_login }), ...more,
+      }));
+    }
+    asked: (Asked | null)[] = [null, null];
+    // a new press: what is said of the one before it goes at once
+    ask(i: number, asked: Asked) {
+      this.asked[i] = asked;
+      this.setState((old: any) => ({ pFail: PORTS.map((_, j) => (j === i ? '' : old?.pFail?.[j] ?? '')) }));
+      return asked;
+    }
+    // "Couldn't save", "Couldn't find a free port": said only when the service has told what it has now, and that is not what was asked for. It
+    // may do it later still: then the words go away by themselves.
+    failed(p: Proxy) {
+      return PORTS.map(([, port, error], i) => {
+        const a = this.asked[i];
+        if (!a?.lost) return '';
+        if (a.find ? p[port] === a.port && p[error] === a.error : p[port] !== a.port) return a.find ? 'find' : 'save';
+        this.asked[i] = null;
+        return '';
+      });
+    }
+    setProxy(patch: object, lost?: () => void) { this.changeProxy(async () => { await rpc('settings.set', patch); return rpc<Proxy>('proxy.get'); }, lost); }
+    // The password on this PC too: the switch moves at the press, so a quick second press asks for the opposite. Until the last press is
+    // answered the switch shows that press; after a refusal, what the service has.
+    pwAsked: { on: boolean } | null = null;
+    askLogin() {
+      const asked = this.pwAsked = { on: !(this.pwAsked?.on ?? this.proxy!.local_login) };
+      const over = () => { if (this.pwAsked === asked) { this.pwAsked = null; this.setState({ pw: !!this.proxy!.local_login }); } };
+      this.setState({ pw: asked.on, ...(asked.on ? { pwNew: true } : {}) });
+      this.setProxy({ proxy_local_login: asked.on }, over);
+      void this.pxTurn.then(over);
+    }
+    // The switches, the ports and the password are changed one request after another: each starts from what the one before it left. A refusal changes nothing
+    // on the screen: what was typed stays, and nothing says that it is saved.
+    pxTurn: Promise<unknown> = Promise.resolve();
+    changeProxy(change: () => Promise<Proxy | null>, lost?: () => void) {
+      this.pxTurn = this.pxTurn.then(async () => {
+        const was = this.proxy!, p = await change();
+        if (!p) return;
+        const noted: boolean[] = this.state?.pNote ?? [];
+        // the other programs still have the old port: said while the proxy is on
+        this.showProxy(p, { pNote: PORTS.map(([, port], i) => p.on && (p[port] !== was[port] || !!noted[i])) });
+        setTimeout(this.loadProxy, 700);
+      }).catch(() => { lost?.(); return this.readProxy(); }); // it may have been done all the same, and only the answer was late
+    }
+    savePorts(typed: (number | null)[]) {
+      const asked = typed.map((n, i) => n && this.ask(i, { find: false, port: n, error: '', lost: false }));
+      this.changeProxy(async () => {
+        const patch: Record<string, number> = {}, now: Partial<Proxy> = {};
+        PORTS.forEach(([, port, error, setting], i) => { const n = typed[i]; if (n && n !== this.proxy![port]) { patch[setting] = now[port] = n; now[error] = ''; } });
+        if (!Object.keys(patch).length) return null; // pressed twice
+        await rpc('settings.set', patch);
+        return rpc<Proxy>('proxy.get').catch(() => ({ ...this.proxy!, ...now, guess: true as const })); // the service has tried the new port by now
+      }, () => asked.forEach((a) => { if (a) a.lost = true; }));
+    }
+    // the service picks a free port for this one proxy and saves it
+    freePort(i: number) {
+      const [name, port, error] = PORTS[i], asked = this.ask(i, { find: true, port: 0, error: '', lost: false }), lost = () => { asked.lost = true; };
+      this.changeProxy(async () => {
+        if (!this.proxy![error]) return null; // pressed twice
+        Object.assign(asked, { port: this.proxy![port], error: this.proxy![error] });
+        const p = await rpc<Proxy>('proxy.free_port', { port: name });
+        lost(); // when none is free the answer is what was before
+        return p;
+      }, lost);
+    }
+    // a button that was pressed from the keyboard goes away with its row: the keyboard's place moves to the port it was about
+    toPort(e: { detail?: number } | undefined, i: number) { if (e?.detail === 0) document.getElementById(PORTS[i][4])?.focus({ preventScroll: true }); }
+    // "Start with Windows" shows what the Run key says. Windows has its own switch for what starts with it: off there, our
+    // window does not open whatever ours says. That choice is the person's and is only told. They may change it in Windows
+    // and come back, so each return asks again.
+    starts = false;
+    startOff = false;
+    startAsk = 0;
+    left = false;
+    // the line goes with its button: the keyboard's place moves to the switch above it
+    keepFocus() { document.activeElement?.closest?.('.sx-wn')?.parentElement?.previousElementSibling?.querySelector<HTMLElement>('.sw')?.focus({ preventScroll: true }); }
+    askStartup = () => {
+      if (this.left || document.hidden) return;
+      const mine = ++this.startAsk;
+      const is = (command: string) => invoke<boolean>(command).then((yes) => yes === true, () => false);
+      // a question waits for the writes under way: their answer is the one that counts
+      void written.then(() => Promise.all([is('autostart_on'), is('autostart_blocked')])).then(([on, off]) => {
+        if (this.left || mine !== this.startAsk || on === this.starts && off === this.startOff) return;
+        if (!on || !off) this.keepFocus();
+        this.starts = on;
+        this.startOff = off;
+        this.forceUpdate();
+      });
+    };
+    chosen = () => this.forceUpdate(); // a server was chosen in the tray's panel
     mounted() {
+      this.askStartup();
+      // the password is hidden whenever the mode goes on or off, and while it is on, also when nobody sees the window
+      this.off.push(Promise.resolve(onHide(() => { this.pwSeen = ''; this.setState({ pwdShow: false }); })), Promise.resolve(onAway(() => { this.pwSeen = ''; this.forceUpdate(); })));
+      window.addEventListener('focus', this.askStartup);
+      document.addEventListener('visibilitychange', this.askStartup);
+      window.addEventListener('storage', this.chosen);
       void this.loadProxy();
       const subs = (list: Sub[]) => { this.subs = list; this.forceUpdate(); };
-      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload.subs)));
-      rpc<{ subs: Sub[] }>('subs.list').then((r) => subs(r.subs), () => {});
-      // "Subscription page" inside the Subscription section is a link to the design's sample address
+      const lists = order(); // an answer that an event or a later question has overtaken is of before
+      const list = () => { const newest = lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest()) subs(r.subs); }, () => {}); };
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
+      list();
       document.addEventListener('click', this.onPage, true);
-      this.off.push(listen<Settings>('mg://settings', (e) => this.apply(e.payload)));
-      rpc<Settings>('settings.get').then((s) => this.apply(s), () => {});
+      this.off.push(listen<Settings>('mg://settings', (e) => { this.apply(e.payload); void this.readProxy(); }));
+      const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
+      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { settings(); list(); void this.readProxy(); } }));
+      settings();
       // a link from another screen may name the section it leads to
-      let sec = '';
-      try { sec = sessionStorage.getItem('mg.sec') ?? ''; sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
-      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) });
+      let sec = '', at = '';
+      try { [sec, at = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
+      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) }, () => {
+        // "conn protocol": to the list of protocols, which is below the edge of the window
+        const to = at === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
+        to?.scrollIntoView({ block: 'center' });
+        to?.focus({ preventScroll: true });
+        // "about transfer": the page was loaded anew by the language of a file of settings
+        if (at === 'transfer' && !this.mvOpen()) this.mvBack();
+      });
       // the update card follows the app's one updater
       const up = () => this.setState({ up: updates.get().up, upP: updates.get().pct });
       this.off.push(Promise.resolve(updates.on(up)));
@@ -161,10 +357,15 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     runUpd() { /* the design plays an update here; the real one is in updates.ts */ }
     componentWillUnmount() {
       super.componentWillUnmount();
+      this.left = true;
+      window.removeEventListener('focus', this.askStartup);
+      document.removeEventListener('visibilitychange', this.askStartup);
+      window.removeEventListener('storage', this.chosen);
       document.removeEventListener('click', this.onPage, true);
     }
     componentDidUpdate(...a: unknown[]) {
       super.componentDidUpdate?.(...a);
+      if (!this.pwOpen()) this.pwSeen = ''; // the person went on to another section, or subscription: coming back does not open it
       // About: the design names the MIT licence; the code is under AGPL-3.0
       const text = document.querySelector('.sx-row:has(.g-code-brackets) .tx > span');
       if (text?.textContent?.includes('MIT')) {
@@ -191,41 +392,40 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     }
     onPage = (e: MouseEvent) => {
       const t = e.target as Element | null;
-      // Local proxy: "Copy" and "New" are plain buttons in the design. A row's Copy takes what the row shows, the
-      // password's takes the password itself, shown or not.
+      // Local proxy: "Copy" and "New" are plain buttons in the design. A row's Copy takes what the row shows, or would show if it
+      // were not hidden, the password's takes the password itself, shown or not. Hidden with the rest, it is first to be shown, and so is "New".
       const row = t?.closest?.('.sx-row.ad'), button = t?.closest?.('.sx-row.ad .lsb');
       if (row && button && this.proxy) {
-        if (button.querySelector('.g-refresh')) void rpc<Proxy>('proxy.password').then((p) => { this.proxy = p; this.forceUpdate(); }, () => {});
-        else if (button.querySelector('.g-copy')) void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : row.querySelector('.mo')?.textContent ?? '').catch(() => {});
+        if (row.querySelector('.g-key') && hidden() && !this.pwOpen()) return;
+        if (button.querySelector('.g-refresh')) this.changeProxy(() => rpc<Proxy>('proxy.password'));
+        else if (button.querySelector('.g-copy')) {
+          const at = row.querySelector('.g-server-connection') ? 0 : row.querySelector('.g-globe') ? 1 : -1;
+          void navigator.clipboard?.writeText(row.querySelector('.g-key') ? this.proxy.password : this.addrs[at] ?? row.querySelector('.mo')?.textContent ?? '').catch(() => {});
+        }
         return;
       }
       // About: the design links its sample address; the rows lead to the project's own pages
-      const REPO = 'https://github.com/Mistgate/mistgate-client';
-      for (const [glyph, url] of [['g-code-brackets', REPO], ['g-page-star', REPO + '/blob/main/THIRD_PARTY.md'], ['g-privacy-policy', REPO + '#privacy']]) {
+      for (const [glyph, url] of Object.entries(ABOUT)) {
         if (t?.closest?.(`.sx-row:has(.${glyph}) a`)) {
           e.preventDefault();
           void invoke('open_url', { url }).catch(() => {});
           return;
         }
       }
-      if (!t?.closest?.('.sb-act a')) return;
-      e.preventDefault();
-      const id = this.sub()?.id;
-      if (id) void rpc<{ url: string }>('subs.link', { id }).then((r) => invoke('open_url', { url: r.url }), () => {});
     };
-    sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
+    addrs: string[] = []; // of the two proxies, as they are
     // The Subscription section: the subscription shown on Home, with the service's numbers.
     subVals(v: any, u: Sub) {
       const w = words(), now = Date.now() / 1000, DAY = 86400;
-      const daysLeft = Math.ceil((u.expire_unix - now) / DAY), forever = u.expire_unix === 0, ended = !forever && u.expire_unix <= now;
+      const daysLeft = Math.ceil((u.expire_unix - now) / DAY), ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now, forever = u.expire_unix === 0 && !ended;
       const capped = u.total_bytes > 0, left = Math.max(0, u.total_bytes - u.used_bytes);
-      const why = u.error ? w.subErr[u.error === 'inactive' ? u.notice ?? '' : u.error] || (u.error === 'inactive' && u.notice) || '' : '';
-      const stale = u.error && !why; // the last update failed: the saved copy is in use
+      const why = u.error === 'inactive' || stopped(u) ? whyStopped(u, w.subErr, mask) : u.error && w.subErr[u.error] || '';
+      const stale = u.error && (!why || !!w.keep[u.error]); // the last update failed: the saved copy is in use
       Object.assign(v.S, {
         name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), logoC: 'hide', iniC: '', host: u.host,
         srcT: u.managed ? 'Mistgate' : u.kind === 'awg' ? w.file : w.link, srcCls: u.managed ? 'src-mg' : 'src-link',
         st: why || (ended ? w.expired : v.S.st), stC: why || ended ? 'bad' : stale ? 'warn' : 'ok', pageCls: u.kind === 'url' ? '' : 'hide',
-        e: forever ? w.lifetime : w.date(u.expire_unix), eS: forever ? w.noEnd : ended ? w.expired : w.left(w.days(daysLeft)),
+        e: forever ? w.lifetime : u.expire_unix && (!ended || u.expire_unix <= now) ? w.date(u.expire_unix) : '—', eS: forever ? w.noEnd : ended ? w.expired : w.left(w.days(daysLeft)),
         eP: forever ? '100%' : `${Math.max(0, Math.min(100, Math.round((daysLeft / 30) * 100)))}%`, eC: ended ? 'bad' : !forever && daysLeft <= 3 ? 'warn' : '',
         d: capped ? w.size(left) : u.used_bytes ? w.size(u.used_bytes) : '—', dS: capped ? w.leftOf(w.size(u.total_bytes)) : u.used_bytes ? w.used : '',
         dP: capped ? `${Math.round((left / u.total_bytes) * 100)}%` : '100%', dC: capped && left / u.total_bytes < 0.1 ? 'warn' : '',
@@ -233,6 +433,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         v: u.devices_limit ? `${u.devices_used ?? 0} / ${u.devices_limit}` : '—', vS: '',
         vP: u.devices_limit ? `${Math.min(100, Math.round(((u.devices_used ?? 0) / u.devices_limit) * 100))}%` : '0%',
         vC: !u.devices_limit ? 'na' : (u.devices_used ?? 0) >= u.devices_limit ? 'warn' : '',
+        // as on Home: no term and no traffic, only that it has ended
+        ...(hidden() ? { name: DOTS, ini: DOT, host: mask(u.host), e: DOTS, eS: ended ? w.expired : '\u00a0', eP: '0%', eC: ended ? 'bad' : '', d: DOTS, dS: '\u00a0', dP: '0%', dC: '' } : {}),
       });
       v.B = { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
       const busy = !!this.state?.syncing;
@@ -246,8 +448,23 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         },
       });
     }
+    qrMay(id: string) {
+      const u: Sub | null = this.sub();
+      return u?.id === id && u.kind === 'url' && (this.state?.sec || this.props.section) === 'sub';
+    }
+    qrName(id: string) { return this.subs.find((u) => u.id === id)?.name ?? ''; }
+    mvLook() { return { theme: pref.get('theme') || 'dark', lang: document.documentElement.lang || 'en' }; }
+    mvWear({ theme, lang }: { theme: string; lang: string }) {
+      const now = this.mvLook();
+      if (theme !== now.theme) setTheme(theme);
+      if (lang === now.lang) return;
+      try { sessionStorage.setItem('mg.screen', 'Settings'); sessionStorage.setItem('mg.sec', 'about transfer'); } catch { /* it opens on Home */ }
+      setLang(lang);
+    }
     // into the design's own switches, so its notes and summaries follow
+    said = 0; // how many times the service has told its settings: a slow answer to settings.get is older than what came meanwhile
     apply(s: Settings) {
+      this.said++;
       this.setState((old: any) => ({
         ks: s.kill_switch, ksAsk: false, pr: PR_BACK[s.protocol] ?? 'auto',
         on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, min: shellPrefs().min, tray: shellPrefs().tray,
@@ -262,19 +479,34 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       const on = Object.assign({ lan: true, game: false, wl: false }, this.state?.on);
       v.ksSet.off = () => this.save({ kill_switch: 'off' });
       v.ksSet.while = () => this.save({ kill_switch: 'while' });
-      v.ksYes = () => this.save({ kill_switch: 'always' }); // "always" goes through the design's confirmation first
+      if (!v.mv.ask) v.ksYes = () => this.save({ kill_switch: 'always' }); // "always" goes through the design's confirmation first
       v.tg.lan = () => this.save({ lan: !on.lan });
       v.tg.game = () => this.save({ game: !on.game });
       v.tg.wl = () => this.save({ whitelist_auto: !on.wl }); // move to the channel for allowlists by itself
-      // the window's own switches live with the window; "auto" is also the service's auto-connect
+      // the window's own switches live with the window
       const shell = shellPrefs();
-      const flip = (key: 'auto' | 'min' | 'tray') => {
+      const flip = (key: 'min' | 'tray') => {
         pref.set(key, shell[key] ? '0' : '1');
-        applyShell(key);
+        if (key === 'tray') applyShell();
+        else void rewriteStart().then(this.askStartup);
         this.setState((old: any) => ({ on: Object.assign({}, old?.on, { [key]: !shell[key] }) }));
       };
-      // what is shown is the service's setting: flip that, and bring the window's own half in line with it
-      v.tg.auto = () => { const next = !on.auto; pref.set('auto', next ? '1' : '0'); applyShell('auto'); this.save({ autoconnect: next }); };
+      // two switches that do not touch each other: the window starts with Windows, and the service connects when it starts
+      v.T.start = this.starts ? 'on' : '';
+      v.A.start = String(this.starts);
+      v.tg.start = () => {
+        this.starts = !this.starts;
+        this.startOff = false;
+        this.startAsk++; // an answer from before the press is not about it
+        void startWithWindows(this.starts).then(this.askStartup);
+        this.forceUpdate();
+      };
+      // until the service has said it, this one is off, not what the drawing has: a press must not do what the person did not see
+      v.T.auto = on.auto ? 'on' : '';
+      v.A.auto = String(!!on.auto);
+      v.tg.auto = () => this.save({ autoconnect: !on.auto });
+      v.startOff = this.starts && this.startOff;
+      v.openStartup = () => void invoke('open_startup_settings').catch(() => {});
       // notifications: the window's own switches (live-notify reads them when something happens)
       for (const key of ['nt', 'n0', 'n1', 'n2', 'n3', 'n4'] as NotifyKey[]) {
         v.tg[key] = () => {
@@ -285,13 +517,20 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       v.tg.min = () => flip('min');
       v.tg.tray = () => flip('tray');
       for (const k of Object.keys(PR)) v.prSet[k] = () => this.save({ protocol: PR[k] });
-      // Only a capable service returns Mist paths. Keep a saved choice visible
-      // when the subscription expires, so the user can switch back to Auto.
-      const mist = this.state?.pr === 'mist';
-      v.mistHide = !(mist || this.subs.some((s) => s.managed && s.servers.some((p) => p.protocol === 'mist')));
+      // The list offers what the subscription has: with any other protocol the VPN would not turn on. The path for
+      // allowlists does not count, Auto never takes it. A saved choice stays on the list, to be seen and changed. While no
+      // servers are known (not read yet, ended) all are offered but Mist: not every service has it, and only one that has
+      // it returns such servers.
+      const mist = this.state?.pr === 'mist', had = (this.sub() as Sub | null)?.servers ?? [];
+      const has = protocolsOf(had);
       v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
+      v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';
+      // The VPN is on over another protocol than the one saved. The next connect takes the saved one only when it is Auto's
+      // to choose the server, and there is one of that protocol.
+      const s = this.last, saved = PR[this.state?.pr] ?? 'auto';
+      v.prNew = s?.state === 'connected' && !!s.protocol && s.purpose !== 'whitelist' && saved !== 'auto' && saved !== s.protocol && has.has(saved) && (pref.get('server') || 'auto') === 'auto';
       // Privacy. Block reports: the person's switch for the subscription on screen, there only when its panel takes
       // them. The log is the service's.
       const u = this.sub();
@@ -300,7 +539,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
         repCls: rs.can ? '' : 'dis', repLs: rs.can ? '' : 'hide',
         // a link subscription has no panel to send to; a panel that says nothing of reports is too old; one that says
         // "no" has them switched off by its owner
-        repSub: rs.link ? repText(Base, 'basic') : rs.can ? withName(repText(Base, 'ok'), u!.name) : (u as ReportSub | null)?.probe ? reportOff() : repText(Base, 'old'),
+        repSub: rs.link ? repText(Base, 'basic') : rs.can ? withName(repText(Base, 'ok'), mask(u!.name)) : (u as ReportSub | null)?.probe ? reportOff() : repText(Base, 'old'),
         // "Last sent today at 13:58 · 4 times this week": the time is the real one, the week's count is not kept
         repLast: rs.on && rs.at ? repText(Base, 'ok', 'repLast', true).split(' · ')[0].replace(/\d{1,2}[:.]\d{2}/, hhmm(rs.at)) : repText(Base, 'ok', 'repLast', false),
         clearLog: () => void rpc('log.clear').then(() => this.setState({ logCleared: true }), () => {}),
@@ -311,14 +550,25 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // Sections drawn for the finished product and not in this build (Updates; Local proxy on an older service;
       // Subscription while there is none): shown dimmed and closed, so that the design's samples are not taken for the real state.
       if (u) this.subVals(v, u);
+      Object.assign(v.qr, { row: u?.kind === 'url', go: (e?: { currentTarget: HTMLElement }) => { if (u) this.qrGo(u.id, e?.currentTarget ?? null); } });
       const p = this.proxy;
+      v.pw.row = p?.local_login !== undefined;
+      v.pw.tog = () => this.askLogin();
       if (p) {
-        const lan = p.on && p.lan;
         Object.assign(v, {
           pxTog: () => this.setProxy({ proxy: !p.on }), pxLanTog: () => this.setProxy({ proxy_lan: !p.lan }),
-          pxHost: lan && p.host ? p.host : '127.0.0.1', pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12),
+          pwd: this.state?.pwdShow ? p.password : '•'.repeat(p.password.length || 12), pwdHid: false, pwdNo: 'false',
+          ...(hidden() ? { pwd: this.pwOpen() ? new Opened(p.password) : DOTS, pwdHid: !this.pwOpen(), pwdNo: String(!this.pwOpen()), pwdOn: String(this.pwOpen()), pwdTog: () => { this.pwSeen = this.pwOpen() ? '' : this.pwHere(); this.forceUpdate(); } } : {}),
         });
-        if (p.error) v.pxSub = words().proxyBusy;
+        // The ports: the design's fields, words and checks; what they do is the service's
+        const pp = v.pp, fields = [pp.s, pp.h];
+        this.addrs = fields.map((f) => f.addr);
+        if (hidden()) for (const f of fields) f.addr = f.addr.replace(this.state?.pHost ?? '', DOTS); // where the address is; its words stay
+        const typed = fields.map((f: { v: string }, i) => (f.v === String(p[PORTS[i][1]]) ? null : Number(f.v)));
+        const first = Math.max(0, typed.findIndex((n) => n !== null)), { undo } = pp;
+        pp.save = (e?: { detail?: number }) => { if (pp.ok) { this.toPort(e, first); this.savePorts(typed); } };
+        pp.undo = (e?: { detail?: number }) => { this.toPort(e, first); undo(); };
+        fields.forEach((f, i) => { const { set } = f; f.set = (e: unknown) => { this.asked[i] = null; set(e); }; f.find = (e?: { detail?: number }) => { this.toPort(e, i); this.freePort(i); }; });
       }
       const soon = new Set([...(u ? [] : [1]), ...(p ? [] : [6])]); // the design's order: conn, sub, priv, look, notif, upd, proxy, about
       v.nav = v.nav.map((n: any, i: number) => (soon.has(i) ? { ...n, c: 'soon', b: '', bc: 'hide', go: () => {} } : n));

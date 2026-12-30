@@ -36,7 +36,7 @@ func quickPath(t *testing.T, tune func(*managerTiming)) *rig {
 // confirmed runs the two rounds of probes that a healthy connection needs to confirm a path: 2 hours apart.
 func (r *rig) confirmed(t *testing.T) {
 	t.Helper()
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	r.measured(t, 1)
 	r.stays(t, "after the first round", 1)
 	r.c.advance(2*time.Hour + 5*time.Minute)
@@ -87,15 +87,15 @@ func testUpgradeNotIdle(t *testing.T) {
 	r := quickPath(t, nil)
 	r.connect(t)
 	r.fake.SetTraffic(100<<10, 0) // 12.5 KB/s: busy for an upgrade (4 KB/s), though quiet enough for a move off a poor path
-	r.idle(40 * time.Minute)
+	r.idle(t, 40*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(2*time.Hour + 5*time.Minute)
 	r.measured(t, 2)
 	r.stays(t, "a line in use", 1)
 	r.fake.SetTraffic(10<<10, 0) // 1.25 KB/s
-	settle()                     // the first quiet tick
+	r.ticks(t)                   // the first quiet tick
 	r.c.advance(59 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "59 s of quiet", 1)
 	r.c.advance(2 * time.Second)
 	r.upgraded(t, "p2")
@@ -105,7 +105,7 @@ func testUpgradeTooSoon(t *testing.T) {
 	r := quickPath(t, func(timing *managerTiming) { timing.upgradeOnPath = 4 * time.Hour })
 	r.connect(t)
 	r.confirmed(t)
-	settle()
+	r.ticks(t)
 	r.stays(t, "under the time on the path", 1)
 	r.c.advance(2 * time.Hour)
 	r.upgraded(t, "p2")
@@ -116,7 +116,7 @@ func testUpgradeSettingOff(t *testing.T) {
 	r.setting(t, "auto_switch", "false")
 	r.connect(t)
 	r.confirmed(t)
-	settle()
+	r.ticks(t)
 	r.stays(t, "auto_switch off", 1)
 	r.setting(t, "auto_switch", "true")
 	r.upgraded(t, "p2")
@@ -127,7 +127,7 @@ func testUpgradeGame(t *testing.T) {
 	r.setting(t, "game", "true")
 	r.connect(t)
 	r.confirmed(t)
-	settle()
+	r.ticks(t)
 	r.stays(t, "the game mode", 1)
 	r.setting(t, "game", "false")
 	r.upgraded(t, "p2")
@@ -162,7 +162,7 @@ func whitelisted(t *testing.T, tune func(*rig)) *rig {
 // answeredTwice runs two rounds of probes, 14 minutes apart: each of the two best ordinary paths has answered twice.
 func (r *rig) answeredTwice(t *testing.T) {
 	t.Helper()
-	r.idle(14 * time.Minute)
+	r.idle(t, 14*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(14 * time.Minute)
 	r.measured(t, 2)
@@ -189,7 +189,7 @@ func testReturnMoves(t *testing.T) {
 	base := r.fake.StartCount()
 	r.answeredTwice(t)
 	r.c.advance(4 * time.Second) // the speed was under 64 KB/s for 4 s: not yet
-	settle()
+	r.ticks(t)
 	r.stays(t, "4 quiet seconds", base)
 	r.c.advance(2 * time.Second)
 	back := waitForStatus(t, r.events.C, connected)
@@ -223,6 +223,7 @@ func testReturnFails(t *testing.T) {
 	if back.ServerID != "wl" || !back.WhitelistByRule || back.Purpose != profile.PurposeWhitelist || back.Auto {
 		t.Fatalf("status = %#v, want the path for allowlists again, by the rule", back)
 	}
+	wantMoves(t, r.manager, "p1>wl session_lost service") // it never left
 	targets := r.fake.Targets()
 	if n := len(targets); n < 2 || targets[n-2].Server != "auto" || targets[n-2].Prefer != "p1" || targets[n-1].Server != "wl" {
 		t.Fatalf("attempts = %#v, want the one to p1, then the one to the path for allowlists", targets)
@@ -232,7 +233,7 @@ func testReturnFails(t *testing.T) {
 	}
 	// the next return is not made on the old answers, nor before the path answers twice again
 	r.c.advance(6 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "after the failed return", uint64(len(targets)))
 }
 
@@ -256,17 +257,17 @@ func testReturnFreezes(t *testing.T) {
 func testReturnNeedsTwo(t *testing.T) {
 	r := whitelisted(t, nil)
 	base := r.fake.StartCount()
-	r.idle(14 * time.Minute)
+	r.idle(t, 14*time.Minute)
 	r.measured(t, 1)
 	r.c.advance(6 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "one answer", base)
 	// a busy line waits for its quiet, but not for longer than a minute
 	r.fake.SetTraffic(10<<20, 0)
 	r.c.advance(14 * time.Minute)
 	r.measured(t, 2)
 	r.c.advance(50 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "a busy line for 50 s", base)
 	r.c.advance(11 * time.Second)
 	if back := waitForStatus(t, r.events.C, connected); back.ServerID != "p1" || back.Reason != "upgrade" {

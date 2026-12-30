@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rustEnv } from './no-home-paths.mjs';
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tauri = join(ui, 'src-tauri');
@@ -17,7 +18,7 @@ const windows = process.platform === 'win32';
 if (!windows && process.platform !== 'darwin') {
   throw new Error(`tauri bundle: ${process.platform} is not a target (Windows x64 and macOS arm64 are)`);
 }
-const env = { ...process.env };
+const env = rustEnv();
 const local = join(homedir(), '.mistgate', 'client-updater.key');
 if (windows && !env.TAURI_SIGNING_PRIVATE_KEY && existsSync(local)) env.TAURI_SIGNING_PRIVATE_KEY = local;
 const signed = windows && !!env.TAURI_SIGNING_PRIVATE_KEY;

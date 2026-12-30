@@ -1,6 +1,7 @@
 package auto
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -341,5 +342,38 @@ func TestNilAndRAMOnly(t *testing.T) {
 	}
 	if string(Open("").Salt()) == string(ram.Salt()) {
 		t.Fatal("two processes shared a salt")
+	}
+}
+
+// A file that cannot be read at the start may be whole: it is not written over, and is there again at the next start.
+func TestAFileThatIsHeldAtTheStart(t *testing.T) {
+	dir := t.TempDir()
+	m := Open(dir)
+	m.Success("n", "old", 10, t0)
+	m.Flush()
+	path := filepath.Join(dir, "auto.json")
+	letGo := unreadable(t, path)
+	m = Open(dir)
+	letGo()
+	m.Success("n", "new", 10, t0)
+	if len(m.Stats("n")) != 1 {
+		t.Fatalf("this run remembers nothing: %v", m.Stats("n"))
+	}
+	m.Flush()
+	if stats := Open(dir).Stats("n"); len(stats) != 1 || stats["old"].OK == 0 {
+		t.Fatalf("at the next start: %v", stats)
+	}
+}
+
+// unreadable puts a directory in the place of the file, which nobody can read, until letGo.
+func unreadable(t *testing.T, path string) (letGo func()) {
+	t.Helper()
+	if err := errors.Join(os.Rename(path, path+"-away"), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := errors.Join(os.Remove(path), os.Rename(path+"-away", path)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

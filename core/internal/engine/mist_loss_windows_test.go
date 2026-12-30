@@ -16,7 +16,7 @@ import (
 // No service, adapter or firewall operations. Only two loopback TLS listeners
 // and the same terminal channel the real session manager watches.
 func TestMistSessionDoneOnlyAfterBothPathsFail(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	exit := session.NewServer(session.ServerConfig{Dial: func(context.Context, string, string, string) (net.Conn, error) {
 		t.Error("unexpected origin dial")
@@ -79,7 +79,7 @@ func TestMistSessionDoneOnlyAfterBothPathsFail(t *testing.T) {
 		if ctx.Err() != nil || real.SessionDone() != done {
 			t.Fatal("loss was not attributed to the active session")
 		}
-	case <-time.After(9 * time.Second):
+	case <-time.After(15 * time.Second): // Mist retries for 12 s before it gives the session up
 		t.Fatal("both paths failed without a terminal signal")
 	}
 	real.current = &realRun{tunnel: &realTunnel{}}
@@ -94,5 +94,71 @@ func TestMistSessionDoneOnlyAfterBothPathsFail(t *testing.T) {
 	run.tunnel.Close()
 	if real.SessionDone() != nil {
 		t.Fatal("closed tunnel remained visible")
+	}
+}
+
+// A dead server must not hold the first connection for the whole recovery
+// budget: automatic selection is waiting to try the next one.
+func TestMistStartGivesUpOnDeadServer(t *testing.T) {
+	defer func(d time.Duration) { mistStartWait = d }(mistStartWait)
+	mistStartWait = 300 * time.Millisecond
+	s := httptest.NewUnstartedServer(http.NotFoundHandler())
+	s.EnableHTTP2 = true
+	s.StartTLS()
+	tr := s.Client().Transport.(*http.Transport).Clone()
+	url := s.URL + "/mist/v1"
+	s.Close()
+	started := time.Now()
+	o, err := startMist(t.Context(), mistPaths{urls: []string{url}}, strings.Repeat("ef", 32), tr)
+	if o != nil || ErrorCode(err) != "no_server_answers" {
+		t.Fatalf("got %v", err)
+	}
+	if d := time.Since(started); d > 3*time.Second {
+		t.Fatalf("gave up after %s", d)
+	}
+}
+
+// Closing a Mist stream waits up to 5 s for its data to be acknowledged. A
+// disconnect cancels the run first, and that must release the waiting streams.
+func TestMistStopReleasesBlockedClose(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	exit := session.NewServer(session.ServerConfig{Dial: func(context.Context, string, string, string) (net.Conn, error) {
+		a, peer := net.Pipe() // an origin that never reads
+		t.Cleanup(func() { peer.Close() })
+		return a, nil
+	}})
+	defer exit.Close()
+	s := httptest.NewUnstartedServer(pipe.Handler(func(string) (string, bool) { return "fixture", true }, exit.Serve))
+	s.EnableHTTP2 = true
+	s.StartTLS()
+	defer s.Close()
+	tr := s.Client().Transport.(*http.Transport).Clone()
+	o, err := startMist(ctx, mistPaths{urls: []string{s.URL + "/mist/v1"}}, strings.Repeat("ab", 32), tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	conn, err := o.dialProxy(ctx, "target.example.test", 443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte("unacknowledged")); err != nil {
+		t.Fatal(err)
+	}
+	s.CloseClientConnections()
+	s.Listener.Close()
+	closed := make(chan struct{})
+	go func() { conn.Close(); close(closed) }()
+	select {
+	case <-closed:
+		t.Fatal("the stream did not wait, the test proves nothing")
+	case <-time.After(200 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("disconnect waits for a dead server")
 	}
 }

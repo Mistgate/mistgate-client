@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"runtime"
 	"strconv"
@@ -26,6 +27,9 @@ type Server struct {
 	Reason   string `json:"reason"`
 	RTTMS    int64  `json:"rtt_ms"`
 	Err      string `json:"-"`
+	// where the server is and by which interface it is reached, for the path MTU step; not sent to the window
+	Addr  netip.Addr `json:"-"`
+	Iface uint32     `json:"-"`
 }
 
 type Result struct {
@@ -35,9 +39,12 @@ type Result struct {
 		Kind string `json:"kind"`
 	} `json:"network"`
 	Servers []Server `json:"servers"`
-	// For the block report only, never sent to the window: the VPN was up when the check began, and the one server (a
-	// path id) that was answered from the live tunnel instead of being tried outside it.
-	VPN  bool   `json:"-"`
+	// VPN: the VPN was up when the check began (the window says DNS spoofing does not touch it then).
+	VPN bool `json:"vpn,omitempty"`
+	// FirewallDown: the VPN is up, but its firewall rules could not be set: DNS may leak past the tunnel.
+	FirewallDown bool `json:"firewall_down,omitempty"`
+	// Live: for the block report only, never sent to the window: the one server (a path id) that was answered from the
+	// live tunnel instead of being tried outside it.
 	Live string `json:"-"`
 	// Route: blocking by address on the way out. Hop is the first silent hop when blocked, the path length when ok.
 	Route struct {
@@ -55,6 +62,9 @@ type Result struct {
 		Verdict  string `json:"verdict"`
 		Checked  int    `json:"checked"`
 		Replaced int    `json:"replaced"`
+		// Spoofed: plain UDP to 8.8.8.8 / 1.1.1.1 gives a forged NXDOMAIN where DoH gives an address (absent when not).
+		Spoofed        bool       `json:"spoofed,omitempty"`
+		SpoofedDomains []DNSSpoof `json:"spoofed_domains,omitempty"`
 	} `json:"dns"`
 	Foreign struct {
 		Verdict string `json:"verdict"`
@@ -66,8 +76,15 @@ type Result struct {
 		Verdict string         `json:"verdict"`
 		Targets []FreezeTarget `json:"targets"`
 	} `json:"freeze"`
+	// PathMTU: the largest packet that reaches the server from this machine, against what the tunnel needs.
+	PathMTU PathMTU `json:"path_mtu"`
 	// Speed: a download and an upload through the tunnel; "skipped" when the VPN is down.
 	Speed Speed `json:"speed"`
+	// ClockOff: seconds this machine's clock is ahead of the time that hosts of the internet tell (negative: behind);
+	// absent under an hour, or when no host told it.
+	ClockOff int64 `json:"clock_off_s,omitempty"`
+	// Clock: ok, off (by ClockOff) or unknown: no host told the time.
+	Clock string `json:"clock,omitempty"`
 	// Neighbours: other VPNs, DPI-bypass tools and packet-interception drivers on this machine.
 	Neighbours []Neighbour `json:"neighbours"`
 }
@@ -78,6 +95,10 @@ type State struct {
 	Pct    int     `json:"pct"`
 	Error  string  `json:"error"`
 	Result *Result `json:"result"`
+	// OtherNetwork: the result was made on another network than the one the machine is on now. Told by Get only.
+	OtherNetwork bool `json:"other_network,omitempty"`
+	// Crashes of the service itself, whatever the check found; absent when there were none. Told by Get only.
+	Crashes *Crashes `json:"crashes,omitempty"`
 }
 
 type Config struct {
@@ -85,7 +106,11 @@ type Config struct {
 	// Tunnel reports whether the VPN is up: then names can be resolved through it, which the network cannot touch.
 	Tunnel func() bool
 	// Connected names the server the VPN is connected to, as the session status does ("" when it does not know).
-	Connected      func() string
+	Connected func() string
+	// NetworkKey names the network the machine is on (see NetworkKey); "" when it cannot be told.
+	NetworkKey func() string
+	// Crashes of the service in the last 7 days, nil when there were none.
+	Crashes        func() *Crashes
 	Logger         *slog.Logger
 	STUNServers    []string
 	DNSNames       []string
@@ -103,9 +128,11 @@ type Config struct {
 
 type Runner struct {
 	config   Config
+	look     func(ctx context.Context, sub string) (*Result, error) // check; tests put their own here
 	publish  func(State)
 	mu       sync.Mutex
 	state    State
+	network  string // the network of state.Result
 	cancel   context.CancelFunc
 	next     *string // a start asked for while a cancelled run is still winding down: its subscription
 	pending  []State
@@ -123,7 +150,7 @@ func NewRunner(config Config, publish func(State)) *Runner {
 		config.STUNServers = []string{"stun.l.google.com:19302", "stun.cloudflare.com:3478"}
 	}
 	if config.DNSNames == nil {
-		config.DNSNames = []string{"www.facebook.com", "www.instagram.com", "x.com", "www.linkedin.com", "discord.com", "www.youtube.com", "rutracker.org", "www.bbc.com"}
+		config.DNSNames = []string{"www.facebook.com", "www.instagram.com", "x.com", "www.linkedin.com", "discord.com", "www.youtube.com", "rutracker.org", "www.bbc.com", "youtube.com", "whatsapp.com", "web.whatsapp.com"}
 	}
 	if config.DoHResolvers == nil {
 		config.DoHResolvers = []string{"https://dns.google/dns-query", "https://cloudflare-dns.com/dns-query", "https://dns.quad9.net/dns-query"}
@@ -139,7 +166,9 @@ func NewRunner(config Config, publish func(State)) *Runner {
 	setDuration(&config.DNSTimeout, 2*time.Second)
 	setDuration(&config.DoHTimeout, 4*time.Second)
 	setDuration(&config.ForeignTimeout, 4*time.Second)
-	return &Runner{config: config, publish: publish, state: State{State: "idle"}}
+	r := &Runner{config: config, publish: publish, state: State{State: "idle"}}
+	r.look = r.check
+	return r
 }
 
 func setDuration(value *time.Duration, fallback time.Duration) {
@@ -205,12 +234,31 @@ func (r *Runner) Cancel() State {
 
 func (r *Runner) Get() State {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return cloneState(r.state)
+	state, network := cloneState(r.state), r.network
+	r.mu.Unlock()
+	switch {
+	case state.State == "failed" && state.Error == "offline":
+		state.OtherNetwork = r.networkNow() != "" // there was none
+	case state.Result != nil && network != "":
+		now := r.networkNow()
+		state.OtherNetwork = now != "" && now != network // no network at all is not another one
+	}
+	if r.config.Crashes != nil {
+		state.Crashes = r.config.Crashes()
+	}
+	return state
+}
+
+func (r *Runner) networkNow() string {
+	if r.config.NetworkKey == nil {
+		return ""
+	}
+	return r.config.NetworkKey()
 }
 
 func (r *Runner) run(ctx context.Context, sub string) {
-	result, err := r.check(ctx, sub)
+	network := r.networkNow() // as the check begins: a change during it makes the result another network's
+	result, err := r.look(ctx, sub)
 	r.mu.Lock()
 	if r.next != nil { // cancelled, and a new run is waiting for this one to leave
 		sub, r.next = *r.next, nil
@@ -235,7 +283,7 @@ func (r *Runner) run(ctx context.Context, sub string) {
 		r.state.State, r.state.Error = "failed", errorCode(err)
 	default:
 		r.state.State, r.state.Step, r.state.Pct, r.state.Error = "done", 4, 100, ""
-		r.state.Result = result
+		r.state.Result, r.network = result, network
 	}
 	r.cancel = nil
 	flush := r.queueLocked()
@@ -243,6 +291,37 @@ func (r *Runner) run(ctx context.Context, sub string) {
 	if flush {
 		r.flush()
 	}
+}
+
+// downloads fills in the freeze test and the clock. beside runs at the same time as the download (it is the slower one), so
+// the steps stay the same. ask makes the connections that only the time is taken from.
+func (r *Runner) downloads(ctx context.Context, result *Result, load, ask *http.Client, beside func()) error {
+	var facts string
+	var answers []transfer
+	var wait sync.WaitGroup
+	wait.Add(1)
+	go func() {
+		defer wait.Done()
+		defer safe.Recover("diag")
+		result.Freeze.Verdict, result.Freeze.Targets, facts, answers = checkFreeze(ctx, load)
+	}()
+	beside()
+	wait.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.log("freeze", fmt.Sprintf("verdict=%s bytes/idle (control, targets):%s", result.Freeze.Verdict, facts))
+	off, known := checkClock(ctx, answers, ask, []string{freezeControl, freezeTargets[0].url})
+	switch result.ClockOff = off; {
+	case off != 0:
+		result.Clock = "off"
+	case known:
+		result.Clock = "ok"
+	default:
+		result.Clock = "unknown"
+	}
+	r.log("clock", fmt.Sprintf("verdict=%s off_s=%d", result.Clock, off))
+	return nil
 }
 
 func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
@@ -264,7 +343,7 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	}
 	selected := make([]profile.Profile, 0)
 	for _, p := range profiles {
-		if p.Sub == sub {
+		if p.Sub == sub && p.DNST == nil { // the DNS tunnel is not a server to dial
 			selected = append(selected, p)
 		}
 	}
@@ -280,6 +359,9 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	if result.VPN = r.config.Tunnel != nil && r.config.Tunnel(); result.VPN && LiveAWG != nil {
 		result.Live, _, _ = LiveAWG()
 	}
+	if result.FirewallDown = result.VPN && FirewallDown != nil && FirewallDown(); result.FirewallDown {
+		r.log("firewall", "down")
+	}
 	result.Neighbours = neighbours(scanLocal())
 	r.log("neighbours", fmt.Sprintf("found=%d", len(result.Neighbours)))
 	anyServerOK, anyHostAlive := checkProfiles(ctx, selected, physical, r.config, result.Servers)
@@ -287,6 +369,11 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 		return nil, err
 	}
 	r.log("servers", serverCounts(result.Servers))
+	result.PathMTU = checkPathMTU(ctx, result.Servers, selected)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.log("path_mtu", result.PathMTU.String())
 	r.advance(1, 20)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -318,30 +405,23 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 		local, doh := checkDNS(ctx, physical, r.config)
 		result.DNS.Checked, result.DNS.Replaced = dnsReplacementCounts(local, doh)
 		result.DNS.Verdict = dnsVerdict(local, doh, result.DNS.Checked, result.DNS.Replaced)
+		if result.DNS.SpoofedDomains = checkDNSSpoof(ctx, physical, r.config, doh); len(result.DNS.SpoofedDomains) > 0 {
+			result.DNS.Spoofed = true
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r.log("dns", fmt.Sprintf("verdict=%s checked=%d replaced=%d", result.DNS.Verdict, result.DNS.Checked, result.DNS.Replaced))
+	r.log("dns", fmt.Sprintf("verdict=%s checked=%d replaced=%d spoofed=%d", result.DNS.Verdict, result.DNS.Checked, result.DNS.Replaced, len(result.DNS.SpoofedDomains)))
 	r.advance(4, 80)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// the download runs beside the foreign check (it is the slower one), so the steps stay the same
-	var facts string
-	var wait sync.WaitGroup
-	wait.Add(1)
-	go func() {
-		defer wait.Done()
-		defer safe.Recover("diag")
-		result.Freeze.Verdict, result.Freeze.Targets, facts = checkFreeze(ctx, freezeClient(physical))
-	}()
-	result.Foreign.Total, result.Foreign.Open = checkForeign(ctx, physical, r.config)
-	wait.Wait()
-	if err := ctx.Err(); err != nil {
+	if err := r.downloads(ctx, result, freezeClient(physical), clockClient(physical), func() {
+		result.Foreign.Total, result.Foreign.Open = checkForeign(ctx, physical, r.config)
+	}); err != nil {
 		return nil, err
 	}
-	r.log("freeze", fmt.Sprintf("verdict=%s bytes/idle (control, targets):%s", result.Freeze.Verdict, facts))
 	// after the freeze downloads: they use the same link, and would eat into the measurement
 	result.Speed.Verdict = "skipped"
 	if r.config.Tunnel != nil && r.config.Tunnel() {
@@ -358,7 +438,7 @@ func (r *Runner) check(ctx context.Context, sub string) (*Result, error) {
 	result.UDP.Verdict = udpVerdict(len(stunPorts) > 0, anyServerOK, result.Foreign.Open > 0, anyHostAlive)
 	if result.Foreign.Open == 0 {
 		result.UDP.Verdict = "unknown"
-		result.DNS.Verdict = "unknown"
+		result.DNS.Verdict, result.DNS.Spoofed, result.DNS.SpoofedDomains = "unknown", false, nil
 	}
 	r.log("foreign", fmt.Sprintf("verdict=%s total=%d open=%d", result.Foreign.Verdict, result.Foreign.Total, result.Foreign.Open))
 	result.AtUnix = time.Now().Unix()
@@ -484,6 +564,7 @@ func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo
 	}
 	// the server's own route decides the interface: it may sit on a local or a second network
 	physical = interfaceFor(ip, physical)
+	server.Addr, server.Iface = ip, physical.Index
 	endpoint := netip.AddrPortFrom(ip, port)
 	timeout := config.Hy2Timeout
 	if p.Protocol == "awg" {
@@ -531,6 +612,9 @@ func checkProfile(ctx context.Context, p profile.Profile, physical interfaceInfo
 // answered with the live number. Hysteria2 has no such rule: every connection is its own.
 var LiveAWG func() (id, key string, rtt time.Duration)
 
+// FirewallDown says the live run's firewall rules (the kill switch and the DNS rules) failed to be set; the engine sets it.
+var FirewallDown func() bool
+
 // LiveGuard says whether p must not be handshaken now (it is the AmneziaWG profile in use, or has its key), with the live
 // round trip to answer in its place.
 func LiveGuard(p profile.Profile) (time.Duration, bool) {
@@ -547,6 +631,9 @@ func LiveGuard(p profile.Profile) (time.Duration, bool) {
 // Handshake is one handshake attempt to p's server outside the tunnel, on the physical interface, resolve included,
 // in timeout at most. It returns the round trip. The engine uses it to find the quickest server.
 func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (time.Duration, error) {
+	if p.DNST != nil {
+		return 0, errNoAnswer // not a server to dial
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	endpoint, physical, err := resolveProfile(ctx, p)
@@ -556,9 +643,24 @@ func Handshake(ctx context.Context, p profile.Profile, timeout time.Duration) (t
 	return attemptProfile(ctx, p, endpoint, physical, Config{AWGTimeout: timeout})
 }
 
+// clock is time.Now, but for the tests.
+var clock = time.Now
+
+// RoundTripSince is the time since started as a round trip to a server that answered: a millisecond at least. The clock
+// of Windows goes in ticks and an answer can come within one, and round trips are kept in whole milliseconds, where zero
+// means that there is none.
+func RoundTripSince(started time.Time) time.Duration { return roundTrip(started, clock()) }
+
+func roundTrip(sent, answered time.Time) time.Duration {
+	return max(answered.Sub(sent), time.Millisecond)
+}
+
 // Latency is the round trip to p's server, for a number on the screen. For VLESS, TrustTunnel and Mist, one TCP connect to
 // the server's port is the same circle, without a session through the server every time the number is asked for.
 func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (time.Duration, error) {
+	if p.DNST != nil {
+		return 0, errNoAnswer // not a server to dial
+	}
 	if p.Protocol != "vless" && p.Protocol != "trusttunnel" && p.Protocol != "mist" {
 		return Handshake(ctx, p, timeout)
 	}
@@ -568,7 +670,7 @@ func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (tim
 	if err != nil {
 		return 0, err
 	}
-	started := time.Now()
+	started := clock()
 	network := "tcp6"
 	if endpoint.Addr().Is4() {
 		network = "tcp4"
@@ -577,7 +679,7 @@ func Latency(ctx context.Context, p profile.Profile, timeout time.Duration) (tim
 	if err != nil {
 		return 0, errNoAnswer
 	}
-	rtt := time.Since(started)
+	rtt := RoundTripSince(started)
 	_ = conn.Close()
 	return rtt, nil
 }

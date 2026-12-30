@@ -4,6 +4,10 @@
 #![cfg_attr(feature = "setup", allow(dead_code, unused_imports))]
 
 mod bridge;
+#[cfg(windows)]
+mod elevate;
+#[cfg(windows)]
+mod hotkey;
 #[cfg(all(feature = "setup", windows))]
 mod setup;
 
@@ -93,6 +97,22 @@ fn shell_prefs(shell: State<'_, Shell>, close_to_tray: bool) {
     shell.close_to_tray.store(close_to_tray, Ordering::Relaxed);
 }
 
+/// The hotkey for the VPN, as "Ctrl+Alt+M"; empty: none. The answer is hotkey.rs's. The page may ask before the setup is
+/// done: that is an error, and it asks again.
+#[tauri::command]
+async fn set_hotkey(app: AppHandle, keys: String) -> Result<&'static str, &'static str> {
+    #[cfg(windows)]
+    return match app.try_state::<hotkey::Hotkey>() {
+        Some(hotkey) => hotkey.set(&keys).await,
+        None => Err("not started yet"),
+    };
+    #[cfg(not(windows))]
+    {
+        let _ = (app, keys);
+        Err("Windows only")
+    }
+}
+
 /// Quitting the window. The VPN is the service's and stays as it is, unless the user chose "disconnect on exit":
 /// the main window's page knows that choice, so it is asked to finish (it calls quit_now). If it does not answer,
 /// quit anyway.
@@ -107,6 +127,16 @@ fn quit_app(app: &AppHandle) {
     });
 }
 
+/// An address opened by the program Windows has for it. False: nothing took it.
+#[cfg(windows)]
+fn shell_open(address: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (verb, address) = (wide("open"), wide(address));
+    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), address.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as usize > 32 }
+}
+
 // The subscription page, in the user's browser, and a Telegram proxy link. Only an https address: the window passes
 // what the service keeps.
 #[tauri::command]
@@ -115,22 +145,32 @@ fn open_url(url: String) -> Result<(), String> {
         return Err("not an https address".into());
     }
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let verb = wide("open");
-        let open = |address: &str| ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), wide(address).as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as usize > 32;
+    {
         // A Telegram proxy link goes to Telegram itself, which then offers to connect; as a web address it is only a
         // page with a button. No Telegram on this PC: the page, as before.
         if let Some(proxy) = url.strip_prefix("https://t.me/proxy?") {
-            if open(&format!("tg://proxy?{proxy}")) {
+            if shell_open(&format!("tg://proxy?{proxy}")) {
                 return Ok(());
             }
         }
-        open(&url);
+        shell_open(&url);
     }
     Ok(())
+}
+
+// The page of a network that asks to sign in (docs/ipc.md): the address Windows itself opens for it, which such a network
+// answers with its own page. Not https on purpose, so it is a constant here and the window passes nothing.
+#[tauri::command]
+fn open_sign_in() {
+    #[cfg(windows)]
+    shell_open("http://www.msftconnecttest.com/redirect");
+}
+
+// "Date & time" of the Windows settings: a wrong clock keeps the VPN from connecting, and only the person may set it.
+#[tauri::command]
+fn open_time_settings() {
+    #[cfg(windows)]
+    shell_open("ms-settings:dateandtime");
 }
 
 #[tauri::command]
@@ -173,8 +213,8 @@ fn clipboard_text() -> String {
 
 // "Add .exe" on the Routes screen: Windows' own file dialog, programs only. Async, so the dialog's loop does not hold
 // the window's. Empty when the user cancels.
-// A Windows notification from the window's own watcher (Settings > Notifications). Plain text, capped. A press on it
-// opens the main window. The toast is Windows' own, under the installed app's identity (its Start menu shortcut); a
+// A Windows notification from the window's own watcher (Settings > Notifications). Plain text, capped; the body may be
+// empty. A press on it opens the main window. The toast is Windows' own, under the installed app's identity (its Start menu shortcut); a
 // build run from the target folder has none and borrows PowerShell's, as the Tauri plugin does.
 // ponytail: the press is heard only while this process lives and the toast is still its own; one pressed later in the
 // notification centre starts nothing. Upgrade = a COM activator registered by the installer.
@@ -184,9 +224,11 @@ fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
     let short = |text: String, max: usize| text.chars().filter(|c| !c.is_control()).take(max).collect::<String>();
     let dev = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.ends_with("target/debug") || dir.ends_with("target/release"))).unwrap_or(false);
     let id = if dev { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
-    Toast::new(&id)
-        .title(&short(title, 80))
-        .text1(&short(body, 240))
+    let mut toast = Toast::new(&id).title(&short(title, 80));
+    if !body.is_empty() {
+        toast = toast.text1(&short(body, 240));
+    }
+    toast
         .on_activated(move |_| {
             show_main_window(&app, None);
             Ok(())
@@ -266,15 +308,34 @@ fn icon_pixels(path: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// "Fix it" when the service does not answer: "started", "denied" (the permission prompt was refused) or "failed".
+#[tauri::command]
+async fn fix_service() -> &'static str {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(elevate::fix_service).await.unwrap_or("failed");
+    #[cfg(not(windows))]
+    "failed"
+}
+
 #[tauri::command]
 async fn pick_exe(app: AppHandle) -> String {
-    #[cfg(windows)]
+    file_dialog(&app, "*.exe", "")
+}
+
+/// Windows' own dialog for one file of a kind ("*.exe"); empty when it was closed. With a name it asks where to save.
+#[cfg(windows)]
+fn file_dialog(app: &AppHandle, kind: &str, save_as: &str) -> String {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
+        OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    let filter: Vec<u16> = format!("{kind}\0{kind}\0\0").encode_utf16().collect();
+    let extension: Vec<u16> = format!("{}\0", kind.trim_start_matches("*.")).encode_utf16().collect();
+    let mut file = [0u16; 1024];
+    for (to, from) in file.iter_mut().zip(save_as.encode_utf16()) {
+        *to = from;
+    }
     unsafe {
-        use windows_sys::Win32::UI::Controls::Dialogs::{
-            GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
-        };
-        let filter: Vec<u16> = "*.exe *.exe  ".encode_utf16().collect();
-        let mut file = [0u16; 1024];
         let mut dialog: OPENFILENAMEW = std::mem::zeroed();
         dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
         // owned by the main window: the dialog stays over it, and the window takes no clicks meanwhile
@@ -282,15 +343,95 @@ async fn pick_exe(app: AppHandle) -> String {
         dialog.lpstrFilter = filter.as_ptr();
         dialog.lpstrFile = file.as_mut_ptr();
         dialog.nMaxFile = file.len() as u32;
-        dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-        if GetOpenFileNameW(&mut dialog) == 0 {
+        dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+        let chosen = if save_as.is_empty() {
+            dialog.Flags |= OFN_FILEMUSTEXIST;
+            GetOpenFileNameW(&mut dialog)
+        } else {
+            dialog.Flags |= OFN_OVERWRITEPROMPT;
+            dialog.lpstrDefExt = extension.as_ptr();
+            GetSaveFileNameW(&mut dialog)
+        };
+        if chosen == 0 {
             return String::new();
         }
-        let len = file.iter().position(|&c| c == 0).unwrap_or(0);
-        String::from_utf16_lossy(&file[..len])
     }
-    #[cfg(not(windows))]
+    let len = file.iter().position(|&c| c == 0).unwrap_or(0);
+    String::from_utf16_lossy(&file[..len])
+}
+#[cfg(not(windows))]
+fn file_dialog(_: &AppHandle, _: &str, _: &str) -> String {
     String::new()
+}
+
+/// The settings for another PC, into a file that the person names: whether it was saved, or false when the dialog was closed.
+/// The page never learns the path and cannot write to one of its own choice.
+#[tauri::command]
+async fn save_settings_file(app: AppHandle, text: String) -> Result<bool, String> {
+    let path = file_dialog(&app, "*.json", "mistgate-settings.json");
+    if path.is_empty() {
+        return Ok(false);
+    }
+    write_whole(std::path::Path::new(&path), text.as_bytes()).map(|()| true).map_err(|e| e.to_string())
+}
+
+/// What the person chose, as text: nothing when the dialog was closed. An empty text for what cannot be a file of settings.
+#[tauri::command]
+async fn open_settings_file(app: AppHandle) -> Option<String> {
+    let path = file_dialog(&app, "*.json", "");
+    (!path.is_empty()).then(|| read_small(std::path::Path::new(&path), 1 << 20).unwrap_or_default())
+}
+
+/// How many of the programs are not on this PC. Only a path on a drive of this PC is looked at: a share or a network drive would
+/// send it to a server that the file has named.
+#[tauri::command]
+async fn missing_programs(paths: Vec<String>) -> usize {
+    paths.iter().take(400).filter(|p| on_own_drive(p) && !std::path::Path::new(p).is_file()).count()
+}
+
+fn on_own_drive(path: &str) -> bool {
+    let [letter, b':', b'\\' | b'/', ..] = path.as_bytes() else { return false };
+    letter.is_ascii_alphabetic() && !is_network_drive(*letter)
+}
+#[cfg(windows)]
+fn is_network_drive(letter: u8) -> bool {
+    const DRIVE_REMOTE: u32 = 4;
+    let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+}
+#[cfg(not(windows))]
+fn is_network_drive(_: u8) -> bool {
+    false
+}
+
+/// Beside the file first and then in its place: a full disk leaves the file that was there. The name beside it is new each time:
+/// what a power cut has left does not stand in the way, and is not deleted, for it may be the person's.
+fn write_whole(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    name.push(format!(".{}-{now}.part", std::process::id()));
+    let part = path.with_file_name(name);
+    let done = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).and_then(|mut file| {
+        use std::io::Write;
+        let written = file.write_all(data).and_then(|()| file.sync_all());
+        drop(file);
+        let written = written.and_then(|()| std::fs::rename(&part, path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        written
+    });
+    done
+}
+
+fn read_small(path: &std::path::Path, most: u64) -> Option<String> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    std::fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut data).ok()?;
+    if data.len() as u64 > most {
+        return None;
+    }
+    String::from_utf8(data).ok()
 }
 
 #[tauri::command]
@@ -325,6 +466,50 @@ fn autostart(enabled: bool, minimized: bool) -> Result<(), String> {
     }
     let _ = (enabled, minimized);
     Ok(())
+}
+
+/// Whether the window is set to start with Windows: the Run value is there, from the installer or from the switch in
+/// Settings. Windows may still not start it (autostart_blocked).
+#[tauri::command]
+fn autostart_on() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (run, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Run"), wide("Mistgate"));
+        return unsafe { RegGetValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } == 0;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// Whether the person has switched our start off in Windows itself (Task Manager, or Startup in its settings). The Run
+/// value stays then, and Windows keeps the choice in a value beside it: the first byte is odd when it is off. Without a
+/// Run value there is nothing to switch on in Windows, though the choice may still be there. Only read: it is theirs.
+#[tauri::command]
+fn autostart_blocked() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (key, name) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"), wide("Mistgate"));
+        if !autostart_on() {
+            return false;
+        }
+        let mut value = [0u8; 64];
+        let mut size = value.len() as u32;
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), value.as_mut_ptr().cast(), &mut size) };
+        return read == 0 && size > 0 && value[0] & 1 == 1;
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+// "Startup" of the Windows settings, where the person can switch it on again.
+#[tauri::command]
+fn open_startup_settings() {
+    #[cfg(windows)]
+    shell_open("ms-settings:startupapps");
 }
 
 /// A "mistgate://add?url=<subscription link>" link, as a subscription page's "add to the app" button gives it: the
@@ -393,6 +578,13 @@ fn main() {
         })
         .setup(|app| {
             app.manage(bridge::spawn(app.handle().clone()));
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                app.manage(hotkey::start(move || {
+                    let _ = handle.emit_to("main", "mg://hotkey", ());
+                }));
+            }
 
             // ponytail: the system's menu with two items (worded by the window, English until it starts); the design's
             // own menu is a panel like the quick one
@@ -458,7 +650,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, show_main, autostart, quit_now, clipboard_text, open_url, pick_exe, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link])
         .run(tauri::generate_context!())
         .expect("the window could not start");
 }

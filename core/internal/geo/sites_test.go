@@ -2,6 +2,7 @@ package geo
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,6 +33,32 @@ func TestParseSiteLinesAndSuffixMatching(t *testing.T) {
 	}
 	if _, err := parseSites([]byte("# comment\n// comment\nnot/a/site\nexample.com:443\n")); err == nil {
 		t.Fatal("accepted a site list with no valid domains")
+	}
+}
+
+// A zone open to everyone is not taken from somebody else's list in any spelling; the rest of the list is.
+func TestAListDoesNotTakeAWholeOpenZone(t *testing.T) {
+	for _, zone := range []string{"com", "net", "org", "info", "biz", "xyz", "online", "ком", "コム"} {
+		for _, line := range []string{zone, "." + zone, "+." + zone, "*." + zone, zone + ".", "+." + zone + ".", strings.ToUpper(zone)} {
+			set, err := parseSites([]byte(line + "\n+.example." + zone + "\n.ua\nрф\nmoscow\nco.uk\nсайт\n+.онлайн\nорг\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if set.Match("other."+zone) || set.Match(zone) {
+				t.Errorf("%q takes the whole zone", line)
+			}
+			for _, name := range []string{"a.example." + zone, "site.ua", "сайт.рф", "mos.moscow", "bbc.co.uk", "пример.сайт", "пример.онлайн", "пример.орг"} {
+				if !set.Match(name) {
+					t.Errorf("%q in the list: %s is lost", line, name)
+				}
+			}
+		}
+	}
+	if _, err := parseSites([]byte("com\n+.net\n")); err == nil {
+		t.Error("a list of nothing else is a list")
+	}
+	if domain, ok := NormalizeSite("com"); !ok || domain != "com" {
+		t.Error("a person may not write a zone any more")
 	}
 }
 
@@ -80,6 +107,38 @@ func TestSiteFetchFallbackAndCaps(t *testing.T) {
 	}
 	if _, _, err := store.fetchSites(context.Background(), "list:"+server.URL+"/custom-oversize"); err == nil {
 		t.Fatal("accepted an oversized custom list")
+	}
+}
+
+// A person's own list may have a token in its address: the host a redirect leads to is not told it.
+func TestARedirectedListSaysNothingOfTheFirst(t *testing.T) {
+	requests := make(chan *http.Request, 10) // more than a client follows
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Clone(context.Background())
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "https://example.com/list", http.StatusFound) // httptest's certificate has the name
+			return
+		}
+		_, _ = w.Write([]byte("+.youtube.com\n"))
+	}))
+	defer server.Close()
+	transport := server.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { // the other host is here too
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	store, err := Open(t.TempDir(), Options{HTTPClient: &http.Client{Transport: transport}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, set, err := store.fetchSites(context.Background(), "list:"+server.URL+"/moved?token=secret"); err != nil || !set.Match("www.youtube.com") {
+		t.Fatalf("a moved list = %#v, %v", set, err)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("%d requests, want 2", len(requests))
+	}
+	<-requests
+	if got := (<-requests).Header.Get("Referer"); got != "" {
+		t.Errorf("another host was told Referer = %q", got)
 	}
 }
 

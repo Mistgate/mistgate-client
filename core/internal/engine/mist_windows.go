@@ -23,6 +23,7 @@ import (
 // HTTP client only dials these addresses, including on subsequent path changes.
 // The original names stay in the URLs for certificate verification.
 type mistPaths struct {
+	all         []string // of the profile, also those whose address was not found
 	urls        []string
 	byAuthority map[string]netip.AddrPort
 	first       netip.AddrPort
@@ -35,6 +36,7 @@ func resolveMist(ctx context.Context, p *profile.Mist, resolve func(string) (net
 			if ctx.Err() != nil {
 				return mistPaths{}, ctx.Err()
 			}
+			routes.all = append(routes.all, entry.URL)
 			ip, err := resolve(entry.Host)
 			if err != nil || !ip.IsValid() {
 				continue
@@ -54,9 +56,16 @@ func resolveMist(ctx context.Context, p *profile.Mist, resolve func(string) (net
 	return routes, nil
 }
 
+// mistStartWait bounds the first connection. Mist itself keeps retrying for its
+// whole recovery budget (12 s), which suits a lost path of a live session, but
+// here a dead server must give way to the next one. A variable for the test.
+var mistStartWait = 6 * time.Second
+
 type mistOutbound struct {
 	client    *session.Client
+	cancel    context.CancelFunc
 	transport *http.Transport
+	log       *mistLog
 }
 
 func (routes mistPaths) transport(serverName string, dial func(context.Context, netip.AddrPort) (net.Conn, error)) *http.Transport {
@@ -78,8 +87,19 @@ func (routes mistPaths) transport(serverName string, dial func(context.Context, 
 }
 
 func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transport) (*mistOutbound, error) {
-	client, err := mist.NewClient(ctx, paths.urls, key, &http.Client{Transport: tr})
+	// The context lives as long as the session, so a timer ends only the start.
+	runCtx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(mistStartWait, cancel)
+	// Every connection and UDP flow of the computer is a stream, and a browser alone fills the default of 64. The
+	// server's own limit applies as well: one that allows fewer gives fewer.
+	log := newMistLog(paths.all)
+	client, err := mist.NewClientWithOptions(runCtx, paths.urls, key, &http.Client{Transport: tr}, session.Options{MaxStreams: session.MaxStreamLimit, OnEvent: log.switched})
+	if !timer.Stop() && err == nil {
+		client.Close()
+		err = context.DeadlineExceeded
+	}
 	if err != nil {
+		cancel()
 		tr.CloseIdleConnections()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -89,12 +109,14 @@ func startMist(ctx context.Context, paths mistPaths, key string, tr *http.Transp
 		case errors.Is(err, pipe.ErrUnauthorized):
 			return nil, failure("auth_rejected", "Mist credential rejected")
 		case errors.As(err, &cert):
-			return nil, failure("tunnel_failed", "Mist certificate verification")
+			return nil, failure("cert_rejected", "Mist certificate verification")
 		default:
 			return nil, failure("no_server_answers", "Mist handshake")
 		}
 	}
-	return &mistOutbound{client: client, transport: tr}, nil
+	o := &mistOutbound{client: client, cancel: cancel, transport: tr, log: log}
+	go o.logPeaks()
+	return o, nil
 }
 
 func (o *mistOutbound) path() string          { return o.client.Stats().Path }
@@ -102,16 +124,17 @@ func (o *mistOutbound) done() <-chan struct{} { return o.client.Done() }
 
 func (o *mistOutbound) Close() error {
 	err := o.client.Close()
+	o.cancel()
 	o.transport.CloseIdleConnections()
 	return err
 }
 
 func (o *mistOutbound) DialTCP(ctx context.Context, dest netip.AddrPort) (net.Conn, error) {
-	return o.client.DialContext(ctx, "tcp", dest.String())
+	return o.dial(ctx, "tcp", dest.String())
 }
 
 func (o *mistOutbound) dialProxy(ctx context.Context, host string, port uint16) (net.Conn, error) {
-	return o.client.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+	return o.dial(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
 }
 
 func (o *mistOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
@@ -119,7 +142,7 @@ func (o *mistOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &mistFlow{ctx: ctx, cancel: cancel, ready: make(chan struct{}), client: o.client}, nil
+	return &mistFlow{ctx: ctx, cancel: cancel, ready: make(chan struct{}), dial: o.dial}, nil
 }
 
 // The bridge creates one flow per destination. Open its connected datagram
@@ -127,7 +150,7 @@ func (o *mistOutbound) ListenUDP(ctx context.Context) (packetFlow, error) {
 type mistFlow struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	client *session.Client
+	dial   func(ctx context.Context, network, addr string) (net.Conn, error)
 	first  sync.Once
 	ready  chan struct{}
 	conn   net.Conn
@@ -145,7 +168,7 @@ func (f *mistFlow) WriteTo(p []byte, target netip.AddrPort) error {
 	f.first.Do(func() {
 		defer close(f.ready)
 		f.target = target
-		f.conn, f.err = f.client.DialContext(f.ctx, "udp", target.String())
+		f.conn, f.err = f.dial(f.ctx, "udp", target.String())
 		if f.err == nil {
 			context.AfterFunc(f.ctx, func() { f.conn.Close() })
 		}

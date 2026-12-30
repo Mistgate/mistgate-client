@@ -143,7 +143,7 @@ func TestPanelSitesAreLoadedFromTheCacheAndLetGo(t *testing.T) {
 		}
 	}
 	// only geosite lists with a good name count; the rest is dropped without a word
-	store.SetPanelSites([]string{"geosite:media", "geosite:media", "list:https://lists.example/x", "geosite:Bad Name", "geosite:news"}, false)
+	store.SetPanelSites([]string{"geosite:media", "geosite:media", "list:https://lists.example/x", "geosite:Bad Name", "geosite:news"}, false, false)
 	rules := store.ActiveSiteRules()
 	if !rules.InPanelSite("geosite:media", "a.tube.example") || rules.InPanelSite("geosite:news", "a.tube.example") || rules.InPanelSite("geosite:other", "a.tube.example") {
 		t.Error("a name is not matched by its own list alone")
@@ -158,7 +158,7 @@ func TestPanelSitesAreLoadedFromTheCacheAndLetGo(t *testing.T) {
 	if _, _, err := store.SetRules(Rules{Direct: Selection{Collections: []string{"geosite:news"}}}); err != nil {
 		t.Fatal(err)
 	}
-	store.SetPanelSites(nil, false)
+	store.SetPanelSites(nil, false, false)
 	rules = store.ActiveSiteRules()
 	if rules.InPanelSite("geosite:media", "tube.example") || !rules.Direct.Match("daily.example") {
 		t.Error("lists not let go as they should")
@@ -180,7 +180,7 @@ func TestPanelAdListBlocksInEveryModeAndIsLetGo(t *testing.T) {
 	if got := store.CheckName("all", "", "x.adnet.example", false, false); got.Route != NameVPN {
 		t.Fatalf("blocked before the preset asked for it: %+v", got)
 	}
-	store.SetPanelSites(nil, true)
+	store.SetPanelSites(nil, true, false)
 	rules := store.ActiveSiteRules()
 	tests := []struct {
 		mode, name string
@@ -210,7 +210,7 @@ func TestPanelAdListBlocksInEveryModeAndIsLetGo(t *testing.T) {
 	}
 
 	// the preset stops asking: the list goes, and the names with it
-	store.SetPanelSites(nil, false)
+	store.SetPanelSites(nil, false, false)
 	rules = store.ActiveSiteRules()
 	if rules.Ads != nil || rules.ByName("all", "adnet.example") != NoRule || store.CheckName("all", "", "adnet.example", false, false).Route != NameVPN {
 		t.Error("the ad list stayed after the preset dropped it")
@@ -221,6 +221,44 @@ func TestPanelAdListBlocksInEveryModeAndIsLetGo(t *testing.T) {
 	var none *SiteRules
 	if none.ByName("all", "adnet.example") != NoRule {
 		t.Error("nil rules blocked")
+	}
+}
+
+// The panel's block of the messenger Max: its own two names with what is under them, in every mode and before the person's own rules.
+func TestPanelBlocksMaxInEveryModeBeforeEveryRule(t *testing.T) {
+	store := nameStore(t)
+	mine := Selection{Sites: []string{"max.ru", "oneme.ru", "plain.example"}}
+	if _, _, err := store.SetRules(Rules{Direct: mine, VPN: mine}); err != nil {
+		t.Fatal(err)
+	}
+	if store.ActiveSiteRules().HasBlock || store.CheckName("smart", "ru", "max.ru", true, false).Route != NameDirect {
+		t.Fatal("blocked before the preset asked for it")
+	}
+	store.SetPanelSites(nil, false, true)
+	if !store.ActiveSiteRules().HasBlock {
+		t.Error("the names of the flows are not read")
+	}
+	for _, mode := range []string{"all", "smart", "selected"} {
+		for name, rule := range map[string]string{"max.ru": "max.ru", "web.max.ru": "max.ru", "API.OneMe.ru.": "oneme.ru"} {
+			if got, want := store.CheckName(mode, "ru", name, true, true), (Check{NameBlock, "site", rule, NameVPN, "never"}); got != want {
+				t.Errorf("%s in %s = %+v; want %+v", name, mode, got, want)
+			}
+		}
+		for _, name := range []string{"notmax.ru", "max.ru.example", "ru", "vk.com", "mail.ru", "ok.ru", "sferum.ru", "plain.example"} {
+			if got := store.CheckName(mode, "ru", name, true, true); got.Route == NameBlock {
+				t.Errorf("%s in %s = %+v", name, mode, got)
+			}
+		}
+	}
+	store.SetPanelSites(nil, false, false)
+	if store.ActiveSiteRules().HasBlock || store.CheckName("all", "ru", "max.ru", true, false).Route != NameVPN {
+		t.Error("still blocked after the preset dropped it")
+	}
+	if _, _, err := store.SetRules(Rules{Block: Selection{Sites: []string{"api.max.ru"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.CheckName("smart", "ru", "api.max.ru", true, false); got.Rule != "api.max.ru" {
+		t.Errorf("the person's own block is shown as the panel's: %+v", got)
 	}
 }
 

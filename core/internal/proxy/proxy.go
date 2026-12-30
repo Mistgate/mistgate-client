@@ -12,19 +12,24 @@ import (
 	"log"
 	"log/slog"
 	"net"
-	"net/http"
 	"net/netip"
+	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/aside"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 )
 
+const User = "mistgate"
+
+// Why a port could not be had.
 const (
-	User      = "mistgate"
-	SocksPort = 1080
-	HTTPPort  = 8080
+	portBusy     = "port_busy"     // another program listens on it
+	portReserved = "port_reserved" // Windows keeps it for itself: nobody listens there and nobody may
 )
 
 // Config is what the proxy is given; New fills in nothing that is missing except the optional hooks.
@@ -33,24 +38,23 @@ type Config struct {
 	Settings func() settings.Settings                                              // the current settings
 	Dial     func(ctx context.Context, host string, port uint16) (net.Conn, error) // a connection through the tunnel
 	Host     func() string                                                         // this machine's home-network address, for display
-	Firewall func(allow bool) error                                                // the Windows Firewall rule for the home network
+	Firewall func(ctx context.Context, ports []int) error                          // the Windows Firewall rule lets the home network reach these and no others
 	Logger   *slog.Logger
-
-	SocksPort, HTTPPort int // 0 is 1080 and 8080; only a test asks for others
 }
 
 // State is the proxy.get object.
 type State struct {
-	On        bool   `json:"on"`
-	LAN       bool   `json:"lan"`
-	Host      string `json:"host"`
-	SocksPort int    `json:"socks_port"`
-	HTTPPort  int    `json:"http_port"`
-	User      string `json:"user"`
-	Password  string `json:"password"`
-	Error     string `json:"error"`
-	ErrorPort int    `json:"error_port"`
-	Clients   int    `json:"clients"`
+	On         bool   `json:"on"`
+	LAN        bool   `json:"lan"`
+	LocalLogin bool   `json:"local_login"` // this machine needs the login too
+	Host       string `json:"host"`
+	SocksPort  int    `json:"socks_port"`
+	HTTPPort   int    `json:"http_port"`
+	User       string `json:"user"`
+	Password   string `json:"password"`
+	SocksError string `json:"socks_error"` // "", portBusy or portReserved; the other proxy works all the same
+	HTTPError  string `json:"http_error"`
+	Clients    int    `json:"clients"`
 }
 
 type Proxy struct {
@@ -59,37 +63,57 @@ type Proxy struct {
 
 	// The limits and clocks; tests change them before the first Reload.
 	isLocal                func(netip.Addr) bool
-	socksPort, httpPort    int
 	maxConns, maxPerAddr   int
 	maxPerLocal            int
 	handshake, dialTimeout time.Duration
 	idle, halfCloseIdle    time.Duration
 	failDelay              time.Duration
+	fwAgain                time.Duration
 	fails                  failureTable
 
 	ctl sync.Mutex // one Reload, NewPassword or Close at a time; the firewall rule is changed under it
 	mu  sync.Mutex // the state below, never held while closing or dialling
 
-	applied  bool // Reload has run once
-	closed   bool
-	on, lan  bool
-	errCode  string
-	errPort  int
-	password string
-	run      *run
-	sessions map[*session]struct{}
-	perAddr  map[netip.Addr]int
-	fwKnown  bool
-	fwOn     bool
+	closed     bool
+	password   string
+	heldFile   bool // the file of the password could not be read yet, see readAgain
+	localLogin bool
+	doors      [2]door // socks, web
+	sessions   map[*session]struct{}
+	perAddr    map[netip.Addr]int
+	fwKnown    bool
+	fwPorts    []int // what the firewall rule lets in
+
+	fwStop  context.CancelFunc // ends a try that the timer began; under mu
+	waiting int                // how many are at ctl for the person or the stop; under mu
+	fwTimer *time.Timer        // the next try after a failure; under ctl, as fwWait
+	fwWait  time.Duration      // how long until it: twice as long each time, 0 when the rule is right
 }
 
-// run is one start of the listeners.
+const (
+	socks = 0
+	web   = 1
+)
+
+// door is one of the two proxies. Each starts, stops and fails alone.
+type door struct {
+	want place
+	err  string // why it does not listen, though it should
+	run  *run
+}
+
+// place is where a door listens: nowhere while off.
+type place struct {
+	on, lan bool
+	port    int
+}
+
+// run is one start of a door.
 type run struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	listeners []net.Listener
-	srv       *http.Server
-	transport *http.Transport
+	ctx    context.Context
+	cancel context.CancelFunc
+	ln     net.Listener
+	stop   func() // what the door has beside the listener and the connections
 }
 
 func New(cfg Config) *Proxy {
@@ -99,62 +123,144 @@ func New(cfg Config) *Proxy {
 	}
 	p := &Proxy{
 		cfg: cfg, log: logger,
-		isLocal:   func(address netip.Addr) bool { return address.Unmap().IsLoopback() },
-		socksPort: SocksPort, httpPort: HTTPPort,
+		isLocal: func(address netip.Addr) bool { return address.Unmap().IsLoopback() },
 		// ponytail: 64 per address as asked, but the local machine's browsers hold many tunnels open: 256 for loopback
 		maxConns: 512, maxPerAddr: 64, maxPerLocal: 256,
 		handshake: 10 * time.Second, dialTimeout: 15 * time.Second,
 		idle: 5 * time.Minute, halfCloseIdle: 15 * time.Second,
-		failDelay: time.Second,
-		sessions:  make(map[*session]struct{}),
-		perAddr:   make(map[netip.Addr]int),
-		password:  readPassword(cfg.Dir),
+		failDelay: time.Second, fwAgain: time.Minute,
+		sessions: make(map[*session]struct{}),
+		perAddr:  make(map[netip.Addr]int),
 	}
-	if cfg.SocksPort != 0 {
-		p.socksPort = cfg.SocksPort
-	}
-	if cfg.HTTPPort != 0 {
-		p.httpPort = cfg.HTTPPort
+	var err error
+	if p.password, err = readPassword(aside.Read, cfg.Dir); err != nil {
+		p.heldFile = true
+		logger.Warn("local proxy: the password could not be read, nobody can log in for now")
 	}
 	p.fails.m = make(map[netip.Addr]failure)
 	return p
 }
 
 // Reload makes the listeners match the settings: it is the one place that starts and stops them, and it is safe to
-// call as often as wanted. A failed start (a busy port) is tried again by the next call.
+// call as often as wanted. A door whose place has not changed keeps its connections; one that failed is tried again.
 func (p *Proxy) Reload() {
-	p.ctl.Lock()
+	p.lock()
 	defer p.ctl.Unlock()
-	configured := p.cfg.Settings()
-	on, lan := configured.Proxy, configured.Proxy && configured.ProxyLAN
+	p.readAgain()
 	p.mu.Lock()
-	if p.closed || p.applied && on == p.on && lan == p.lan && p.errCode == "" {
-		p.mu.Unlock()
+	closed, needPassword := p.closed, p.password == "" && !p.heldFile
+	p.mu.Unlock()
+	if closed {
 		return
 	}
-	p.mu.Unlock()
-
-	p.teardown()
+	configured := p.cfg.Settings()
 	p.mu.Lock()
-	p.applied, p.on, p.lan, p.errCode, p.errPort = true, on, lan, "", 0
-	needPassword := on && p.password == ""
+	asked := configured.ProxyLocalLogin && !p.localLogin
+	p.localLogin = configured.ProxyLocalLogin
+	var out []*session
+	if asked { // what came in without the login goes
+		out = p.pick(func(s *session) bool { return !s.loggedIn })
+	}
 	p.mu.Unlock()
-	if needPassword {
+	kill(out)
+	if configured.Proxy && needPassword {
 		p.createPassword()
 	}
-	if on {
-		if port := p.listen(lan); port != 0 {
-			p.mu.Lock()
-			p.errCode, p.errPort = "port_busy", port
-			p.mu.Unlock()
-			p.log.Warn("local proxy: port is busy", "port", port)
-		} else {
-			p.log.Info("local proxy on", "lan", lan)
+	var start []int
+	for i, port := range [2]int{configured.ProxySocksPort, configured.ProxyHTTPPort} {
+		var want place
+		if configured.Proxy {
+			want = place{on: true, lan: configured.ProxyLAN, port: port}
 		}
-	} else {
-		p.log.Info("local proxy off")
+		p.mu.Lock()
+		same := p.doors[i].want == want && p.doors[i].err == ""
+		p.doors[i].want = want
+		p.mu.Unlock()
+		if !same {
+			p.teardown(i) // all that has to go goes first: the two may have changed ports with each other
+			start = append(start, i)
+		}
 	}
-	p.syncFirewall(lan)
+	for _, i := range start {
+		p.open(i)
+	}
+	p.fwWait = 0 // only the tries of the timer get rarer
+	p.syncFirewall(context.Background())
+}
+
+// lock takes ctl. A try of the firewall rule that the timer began gives way: with a stuck firewall it would hold for its 8 s
+// the window, which waits 10 s for its answer, or the stop of the service.
+func (p *Proxy) lock() {
+	p.mu.Lock()
+	p.waiting++
+	if p.fwStop != nil {
+		p.fwStop()
+	}
+	p.mu.Unlock()
+	p.ctl.Lock()
+	p.mu.Lock()
+	p.waiting--
+	p.mu.Unlock()
+}
+
+// FreePort finds a port that the door could have now, for one that did not get its own: that same one if it is free by
+// now, or the next one up. It is 0 when
+// the door listens or is off, and there is nothing to find.
+func (p *Proxy) FreePort(name string) (setting string, port int, ok bool) {
+	i, setting := socks, "proxy_socks_port"
+	switch name {
+	case "socks":
+	case "http":
+		i, setting = web, "proxy_http_port"
+	default:
+		return "", 0, false
+	}
+	p.lock()
+	defer p.ctl.Unlock()
+	p.mu.Lock()
+	mine, other := p.doors[i], p.doors[1-i].want.port
+	p.mu.Unlock()
+	if mine.err == "" {
+		return setting, 0, true
+	}
+	const first, last = 1024, 65535
+	for n := range last - first + 1 {
+		port := first + (mine.want.port-first+n)%(last-first+1)
+		if port == other {
+			continue
+		}
+		if ln, why := bind(mine.want.lan, port); why == "" {
+			_ = ln.Close()
+			return setting, port, true
+		}
+	}
+	return setting, 0, true
+}
+
+// readAgain reads the password that another program held when the service started: until then the proxy is without one,
+// which lets nobody log in, and makes no new one, which would leave the other devices with one that is dead.
+func (p *Proxy) readAgain() {
+	p.mu.Lock()
+	held := p.heldFile
+	p.mu.Unlock()
+	if !held {
+		return
+	}
+	password, err := readPassword(os.ReadFile, p.cfg.Dir)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	if p.heldFile { // else a new one was made meanwhile
+		p.password, p.heldFile = password, false
+	}
+	p.mu.Unlock()
+	if password == "" { // it is gone or damaged after all
+		go func() {
+			defer safe.Recover("proxy")
+			p.Reload() // makes a new one if the proxy is on
+		}()
+	}
 }
 
 // createPassword makes the first password. A disk that will not take it still gives a working proxy until the
@@ -172,46 +278,62 @@ func (p *Proxy) createPassword() {
 	p.mu.Unlock()
 }
 
-// NewPassword replaces the password and drops the connections that came from elsewhere than this machine.
+// NewPassword replaces the password and drops the connections that needed the old one.
 func (p *Proxy) NewPassword() (State, error) {
-	p.ctl.Lock()
+	p.lock()
 	password, err := newPassword()
 	if err == nil {
 		err = writePassword(p.cfg.Dir, password)
 	}
+	var out []*session
 	if err == nil {
 		p.mu.Lock()
-		p.password = password
+		p.password, p.heldFile = password, false
+		for s := range p.sessions {
+			s.loggedIn = false // it was with the old one
+		}
+		out = p.pick(func(s *session) bool { return !s.local || p.localLogin })
 		p.mu.Unlock()
 	}
 	p.ctl.Unlock()
 	if err != nil {
 		return p.State(), errors.New("the new password could not be saved")
 	}
-	p.killSessions(true)
+	kill(out)
 	return p.State(), nil
 }
 
 // Close stops everything and takes the firewall rule away.
 func (p *Proxy) Close() {
-	p.ctl.Lock()
+	p.lock()
 	defer p.ctl.Unlock()
 	p.mu.Lock()
 	p.closed = true
 	p.mu.Unlock()
-	p.teardown()
+	p.teardown(socks)
+	p.teardown(web)
+	if p.fwTimer != nil {
+		p.fwTimer.Stop()
+	}
 	if p.cfg.Firewall != nil {
-		_ = p.cfg.Firewall(false)
+		_ = p.cfg.Firewall(context.Background(), nil)
 	}
 }
 
 func (p *Proxy) State() State {
+	p.readAgain()
 	configured := p.cfg.Settings()
 	p.mu.Lock()
+	var why [2]string
+	for i, port := range [2]int{configured.ProxySocksPort, configured.ProxyHTTPPort} {
+		if d := p.doors[i]; d.want.port == port { // else Reload has not come to the new port yet
+			why[i] = d.err
+		}
+	}
 	state := State{
-		On: configured.Proxy, LAN: configured.Proxy && configured.ProxyLAN,
-		SocksPort: p.socksPort, HTTPPort: p.httpPort, User: User, Password: p.password,
-		Error: p.errCode, ErrorPort: p.errPort, Clients: len(p.sessions),
+		On: configured.Proxy, LAN: configured.Proxy && configured.ProxyLAN, LocalLogin: configured.ProxyLocalLogin,
+		SocksPort: configured.ProxySocksPort, HTTPPort: configured.ProxyHTTPPort, User: User, Password: p.password,
+		SocksError: why[socks], HTTPError: why[web], Clients: len(p.sessions),
 	}
 	p.mu.Unlock()
 	if p.cfg.Host != nil {
@@ -220,103 +342,183 @@ func (p *Proxy) State() State {
 	return state
 }
 
-// listen binds both ports (the loopback only, or every IPv4 address when the home network is allowed). It returns the
-// port that could not be had, 0 when all is well.
-func (p *Proxy) listen(lan bool) int {
+// bind takes a port, on the loopback only, or on every IPv4 address when the home network is allowed. why is "" when it
+// was had.
+func bind(lan bool, port int) (ln net.Listener, why string) {
 	host := "127.0.0.1"
 	if lan {
 		host = "0.0.0.0" // clients are vetted one by one in admit
 	}
-	socks, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(p.socksPort)))
-	if err != nil {
-		return max(p.socksPort, 1)
+	// Asked first: Windows gives the loopback's port to a second program without a word when the first one listens on every
+	// address, and what its own clients send there would come to us. When it does refuse, it does so with the error of a
+	// reserved port.
+	if taken(lan, port) {
+		return nil, portBusy
 	}
-	web, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(p.httpPort)))
-	if err != nil {
-		_ = socks.Close()
-		return max(p.httpPort, 1)
+	ln, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
+	switch {
+	case err == nil:
+		return ln, ""
+	case keptByWindows(err) && !taken(lan, port): // unless a program has come since we asked
+		return nil, portReserved
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	r := &run{ctx: ctx, cancel: cancel, listeners: []net.Listener{socks, web}}
-	r.srv, r.transport = p.newHTTPServer(ctx)
-	p.mu.Lock()
-	p.run = r
-	p.mu.Unlock()
-	go p.acceptSocks(&admitListener{Listener: socks, p: p, ctx: ctx})
-	go func() { _ = r.srv.Serve(&admitListener{Listener: web, p: p, ctx: ctx}) }()
-	return 0
+	return nil, portBusy
 }
 
-// teardown closes the listeners and every connection of the run.
-func (p *Proxy) teardown() {
+// open starts a door where it should be.
+func (p *Proxy) open(i int) {
+	name := [2]string{"socks", "http"}[i]
 	p.mu.Lock()
-	r := p.run
-	p.run = nil
+	want := p.doors[i].want
+	p.mu.Unlock()
+	if !want.on {
+		p.log.Info("local proxy off", "proxy", name)
+		return
+	}
+	ln, why := bind(want.lan, want.port)
+	if why != "" {
+		p.mu.Lock()
+		p.doors[i].err = why
+		p.mu.Unlock()
+		p.log.Warn("local proxy: no port", "proxy", name, "port", want.port, "error", why)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &run{ctx: ctx, cancel: cancel, ln: ln, stop: func() {}}
+	guarded := &admitListener{Listener: ln, p: p, ctx: ctx}
+	serve := func() { p.acceptSocks(guarded) }
+	if i == web {
+		srv, transport := p.newHTTPServer(ctx)
+		r.stop = func() { _ = srv.Close(); transport.CloseIdleConnections() }
+		serve = func() { _ = srv.Serve(guarded) }
+	}
+	p.mu.Lock()
+	p.doors[i].run = r
+	p.mu.Unlock()
+	go serve()
+	p.log.Info("local proxy on", "proxy", name, "port", want.port, "lan", want.lan)
+}
+
+// teardown closes a door and every connection that came through it.
+func (p *Proxy) teardown(i int) {
+	p.mu.Lock()
+	r := p.doors[i].run
+	p.doors[i].run, p.doors[i].err = nil, ""
 	p.mu.Unlock()
 	if r == nil {
 		return
 	}
 	r.cancel() // before the sessions are listed: admit refuses a new one once this is done
-	for _, ln := range r.listeners {
-		_ = ln.Close()
-	}
-	_ = r.srv.Close()
-	r.transport.CloseIdleConnections()
-	p.killSessions(false)
+	_ = r.ln.Close()
+	r.stop()
+	p.mu.Lock()
+	out := p.pick(func(s *session) bool { return s.ctx == r.ctx })
+	p.mu.Unlock()
+	kill(out)
 }
 
-func (p *Proxy) killSessions(onlyRemote bool) {
+// withoutLogin says whether a connection that sent no login may go on: from the home network never, from this machine
+// unless the person asked for the login there too.
+func (p *Proxy) withoutLogin(s *session) bool {
 	p.mu.Lock()
-	list := make([]*session, 0, len(p.sessions))
+	defer p.mu.Unlock()
+	s.loggedIn = false // an earlier request of the connection may have had one
+	return s.local && !p.localLogin
+}
+
+// pick lists the connections that have to go; the caller holds p.mu, so that the list is of the moment of its change, and
+// kills them after it.
+func (p *Proxy) pick(which func(*session) bool) (list []*session) {
 	for s := range p.sessions {
-		if !onlyRemote || !s.local {
+		if which(s) {
 			list = append(list, s)
 		}
 	}
-	p.mu.Unlock()
+	return list
+}
+
+func kill(list []*session) {
 	for _, s := range list {
 		s.kill()
 	}
 }
 
-// syncFirewall keeps the rule for the home network only while the proxy is listening there.
-func (p *Proxy) syncFirewall(lan bool) {
+// syncFirewall keeps the rule for the home network at the ports where the proxy listens for it, and no others. The caller
+// holds p.ctl.
+func (p *Proxy) syncFirewall(ctx context.Context) {
 	if p.cfg.Firewall == nil {
 		return
 	}
+	var want []int
 	p.mu.Lock()
-	want := lan && p.errCode == ""
-	known, current := p.fwKnown, p.fwOn
+	for _, d := range p.doors {
+		if d.want.lan && d.run != nil {
+			want = append(want, d.want.port)
+		}
+	}
+	done := p.fwKnown && slices.Equal(p.fwPorts, want)
 	p.mu.Unlock()
-	if known && current == want {
+	if done {
 		return
 	}
-	if err := p.cfg.Firewall(want); err != nil {
+	if p.fwTimer != nil {
+		p.fwTimer.Stop()
+	}
+	err := p.cfg.Firewall(ctx, want)
+	p.mu.Lock()
+	p.fwKnown, p.fwPorts = err == nil, want // after a failure nobody knows what the rule says: it is set anew
+	p.mu.Unlock()
+	if err == nil {
+		p.fwWait = 0
+	} else {
+		// Windows' firewall may only have been slow. Left so until the next change of the settings, an old port stays let in, or
+		// the home network stays out although the window says that it is let in.
+		if ctx.Err() != nil { // it gave way, which says nothing of the firewall
+			p.fwWait = 0
+		}
+		p.fwWait = min(max(2*p.fwWait, p.fwAgain), 32*p.fwAgain)
+		p.fwTimer = time.AfterFunc(p.fwWait, p.firewallAgain)
 		p.log.Warn("local proxy: the firewall rule could not be changed", "error", err)
-		return
 	}
-	p.mu.Lock()
-	p.fwKnown, p.fwOn = true, want
-	p.mu.Unlock()
 }
 
-func (p *Proxy) credsOK(user, password string) bool {
+func (p *Proxy) firewallAgain() {
+	defer safe.Recover("proxy")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	p.mu.Lock()
-	expected := p.password
+	p.fwStop = cancel // whoever comes for ctl from now on ends this try
 	p.mu.Unlock()
-	if expected == "" {
-		return false
+	p.ctl.Lock()
+	defer p.ctl.Unlock()
+	p.mu.Lock()
+	closed := p.closed
+	if p.waiting != 0 { // came for ctl before this try could be ended, and was slower
+		cancel()
 	}
+	p.mu.Unlock()
+	if !closed {
+		p.syncFirewall(ctx)
+	}
+}
+
+func (p *Proxy) credsOK(s *session, user, password string) bool {
+	p.readAgain()
+	p.mu.Lock() // the answer and the mark are one step for a new password and for Reload
+	defer p.mu.Unlock()
+	expected := p.password
 	// both are compared, always
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(User))
 	passwordOK := subtle.ConstantTimeCompare([]byte(password), []byte(expected))
-	return userOK&passwordOK == 1
+	s.loggedIn = userOK&passwordOK == 1 && expected != ""
+	s.unasked = expected == ""
+	return s.loggedIn
 }
 
 // authFailed answers a wrong login: it is counted against the address (a client in the home network gets a few tries
 // a minute, this machine is not locked out of its own proxy) and it is made to wait.
 func (p *Proxy) authFailed(s *session) {
-	if !s.local {
+	if !s.local && !s.unasked {
 		p.fails.add(s.remote, time.Now())
 	}
 	timer := time.NewTimer(p.failDelay)
@@ -343,14 +545,16 @@ var quietLog = log.New(io.Discard, "", 0)
 // session is an accepted connection, counted and vetted. Close forgets it; kill also closes what it was relaying to.
 type session struct {
 	net.Conn
-	p      *Proxy
-	ctx    context.Context // the run's
-	remote netip.Addr
-	local  bool
-	once   sync.Once
-	mu     sync.Mutex
-	up     net.Conn
-	dead   bool
+	p        *Proxy
+	ctx      context.Context // the run's
+	remote   netip.Addr
+	local    bool
+	once     sync.Once
+	loggedIn bool // with the password of now; under Proxy.mu
+	unasked  bool // the last login met no password: no guess, so it is not counted. The connection's goroutine only
+	mu       sync.Mutex
+	up       net.Conn
+	dead     bool
 }
 
 func (s *session) Close() error {

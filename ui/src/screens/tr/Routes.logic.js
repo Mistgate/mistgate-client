@@ -2,6 +2,18 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN yarın %s saatine kadar duraklatıldı", night: "VPN %s saatine kadar duraklatıldı" }[P.d] || "VPN duraklatıldı, %s saatinde açılır").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Şimdi aç", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Ağ kapatılamadı. Yeniden deneniyor' : 'İnternet şu anda VPN’siz', a = no ? w : w + '. ', z = no ? '' : ' sonra kapanacak';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'İnternet engelini kaldır' : 'Şimdi kapat', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   componentDidMount() { this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.catPill(); }
   // плашка активной категории: ширина по тексту, поэтому положение меряем, а не считаем по номеру
@@ -15,19 +27,32 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "VPN ile", D: "Doğrudan", B: "Atlatma", M: "Karışık" }, C = { V: "7 bağlantı VPN ile", D: "4 bağlantı doğrudan", B: "2 bağlantı atlatma ile", M: "5 bağlantı VPN ile, 2 doğrudan" };
+    const N = { V: "Kural: her zaman VPN ile", D: "Kural: her zaman doğrudan", no: "Program belirlenemedi, bu yüzden kural eklenemez" }, A = { V: "Her zaman VPN ile", D: "Her zaman doğrudan" }, SYS = "Sistem hizmeti";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
     setTimeout(() => this.setState({ upd: 'done' }), 1600);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const s0 = this.st();
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'Bağlı' : (vp === 'ing' ? 'Bağlanıyor…' : 'VPN kapalı'), m: vp === 'on' ? 'Almanya' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'VPN’e bağlan' : 'VPN’i kapat',
+    const tbs = { w: 'Ana sayfayı aç', n: '', c: 'v-' + vp, t: vp === 'on' ? 'Bağlı' : (vp === 'ing' ? 'Bağlanıyor…' : 'VPN kapalı'), m: vp === 'on' ? 'Almanya' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'VPN’e bağlan' : 'VPN’i kapat',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const mode = s0.mode || this.props.mode || 'except';
@@ -92,11 +117,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "Sağlayıcınızdan", "Mistgate seçer ve güncel tutar", true], ["itdog", "itdoginfo/allow-domains", "Topluluk listeleri, her gün güncellenir", false], ["hoax", "hoaxisr/rulesets", "sing-box kural setleri", false], ["url", "Özel URL", "Kendi liste bağlantınız", false]];
+    const SRC = [["prov", "VPN sahibinden", "Mistgate seçer ve güncel tutar", true], ["itdog", "itdoginfo/allow-domains", "Topluluk listeleri, her gün güncellenir", false], ["hoax", "hoaxisr/rulesets", "sing-box kural setleri", false], ["url", "Özel URL", "Kendi liste bağlantınız", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate sağlayıcısı", "shield-check", "lav", 52140, "2 sa önce güncellendi", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 sa önce güncellendi", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Dün güncellendi", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Bağlantınız · 2 sa önce güncellendi", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Güncellenemedi · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN sahibi", "shield-check", "lav", 52140, "2 sa önce güncellendi", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 sa önce güncellendi", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Dün güncellendi", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Bağlantınız · 2 sa önce güncellendi", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Güncellenemedi · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('tr-TR');
@@ -134,12 +159,13 @@ class Component extends DCLogic {
     [0, 1].forEach((v) => devOpt('si', v, siN === v && !s0.sites, () => this.setState({ siN: v, sites: undefined, sugGone: undefined, view: 'sites' })));
     ['ru', 'cn', 'other'].forEach((v) => devOpt('rg', v, reg === v, () => this.setState({ reg: v, mode: 'except', view: 'col' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet,
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'Yalnızca seçilenler' : 'Akıllı mod',
-      theme: theme, accent: accent, logo: logos[accent], tbs: tbs, rdDiag: '', rdSet: 'hide',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),
@@ -147,7 +173,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'Yazıcılar ve diğer ev cihazlarına erişilemeyebilir' : 'Bazı %s bankaları ve hizmetleri yabancı adresleri engelliyor'.replace('%s', R.adj),
       allT: vp === 'on' ? 'Tüm trafik VPN üzerinden gider' : 'Tüm trafik VPN üzerinden gidecek', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'Almanya' : 'Sunucu', srvSub: vp === 'on' ? 'VLESS · TCP' : 'bağlı değil',
-      tunSub: vp === 'on' ? 'şifreli tünel' : 'tünel kapalı', ksSub: vp === 'on' ? 'açık · sızıntı yok' : 'VPN ile açılır', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'şifreli tünel' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "VPN duraklatıldı" : 'tünel kapalı', ksSub: vp === 'on' ? 'açık · sızıntı yok' : 'VPN ile açılır', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'Ev cihazları' : '%s siteleri'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'VPN üzerinden gider' : 'Doğrudan gider, VPN’siz',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'Yerel listeler bugün 09:12’de güncellendi', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),
@@ -155,7 +181,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? 'az önce' : '2 sa önce'),
+      updTxt: upd === 'busy' ? 'güncelleniyor' : (upd === 'done' ? 'az önce' : '2 sa önce'),
       updLong: upd === 'busy' ? '88 koleksiyon güncelleniyor…' : (upd === 'done' ? 'Az önce güncellendi · 88 koleksiyon' : '2 saat önce güncellendi · 88 koleksiyon'),
       updBtn: upd === 'busy' ? 'Güncelleniyor…' : 'Şimdi güncelle', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? 'Güncelleniyor…' : (upd === 'done' ? 'Güncellendi' : 'Tümünü güncelle'),
@@ -166,6 +192,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, 'Az önce eklendi', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

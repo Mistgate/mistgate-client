@@ -2,7 +2,7 @@
 
 Needs Go, Rust (MSVC toolchain), Node with pnpm, on Windows x64.
 
-Go: `core/go.mod` asks for 1.27.4 and an older Go fetches it by itself. Never build the service with Go 1.26.0 or
+Go: `core/go.mod` asks for 1.27.5 and an older Go fetches it by itself. Never build the service with Go 1.26.0 or
 1.26.1: their Windows UDP read writes into freed stack memory (golang/go#78041) and the service dies at random, a few
 times an hour in the forwarder modes, without a message of its own.
 
@@ -22,16 +22,40 @@ the `setup` feature (`ui/src-tauri/src/setup.rs`, `ui/tools/setup-build.mjs`): i
 carries the installer above inside and runs it silently, with Windows' permission prompt. Where the WebView2 runtime
 is missing it shows that installer as it is.
 
+The last step (`ui/tools/no-home-paths.mjs`) stops the build when one of the programs names the home folder or the copy of the
+repository it was built in; do not publish what is in `bundle` then. Up to 0.1.15 the window and the setup program did: Rust writes the
+paths of its sources into them.
+
 ## The service links Xray
 
 VLESS runs on `github.com/xtls/xray-core` as a library, in the service's own process: no second executable. Only what
 a VLESS client needs is imported (`internal/xray`: the vless outbound and the tcp, splithttp, websocket, tls and reality
 transports; no routing, DNS, stats, commander or config loaders), which makes the service about 7 MB larger (16.1 MB
 to 23.1 MB with the flags above). Xray's releases are tagged `v26.x.y`, which Go cannot take as a module version, so
-`go.mod` carries the pseudo-version of the release's commit (`v1.260327.1-0.20261109052709-676eaf66f8f0` is v26.11.9);
-to update, `go get github.com/xtls/xray-core@<release commit>`. Xray needs a newer gVisor than the forwarder was written
+`go.mod` carries the pseudo-version of the release's commit (`v1.260327.1-0.20261109052709-676eaf66f8f0` is v26.11.9).
+
+What is really built is our public fork of that release, by a `replace` in `go.mod`:
+[github.com/Mistgate/Xray-core](https://github.com/Mistgate/Xray-core/tree/66e16d25229f), commit `66e16d25229f`. It is
+v26.11.9 with two data races fixed and nothing else: in `proxy/proxy.go` the fields of `TrafficState` that the two
+directions of a Vision connection share are atomic, and in `common/mux/server.go` `XUDP.Status` is set under
+`XUDPManager`'s lock (plus a test, `proxy/vision_test.go`, and the README). The fork's later commits need quic-go 0.65 and
+are not used yet. To update, bring the fork to the new release, then `go get github.com/xtls/xray-core@<release commit>`
+and move the `replace` to the fork's commit. Xray needs a newer gVisor than the forwarder was written
 against (`go.mod` is at the version Xray asks for) and newer `x/net`, `x/sys`, `x/crypto` and uTLS. Xray-core and
 `xtls/reality` are MPL-2.0 (a notice of components, if one is shipped, lists them).
+
+## The kill switch, counted in packets
+
+`.github/workflows/live-firewall.yml` (by hand: Actions, live-firewall, Run workflow; about 5 minutes) runs the real session,
+engine and firewall as a service on a machine of GitHub and counts with `pktmon` what another program gets out of the network
+card while the client is refused, blocked and comes back. Run it before a release and after a change of the session's holds or
+of the firewall rules. Never on a PC in use: it closes the network of the whole machine. What it does not cover: the installed
+app, a restart of Windows, any protocol but Hysteria2 and AmneziaWG (that one both on the plain adapter and behind the
+forwarder, which has no rules for programs or sites to carry here), the real 10 minutes of patience with a refused key (10
+seconds here; the checks of the tunnel and the pauses between attempts are shorter too), the way to a server through the card
+and the lookup of its name (the server is on the same machine, by address), the local network, DHCP and the neighbours'
+addresses (IPv6), Windows' own DNS client, a TCP connection from before the VPN, and what comes in from outside.
+A hole shorter than a few milliseconds can be missed; for anything but an open UDP flow, one shorter than 50 ms.
 
 ## What the installer does
 

@@ -48,6 +48,8 @@ func Port(t testing.TB) uint16 {
 	return uint16(l.Addr().(*net.TCPAddr).Port)
 }
 
+var freePort = Port // a variable for the test of a port that is taken
+
 // MaskSite is a TLS 1.3 server with a throw-away certificate for "mask.test": what REALITY's dest points at.
 func MaskSite(t testing.TB) string {
 	t.Helper()
@@ -70,9 +72,9 @@ func MaskSite(t testing.TB) string {
 			if err != nil {
 				return
 			}
-			// REALITY's start-up probe cannot finish this handshake (it does not trust the certificate) and
-			// reads until the site hangs up; hanging up soon keeps that short.
-			time.AfterFunc(300*time.Millisecond, func() { c.Close() })
+			// REALITY's server needs the site's part of the handshake for each client: with many of them at once a short
+			// time cuts some off. A client that it turns away is left with the site until the site hangs up.
+			time.AfterFunc(3*time.Second, func() { c.Close() })
 			go func() { _ = c.(*tls.Conn).Handshake() }()
 		}
 	}()
@@ -83,7 +85,7 @@ func MaskSite(t testing.TB) string {
 // to dial it with. A non-empty override sends every target to that one address, whatever name the client asked for.
 func Server(t testing.TB, p profile.VLESS, override string) *profile.VLESS {
 	t.Helper()
-	p.Host, p.Port, p.UUID = "127.0.0.1", Port(t), UUID
+	p.Host, p.UUID = "127.0.0.1", UUID
 	var dest string
 	stream, err := xray.StreamConfig(&p)
 	if err != nil {
@@ -111,26 +113,35 @@ func Server(t testing.TB, p profile.VLESS, override string) *profile.VLESS {
 		freedomConfig.DestinationOverride = &freedom.DestinationOverride{Server: &protocol.ServerEndpoint{
 			Address: xnet.NewIPOrDomain(xnet.IPAddress(addr.Addr().AsSlice())), Port: uint32(addr.Port())}}
 	}
-	config := &core.Config{
-		App: []*serial.TypedMessage{serial.ToTypedMessage(&dispatcher.Config{}), serial.ToTypedMessage(&proxyman.InboundConfig{}), serial.ToTypedMessage(&proxyman.OutboundConfig{})},
-		Inbound: []*core.InboundHandlerConfig{{
-			ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
-				PortList:       &xnet.PortList{Range: []*xnet.PortRange{xnet.SinglePortRange(xnet.Port(p.Port))}},
-				Listen:         xnet.NewIPOrDomain(xnet.LocalHostIP),
-				StreamSettings: stream,
-			}),
-			ProxySettings: serial.ToTypedMessage(&vlessin.Config{Users: []*protocol.User{{Account: serial.ToTypedMessage(user)}}, Decryption: "none"}),
-		}},
-		Outbound: []*core.OutboundHandlerConfig{{ProxySettings: serial.ToTypedMessage(freedomConfig)}},
+	config := func() *core.Config {
+		return &core.Config{
+			App: []*serial.TypedMessage{serial.ToTypedMessage(&dispatcher.Config{}), serial.ToTypedMessage(&proxyman.InboundConfig{}), serial.ToTypedMessage(&proxyman.OutboundConfig{})},
+			Inbound: []*core.InboundHandlerConfig{{
+				ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
+					PortList:       &xnet.PortList{Range: []*xnet.PortRange{xnet.SinglePortRange(xnet.Port(p.Port))}},
+					Listen:         xnet.NewIPOrDomain(xnet.LocalHostIP),
+					StreamSettings: stream,
+				}),
+				ProxySettings: serial.ToTypedMessage(&vlessin.Config{Users: []*protocol.User{{Account: serial.ToTypedMessage(user)}}, Decryption: "none"}),
+			}},
+			Outbound: []*core.OutboundHandlerConfig{{ProxySettings: serial.ToTypedMessage(freedomConfig)}},
+		}
 	}
-	x, err := core.New(config)
-	if err != nil {
-		t.Fatal(err)
+	for try := 1; ; try++ { // another program can take the port between the look for a free one and the start
+		p.Port = freePort(t)
+		x, err := core.New(config())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = x.Start(); err == nil {
+			t.Cleanup(func() { _ = x.Close() })
+			break
+		}
+		_ = x.Close()
+		if try == 5 {
+			t.Fatal(err)
+		}
 	}
-	if err := x.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = x.Close() })
 	if p.Security == "reality" { // a client that comes before REALITY's start-up probe is done waits 5 s for it
 		deadline := time.Now().Add(5 * time.Second)
 		for alpn := 0; alpn < 3; alpn++ {

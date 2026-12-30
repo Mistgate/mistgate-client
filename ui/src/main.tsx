@@ -1,4 +1,5 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/onest/400.css';
 import '@fontsource/onest/500.css';
@@ -10,12 +11,15 @@ import '@fontsource/jetbrains-mono/600.css';
 import '@fontsource/jetbrains-mono/700.css';
 import './shell.css';
 import { NavContext } from './dc';
+import { DOTS, hidden, listen, onHide, spoken, startHide, withHide } from './live-hide';
 import { LANGS, loadScreens, type Lang } from './screens';
 
 // ?screen=Tray&state=off… opens one screen with the props of the design: the mock mode the screenshots are taken from.
 // ?lang=ru picks the language (kept for the next start); English is the default.
 const query = Object.fromEntries(new URLSearchParams(location.search));
 const { screen: first = 'Main', lang: asked, shell, ...props } = query;
+// the screen to come back to when the page is loaded anew on purpose (a file of settings with another language)
+const back = (() => { try { const s = sessionStorage.getItem('mg.screen'); sessionStorage.removeItem('mg.screen'); return s; } catch { return null; } })();
 const stored = (() => { try { return localStorage.getItem('lang'); } catch { return null; } })();
 const inApp = '__TAURI_INTERNALS__' in window;
 const label = inApp ? (window as any).__TAURI_INTERNALS__.metadata?.currentWindow?.label : '';
@@ -36,8 +40,9 @@ if (inTray) document.documentElement.classList.add('shell-tray');
 if (inApp && !inTray) void import('./shell').then((m) => m.attachWindow());
 // the main window looks for a new version a little after the start, then four times a day; quietly
 if (inApp && !inTray && !inSetup) void import('./updates').then(({ updates }) => { setTimeout(() => void updates.check(true), 15000); setInterval(() => void updates.check(true), 6 * 3600 * 1000); });
+if (inApp && !inSetup) startHide(); // before anything is drawn: the mode may be on already, in a page loaded anew
 // In the app window Home talks to the service; in a browser it stays the design's mock.
-const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), import('./live-bypass')]) : null;
+const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), import('./live-bypass'), import('./live-moves'), import('./live-speed')]) : null;
 
 // A window nobody looks at draws nothing: its animations stop while it is hidden or out of focus.
 // (The quick panel is only on screen while it has the focus: it never rests. Nor does the setup window: its steps
@@ -53,12 +58,12 @@ rest();
 // the start and after every change of the connection. (gc is there because the windows start with --expose-gc.)
 let tidy = 0;
 const collect = () => { tidy ||= window.setTimeout(() => { tidy = 0; (window as { gc?: () => void }).gc?.(); }, 4000); };
-if (inApp && !inSetup) { collect(); void import('@tauri-apps/api/event').then(({ listen }) => listen('mg://status', collect)); }
+if (inApp && !inSetup) { collect(); void listen('mg://status', collect); }
 
 void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : null]).then(([screens, l, setup]) => {
   if (setup) screens.Setup = setup.liveSetup(screens.Setup);
   if (l) {
-    const [home, rest, tray, diag, routes, bypass] = l;
+    const [home, rest, tray, diag, routes, bypass, moves, speed] = l;
     if (inTray) screens.Tray = tray.liveTray(screens.Tray);
     else {
       tray.startTrayIcon(screens.Tray);
@@ -69,10 +74,11 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
     screens.Routes = routes.liveRoutes(screens.Routes);
     screens.Bypass = bypass.liveBypass(screens.Bypass);
     screens.RoutesBypass = bypass.liveRoutesBypass(screens.RoutesBypass);
-    screens.Diag = diag.liveDiag(screens.Diag);
+    screens.Diag = speed.liveSpeed(moves.liveMoves(diag.liveDiag(screens.Diag)));
+    for (const name of ['Main', 'Settings', 'Routes', 'Bypass', 'RoutesBypass', 'Diag']) screens[name] = withHide(screens[name]);
   }
   function App() {
-    const [screen, setScreen] = React.useState(first);
+    const [screen, setScreen] = React.useState(back ?? first);
     // the theme is the window's, not one screen's: Settings changes it, every screen gets it
     const [theme, setTheme] = React.useState(() => { try { return localStorage.getItem('theme'); } catch { return null; } });
     React.useEffect(() => {
@@ -83,8 +89,13 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
       window.addEventListener('mg-nav', nav);
       return () => { window.removeEventListener('mg-theme', on); window.removeEventListener('mg-nav', nav); };
     }, []);
+    const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+    React.useEffect(() => onHide(() => flushSync(redraw)), []); // personal things go, or come back, all at once
     const Screen = screens[screen] ?? screens.Main;
-    return <NavContext.Provider value={setScreen}><Screen key={screen} {...props} {...(theme ? { theme } : {})} /></NavContext.Provider>;
+    return <NavContext.Provider value={setScreen}><Screen key={screen} {...props} {...(theme ? { theme } : {})} />
+      {/* a screen reader tells of a change in a place that was there before it: the bar comes and goes, and each screen has its own */}
+      {inApp && !inTray && !inSetup && <p className="mg-said" role="status">{hidden() ? spoken(DOTS) : ''}</p>}
+    </NavContext.Provider>;
   }
   createRoot(document.getElementById('root')!).render(<App />);
 });

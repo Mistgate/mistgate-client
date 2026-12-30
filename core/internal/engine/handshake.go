@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin
 
 package engine
 
@@ -25,6 +25,7 @@ import (
 	"github.com/apernet/hysteria/core/v2/client"
 	"github.com/apernet/hysteria/extras/v2/obfs"
 	"github.com/apernet/hysteria/extras/v2/transport/udphop"
+	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/xray"
 )
@@ -35,17 +36,22 @@ type hy2ObfsFactory struct {
 	kind     string
 	password []byte
 	control  socketControl
+	ipv6     bool
 }
 
 func (f hy2ObfsFactory) New(net.Addr) (net.PacketConn, error) {
+	network := "udp4"
+	if f.ipv6 {
+		network = "udp6"
+	}
 	var packetConn net.PacketConn
 	var err error
 	if f.control != nil {
 		var cfg net.ListenConfig
 		cfg.Control = f.control
-		packetConn, err = cfg.ListenPacket(context.Background(), "udp", ":0")
+		packetConn, err = cfg.ListenPacket(context.Background(), network, ":0")
 	} else {
-		packetConn, err = net.ListenUDP("udp", nil)
+		packetConn, err = net.ListenUDP(network, nil)
 	}
 	if err != nil {
 		return nil, errors.New("open Hysteria2 UDP socket")
@@ -147,7 +153,7 @@ func startHy2Scoped(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort
 					return
 				}
 			}
-			connFactory = hy2ObfsFactory{kind: p.Obfs, password: []byte(p.ObfsPassword), control: control}
+			connFactory = hy2ObfsFactory{kind: p.Obfs, password: []byte(p.ObfsPassword), control: control, ipv6: endpoint.Addr().Is6()}
 		}
 		tlsConfig := client.TLSConfig{ServerName: p.ServerName}
 		if p.HasPin {
@@ -167,7 +173,14 @@ func startHy2Scoped(ctx context.Context, p *profile.Hy2, endpoint netip.AddrPort
 			tlsConfig.InsecureSkipVerify = p.Insecure
 		}
 		config := &client.Config{ServerAddr: serverAddr, Auth: p.Auth, TLSConfig: tlsConfig, ConnFactory: connFactory}
-		hclient, err := client.NewReconnectableClient(func() (*client.Config, error) { return config, nil }, nil, false)
+		// The library reconnects a dead client for each new flow, one whole handshake after another under one mutex. A run
+		// that has ended reconnects nothing.
+		hclient, err := client.NewReconnectableClient(func() (*client.Config, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return config, nil
+		}, nil, false)
 		done <- result{client: hclient, err: err}
 	}()
 	select {
@@ -260,7 +273,7 @@ func startAWGScoped(ctx context.Context, tunDevice tun.Device, p *profile.AWG, e
 		awgDevice.Close()
 		return 0, err
 	}
-	return time.Since(sent), nil
+	return diag.RoundTripSince(sent), nil
 }
 
 type gatedTun struct {

@@ -48,6 +48,10 @@ the exit's existing TCP sockets. A lost exit socket or expired session still
 requires the application to reconnect. The Mist outbound never sends a
 failed flow directly. The existing split-routing policy still applies.
 
+The first connection gives up after 6 seconds, so that automatic selection can
+try another server. A live session that loses every entry keeps retrying for
+12 seconds before the service reconnects from scratch.
+
 ## Local checks
 
 The protocol is the public module [`github.com/mistgate/mist`](https://github.com/Mistgate/mist), part of the ordinary build:

@@ -4,6 +4,7 @@ package engine
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,4 +80,35 @@ func TestBoundedVersionTextStopsAtBlockEnd(t *testing.T) {
 	if _, ok := boundedVersionText(block, unsafe.Pointer(outside), 1); ok {
 		t.Fatal("a string pointer outside the version block was accepted")
 	}
+}
+
+func TestAppUpdatedFile(t *testing.T) {
+	root := strings.ToLower(t.TempDir())
+	old := filepath.Join(root, "app-1.0", "discord.exe")
+	for _, version := range []string{"app-2.0", "app-3.0"} {
+		dir := filepath.Join(root, version)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "discord.exe"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "app-3.0"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := updatedAppFile(old), filepath.Join(root, "app-3.0", "discord.exe"); got != want {
+		t.Fatalf("file = %q, want %q", got, want)
+	}
+	rows := ListApps([]string{old})
+	for _, row := range rows {
+		if row.Path == old {
+			if row.Running || row.File != filepath.Join(root, "app-3.0", "discord.exe") || row.Name != "discord" {
+				t.Fatalf("row = %+v", row)
+			}
+			return
+		}
+	}
+	t.Fatal("chosen app is missing")
 }

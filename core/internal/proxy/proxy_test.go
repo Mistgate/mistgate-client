@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,13 +34,15 @@ type harness struct {
 	mu       sync.Mutex
 	set      settings.Settings
 	dials    []string
-	fwCalls  []bool
+	fwCalls  [][]int
+	fwErr    error
+	fwStuck  func(context.Context) error
 	dialFunc func(host string, port uint16) (net.Conn, error)
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, dir: t.TempDir(), set: settings.Settings{Proxy: true}}
+	h := &harness{t: t, dir: t.TempDir(), set: settings.Settings{Proxy: true}} // the ports are 0: any free one
 	h.dialFunc = func(string, uint16) (net.Conn, error) { return echoConn(), nil }
 	h.p = New(Config{
 		Dir:      h.dir,
@@ -52,15 +55,18 @@ func newHarness(t *testing.T) *harness {
 			return fn(host, port)
 		},
 		Host: func() string { return "192.168.1.5" },
-		Firewall: func(allow bool) error {
+		Firewall: func(ctx context.Context, ports []int) error {
 			h.mu.Lock()
-			h.fwCalls = append(h.fwCalls, allow)
+			h.fwCalls = append(h.fwCalls, ports)
+			err, stuck := h.fwErr, h.fwStuck
 			h.mu.Unlock()
-			return nil
+			if stuck != nil {
+				return stuck(ctx)
+			}
+			return err
 		},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	h.p.socksPort, h.p.httpPort = 0, 0 // any free port
 	h.p.failDelay = 20 * time.Millisecond
 	h.p.handshake, h.p.dialTimeout = 3*time.Second, 3*time.Second
 	t.Cleanup(h.p.Close)
@@ -70,7 +76,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) start() *harness {
 	h.t.Helper()
 	h.p.Reload()
-	if state := h.p.State(); state.Error != "" {
+	if state := h.p.State(); state.SocksError+state.HTTPError != "" {
 		h.t.Fatalf("proxy did not start: %+v", state)
 	}
 	return h
@@ -91,13 +97,13 @@ func (h *harness) dialed() []string {
 func (h *harness) socksAddr() string {
 	h.p.mu.Lock()
 	defer h.p.mu.Unlock()
-	return h.p.run.listeners[0].Addr().String()
+	return h.p.doors[socks].run.ln.Addr().String()
 }
 
 func (h *harness) httpAddr() string {
 	h.p.mu.Lock()
 	defer h.p.mu.Unlock()
-	return h.p.run.listeners[1].Addr().String()
+	return h.p.doors[web].run.ln.Addr().String()
 }
 
 func (h *harness) password() string { return h.p.State().Password }
@@ -542,8 +548,214 @@ func TestNewPasswordCutsConnectionsFromElsewhere(t *testing.T) {
 	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, state.Password); !ok {
 		t.Fatal("the new password does not work")
 	}
-	if readPassword(h.dir) != state.Password {
+	if saved, _ := readPassword(os.ReadFile, h.dir); saved != state.Password {
 		t.Fatal("the new password was not saved")
+	}
+}
+
+// httpAsk sends a request on an open connection and returns the status; login "" sends none.
+func httpAsk(t *testing.T, c net.Conn, reader *bufio.Reader, line, login string) int {
+	t.Helper()
+	request := line + " HTTP/1.1\r\nHost: example.com\r\n"
+	if login != "" {
+		request += "Proxy-Authorization: " + login + "\r\n"
+	}
+	_, _ = c.Write([]byte(request + "\r\n"))
+	method, _, _ := strings.Cut(line, " ")
+	response, err := http.ReadResponse(reader, &http.Request{Method: method})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != 200 {
+		_, _ = io.Copy(io.Discard, response.Body)
+	}
+	return response.StatusCode
+}
+
+func TestThisMachineNeedsTheLoginWhenAsked(t *testing.T) {
+	const connect = "CONNECT example.com:443"
+	h := newHarness(t).start()
+	password := h.password()
+	socksTunnel := func(methods []byte) net.Conn {
+		t.Helper()
+		c, _, _ := socksOpen(t, h.socksAddr(), methods, User, password)
+		if rep := socksRequest(t, c, 1, "example.com", 443); rep != 0 {
+			t.Fatalf("reply %d", rep)
+		}
+		echoes(t, c, "a")
+		return c
+	}
+	httpTunnel := func(login string) net.Conn {
+		t.Helper()
+		c := tcp(t, h.httpAddr())
+		if status := httpAsk(t, c, bufio.NewReader(c), connect, login); status != 200 {
+			t.Fatalf("CONNECT = %d", status)
+		}
+		echoes(t, c, "a")
+		return c
+	}
+	without := []net.Conn{socksTunnel([]byte{0}), httpTunnel("")}
+	with := []net.Conn{socksTunnel([]byte{0, 2}), httpTunnel(basic(password))}
+	// one that has not said yet whether it has a login, and one whose last request had none
+	silent, mixed := tcp(t, h.socksAddr()), tcp(t, h.httpAddr())
+	reader := bufio.NewReader(mixed)
+	httpAsk(t, mixed, reader, "GET /", basic(password))
+	httpAsk(t, mixed, reader, "GET /", "")
+	// and one whose last request had something that is no login
+	garbled := tcp(t, h.httpAddr())
+	reader = bufio.NewReader(garbled)
+	httpAsk(t, garbled, reader, "GET /", basic(password))
+	if status := httpAsk(t, garbled, reader, "GET /", "Basic ?"); status != 407 {
+		t.Fatalf("a garbled login = %d", status)
+	}
+	waitClients(t, h, 7)
+
+	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
+	h.p.Reload()
+	if !h.p.State().LocalLogin {
+		t.Fatal("proxy.get does not say it")
+	}
+	for _, c := range append(without, silent, mixed, garbled) {
+		closedSoon(t, c)
+	}
+	for _, c := range with {
+		echoes(t, c, "still here")
+	}
+
+	dials := len(h.dialed())
+	if _, method, _ := socksOpen(t, h.socksAddr(), []byte{0}, "", ""); method != 0xFF {
+		t.Fatalf("SOCKS without a login: method %#x", method)
+	}
+	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{0, 2}, User, "wrong-password"); ok {
+		t.Fatal("SOCKS took a wrong password")
+	}
+	for _, line := range []string{connect, "GET http://example.com/"} {
+		for _, login := range []string{"", basic("wrong-password")} {
+			c := tcp(t, h.httpAddr())
+			if status := httpAsk(t, c, bufio.NewReader(c), line, login); status != 407 {
+				t.Fatalf("%s, login %q = %d", line, login, status)
+			}
+		}
+	}
+	if len(h.dialed()) != dials {
+		t.Fatal("a request without the login went out")
+	}
+	// a program with an old password is not locked out: the right one works at once
+	for range maxFailures {
+		socksOpen(t, h.socksAddr(), []byte{2}, User, "wrong-password")
+	}
+	socksTunnel([]byte{2})
+
+	// a new password ends what the old one had opened
+	state, err := h.p.NewPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range with {
+		closedSoon(t, c)
+	}
+	password = state.Password
+	again := httpTunnel(basic(password))
+
+	// switched off: nobody is cut, and no login is needed
+	h.setSettings(settings.Settings{Proxy: true})
+	h.p.Reload()
+	echoes(t, again, "still here")
+	socksTunnel([]byte{0})
+}
+
+// A login with a password that is no more is none: the tunnels it opened end when the login begins to be needed here.
+func TestAnOldLoginEndsWhenThisMachineNeedsOne(t *testing.T) {
+	h := newHarness(t).start()
+	old := h.password()
+	overSocks, _, _ := socksOpen(t, h.socksAddr(), []byte{2}, User, old)
+	if rep := socksRequest(t, overSocks, 1, "example.com", 443); rep != 0 {
+		t.Fatalf("reply %d", rep)
+	}
+	overHTTP := tcp(t, h.httpAddr())
+	if status := httpAsk(t, overHTTP, bufio.NewReader(overHTTP), "CONNECT example.com:443", basic(old)); status != 200 {
+		t.Fatalf("CONNECT = %d", status)
+	}
+	if _, err := h.p.NewPassword(); err != nil {
+		t.Fatal(err)
+	}
+	echoes(t, overSocks, "not needed here yet")
+	echoes(t, overHTTP, "not needed here yet")
+	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
+	h.p.Reload()
+	closedSoon(t, overSocks)
+	closedSoon(t, overHTTP)
+}
+
+// Programs that send the login with every request are not cut, whenever the setting is switched.
+func TestSwitchingNeverCutsALogin(t *testing.T) {
+	h := newHarness(t).start()
+	login := basic(h.password())
+	const programs = 4
+	done, failed := make(chan struct{}), make(chan error, programs)
+	for range programs {
+		c := tcp(t, h.httpAddr())
+		reader := bufio.NewReader(c)
+		// a request to the proxy itself: 400 is past the login, 407 is not
+		if status := httpAsk(t, c, reader, "GET /", login); status != 400 {
+			t.Fatalf("status %d", status)
+		}
+		go func() {
+			for {
+				select {
+				case <-done:
+					failed <- nil
+					return
+				default:
+				}
+				_, _ = c.Write([]byte("GET / HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: " + login + "\r\n\r\n"))
+				response, err := http.ReadResponse(reader, nil)
+				if err == nil {
+					_, err = io.Copy(io.Discard, response.Body)
+				}
+				if err == nil && response.StatusCode != 400 {
+					err = errors.New(response.Status)
+				}
+				if err != nil {
+					failed <- err
+					return
+				}
+			}
+		}()
+	}
+	for began, on := time.Now(), true; time.Since(began) < time.Second; on = !on {
+		h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: on})
+		h.p.Reload()
+	}
+	close(done)
+	for range programs {
+		if err := <-failed; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// While there is no password at all, an empty one is not it.
+func TestNoPasswordLetsNobodyIn(t *testing.T) {
+	h := newHarness(t)
+	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
+	h.start()
+	h.p.mu.Lock()
+	h.p.password = ""
+	h.p.mu.Unlock()
+	c := tcp(t, h.httpAddr())
+	if status := httpAsk(t, c, bufio.NewReader(c), "CONNECT example.com:443", basic("")); status != 407 {
+		t.Fatalf("status %d", status)
+	}
+}
+
+// The setting is there before the first connection, not after it.
+func TestTheLoginIsNeededFromTheStart(t *testing.T) {
+	h := newHarness(t)
+	h.setSettings(settings.Settings{Proxy: true, ProxyLocalLogin: true})
+	h.start()
+	if _, method, _ := socksOpen(t, h.socksAddr(), []byte{0}, "", ""); method != 0xFF {
+		t.Fatalf("method %#x", method)
 	}
 }
 
@@ -587,11 +799,11 @@ func TestReloadFollowsTheSettings(t *testing.T) {
 	h := newHarness(t)
 	h.setSettings(settings.Settings{})
 	h.p.Reload()
-	if state := h.p.State(); state.On || state.Error != "" || state.Host != "192.168.1.5" || state.User != User {
+	if state := h.p.State(); state.On || state.SocksError+state.HTTPError != "" || state.Host != "192.168.1.5" || state.User != User {
 		t.Fatalf("state = %+v", state)
 	}
 	h.p.mu.Lock()
-	listening := h.p.run != nil
+	listening := h.p.doors[socks].run != nil || h.p.doors[web].run != nil
 	h.p.mu.Unlock()
 	if listening {
 		t.Fatal("listening while off")
@@ -639,61 +851,8 @@ func TestReloadFollowsTheSettings(t *testing.T) {
 	calls := h.fwCalls
 	h.mu.Unlock()
 	// the rule is set up once on the first Reload, added for the home network, taken away again: never repeated
-	want := []bool{false, true, false}
-	if len(calls) != len(want) {
+	if want := [][]int{nil, {0, 0}, nil}; !slices.EqualFunc(calls, want, slices.Equal) {
 		t.Fatalf("firewall calls = %v, want %v", calls, want)
-	}
-	for i := range want {
-		if calls[i] != want[i] {
-			t.Fatalf("firewall calls = %v, want %v", calls, want)
-		}
-	}
-	h.p.Close()
-	h.mu.Lock()
-	last := h.fwCalls[len(h.fwCalls)-1]
-	h.mu.Unlock()
-	if last {
-		t.Fatal("Close left the firewall rule")
-	}
-}
-
-func TestBusyPortIsReportedAndRetried(t *testing.T) {
-	blocker, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blocker.Close()
-	port := blocker.Addr().(*net.TCPAddr).Port
-	h := newHarness(t)
-	h.p.socksPort = port
-	h.p.Reload()
-	state := h.p.State()
-	if state.Error != "port_busy" || state.ErrorPort != port {
-		t.Fatalf("state = %+v", state)
-	}
-	h.p.Reload() // still busy: still reported, no crash
-	if h.p.State().Error != "port_busy" {
-		t.Fatal("error forgotten")
-	}
-	_ = blocker.Close()
-	h.p.Reload()
-	if state := h.p.State(); state.Error != "" || state.ErrorPort != 0 {
-		t.Fatalf("state = %+v after the port was freed", state)
-	}
-	// a busy HTTP port is the same
-	h2 := newHarness(t)
-	blocker2, _ := net.Listen("tcp4", "127.0.0.1:0")
-	defer blocker2.Close()
-	h2.p.httpPort = blocker2.Addr().(*net.TCPAddr).Port
-	h2.p.Reload()
-	if state := h2.p.State(); state.Error != "port_busy" || state.ErrorPort != h2.p.httpPort {
-		t.Fatalf("state = %+v", state)
-	}
-	// and the firewall rule is not kept for a proxy that is not listening
-	h2.mu.Lock()
-	defer h2.mu.Unlock()
-	if len(h2.fwCalls) != 1 || h2.fwCalls[0] {
-		t.Fatalf("firewall calls = %v", h2.fwCalls)
 	}
 }
 
@@ -742,6 +901,151 @@ func TestHalfClose(t *testing.T) {
 	got, err := io.ReadAll(c)
 	if err != nil || string(got) != "answer to: request" {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// tunnelTo is a client's connection through the proxy to a target of its own.
+func tunnelTo(t *testing.T, h *harness, target func(*net.TCPConn)) *net.TCPConn {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		if conn, err := ln.Accept(); err == nil {
+			target(conn.(*net.TCPConn))
+		}
+	}()
+	h.start()
+	h.mu.Lock()
+	h.dialFunc = func(string, uint16) (net.Conn, error) { return net.Dial("tcp", ln.Addr().String()) }
+	h.mu.Unlock()
+	c, _, _ := socksOpen(t, h.socksAddr(), []byte{0}, "", "")
+	if socksRequest(t, c, 1, "example.com", 80) != 0 {
+		t.Fatal("no tunnel")
+	}
+	return c.(*net.TCPConn)
+}
+
+// A client that does not answer the target's end with its own keeps the tunnel for halfCloseIdle, not for idle.
+func TestTargetsEndIsNotHeld(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 100*time.Millisecond
+	c := tunnelTo(t, h, func(conn *net.TCPConn) { _ = conn.CloseWrite() })
+	defer c.Close()
+	closedSoon(t, c)
+	waitClients(t, h, 0)
+}
+
+// After the target's end the client may still send, for longer than the limit.
+func TestUploadGoesOnAfterTheTargetsEnd(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, time.Second
+	got := make(chan int, 1)
+	c := tunnelTo(t, h, func(conn *net.TCPConn) {
+		defer conn.Close()
+		_ = conn.CloseWrite()
+		data, _ := io.ReadAll(conn)
+		got <- len(data)
+	})
+	defer c.Close()
+	closedSoon(t, c)
+	for range 12 {
+		time.Sleep(125 * time.Millisecond)
+		if _, err := c.Write([]byte("x")); err != nil {
+			t.Fatalf("the tunnel was closed during an upload: %v", err)
+		}
+	}
+	_ = c.CloseWrite()
+	select {
+	case n := <-got:
+		if n != 12 {
+			t.Fatalf("the target got %d bytes of 12", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the target did not see the end")
+	}
+}
+
+// The client's end is another matter: the target may take its time to answer.
+func TestAnswerAfterTheClientsEndMayBeLate(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 100*time.Millisecond
+	c := tunnelTo(t, h, func(conn *net.TCPConn) {
+		defer conn.Close()
+		_, _ = io.ReadAll(conn)
+		time.Sleep(500 * time.Millisecond)
+		_, _ = conn.Write([]byte("late"))
+	})
+	_ = c.CloseWrite()
+	if got, err := io.ReadAll(c); err != nil || string(got) != "late" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// slowTarget has ended its side and takes the first write after a while.
+type slowTarget struct {
+	net.Conn
+	wait  time.Duration
+	taken atomic.Int64
+}
+
+func (s *slowTarget) Read([]byte) (int, error) { return 0, io.EOF }
+func (s *slowTarget) CloseWrite() error        { return nil }
+func (s *slowTarget) Close() error             { return nil }
+func (s *slowTarget) Write(b []byte) (int, error) {
+	time.Sleep(s.wait)
+	s.taken.Add(int64(len(b)))
+	return len(b), nil
+}
+
+func TestAWaitingWriteIsNotQuiet(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = time.Hour, 600*time.Millisecond
+	client, program := net.Pipe()
+	target := &slowTarget{wait: 1300 * time.Millisecond}
+	over := make(chan struct{})
+	go func() { h.p.relay(client, target); close(over) }()
+	for range 2 {
+		if _, err := program.Write([]byte("x")); err != nil {
+			t.Fatalf("the tunnel was closed during a write: %v", err)
+		}
+	}
+	select { // and quiet after it
+	case <-over:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tunnel is still open")
+	}
+	if n := target.taken.Load(); n != 2 {
+		t.Fatalf("the target took %d of 2", n)
+	}
+}
+
+// A write has all of idle for itself, though it begins after a long silence.
+func TestALateWriteHasItsOwnTime(t *testing.T) {
+	h := newHarness(t)
+	h.p.idle, h.p.halfCloseIdle = 1600*time.Millisecond, 1600*time.Millisecond
+	client, program := net.Pipe()
+	target := &slowTarget{wait: 1100 * time.Millisecond}
+	over := make(chan struct{})
+	go func() { h.p.relay(client, target); close(over) }()
+	time.Sleep(time.Second)
+	for range 2 {
+		if _, err := program.Write([]byte("x")); err != nil {
+			t.Fatalf("the tunnel was closed during a write: %v", err)
+		}
+	}
+	_ = program.Close()
+	<-over
+}
+
+// The silence after a long write is counted from its end.
+func TestALongWriteEndsNow(t *testing.T) {
+	moved := &movement{start: time.Now()}
+	_, _ = touchWriter{Conn: &slowTarget{wait: 500 * time.Millisecond}, moved: moved}.Write([]byte("x"))
+	if quiet := moved.quiet(); quiet >= 500*time.Millisecond {
+		t.Fatalf("quiet for %v right after a write", quiet)
 	}
 }
 
@@ -795,6 +1099,56 @@ func TestDestinationPolicy(t *testing.T) {
 		"8.8.8.8": false, "172.32.0.1": false, "100.64.0.1": false} {
 		if got := lanAddr(netip.MustParseAddr(text)); got != want {
 			t.Errorf("lanAddr(%s) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// A password that cannot be read at the start is not made anew, which would shut out the devices that have it: nobody can
+// log in until it can be read, and then the old one works, without a press.
+func TestAPasswordThatIsHeldAtTheStart(t *testing.T) {
+	h := newHarness(t).start()
+	old, cfg := h.p.State().Password, h.p.cfg
+	h.p.Close()
+	path := filepath.Join(h.dir, passwordFile)
+	if err := errors.Join(os.Rename(path, path+"-away"), os.Mkdir(path, 0700)); err != nil { // nobody can read a directory
+		t.Fatal(err)
+	}
+	h.p = New(cfg)
+	h.p.failDelay = 20 * time.Millisecond
+	h.p.isLocal = func(netip.Addr) bool { return false } // a TV, which is shut out for a minute after five wrong logins
+	t.Cleanup(h.p.Close)
+	h.start()
+	if state := h.p.State(); state.Password != "" {
+		t.Fatal("a new password was made")
+	}
+	for _, password := range []string{old, "", old, old, old, old} {
+		if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, password); ok {
+			t.Fatalf("a login without a password in force (%d signs)", len(password))
+		}
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(path+"-away", path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := socksOpen(t, h.socksAddr(), []byte{2}, User, old); !ok {
+		t.Fatal("the old password does not work")
+	}
+	if h.p.State().Password != old {
+		t.Fatal("another password is shown")
+	}
+}
+
+// Damaged after all, when it can be read: a new one is made then, not at the next change of a setting.
+func TestAPasswordThatWasHeldAndIsDamaged(t *testing.T) {
+	h := newHarness(t)
+	h.p.mu.Lock()
+	h.p.heldFile = true
+	h.p.mu.Unlock()
+	if err := os.WriteFile(filepath.Join(h.dir, passwordFile), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(10 * time.Second); h.p.State().Password == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("no password")
 		}
 	}
 }

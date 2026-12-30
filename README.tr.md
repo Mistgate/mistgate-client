@@ -87,7 +87,7 @@ Kurulum dosyasının henüz Windows kod imzalama sertifikası yok, bu yüzden Sm
 
 - Cihaz anahtarları ve sunucu bilgileri, Windows'un hizmetin kendi hesabı için şifrelediği bir depoda durur.
 - Günlükte anahtar, bağlantı, sunucu adresi, site adı veya program adı bulunmaz.
-- Uygulama ne açtığınızı panele bildirmez. Hata ayıklama paketi yalnızca siz gönder düğmesine bastığınızda bilgisayardan çıkar ve uygulama önce onu satır satır gösterir.
+- Uygulama ne açtığınızı panele bildirmez. Hata ayıklama paketi yalnızca siz gönder düğmesine bastığınızda bilgisayardan çıkar ve uygulama göndermeden önce her satırını gösterebilir.
 
 ## Durum
 

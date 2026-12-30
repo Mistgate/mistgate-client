@@ -5,12 +5,13 @@
 // real number or time goes in, the design's sample text is read once (in the window's language) and the number is
 // put in its place. What the service has no data for is not shown (shell.css), and what the design has no state
 // for is the nearest one of its own, listed for the designer where it is used (D1-D8 of the plan).
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { DCLogic } from './dc';
+import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
+import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
-import { pref } from './live-settings';
+import { disconnectVPN, noteAsk } from './asks';
+import { pillHint, pref } from './live-settings';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -23,7 +24,7 @@ export type BypassState = {
 };
 type Sel = { collections: string[]; sites: string[] };
 type Routes = { rules?: { bypass?: Sel; direct: Sel & { apps?: string[] } } };
-type Status = { state: string; route?: string };
+type Status = { state: string; error?: string; route?: string; portal?: Portal };
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -35,9 +36,11 @@ const lost = (e: any) => { if (e?.code === 'service_down' || e?.code === 'timeou
 const put = (b: BypassState) => { if (b.catalog) S.cat = b.catalog; S.b = b; S.down = false; bump(); };
 const putRoutes = (r: Routes) => { S.routes = r; bump(); };
 const loadBypass = () => rpc<BypassState>('bypass.get').then(put, lost);
+const said = order();
 const loadAll = () => {
   void loadBypass();
-  rpc<Status>('status').then((s) => { S.st = s; S.down = false; bump(); }, lost);
+  const newest = said.ask();
+  rpc<Status>('status').then((s) => { if (newest()) { S.st = s; S.down = false; bump(); } }, (e) => { if (newest()) lost(e); });
   rpc<{ mode?: string }>('settings.get').then((s) => { S.mode = s.mode ?? ''; bump(); }, lost);
   rpc<Routes>('routes.get').then(putRoutes, lost);
   rpc<{ subs: unknown[] }>('subs.list').then((r) => { S.subs = r.subs.length; bump(); }, lost);
@@ -47,7 +50,7 @@ function start() {
   if (started) return;
   started = true;
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
-  void listen<Status>('mg://status', (e) => { S.st = e.payload; S.down = false; bump(); });
+  void listen<Status>('mg://status', (e) => { said.heard(); S.st = e.payload; S.down = false; bump(); });
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
   void listen<{ mode?: string }>('mg://settings', (e) => { S.mode = e.payload.mode ?? S.mode; bump(); });
   // the rules changed: which services are on is the service's to say
@@ -77,12 +80,13 @@ async function enable() {
     const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
     if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
   }
+  noteAsk(); // whatever was asked for before is not to be switched off now
   if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
   if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) await rpc('connect', {});
 }
 
 // ---- the design's words, read from its own samples once per screen class
-type P = { n: string; o: string; m: string; chk: boolean }; // a part as the design's `data()` has it, and whether it is still being checked
+type P = { n: string; o: string; m: string; chk: boolean; froze: boolean; at: number }; // a part as the design's `data()` has it; whether it is still being checked, whether its download freezes, its place
 type Sample = {
   parts: Record<string, { n: string }[]>; tone: Record<string, string>; cats: [string, string, string][];
   meta: string; old: string; now: string; // "method 4", "2 min ago", "just now"
@@ -122,43 +126,76 @@ function since(sm: Sample, unix: number) {
 const lastAt = (b: BypassState | null) => !b ? 0 : b.check.last_unix || Math.max(0, ...b.services.flatMap((s) => s.parts.map((p) => p.at_unix ?? 0)), ...b.sites.map((s) => s.at_unix ?? 0));
 const dateOf = (unix: number) => new Date(unix * 1000).toLocaleDateString(words().locale, { day: 'numeric', month: 'short' });
 
-// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4).
-const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', unchecked: 'none', quic_off: 'tcp' };
+// outcome → the design's code (`OT`/`OC` of its logic). `unsupported` has none: the part is not shown (D4). `stalls` (it opens
+// and the download freezes) is drawn as "no options left" with words of its own (`stalls` of live-i18n.ts).
+const CODE: Record<string, string> = { bypass: 'by', self: 'self', address_closed: 'ip', no_address: 'ip', allowlist: 'wl', exhausted: 'ex', stalls: 'ex', unchecked: 'none', quic_off: 'tcp' };
 // the parts of the design's samples, in the order the design lists them (their names are its words)
 const PART_AT: Record<string, string[]> = { yt: ['site', 'video', 'quic'], dc: ['chat', 'voice'], tg: ['messages', 'calls'], wa: ['service'] };
 
+// The design judges a service by its first part. When that one is not closed and the download of another freezes, the frozen
+// one goes first, so that the whole service is marked (YouTube opens, its video does not play); `drawn` puts the rows back.
 function partsOf(sm: Sample, svc: Svc): P[] {
-  return svc.parts.filter((p) => p.outcome !== 'unsupported').map((p) => {
+  const all = svc.parts.filter((p) => p.outcome !== 'unsupported').map((p, i) => {
     const at = PART_AT[svc.id]?.indexOf(p.id) ?? -1;
     return {
       n: (at >= 0 && sm.parts[svc.id]?.[at]?.n) || sm.parts.wa[0].n, // a part the design has no name for is its one "Service"
-      o: CODE[p.outcome] ?? 'none', m: p.outcome === 'bypass' && p.strategy ? sm.meta.replace(/\d+/, String(p.strategy)) : '', chk: !!p.checking,
+      o: CODE[p.outcome] ?? 'none', m: p.outcome === 'bypass' && p.strategy ? sm.meta.replace(/\d+/, String(p.strategy)) : '', chk: !!p.checking, froze: p.outcome === 'stalls', at: i,
     };
   });
+  const first = all.length && ['ip', 'wl', 'ex'].includes(all[0].o) ? undefined : all.find((p) => p.froze);
+  return first ? [first, ...all.filter((p) => p !== first)] : all;
 }
+// the rows of the parts in their own order, a frozen one in its words (`p-bad`: its result is what is shown, not "checking" or "off")
+const drawn = (rows: any[], all: P[]) => rows.map((r, i) => ({ r: all[i]?.froze && /p-bad/.test(r.c) ? { ...r, o: words().stalls[0] } : r, at: all[i]?.at ?? i }))
+  .sort((a, b) => a.at - b.at).map((x) => x.r);
+const capital = (s: string) => s[0].toLocaleUpperCase(words().locale) + s.slice(1); // as the design words a tile of Routes
+const frozenNote = () => ({ hasNote: true, noteC: '', noteI: 'prohibition', noteT: words().stalls[2] });
 // the parts that are ready, counted from the first: the design walks its parts in order, the service checks several at once
 const readyN = (all: P[]) => { const i = all.findIndex((p) => p.chk); return i < 0 ? all.length : i; };
+// For that walk the services with nothing left to check go first: the service works on the parts that freeze last, wherever
+// they stand, and all after such a part would be drawn as being checked until the end.
+const readyFirst = <T>(all: T[], parts: (x: T) => P[]) => [...all.filter((x) => !parts(x).some((p) => p.chk)), ...all.filter((x) => parts(x).some((p) => p.chk))];
+// A service that is not ready yet can have a part that is: where the design draws it as being checked, its row is taken from
+// a drawing in which nothing is. The others stay, the one that has just come with its motion.
+const readyRows = (rows: any[], ready: any[] | undefined, all: P[]) => rows.map((r, i) => (ready?.[i] && all[i] && !all[i].chk && /p-(chk|re)\b/.test(r.c) ? ready[i] : r));
+// "3 of 6" with the number of all the parts that are ready, not only of those the walk has passed
+const counted = (text: unknown, all: P[]) => { const n = readyN(all); return n === all.length ? String(text) : String(text).replace(new RegExp(`(?<!\\d)${n}(?!\\d)`), String(all.filter((p) => !p.chk).length)); };
 
 // A site's row in the design's words: the row the design draws for its code, with the real name, number and time.
 function siteRow(sm: Sample, s: SiteState, on: boolean, at: number) {
   // "no options left", "checking" and "not checked while the bypass is on" have no row of their own (D5): the nearest are used
-  const code = !on ? 'none' : s.outcome === 'exhausted' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
+  const code = !on ? 'none' : CODE[s.outcome] === 'ex' ? 'ip' : (CODE[s.outcome] ?? 'none'), when = since(sm, s.at_unix || at);
   const text = (x: string) => {
     let y = x.split(sm.old).join('\u0001'); // the time, out of the way of the number
     if (code === 'by' && s.strategy) y = y.replace(/\d+/, String(s.strategy));
     return y.split('\u0001').join(when);
   };
-  return { r: sm.rows[code], text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
+  const [mark, line] = words().stalls;
+  const r = on && s.outcome === 'stalls' ? { ...sm.rows.ip, chipT: mark, sub: line, way: capital(mark), meta: sm.rows.self.meta } : sm.rows[code];
+  return { r, text, none: on && code === 'none' }; // the row's "bypass is off" would be a lie while it is on
 }
+
+// Which services a person opens this way says something about them: while personal things are hidden one that is chosen has dots and the
+// one icon of all such, as on Routes, and keeps its state. Its parts tell it too ("Video", "Voice"), and so do the notes of these two
+const COVER = { g: 'app-window', ic: 'app-window', tone: 'neu', name: DOTS }, TOLD = ['tg', 'dc'];
+const covered = (id: string, s: any) => {
+  const quic = s.parts.find((p: any) => p.code === 'tcp')?.o; // "disabled, video goes over TCP": only YouTube has it
+  const state = (o: unknown) => (quic && o === quic ? words().quicOff : o);
+  return {
+    ...s, ...COVER, parts: s.parts.map((p: any) => ({ ...p, n: DOTS, o: state(p.o) })), sub: state(s.sub),
+    ...(TOLD.includes(id) && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+  };
+};
 
 // ---- what both screens have: the store, the states of the design from it, the power button, the check
 function withStore(Base: any) {
-  return class WithStore extends Base {
+  return class WithStore extends (withStrip(Base) as any) {
     tick = 0;
     componentDidMount() {
       super.componentDidMount?.();
       start();
       watchers.add(this.onStore);
+      this.status(S.down ? null : S.st);
       this.tick = window.setInterval(() => !document.hidden && this.forceUpdate(), 30_000); // "2 min ago" ages
     }
     componentWillUnmount() {
@@ -166,7 +203,7 @@ function withStore(Base: any) {
       watchers.delete(this.onStore);
       window.clearInterval(this.tick);
     }
-    onStore = () => { this.storeChanged(); this.forceUpdate(); };
+    onStore = () => { this.status(S.down ? null : S.st); this.storeChanged(); this.forceUpdate(); };
     storeChanged() {}
     sm() { return sampleOf(Base); }
     mode() { return phase(); }
@@ -176,9 +213,16 @@ function withStore(Base: any) {
     hasSub() { return S.subs > 0; }
     st() { return { ...super.st(), done: this.doneN() }; }
     doneN() { return 0; }
+    over = false; // `settled` is drawing
+    // the screen as the design draws it with the check past every part (one more than all, so that none has just come)
+    settled(): any {
+      if (!S.b?.check.running) return null;
+      this.over = true;
+      try { return super.renderVals(); } finally { this.over = false; }
+    }
     toggle() {
       const m = phase();
-      if (m !== 'err') void (m === 'off' ? enable() : rpc('disconnect')).catch(() => {});
+      if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e); void loadBypass(); }); }
@@ -191,7 +235,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
     prev = '';
     seen = -1;
     wv = 0;
-    rows: { cut: boolean }[] = [];
+    rows: { id: string; name: string; cut: boolean; parts: P[] }[] = []; // in the order of `data()`
     componentDidMount() { super.componentDidMount(); this.prev = phase(); }
     componentWillUnmount() { super.componentWillUnmount(); window.clearTimeout(this.wv); }
     // the design's motion: a pulse for each part done, and the wave when the first search ends
@@ -214,15 +258,16 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         const meta = S.cat?.services.find((x) => x.id === s.id), parts = partsOf(sm, s);
         if (!s.on || !meta || !parts.length) continue;
         out.push({ id: s.id, name: meta.name, ic: meta.icon, tone: sm.tone[s.id] ?? 'neu', parts });
-        this.rows.push({ cut: s.parts.some((p) => p.outcome === 'unsupported') });
+        this.rows.push({ id: s.id, name: meta.name, cut: s.parts.some((p) => p.outcome === 'unsupported'), parts });
       }
-      return out;
+      this.rows = readyFirst(this.rows, (r) => r.parts);
+      return readyFirst(out, (d) => d.parts);
     }
     total() { return this.data().reduce((n: number, d: any) => n + d.parts.length, 0); }
-    doneN() { return readyN(this.data().flatMap((d: any) => d.parts)); }
+    doneN() { return this.over ? this.total() + 1 : readyN(this.data().flatMap((d: any) => d.parts)); }
 
     renderVals() {
-      const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
+      const ready = this.settled(), v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b), n = this.rows.length;
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       // the network: the design's Wi-Fi and mobile tiles; wired and other kinds have no tile of their own (D1)
       const kind = b?.network.kind, was = v.net.t;
@@ -231,8 +276,10 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       if (b && !b.network.known) Object.assign(tile, { s: String(sm.net.mobile.s).split(sm.old).join(since(sm, b.network.changed_unix)), newC: 'new' });
       else Object.assign(tile, { s: sm.net.home.s, newC: '' });
       v.net = tile;
-      v.headS = when(v.headS).replace(was, () => tile.t);
-      v.reS = when(v.reS);
+      const all = this.rows.flatMap((r) => r.parts);
+      v.headS = counted(when(v.headS).replace(was, () => tile.t), all);
+      v.reS = phase() === 're' ? counted(when(v.reS), all) : when(v.reS);
+      v.stepN = counted(v.stepN, all);
       v.allN = n;
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
@@ -242,10 +289,19 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
         ...s, when: when(s.when), hasAct: false,
         // "Voice is checked on your first call" is said of a part that is not drawn
         ...(this.rows[i]?.cut && s.noteI === 'info-circle' ? { hasNote: false } : {}),
+        parts: drawn(readyRows(s.parts, ready?.svcs[i]?.parts, this.rows[i]?.parts ?? []), this.rows[i]?.parts ?? []),
+        ...(this.rows[i]?.parts[0].froze && s.chipC === 'bad' ? { chipT: words().stalls[0], sub: words().stalls[1], ...frozenNote() } : {}),
       }));
+      const back = (b?.services ?? []).map((s) => this.rows.findIndex((r) => r.id === s.id)).filter((i) => i >= 0); // in the order of the service
+      v.svcs = back.map((i) => v.svcs[i]);
+      v.segs = back.map((i) => v.segs[i]);
+      if (hidden()) {
+        v.svcs = v.svcs.map((s: any, k: number) => ({ ...covered(this.rows[back[k]].id, s), multi: false, single: true })); // under the name, the state in place of the parts
+        if (this.rows.some((r) => String(v.stepT).startsWith(r.name))) v.stepT = DOTS; // what is being checked
+      }
       v.sites = (b?.sites ?? []).map((s) => {
         const { r, text, none } = siteRow(sm, s, running(), at);
-        return { ...r, host: s.site, sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
+        return { ...r, host: mask(s.site), sub: none ? '' : text(String(r.sub)), noAct: true, hasAct: false, go: () => {} };
       });
       v.sitesN = v.sites.length;
       return v;
@@ -292,9 +348,10 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     parts(id: string) {
       const svc = S.b?.services.find((s) => s.id === id), sm = this.sm();
       const parts = svc ? partsOf(sm, svc) : [];
-      return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false }];
+      return parts.length ? parts : [{ n: sm.parts.wa[0].n, o: 'none', m: '', chk: false, froze: false, at: 0 }];
     }
-    doneN() { return readyN((this.ids() as string[]).flatMap((id) => this.parts(id))); }
+    ids() { return readyFirst(super.ids() as string[], (id) => this.parts(id)); }
+    doneN() { return this.over ? this.total() + 1 : readyN(this.ids().flatMap((id) => this.parts(id))); }
 
     // ---- the rules: what the service has is put into the design's state, what the person changes there is sent
     apply() {
@@ -325,7 +382,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     // the plain markup of the design: the search field, "add a site" and the cross of a site
     onInput = (e: Event) => {
       const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
-      if (find) this.setState({ q: find.value.trim().toLowerCase() });
+      if (find) this.setState({ q: valueOf(find).trim().toLowerCase() });
     };
     onClick = (e: MouseEvent) => {
       const t = e.target as Element, rm = t.closest('.slist .site .rm');
@@ -336,9 +393,9 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     };
     onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') this.add((e.target as Element | null)?.closest?.('.addrow') ?? null); };
     add(row: Element | null) {
-      const input = row?.querySelector('input'), names = siteNames(input?.value ?? '');
+      const input = row?.querySelector('input'), names = siteNames(valueOf(input));
       if (!input || !names.length) return;
-      input.value = '';
+      fill(input, '');
       const key = this.state?.tab === 'exc' ? 'ex' : 'bs', cur: string[] = this.state?.[key] ?? [];
       this.setState({ [key]: [...cur, ...[...new Set(names)].filter((x) => !cur.includes(x)).slice(0, Math.max(0, 500 - cur.length))] }); // the service's cap
     }
@@ -348,18 +405,27 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
       v.reS = when(v.reS);
-      v.tbs = { ...v.tbs, go: () => this.toggle() };
+      v.tbs = { ...v.tbs, go: () => this.toggle(), ...(hidden() && v.tbs.mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
+      const ids = Object.fromEntries(Object.entries(this.cat().S as Record<string, string[]>).map(([id, x]) => [x[0], id]));
+      v.tiles = v.tiles.map((t: any) => (/bp-t-bad/.test(t.cls) && this.parts(ids[t.name])[0].froze ? { ...t, way: capital(words().stalls[0]) } : t));
       if (v.dt.open) {
         const cut = b?.services.find((s) => s.id === this.state?.dt)?.parts.some((p) => p.outcome === 'unsupported');
         v.dt = { ...v.dt, when: when(v.dt.when), hasAct: false, ...(cut && v.dt.noteI === 'info-circle' ? { hasNote: false } : {}) };
+        const parts: P[] = this.parts(this.state?.dt);
+        v.dt = { ...v.dt, parts: drawn(readyRows(v.dt.parts, this.settled()?.dt.parts, parts), parts), ...(parts[0].froze && v.dt.chipC === 'bad' ? { chipT: words().stalls[0], ...frozenNote() } : {}) };
+      }
+      own(Object.keys(ids)); // our catalogue, even where a program of the person's goes by the same name
+      if (hidden()) {
+        v.tiles = v.tiles.map((t: any) => (t.on === 'true' ? { ...t, ...COVER } : t));
+        if (v.dt.open) v.dt = covered(this.state?.dt, v.dt);
       }
       // the person's sites with what the service found; an exception has no row of its own yet (D6), only the count
       v.sites = ((this.state?.bs ?? []) as string[]).map((host) => {
         const s = b?.sites.find((x) => x.site === host) ?? { site: host, outcome: 'unchecked' };
         const { r, text, none } = siteRow(sm, s, running(), at);
-        return { ...r, host, meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
+        return { ...r, host: mask(host), meta: none ? '' : text(String(r.meta)), way: none ? '' : r.way, wayC: none ? 'hide' : r.wayC, hasAct: false, go: () => {} };
       });
       v.sitesN = v.sites.length;
       v.excN = ((this.state?.ex ?? []) as string[]).length + (S.routes?.rules?.direct.apps?.length ?? 0);

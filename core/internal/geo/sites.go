@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/mistgate/mistgate-client/core/internal/version"
 	"io"
 	"net/http"
 	"net/url"
@@ -60,6 +59,21 @@ func (s *SiteSet) add(domain string) {
 	s.domains[domain] = struct{}{}
 }
 
+// openZones are the zones where anyone anywhere registers names. Such a zone alone in a downloaded list would send a large
+// part of the internet one way, so the line is left out. The zones of a country, a city, a company or a language (.ua,
+// .moscow, .рф, .сайт, .онлайн, .орг) are what lists name on purpose. The small open zones are not all here. A person's own entry is not asked about here.
+var openZones = func() map[string]bool {
+	zones := make(map[string]bool)
+	for _, zone := range strings.Fields(`com net org info biz name pro mobi
+		app dev xyz online site website shop store club top vip icu fun space cloud tech live life world today news blog
+		media digital agency group network systems services solutions email link click host page work win bid loan men
+		stream download games game chat social video art design studio one zone center company global plus run
+		xn--j1aef xn--tckwe xn--mk1bu44c xn--fhbei xn--11b4c3d xn--42c2d9a xn--9dbq2a xn--pssy2u`) {
+		zones[zone] = true
+	}
+	return zones
+}()
+
 func parseSites(data []byte) (*SiteSet, error) {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 4096), maxFileBytes)
@@ -81,7 +95,7 @@ func parseSites(data []byte) (*SiteSet, error) {
 		case strings.HasPrefix(line, "+") || strings.HasPrefix(line, "*"):
 			continue
 		}
-		if domain, ok := normalizeSiteDomain(line); ok {
+		if domain, ok := normalizeSiteDomain(line); ok && !openZones[domain] {
 			set.add(domain)
 		}
 	}
@@ -244,7 +258,7 @@ func (s *Store) refreshSites(collection, path string) {
 		s.siteRefreshing[collection] = false
 		s.mu.Unlock()
 	}()
-	if s.pullSites(context.Background(), collection, path, false) {
+	if s.download(collection, func(ctx context.Context) bool { return s.pullSites(ctx, collection, path, false) }) {
 		s.rebuildSiteRules()
 		s.signalChange()
 	}
@@ -252,6 +266,7 @@ func (s *Store) refreshSites(collection, path string) {
 
 // pullSites downloads one site collection now and swaps it in; a failure keeps the old copy and is remembered.
 func (s *Store) pullSites(ctx context.Context, collection, path string, manual bool) bool {
+	began := s.begin(collection)
 	data, set, err := s.fetchSites(ctx, collection)
 	if err == nil && !manual {
 		s.mu.Lock()
@@ -268,9 +283,11 @@ func (s *Store) pullSites(ctx context.Context, collection, path string, manual b
 	defer s.mu.Unlock()
 	if err != nil {
 		s.errs[collection] = err.Error()
+		s.failed(collection, began)
 		return false
 	}
 	delete(s.errs, collection)
+	delete(s.pauses, collection)
 	s.siteSets[collection] = set
 	s.siteLoaded[collection] = true
 	return true
@@ -311,13 +328,14 @@ func (s *Store) fetchURL(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("invalid site URL")
 	}
-	request.Header.Set("User-Agent", "Mistgate/"+version.Service)
+	request.Header.Set("User-Agent", userAgent)
 	client := *s.client
 	client.Timeout = fetchTimeout
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || req.URL.User != nil || len(via) >= 5 {
 			return errors.New("invalid site redirect")
 		}
+		req.Header.Del("Referer") // Go puts the address there, and a person's own list may have a token in it
 		return nil
 	}
 	response, err := client.Do(request)

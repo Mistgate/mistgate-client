@@ -1,0 +1,91 @@
+# The kill switch on the real Windows firewall: no packet beside the VPN while the client comes back after a renewal.
+# By hand, before a release. What it does: core/internal/session/live_firewall_windows_test.go.
+name: live-firewall
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-firewall
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: packets beside the VPN
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - name: The driver library
+        run: node tools/prepare-bundle.mjs
+        working-directory: ui
+      - name: Build
+        working-directory: core
+        run: |
+          New-Item -ItemType Directory -Force C:\live | Out-Null
+          go vet -tags livefw ./internal/session
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -c -tags livefw -o C:\live\live.exe ./internal/session
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item C:\live\live.exe C:\live\probe.exe
+          Copy-Item ..\ui\src-tauri\bin\wintun.dll C:\live
+      # The network of the machine is closed for a minute or two at a time. Everything runs from local files, and the
+      # rules go with the service: at its end, or at the 12th minute.
+      - name: Run
+        run: |
+          Set-Location C:\live
+          # The machine has no IPv6: an address and a gateway that is not there, so that a packet leaves the card all the same.
+          $card = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
+          New-NetIPAddress -InterfaceIndex $card -IPAddress fd4d:6769::2 -PrefixLength 64 -DefaultGateway fd4d:6769::1 | Out-Null
+          New-NetNeighbor -InterfaceIndex $card -IPAddress fd4d:6769::1 -LinkLayerAddress 021122334455 -State Permanent | Out-Null
+          Start-Sleep 3
+          pktmon filter remove | Out-Null
+          pktmon filter add v4 -i 192.0.2.77
+          pktmon filter add v6 -i 2001:db8::77
+          pktmon start --capture --comp nics --pkt-size 128 --file-name C:\live\leak.etl --file-size 512
+          Start-Process C:\live\probe.exe -ArgumentList '-test.run=^TestLiveProbe$','-test.v','-test.timeout=30m','-live.dir=C:\live' -RedirectStandardOutput C:\live\probe.log -RedirectStandardError C:\live\probe.err
+          Start-Sleep 2
+          sc.exe create MistgateLive binPath= 'C:\live\live.exe -test.run=^TestLiveFirewall$ -test.v -test.timeout=12m -live.dir=C:\live'
+          sc.exe sidtype MistgateLive unrestricted
+          sc.exe start MistgateLive
+          for ($i = 0; $i -lt 780; $i++) {
+            Start-Sleep 1
+            if (Test-Path C:\live\done) { break }
+            if ((Get-Service MistgateLive).Status -eq 'Stopped') { break }
+          }
+          New-Item C:\live\stop | Out-Null
+          Start-Sleep 2
+          $stopped = pktmon stop | Out-String
+          Write-Host $stopped
+          pktmon etl2pcap C:\live\leak.etl --out C:\live\leak.pcapng
+          Get-Content C:\live\service.log -ErrorAction SilentlyContinue
+          Get-Content C:\live\probe.log, C:\live\probe.err -ErrorAction SilentlyContinue
+          if ($stopped -notmatch 'No events lost') { Write-Host 'pktmon lost events, or does not say'; exit 1 }
+          if (-not (Test-Path C:\live\done)) { Write-Host 'the service did not finish'; exit 1 }
+          if ((Get-Content C:\live\done) -ne '0') { Write-Host 'the session did not do what it should'; exit 1 }
+      - name: Count
+        if: ${{ !cancelled() }}
+        run: |
+          $said = C:\live\live.exe '-test.run=^TestLiveCount$' '-test.v' '-live.dir=C:\live' | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $said
+          if ($code) { exit $code }
+          # no test of that name, or a skipped one, ends with 0 too
+          if ($said -notmatch '--- PASS: TestLiveCount') { Write-Host 'nothing was counted'; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: live-firewall
+          path: |
+            C:\live\*.log
+            C:\live\*.err
+            C:\live\phases.json
+            C:\live\leak.pcapng
+          retention-days: 14

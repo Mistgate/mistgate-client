@@ -1,0 +1,626 @@
+{
+ "contract": "2.4",
+ "examples": [
+  {
+   "point": 4,
+   "name": "the panel asks to come later",
+   "from": "base",
+   "status": 503,
+   "headers": {
+    "Content-Type": "application/json",
+    "Retry-After": "5"
+   },
+   "body": "{\"error\":\"retry\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "retry"
+   }
+  },
+  {
+   "point": 4,
+   "name": "an error in the panel",
+   "from": "base",
+   "status": 500,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"internal\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "internal"
+   }
+  },
+  {
+   "point": 4,
+   "name": "Cloudflare says the panel is down",
+   "from": "base",
+   "status": 502,
+   "headers": {
+    "Content-Type": "text/html"
+   },
+   "body": "<!doctype html><title>x</title>",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 4,
+   "name": "the Worker is starting",
+   "from": "base",
+   "status": 503,
+   "headers": {
+    "Content-Type": "text/plain;charset=UTF-8",
+    "Retry-After": "5"
+   },
+   "body": "Service Unavailable",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 4,
+   "name": "503 with nothing in it",
+   "from": "base",
+   "status": 503,
+   "headers": {},
+   "body": "",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 4,
+   "name": "JSON of a proxy, no code",
+   "from": "base",
+   "status": 502,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"message\":\"Bad gateway\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 4,
+   "name": "JSON of a proxy, text for a code",
+   "from": "base",
+   "status": 503,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"Service Unavailable\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 4,
+   "name": "a code sync does not have with 5xx",
+   "from": "base",
+   "status": 503,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"overloaded\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 4,
+   "name": "a mirror stands at the address of base",
+   "from": "base",
+   "status": 503,
+   "headers": {
+    "Content-Type": "application/json",
+    "Retry-After": "60"
+   },
+   "body": "{\"error\":\"panel_unavailable\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "the subscription with mirrors",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":1,\"status\":\"active\",\"servers\":[],\"mirrors\":{\"key\":\"E75P6uryBMf9M1j8nAByGIHRdCeBKCJ-xnTzf3_pe20\",\"bases\":[\"https://m1.example.com/s3cret/client\"]}}",
+   "expect": {
+    "next": "stop",
+    "list": "replace",
+    "accept": true,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "the panel has no mirrors",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":1,\"status\":\"active\",\"servers\":[]}",
+   "expect": {
+    "next": "stop",
+    "list": "forget",
+    "accept": true,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "the panel has no mirrors, the person is not active",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":1,\"status\":\"expired\",\"servers\":[]}",
+   "expect": {
+    "next": "stop",
+    "list": "forget",
+    "accept": true,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "an empty object",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "JSON of someone else",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"status\":\"ok\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "JSON of someone else with mirrors",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"status\":\"ok\",\"mirrors\":{\"key\":\"E75P6uryBMf9M1j8nAByGIHRdCeBKCJ-xnTzf3_pe20\",\"bases\":[\"https://m1.example.com/s3cret/client\"]}}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "v is a string",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":\"1\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "v is null",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":null}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "a list",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "[]",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "a page of a Wi-Fi network",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "text/html"
+   },
+   "body": "<!doctype html><title>x</title>",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "a newer panel",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":2}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "unsupported_format"
+   }
+  },
+  {
+   "point": 5,
+   "name": "a newer panel, other fields have other types",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":2,\"servers\":{},\"status\":7}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "unsupported_format"
+   }
+  },
+  {
+   "point": 5,
+   "name": "v is 1 and the rest cannot be read",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":1,\"servers\":{}}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "fetch_failed"
+   }
+  },
+  {
+   "point": 5,
+   "name": "opened: the subscription without mirrors",
+   "from": "mirror",
+   "status": 200,
+   "headers": {},
+   "body": "{\"v\":1,\"status\":\"active\",\"servers\":[]}",
+   "expect": {
+    "next": "stop",
+    "list": "forget",
+    "accept": true,
+    "error": ""
+   }
+  },
+  {
+   "point": 5,
+   "name": "opened: no v",
+   "from": "mirror",
+   "status": 200,
+   "headers": {},
+   "body": "{}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "fetch_failed"
+   }
+  },
+  {
+   "point": 5,
+   "name": "opened: a newer panel",
+   "from": "mirror",
+   "status": 200,
+   "headers": {},
+   "body": "{\"v\":2,\"servers\":{}}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "unsupported_format"
+   }
+  },
+  {
+   "point": 10,
+   "name": "the device was removed",
+   "from": "base",
+   "status": 401,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"device_removed\"}",
+   "expect": {
+    "next": "stop",
+    "list": "forget",
+    "accept": false,
+    "error": "device_removed"
+   }
+  },
+  {
+   "point": 10,
+   "name": "401 with a code that is new",
+   "from": "base",
+   "status": 401,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"key_expired\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "key_expired"
+   }
+  },
+  {
+   "point": 10,
+   "name": "400 with a code",
+   "from": "base",
+   "status": 400,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"bad_request\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "bad_request"
+   }
+  },
+  {
+   "point": 10,
+   "name": "403 with a code",
+   "from": "base",
+   "status": 403,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"cross_origin\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "cross_origin"
+   }
+  },
+  {
+   "point": 10,
+   "name": "409 with a code",
+   "from": "base",
+   "status": 409,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"user_inactive\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "user_inactive"
+   }
+  },
+  {
+   "point": 10,
+   "name": "too many requests",
+   "from": "base",
+   "status": 429,
+   "headers": {
+    "Content-Type": "application/json",
+    "Retry-After": "60"
+   },
+   "body": "{\"error\":\"too_many_requests\"}",
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": "too_many_requests"
+   }
+  },
+  {
+   "point": 10,
+   "name": "the decoy",
+   "from": "base",
+   "status": 404,
+   "headers": {
+    "Content-Type": "text/html"
+   },
+   "body": "<!doctype html><title>x</title>",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 10,
+   "name": "404 with a code",
+   "from": "base",
+   "status": 404,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"not_found\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 10,
+   "name": "403 of a filter",
+   "from": "base",
+   "status": 403,
+   "headers": {
+    "Content-Type": "text/html"
+   },
+   "body": "<!doctype html><title>x</title>",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 10,
+   "name": "403 of a filter in JSON",
+   "from": "base",
+   "status": 403,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":\"Forbidden\"}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 10,
+   "name": "429 of Cloudflare",
+   "from": "base",
+   "status": 429,
+   "headers": {
+    "Content-Type": "text/html",
+    "Retry-After": "60"
+   },
+   "body": "<!doctype html><title>x</title>",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 10,
+   "name": "error is an object",
+   "from": "base",
+   "status": 400,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"error\":{\"code\":\"bad_request\"}}",
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 14,
+   "name": "opened: larger than the client takes",
+   "from": "mirror",
+   "status": 200,
+   "headers": {},
+   "body": "{\"v\":1,\"status\":\"active\",\"servers\":[]}",
+   "body_bytes": 6291456,
+   "expect": {
+    "next": "stop",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  },
+  {
+   "point": 14,
+   "name": "larger than the client takes",
+   "from": "base",
+   "status": 200,
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": "{\"v\":1,\"status\":\"active\",\"servers\":[]}",
+   "body_bytes": 6291456,
+   "expect": {
+    "next": "mirrors",
+    "list": "keep",
+    "accept": false,
+    "error": ""
+   }
+  }
+ ]
+}

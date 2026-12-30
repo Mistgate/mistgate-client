@@ -214,8 +214,8 @@ func TestNameRouteSelectedWithProgramsKeepsDNSInTheTunnel(t *testing.T) {
 	}
 }
 
-// The panel's ad list blocks a name's DNS question in every mode, "all" included, and nothing else is decided there.
-func TestNameRouteBlocksThePanelAdListInEveryMode(t *testing.T) {
+// The panel's ad list, and Max where the panel blocks it, block a name's DNS question in every mode, "all" included, and nothing else is decided there.
+func TestNameRouteBlocksWhatThePanelBlocksInEveryMode(t *testing.T) {
 	dir := t.TempDir()
 	store, err := geo.Open(dir)
 	if err != nil {
@@ -224,7 +224,11 @@ func TestNameRouteBlocksThePanelAdListInEveryMode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "geo", "site-category-ads-all.list"), []byte("+.adnet.example\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	store.SetPanelSites(nil, true)
+	(&Real{geo: store}).takePanelRules(profile.Profile{PanelBlockAds: true})
+	if store.CheckName("all", "", "max.ru", false, false).Route == geo.NameBlock {
+		t.Error("Max is blocked where the panel blocks only ads")
+	}
+	(&Real{geo: store}).takePanelRules(profile.Profile{PanelBlockAds: true, PanelBlockMax: true})
 	for _, mode := range []string{"all", "smart", "selected"} {
 		r := &Real{geo: store, getSettings: func() settings.Settings {
 			s := settings.Defaults()
@@ -233,6 +237,9 @@ func TestNameRouteBlocksThePanelAdListInEveryMode(t *testing.T) {
 		}}
 		if block, _ := r.nameRoute("x.adnet.example"); !block {
 			t.Errorf("%s: an ad name was not blocked", mode)
+		}
+		if block, _ := r.nameRoute("api.oneme.ru"); !block {
+			t.Errorf("%s: Max was not blocked", mode)
 		}
 		if block, resolver := r.nameRoute("plain.example"); block || mode == "all" && resolver.IsValid() {
 			t.Errorf("%s: block=%t resolver=%v for a name outside the list", mode, block, resolver)
@@ -269,9 +276,9 @@ func idleFlow(t *testing.T, target netip.AddrPort) (net.Conn, *scriptFlow, <-cha
 
 // A silent flow ends after its idle time, a DNS one sooner; a packet postpones the end by a whole idle time.
 func TestUDPFlowEndsWhenIdle(t *testing.T) {
-	oldFlow, oldDNS := hy2UDPIdleTimeout, dnsUDPIdleTimeout
-	hy2UDPIdleTimeout, dnsUDPIdleTimeout = 600*time.Millisecond, 100*time.Millisecond
-	defer func() { hy2UDPIdleTimeout, dnsUDPIdleTimeout = oldFlow, oldDNS }()
+	oldFlow, oldDNS := udpIdleTimeout, dnsUDPIdleTimeout
+	udpIdleTimeout, dnsUDPIdleTimeout = 600*time.Millisecond, 100*time.Millisecond
+	defer func() { udpIdleTimeout, dnsUDPIdleTimeout = oldFlow, oldDNS }()
 
 	_, _, dnsDone := idleFlow(t, netip.MustParseAddrPort("203.0.113.7:53"))
 	app, remote, done := idleFlow(t, netip.MustParseAddrPort("203.0.113.7:4000"))

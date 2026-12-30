@@ -29,16 +29,21 @@ type fakePanel struct {
 
 	discover bool   // announce the Client API on the plain answer
 	plain    string // the plain subscription body
+	plainOut int    // the link gets this status instead
 
-	enrolFail  int    // enrol requests recorded and then answered with a broken page
-	enrolCode  string // answer enrol with this error code
-	enrolKeys  []string
-	enrolAuth  []string
-	enrolHwids []string
-	keyOnDisk  []bool // the key was in the store file when the request arrived
-	plainHwids []string
+	enrolEntered chan struct{}
+	enrolRelease chan struct{}
+	enrolBase    string
+	enrolFail    int    // enrol requests recorded and then answered with a broken page
+	enrolCode    string // answer enrol with this error code
+	enrolKeys    []string
+	enrolAuth    []string
+	enrolHwids   []string
+	keyOnDisk    []bool // the key was in the store file when the request arrived
+	plainHwids   []string
 
-	syncStatus  int // 0 = 200
+	syncStatus  int               // 0 = 200
+	keyCodes    map[string]string // the code a sync with this key gets
 	syncBody    string
 	errBody     string // the body of a syncStatus answer
 	syncRetry   string
@@ -107,6 +112,10 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.enrolHwids = append(p.enrolHwids, req["hwid"])
 		p.enrolAuth = append(p.enrolAuth, r.Header.Get("Authorization"))
 		p.keyOnDisk = append(p.keyOnDisk, bytes.Contains(data, []byte(req["device_key"])))
+		if p.enrolEntered != nil {
+			p.enrolEntered <- struct{}{}
+			<-p.enrolRelease
+		}
 		switch {
 		case p.enrolFail > 0:
 			p.enrolFail--
@@ -117,12 +126,21 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = fmt.Fprintf(w, `{"error":%q}`, p.enrolCode)
 		default:
-			_, _ = fmt.Fprintf(w, `{"device_id":"dev_1","base":%q,"sync_every_s":3600}`, p.server.URL+"/client")
+			base := p.enrolBase
+			if base == "" {
+				base = p.server.URL + "/client"
+			}
+			_, _ = fmt.Fprintf(w, `{"device_id":"dev_1","base":%q,"sync_every_s":3600}`, base)
 		}
 	case strings.HasSuffix(r.URL.Path, "/client/sync"):
 		p.syncAuth = append(p.syncAuth, r.Header.Get("Authorization"))
 		p.syncINM = append(p.syncINM, r.Header.Get("If-None-Match"))
 		p.syncDirect = append(p.syncDirect, r.Header.Get("X-Mistgate-Direct"))
+		if code := p.keyCodes[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]; code != "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = fmt.Fprintf(w, `{"error":%q}`, code)
+			return
+		}
 		if p.syncStatus != 0 {
 			if p.syncRetry != "" {
 				w.Header().Set("Retry-After", p.syncRetry)
@@ -181,6 +199,10 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	default:
 		p.plainHwids = append(p.plainHwids, r.Header.Get("X-HWID"))
+		if p.plainOut != 0 {
+			w.WriteHeader(p.plainOut)
+			return
+		}
 		if p.discover {
 			w.Header().Set("Mistgate-Client-Api", "1")
 		}
@@ -273,7 +295,7 @@ func TestClientAPIEnrolSyncAndMapping(t *testing.T) {
 	}
 	panel.set(func() { panel.enrolFail = 1 })
 	added, err := store.Add(ctx, panel.link("tok"))
-	if err != nil || added.Managed || added.Error != "fetch_failed" || len(added.Servers) != 1 || added.Servers[0].Name != "Plain" {
+	if err != nil || added.Managed || added.Error != "server_error" || len(added.Servers) != 1 || added.Servers[0].Name != "Plain" {
 		t.Fatalf("add with a lost enrol answer = %#v, %v", added, err)
 	}
 	if len(panel.enrolKeys) != 1 || !panel.keyOnDisk[0] || panel.enrolAuth[0] != "" {
@@ -444,11 +466,11 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		key := store.state.Subscriptions[0].Key
 		panel.set(func() { panel.syncStatus, panel.errBody = 404, "<html>not found</html>" })
 		got, err := store.Refresh(ctx, sub.ID)
-		if errorCode(err) != "fetch_failed" || got.Error != "fetch_failed" || !got.Managed || len(got.Servers) != 1 || store.state.Subscriptions[0].Key != key {
+		if errorCode(err) != "server_error" || got.Error != "server_error" || !got.Managed || len(got.Servers) != 1 || store.state.Subscriptions[0].Key != key {
 			t.Fatalf("decoy = %#v, %v", got, err)
 		}
 		panel.set(func() { panel.syncStatus, panel.errBody, panel.syncRetry = 429, `{"error":"too_many_requests"}`, "120" })
-		if _, err = store.Refresh(ctx, sub.ID); errorCode(err) != "fetch_failed" {
+		if _, err = store.Refresh(ctx, sub.ID); errorCode(err) != "server_error" {
 			t.Fatal(err)
 		}
 		if wait := store.state.Subscriptions[0].NextUnix - time.Now().Unix(); wait < 118 || wait > 121 {
@@ -487,6 +509,19 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		got, err = store.Refresh(ctx, sub.ID)
 		if err != nil || got.Error != "inactive" || got.Notice != "expired" || len(got.Servers) != 0 || !got.Managed {
 			t.Fatalf("expired = %#v, %v", got, err)
+		}
+		// the owner's announcement stands beside the reason, not in its place; and the reason goes with the stop
+		for status, stopped := range map[string]string{"expired": "expired", "disabled": "disabled", "limited": "limited", "active": ""} {
+			panel.set(func() {
+				panel.syncBody = strings.Replace(syncDoc(status), `"v":1`, `"v":1,"notice":{"id":"n","text":"Pay by Friday"}`, 1)
+			})
+			got, err = store.Refresh(ctx, sub.ID)
+			if err != nil || got.Stopped != stopped || got.Notice != "Pay by Friday" || (got.Error == "inactive") != (stopped != "") {
+				t.Fatalf("%s with an announcement = %#v, %v", status, got, err)
+			}
+		}
+		if got := publicCopy(Subscription{Error: "device_removed", Stopped: "expired"}); got.Stopped != "" {
+			t.Fatalf("the reason of an earlier stop is still told: %#v", got)
 		}
 	})
 
@@ -548,7 +583,7 @@ func TestClientAPISyncAnswers(t *testing.T) {
 		key := store.state.Subscriptions[0].Key
 		panel.set(func() { panel.syncStatus, panel.errBody = 401, `{"error":"device_blocked"}` })
 		got, err := store.Refresh(ctx, sub.ID)
-		if errorCode(err) != "device_blocked" || got.Error != "device_blocked" || !got.Managed || len(got.Servers) != 0 || store.state.Subscriptions[0].Key != key || len(store.due(1<<40)) != 0 {
+		if errorCode(err) != "device_blocked" || got.Error != "device_blocked" || !got.Managed || len(got.Servers) != 0 || store.state.Subscriptions[0].Key != key || len(store.due(time.Now().Unix())) != 0 {
 			t.Fatalf("device_blocked = %#v, %v", got, err)
 		}
 	})
@@ -582,6 +617,68 @@ func TestClientAPISyncAnswers(t *testing.T) {
 			t.Fatalf("re-add of a managed link: %v, %d enrols", err, len(panel.enrolKeys))
 		}
 	})
+}
+
+// Only a key the panel has just taken moves the time of the enrolment: no refresh does, and no refusal.
+func TestEnrolledIsWhenTheKeyWasNew(t *testing.T) {
+	ctx := context.Background()
+	panel, store, sub := managedStore(t)
+	last := store.Enrolled("", sub.ID)
+	if !strings.Contains(last.String(), " m=") { // the PC's time may be changed meanwhile
+		t.Fatalf("the time has no monotonic reading: %v", last)
+	}
+	if last.IsZero() || !store.Enrolled(sub.Servers[0].ID, "another").Equal(last) || !store.Enrolled("", "another").IsZero() {
+		t.Fatalf("after the first enrolment: %v", last)
+	}
+	step := func(what string, moved bool, do func() error) {
+		t.Helper()
+		time.Sleep(2 * time.Millisecond)
+		err, now := do(), store.Enrolled("", sub.ID)
+		if now.After(last) != moved {
+			t.Fatalf("%s: moved %v, want %v (%v)", what, !moved, moved, err)
+		}
+		last = now
+	}
+	refresh := func() error { _, err := store.Refresh(ctx, sub.ID); return err }
+	answer := func(code string) {
+		panel.set(func() {
+			if panel.syncStatus, panel.errBody = 0, ""; code != "" {
+				panel.syncStatus, panel.errBody = 401, `{"error":"`+code+`"}`
+			}
+		})
+	}
+	step("a refresh", false, refresh)
+	answer("device_removed")
+	step("the device was removed", false, refresh)
+	step("the app by itself", false, func() error { _, err := store.RefreshInBackground(ctx, sub.ID); return err })
+	answer("")
+	step("the person returned it", true, refresh)
+	answer("link_changed")
+	step("the link was changed", false, refresh)
+	answer("")
+	step("the new link was added", true, func() error { _, err := store.Add(ctx, panel.link("new-token")); return err })
+
+	// the mark is of a key that is saved: the panel's answer is not enough
+	answer("device_removed")
+	step("removed again", false, refresh)
+	answer("")
+	protect, saves := store.protect, 0
+	store.protect = func(data []byte) ([]byte, error) {
+		if saves++; saves > 1 { // the first keeps the key before it is sent
+			return nil, &Error{Code: "the disk is full"}
+		}
+		return protect(data)
+	}
+	enrols := len(panel.enrolKeys)
+	step("a key that was not saved", false, refresh)
+	if len(panel.enrolKeys) != enrols+1 || saves < 2 {
+		t.Fatalf("the panel was asked %d times, %d saves", len(panel.enrolKeys)-enrols, saves)
+	}
+	store.protect = protect
+	step("and then was", true, refresh)
+	if err := store.Remove(sub.ID); err != nil || !store.Enrolled("", sub.ID).IsZero() {
+		t.Fatalf("a subscription that is gone keeps its mark: %v", err)
+	}
 }
 
 func TestClientAPIRemoveLeaves(t *testing.T) {
@@ -687,7 +784,7 @@ func TestClientAPIRefusalIsAskedOnceADay(t *testing.T) {
 
 	// still refused: the next attempt is a day after this one, not at the next tick
 	now = start.Add(25 * time.Hour)
-	if _, err = store.Refresh(ctx, added.ID); err != nil || len(panel.enrolKeys) != enrols+1 {
+	if _, err = store.RefreshInBackground(ctx, added.ID); err != nil || len(panel.enrolKeys) != enrols+1 {
 		t.Fatalf("retry = %v, enrols %d -> %d", err, enrols, len(panel.enrolKeys))
 	}
 	if st := store.state.Subscriptions[0]; !st.Halt || st.Error != "user_inactive" || st.RetryUnix != now.Unix()+day || len(store.due(now.Unix()+day-1)) != 0 {
@@ -698,7 +795,7 @@ func TestClientAPIRefusalIsAskedOnceADay(t *testing.T) {
 	panel.set(func() { panel.enrolCode = "" })
 	now = now.Add(time.Duration(day) * time.Second)
 	for _, id := range store.due(now.Unix()) {
-		if _, err = store.Refresh(ctx, id); err != nil {
+		if _, err = store.RefreshInBackground(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}

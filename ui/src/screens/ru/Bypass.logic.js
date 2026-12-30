@@ -4,6 +4,18 @@ class Component extends DCLogic {
   componentDidMount() { this.mxBoot(); }
   componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearInterval(this.tp); if (this._mxOff) this._mxOff(); }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.strip || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN на паузе до завтра, %s", night: "VPN на паузе до %s" }[P.d] || "VPN на паузе, включится в %s").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Включить сейчас", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Не удалось закрыть сеть. Пробуем ещё раз' : 'Интернет сейчас без VPN', a = no ? w : w + '. Закроется через ', z = no ? '' : '';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'Снять блокировку' : 'Закрыть сейчас', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   mode() { return this.st().mode || this.props.mode || 'on'; }
   net() { return this.st().net || this.props.net || 'home'; }
   tg() { return (this.st().tg || this.props.tg || 'no') === 'yes'; }
@@ -31,7 +43,8 @@ class Component extends DCLogic {
     this.setState({ mode: 'start' }); this.t1 = setTimeout(() => this.runProbe(false), 1400);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s = this.st(), theme = (s.theme || this.props.theme) === 'light' ? 'light' : 'dark', accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const mode = this.mode(), net = this.net(), tg = this.tg(), hasSub = this.hasSub(), N = this.total(), vpn = s.vpn || {}, tab = s.tab || this.props.tab || 'svc';
     const busy = mode === 'start' || mode === 'probe' || mode === 're', probing = mode === 'probe' || mode === 're';
@@ -67,9 +80,9 @@ class Component extends DCLogic {
           if (bad) { chipC = 'bad'; chipT = 'не открывается'; } else if (deep) { chipC = 'lav'; chipT = 'ищем способ'; } else if (anySlow) { chipC = 'warn'; chipT = 'медленно'; } else { chipC = 'ice'; chipT = 'открывается'; }
           if ((bad || deep || anySlow) && hasSub) act = { t: 'Через VPN', c: '', go: () => this.setState({ vpn: Object.assign({}, vpn, { [d.id]: true }) }) };
           if (main === 'wl') note = null;
-          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
+          else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Адрес закрыт у интернет-провайдера при любом способе. Обход здесь бессилен' + (hasSub ? '' : ', поможет VPN') };
           else if (deep) note = { c: '', i: 'timer', t: 'Быстрый подбор не помог, ищем глубже в фоне. Это минуты' + (hasSub ? ', пока можно через VPN' : '') };
-          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
+          else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Интернет-провайдер замедляет видео. Обход это может не снять' + (hasSub ? '' : ', поможет VPN') };
           else if (d.id === 'tg') note = { c: '', i: 'info-circle', t: 'Работает, пока Mistgate запущен' };
           else if (d.id === 'dc') note = { c: '', i: 'info-circle', t: 'Голос проверим при первом звонке: для этого нужен вход в аккаунт' };
         }
@@ -92,12 +105,12 @@ class Component extends DCLogic {
     const sites = [['forum.example.com', 'self', ''], ['video.example.com', 'by', 'способ 3'], ['files.example.com', 'ip', '']].map((r) => {
       const o = off ? 'none' : vpn[r[0]] ? 'vpn' : net === 'mobile' ? 'wl' : r[1], bad = o === 'ip' || o === 'wl';
       const chip = { none: ['neu', 'не проверялся'], vpn: ['lav', 'через VPN'], self: ['neu', 'открывается сам'], by: ['ice', 'с обходом'], ip: ['bad', 'закрыт'], wl: ['bad', 'закрыт'] }[o]; if (o === 'vpn') chip[1] = 'через VPN';
-      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · проверено ' + ago : o === 'none' ? 'обход выключен' : o === 'vpn' ? 'идёт через сервер' : o === 'ip' ? 'адрес закрыт у провайдера' : o === 'wl' ? 'сеть пускает только разрешённое' : 'проверено ' + ago, chipC: chip[0], chipT: chip[1],
+      return { noAct: !((bad && hasSub) || o === 'vpn'), tone: bad ? 'rose' : o === 'by' ? 'sky' : o === 'vpn' ? 'lav' : 'neu', host: r[0], sub: o === 'by' ? r[2] + ' · проверено ' + ago : o === 'none' ? 'обход выключен' : o === 'vpn' ? 'идёт через сервер' : o === 'ip' ? 'адрес закрыт у интернет-провайдера' : o === 'wl' ? 'сеть пускает только разрешённое' : 'проверено ' + ago, chipC: chip[0], chipT: chip[1],
         hasAct: (bad && hasSub) || o === 'vpn', actT: o === 'vpn' ? 'Вернуть' : 'Через VPN', go: () => this.setState({ vpn: Object.assign({}, vpn, { [r[0]]: o !== 'vpn' }) }) };
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Мобильная' : 'Wi‑Fi', s: mode === 're' ? 'новая, только что' : mobile ? 'новая, 2 мин назад' : 'способ запомнен', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Не скрывает адрес и не шифрует', a: 'Подробнее', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедлен провайдером', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube замедляет интернет-провайдер', a: hasSub ? 'Через VPN' : 'Подробнее', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Ищем способ для ' + deepName + ' в фоне', a: 'Подробнее', go: () => this.setState({ tab: 'svc', about: true }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};
@@ -108,8 +121,9 @@ class Component extends DCLogic {
     dv.s_yes = dvOn(hasSub); dv.s_no = dvOn(!hasSub); dvSet.s_yes = () => this.setState({ sub: 'yes' }); dvSet.s_no = () => this.setState({ sub: 'no', vpn: {} });
     dv.t_no = dvOn(!tg); dv.t_yes = dvOn(tg); dvSet.t_no = () => this.setState({ tg: 'no', tgAsk: false, done: null }); dvSet.t_yes = () => this.setState({ tg: 'yes', tgAsk: false, done: null });
     dv.th_dark = dvOn(theme === 'dark'); dv.th_light = dvOn(theme === 'light'); dvSet.th_dark = () => this.setState({ theme: 'dark' }); dvSet.th_light = () => this.setState({ theme: 'light' });
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      theme: theme, accent: accent, logo: logos[accent], dv: dv, dvSet: dvSet,
+      hd: hd, nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
       phase: busy ? 'ing' : mode === 'on' ? 'on' : 'off', stCls: (dead ? 'bp-dead ' : '') + (mode === 'err' ? 'bp-err cs-err' : ''),
       isOff: mode === 'off', isBusy: busy, isOn: mode === 'on' && !dead, isDead: dead, isErr: mode === 'err', isRe: mode === 're',
       busyT: mode === 'start' ? 'Включаем обход' : mode === 're' ? 'Перепроверяем сеть' : 'Подбираем способ',

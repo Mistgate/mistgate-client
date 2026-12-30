@@ -2,6 +2,18 @@
 import { DCLogic } from '../../dc';
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN 已暂停至明天 %s", night: "VPN 已暂停至 %s" }[P.d] || "VPN 已暂停，将于 %s 开启").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "立即开启", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? '解除阻断' : '立即关闭', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -21,7 +33,8 @@ class Component extends DCLogic {
     this.ut = setTimeout(tick, 380);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s0 = this.st(), pr = this.props;
     const thSel = s0.thSel || ((pr.theme === 'light') ? 'light' : 'dark');
     const theme = thSel === 'light' ? 'light' : 'dark';
@@ -33,10 +46,10 @@ class Component extends DCLogic {
     const basic = sb === 'basic';
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? '已连接' : (vp === 'ing' ? '正在连接…' : 'VPN 已关闭'), m: vp === 'on' ? '德国' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? '连接 VPN' : '断开 VPN',
+    const tbs = { w: '打开主页', n: '', c: 'v-' + vp, t: vp === 'on' ? '已连接' : (vp === 'ing' ? '正在连接…' : 'VPN 已关闭'), m: vp === 'on' ? '德国' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? '连接 VPN' : '断开 VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
-    const ON = Object.assign({ wl: false, auto: true, game: false, lan: true, nt: true, n0: true, n1: true, n2: true, n3: true, n4: false, min: true, tray: true, au: true, rep: false }, s0.on || {});
+    const ON = Object.assign({ wl: false, start: true, auto: true, game: false, lan: true, nt: true, n0: true, n1: true, n2: true, n3: true, n4: false, min: true, tray: true, au: true, rep: false }, s0.on || {});
     const T = {}, A = {}, tg = {};
     Object.keys(ON).forEach((k) => { T[k] = ON[k] ? 'on' : ''; A[k] = ON[k] ? 'true' : 'false'; tg[k] = () => this.setState({ on: Object.assign({}, ON, { [k]: !ON[k] }) }); });
     const mkPick = (name, val, opts, set) => {
@@ -44,13 +57,13 @@ class Component extends DCLogic {
       opts.forEach((o) => { c[o] = o === val ? 'on' : ''; a[o] = o === val ? 'true' : 'false'; f[o] = () => set(o); });
       return [c, a, f];
     };
-    const ksV = s0.ks || 'while', prV = s0.pr || '自动', chV = s0.ch || 'stable';
-    // «Always» включается только после подтверждения: без VPN интернета не будет даже после перезагрузки
-    const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
+    const ksV = s0.ks || 'while', prV = s0.pr || 'auto', chV = s0.ch || 'stable';
+    // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
+    const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks' || (s0.mv || pr.move) === 'ask';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
-    const [prk, prA, prSet] = mkPick('pr', prV, ['自动', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
+    const [prk, prA, prSet] = mkPick('pr', prV, ['auto', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: '关闭 — 如果 VPN 断开，应用会不经 VPN 联网', while: '如果 VPN 断开，恢复之前这台电脑不会有任何流量外发', always: '除非 VPN 已开启，否则完全无法上网，重启后也一样' };
+    const KSN = { off: '关闭 — 如果 VPN 断开，应用会不经 VPN 联网。在开启 VPN 之前打开的应用可能会绕过 VPN。请重启这些应用', while: '如果 VPN 断开，恢复之前这台电脑不会有任何流量外发', always: 'VPN 关闭期间完全无法上网，Mistgate 关闭时也一样' };
     const PRN = { auto: 'Mistgate 会尝试每种方式，并保留在您网络中可用的那一种', h2: '仅使用 Hysteria2。如果被封锁，Mistgate 不会自动切换', awg: '仅使用 AmneziaWG。如果被封锁，Mistgate 不会自动切换', vless: '仅使用 VLESS。如果被封锁，Mistgate 不会自动切换', tt: '仅使用 TrustTunnel。如果被封锁，Mistgate 不会自动切换' };
     const EX0 = [['192.168.1.50', '家用 NAS'], ['10.0.0.0/8', '工作网络'], ['office.example.com', '办公门户']];
     const gone = s0.exGone || [];
@@ -71,8 +84,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: '2 天后到期，流量已用 92%', s: '请在订阅页面续订，以便 VPN 继续工作', b: '续订' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: '5 台设备名额已用完', s: '若要添加其他电脑或手机，请在订阅页面移除一台设备', b: '打开页面' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: '这台电脑已从订阅中移除', s: '它已在订阅页面被移除。重新添加之前 VPN 无法连接', b: '重新添加' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: '无法连接服务商', s: 'Mistgate 正在使用已保存的副本。服务器和套餐信息可能已过期', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: '您服务商的面板版本较旧', s: '在服务商更新面板之前，发现封锁和管理员协助不可用。其他功能正常', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: '订阅服务器没有响应', s: 'Mistgate 正在使用已保存的副本。服务器和套餐信息可能已过期', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'VPN 所有者的面板版本较旧', s: '在对方更新面板之前，发现封锁和对方的协助不可用。其他功能正常', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: '来自“我的订阅” · 今天', s: '11月14日 02:00–04:00 维护。德国的服务器可能会重启一次', b: '客服' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -106,7 +119,26 @@ class Component extends DCLogic {
     U.p = upP + '%'; U.barC = up === 'downloading' ? '' : 'hide'; U.newC = (up === 'available' || up === 'ready') ? '' : 'hide'; U.b2c = U.b2 ? '' : 'hide';
 
     // прокси
-    const pxOn = px !== 'off', pxLan = px === 'lan';
+    const pxOn = px !== 'off', pxLan = px === 'lan', pxHost = s0.pHost || (pxLan ? '192.168.1.24' : '127.0.0.1');
+    // порты, по порядку SOCKS5 и HTTP. pSaved: сохранённые, pVal: введённые и ещё не сохранённые, pErr: почему прокси не работает, pNote: чей порт сменили, pFail: что не удалось, сохранить или подобрать
+    const PW = { noSave: '保存失败，请重试', noFind: '未能找到可用端口，请重试', range: '1024 到 65535 之间', same: '两个端口不能相同', busy: (n) => '端口 ' + n + ' 已被其他程序占用', res: (n) => '端口 ' + n + ' 已被 Windows 保留', busyA: (n) => '无法使用，端口 ' + n + ' 已被占用', resA: (n) => '无法使用，端口 ' + n + ' 已被保留' };
+    const pk = pr.ports || 'ok', pSv = s0.pSaved || ['1080', pk === 'saved' ? '8081' : '8080'], pDr = s0.pVal || { edit: [null, '8081'], range: [null, '80'], same: [null, '1080'], nosave: [null, '8081'] }[pk] || [];
+    const pEr = s0.pErr || { busy: ['', 'port_busy'], nofind: ['', 'port_busy'], reserved: ['', 'port_reserved'], busysocks: ['port_busy', ''], both: ['port_busy', 'port_reserved'] }[pk] || ['', ''], pNt = s0.pNote || (pk === 'saved' ? [false, true] : []), pFl = s0.pFail || { nosave: ['', 'save'], nofind: ['', 'find'] }[pk] || ['', ''];
+    const pV = pSv.map((x, i) => pDr[i] ?? x), pCh = pV.some((x, i) => x !== pSv[i]), pBad = pV.map((x) => !/^[1-9]\d{3,4}$/.test(x) || +x < 1024 || +x > 65535), pSame = !pBad[0] && pV[0] === pV[1], pOk = pCh && !pBad[0] && !pBad[1] && !pSame;
+    const pLat = (x) => x.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).trim(); // персидская и арабская раскладки печатают свои цифры
+    const pF = pV.map((x, i) => {
+      const same = i === 1 && pSame, er = same || x !== pSv[i] ? '' : pEr[i], lost = pFl[i] === (x !== pSv[i] ? 'save' : er ? 'find' : null), bad = pBad[i] || same || er || lost, res = pEr[i] === 'port_reserved';
+      return { v: x, c: bad ? 'bad' : '', a: bad ? 'true' : 'false', m: same ? PW.same : lost ? (er ? PW.noFind : PW.noSave) : er ? (res ? PW.res : PW.busy)(x) : PW.range, mc: pCh || er ? '' : 'hide', fc: er ? '' : 'hide',
+        set: (e) => { const d = [pDr[0], pDr[1]], t = pLat(e.target.value); d[i] = t === pSv[i] ? null : t; this.setState({ pVal: d, pNote: [], pFail: pFl.map((f, j) => (j === i ? '' : f)) }); },
+        find: () => { const n = pSv.slice(), r = pEr.slice(), c = pNt.slice(); n[i] = String(+n[i] + 1); r[i] = ''; c[i] = true; this.setState({ pSaved: n, pErr: r, pNote: c, pFail: [] }); },
+        dead: pEr[i] ? 'px-dead' : '', addr: pEr[i] ? (res ? PW.resA : PW.busyA)(pSv[i]) : pxHost + ':' + pSv[i] };
+    });
+    const pp = { s: pF[0], h: pF[1], ok: pOk, dis: !pOk, act: pCh ? '' : 'hide', note: pxOn && pNt.some((x, i) => x && !pEr[i]) ? '' : 'hide',
+      save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]), pFail: [] }); }, undo: () => this.setState({ pVal: [] }),
+      key: (e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') pp.save(); else if (e.key === 'Escape') pp.undo(); } };
+    // пароль и для программ этого ПК. pw: спрашивать ли, pwNew: включили в этом открытии раздела. Предупреждение видно до включения и сразу после него
+    const pwOn = s0.pw ?? (!!pr.pxpw && pr.pxpw !== 'off'), pwNew = s0.pwNew ?? pr.pxpw === 'new';
+    const pw = { row: true, c: pwOn ? 'on' : '', a: pwOn ? 'true' : 'false', s: pwOn ? '请在每个使用代理的程序中填写用户名和密码' : '目前这台电脑上的程序无需密码', w: !pwOn || pwNew, wc: pwOn ? '' : 'calm', tog: () => this.setState({ pw: !pwOn, pwNew: !pwOn }) };
     const langs0 = [['en', 'English', '英语', 'ltr'], ['ru', 'Русский', '俄语', 'ltr'], ['zh', '中文', '中文', 'ltr'], ['fa', 'فارسی', '波斯语', 'rtl'], ['tr', 'Türkçe', '土耳其语', 'ltr']];
     const lg = s0.lg || 'zh';
     const langOpen = s0.lo !== undefined ? s0.lo : pr.lang === 'open';
@@ -120,7 +152,7 @@ class Component extends DCLogic {
       if (n[0] === 'sub' && subBad) { b = ''; bc = 'dot ' + (sb === 'removed' ? 'bad' : 'warn'); }
       if (n[0] === 'upd' && (up === 'available' || up === 'ready')) { b = '新'; bc = 'new'; }
       if (n[0] === 'proxy') { b = pxOn ? '开' : ''; bc = pxOn ? 'onb' : 'hide'; }
-      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false }) };
+      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false, pwNew: false }) };
     });
     const is = {}; ['conn', 'exc', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].forEach((k) => { is[k] = k === sec; });
 
@@ -134,7 +166,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', '服务商配色', PANEL], ['mint', '薄荷', '#7dd3a0'], ['lavender', '薰衣草', '#b8acf2'], ['sky', '天蓝', '#8ec8ea'], ['sand', '沙色', '#dcc68c'], ['rose', '玫瑰', '#e6a6b0'], ['sage', '鼠尾草', '#b3cc8f']];
+    const ACC = [['panel', '所有者配色', PANEL], ['mint', '薄荷', '#7dd3a0'], ['lavender', '薰衣草', '#b8acf2'], ['sky', '天蓝', '#8ec8ea'], ['sand', '沙色', '#dcc68c'], ['rose', '玫瑰', '#e6a6b0'], ['sage', '鼠尾草', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -148,19 +180,49 @@ class Component extends DCLogic {
     const logoKey = LOGO_BY[accHex];
     U.logo = (up === 'failed' || up === 'badsig') ? logos.sand : ((up === 'ready' || up === 'available') ? logos.mint : logos[logoKey || 'lavender']);
 
+    // ---- the subscription's link as a QR code (a sample; in the app live-qr.ts draws the real one)
+    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21, dot = (x, y) => `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0`;
+    const qrE = (far) => [[0, 0], [far, 0], [0, far]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
+    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? dot(x, y) : ''))).join('') + qrE(22);
+    const qrHid = qrK === 'ok' && (this.st().hide || this.props.hide) === 'on' && !this.st().qrSee;
+    // what stands in the place of a hidden one is like a code and means nothing: always these dots, around a clear middle
+    const qrH = !qrHid ? '' : Array.from({ length: 1089 }, (_, i) => [i % 33, i / 33 | 0]).filter(([x, y]) => !(y < 8 && (x < 8 || x > 24) || x < 8 && y > 24) && (Math.abs(x - 16) > 10 || Math.abs(y - 16) > 11)
+      && ((v) => (v = Math.imul(v ^ (v >>> 13), 1274126177), (v ^ (v >>> 16)) & 1))((x + 307) * 374761393 + y * 668265263 | 0)).map(([x, y]) => dot(x, y)).join('') + qrE(26);
+    const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok' && !qrHid, long: qrK === 'long', hid: qrHid, see: () => this.setState({ qrSee: true }), box: '-4 -4 37 37', d: qrD, hd: qrH, cpC: qrCp ? 'done' : '', cpT: qrCp ? '已复制' : '复制链接', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false, qrSee: false }) };
+    // ---- the settings as a file for another PC (a sample; in the app live-transfer.ts gives the real groups). ks: the words of the kill switch above, weakest first
+    const MV = { g: [['internet', 'sky', '网站规则'], ['app-window', 'lav', '程序规则'], ['dns', 'neu', 'DNS'], ['shield-check', 'rose', '模式和 Kill Switch'], ['color-filter', 'sand', '外观和语言']], ks: ['关闭', '连接期间', '始终'], to: '→', ok: '已应用', no: '未应用', done: '设置已加载', undone: '已恢复原设置', part: '部分设置未应用',
+      er: '无法保存文件，请选择其他文件夹', erDown: '无法保存文件，Mistgate 服务没有响应', stuck: '无法恢复之前的设置', none: '设置未应用',
+      apps: (n) => '此处未找到 ' + n + ' 个程序，安装后其规则即生效' };
+    const mvK = s0.mv || pr.move || 'none', mvOff = s0.mvOff || {}, mvGo = (k) => () => this.setState({ mv: k, mvOff: {} }), mvHead = (i) => ({ g: MV.g[i][0], tone: MV.g[i][1], t: MV.g[i][2] });
+    // n: what is on the right, ks: the kill switch from and to; a weaker one has the sign too, while its group is on
+    const mvRow = (i, off, n, ks, flip) => { const weak = !!ks && ks[1] < ks[0] && !off; return Object.assign(mvHead(i), { id: 'mv-' + i, off: off ? 'off' : '', on: off ? '' : 'on', a: off ? 'false' : 'true', flip: flip, n: n, nc: i === 2 ? 'mo' : '', ks: ks ? { a: MV.ks[ks[0]], to: MV.to, b: MV.ks[ks[1]], c: weak ? 'warn' : 'neu' } : null }); };
+    const mvRes = (i, ok) => Object.assign(mvHead(i), { vc: ok ? 'neu' : 'warn', vi: ok ? 'check-circle' : 'warning-circle', vt: ok ? MV.ok : MV.no });
+    const mvPick = mvK === 'pick' || mvK === 'ks', mvN = { done: MV.done, partdone: MV.part, undone: MV.undone, stuck: MV.stuck, ask: MV.done }[mvK] || '';
+    const mv = { W: MV, row: mvRow, res: mvRes, er: mvK === 'nosave' || mvK === 'nosvc', erT: mvK === 'nosvc' ? MV.erDown : MV.er, down: mvK === 'silent', note: mvN, noteC: mvK === 'partdone' || mvK === 'stuck' ? 'some' : '', back: mvK !== 'undone', pick: mvPick, bad: mvK === 'bad', newer: mvK === 'newer', same: mvK === 'same', none: mvK === 'nothing' || mvK === 'silent', part: mvK === 'part', ask: mvK === 'ask', busy: '',
+      groups: mvPick ? MV.g.map((g, i) => mvRow(i, !!mvOff[i], ['12', '5', '9.9.9.9', '', ''][i], i === 3 && mvK === 'ks' ? [2, 0] : null, () => this.setState({ mvOff: Object.assign({}, mvOff, { [i]: !mvOff[i] }) }))) : MV.g.map((g, i) => mvRes(i, i !== 2)),
+      apps: mvOff[1] ? '' : MV.apps(2), dis: MV.g.every((g, i) => mvOff[i]), save: mvGo('none'), load: mvGo('pick'), apply: mvGo('done'), undo: mvGo('undone'), shut: mvGo(mvK === 'part' ? 'partdone' : mvK === 'ask' ? 'done' : 'none'), upd: () => this.setState({ mv: 'none', sec: 'upd' }) };
+    // ---- the hotkey (a sample; in the app live-hotkey.ts gives the real state). wait: for the keys; mod: they had no Ctrl, Alt or Shift; need: other
+    // programs live by them, so we do not take them; busy: another program has them already; hide: they
+    // put the mode on that hides personal info
+    const HKE = { mod: '请加上 Ctrl、Alt 或 Shift', need: '其他程序需要此组合键', busy: '该组合键已被其他程序占用', hide: '该组合键用于隐藏个人信息' };
+    const hkOf = (k, keys, waits) => ({ row: true, none: k === 'none', wait: k === 'wait' || k === 'mod', set: k === 'set' || k === 'need' || k === 'busy' || k === 'hide', bad: HKE[k] ? 'bad' : '', er: HKE[k] || '',
+      x: k === 'none' ? '' : waits ? '取消' : '移除快捷键', keys: keys.map((x, i) => ({ k: x, p: i < keys.length - 1 ? '+' : '' })) });
+    const hkK = s0.hk || pr.hot || 'none', hk = Object.assign(hkOf(hkK, hkK === 'need' ? ['Ctrl', 'C'] : hkK === 'hide' ? ['Ctrl', 'Shift', 'H'] : ['Ctrl', 'Alt', 'M'], hkK !== 'set'), { of: hkOf, go: () => this.setState({ hk: 'wait' }), drop: () => this.setState({ hk: 'none' }) });
     const repOn = ON.rep && !basic && sb !== 'old';
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
+      theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
       T: T, A: A, tg: tg, dv: dv, dvSet: dvSet,
       ks: ks, ksA: ksA, ksSet: ksSet, pr: prk, prA: prA, prSet: prSet, ch: ch, chA: chA, chSet: chSet,
-      ksNote: KSN[ksV], prNote: PRN[prV], chNote: chV === 'beta' ? '提前约一周获得新功能。偶尔可能出现问题' : '经过测试的版本。推荐',
+      startOff: ON.start && pr.startup === 'off', openStartup: () => {}, // «Автозагрузка» самой Windows: Mistgate там отключён
+      ksNote: KSN[ksV], prNote: PRN[prV], prNew: pr.proto === 'next', chNote: chV === 'beta' ? '提前约一周获得新功能。偶尔可能出现问题' : '经过测试的版本。推荐',
       excSum: excSum, excCls: ksV === 'off' ? 'dim' : '', openExc: () => this.setState({ sec: 'exc' }), closeExc: () => this.setState({ sec: 'conn' }), excList: excList, excEmpty: excList.length ? 'hide' : '',
-      S: S, B: B, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
+      S: S, B: B, qr: qr, mv: mv, hk: hk, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
       renaming: renaming && !basic && sb !== 'removed', renOpen: () => this.setState({ ren: true }), renClose: () => this.setState({ ren: false }),
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? '重试' : (syncing ? '正在更新' : '立即更新'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? '移除此订阅' : '在此电脑上退出', outS: basic ? '其服务器将从 Mistgate 中消失。之后可以再次添加链接' : '释放一个设备名额。若要恢复，需要再次使用链接', outB: basic ? '移除' : '退出',
-      repSub: basic ? '链接订阅不可用' : (sb === 'old' ? '您服务商的面板暂不支持此功能' : '匿名 · 发送给“我的订阅”'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? '链接订阅不可用' : (sb === 'old' ? 'VPN 所有者的面板暂不支持此功能' : '匿名 · 发送给“我的订阅”'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? '上次发送：今天 13:58 · 本周 4 次' : '这台电脑尚未发送任何内容',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? '已清除' : '清除日志', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),
@@ -168,10 +230,10 @@ class Component extends DCLogic {
       tst: { t: TST[npv][0], s: TST[npv][1], tone: TST[npv][2] }, npv: npv, npr: npr, nprC: nprC, ntDim: ON.nt ? '' : 'off',
       U: U,
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
-      pxSub: pxOn ? (pxLan ? '开启 · 对您 Wi-Fi 中知道密码的设备开放' : '开启 · 仅这台电脑上的应用可用') : '关闭 · 这台电脑没有监听任何端口',
-      pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? '此 Wi-Fi 上知道密码的任何人都可以使用您的订阅' : '关闭 · 仅这台电脑', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      pxSub: pxOn ? (pEr[0] && pEr[1] ? '无法使用 · 请更改端口' : pxLan ? '开启 · 对您 Wi-Fi 中知道密码的设备开放' : '开启 · 仅这台电脑上的应用可用') : '关闭 · 这台电脑没有监听任何端口',
+      pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
+      lanSub: pxLan ? '此 Wi-Fi 上知道密码的任何人都可以使用您的订阅' : '关闭 · 仅这台电脑', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdOn: String(!!s0.pwdShow), pwdHid: hdOn && !s0.pwdShow, pwdNo: String(hdOn && !s0.pwdShow), pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
+      tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? '已复制' : '复制版本信息', copyVer: () => this.setState({ verCopied: true })
     };
   }

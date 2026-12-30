@@ -25,11 +25,12 @@ const (
 	maxLines    = 20000
 	maxLine     = 8192
 	maxMsg      = 1024
-	maxNote     = 1000
+	noteLine    = 900 // bytes: the panel cleans a line before it cuts it to maxMsg, and that may make it longer
 	maxKV       = 16
 	maxValue    = 160
 	logWindow   = 24 * time.Hour
 	removedText = "[removed]"
+	crashTimes  = 10 // of the newest crashes
 )
 
 var ErrTooLarge = errors.New("bundle too large")
@@ -64,6 +65,7 @@ type Input struct {
 	OtherVPN                       diag.OtherVPN
 	Vias                           map[string]string // server (path) id -> direct, relay or warp
 	Logs                           []Entry
+	Crashes                        []int64 // when the service was started again after a crash, unix, the newest first
 }
 
 type Bundle struct {
@@ -143,6 +145,19 @@ func clean(src string) string {
 	return "core"
 }
 
+// spoofSigns joins the distinct sign codes of the forged domains.
+func spoofSigns(domains []diag.DNSSpoof) string {
+	var signs []string
+	for _, d := range domains {
+		for _, sign := range d.Signs {
+			if !slices.Contains(signs, sign) {
+				signs = append(signs, sign)
+			}
+		}
+	}
+	return strings.Join(signs, ",")
+}
+
 // line makes a wire line from raw parts: msg and every value pass through scrub, the keys are the allowed ones.
 func line(ts int64, lvl, src, msg string, kv map[string]string) Line {
 	l := Line{TS: ts, Lvl: level(lvl), Src: clean(src), Msg: cut(scrub(msg), maxMsg)}
@@ -202,6 +217,13 @@ func Build(in Input) (Bundle, error) {
 				}
 				add(line(now.UnixMilli(), "info", "system", "other vpn", map[string]string{"engine": strings.Join(in.OtherVPN.Adapters, ","), "state": state, "count": fmt.Sprint(len(in.OtherVPN.Adapters))}), false)
 			}
+			if len(in.Crashes) > 0 {
+				msg := "service crashes in 7 days, the last at"
+				for _, at := range in.Crashes[:min(len(in.Crashes), crashTimes)] {
+					msg += " " + time.Unix(at, 0).UTC().Format("2006-01-02T15:04Z")
+				}
+				add(line(now.UnixMilli(), "warn", "system", msg, map[string]string{"count": fmt.Sprint(len(in.Crashes))}), false)
+			}
 		case "checks":
 			// a check from days ago says nothing about now, and the panel refuses old lines
 			if r := in.Checks; r != nil && (r.AtUnix == 0 || now.Sub(time.Unix(r.AtUnix, 0)) <= logWindow) {
@@ -211,7 +233,11 @@ func Build(in Input) (Bundle, error) {
 				}
 				for _, verdict := range [][2]string{{"route", r.Route.Verdict}, {"udp", r.UDP.Verdict}, {"nat", r.NAT.Verdict}, {"dns", r.DNS.Verdict}, {"foreign", r.Foreign.Verdict}, {"freeze", r.Freeze.Verdict}} {
 					if verdict[1] != "" {
-						add(line(ts, "info", "check", "network "+verdict[0], map[string]string{"status": verdict[1]}), false)
+						kv := map[string]string{"status": verdict[1]}
+						if verdict[0] == "dns" && r.DNS.Spoofed { // the signs as codes (no names), and how many domains showed them
+							kv["reason"], kv["count"] = spoofSigns(r.DNS.SpoofedDomains), fmt.Sprint(len(r.DNS.SpoofedDomains))
+						}
+						add(line(ts, "info", "check", "network "+verdict[0], kv), false)
 					}
 				}
 				for _, server := range r.Servers {
@@ -234,9 +260,17 @@ func Build(in Input) (Bundle, error) {
 		}
 	}
 	if note := strings.TrimSpace(in.Note); note != "" {
-		l := line(now.UnixMilli(), "info", "note", "", nil)
-		l.Msg = cut(scrub(note), maxNote)
-		add(l, false)
+		// the panel keeps maxMsg bytes of a line, and a letter may take three: a long note goes in several, in order,
+		// between words where there are spaces
+		for rest := scrub(note); rest != ""; {
+			l := line(now.UnixMilli(), "info", "note", "", nil)
+			l.Msg = cut(rest, noteLine)
+			if space := strings.LastIndexByte(l.Msg, ' '); space >= 0 && len(l.Msg) < len(rest) {
+				l.Msg = l.Msg[:space+1]
+			}
+			rest = rest[len(l.Msg):]
+			add(l, false)
+		}
 	}
 	slices.SortStableFunc(items, func(a, b item) int {
 		switch {

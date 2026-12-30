@@ -262,21 +262,21 @@ func TestStaysQuietAndTalksToTheServerOnly(t *testing.T) {
 		mu.Unlock()
 		return nil
 	})
-	echoText := xraytest.TCPEcho(t)
-	echo := netip.MustParseAddrPort(echoText)
-	p := xraytest.Server(t, xraytest.RealityProfile("xhttp", "", "auto"), echoText)
-
-	// a name looked up on this machine would come through the default resolver
+	// a name looked up on this machine would come through the default resolver; the test's own server dials with it too, so it is
+	// changed before the server is there and changed back when it is gone
 	var lookups atomic.Int32
 	oldResolver := net.DefaultResolver
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		lookups.Add(1)
 		return nil, errors.New("no resolver in tests")
 	}}
-	defer func() { net.DefaultResolver = oldResolver }()
+	t.Cleanup(func() { net.DefaultResolver = oldResolver })
 	if _, _ = net.LookupHost("hook-check.invalid"); lookups.Swap(0) == 0 {
 		t.Fatal("the resolver hook does not see lookups")
 	}
+	echoText := xraytest.TCPEcho(t)
+	echo := netip.MustParseAddrPort(echoText)
+	p := xraytest.Server(t, xraytest.RealityProfile("xhttp", "", "auto"), echoText)
 
 	oldOut, oldErr := os.Stdout, os.Stderr
 	r, w, _ := os.Pipe()
@@ -342,7 +342,9 @@ func TestCloseEndsItsGoroutines(t *testing.T) {
 		_ = x.Close()
 	}
 	cycle() // globals and the server's own goroutines exist from here on
-	time.Sleep(time.Second)
+	// REALITY's servers, this one and that of the test before, try their site for up to 3 s after the start: goroutines that end
+	// after the count below would hide a leak
+	time.Sleep(4 * time.Second)
 	base := runtime.NumGoroutine()
 	for i := 0; i < 8; i++ {
 		cycle()

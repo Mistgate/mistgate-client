@@ -1,9 +1,10 @@
-//go:build windows
+//go:build windows || darwin
 
 package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -33,16 +34,18 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// How long a UDP flow may stay silent. Windows sends every DNS question from a port of its own, so those flows are many
-// and one question each: they go sooner.
+// How long a UDP flow may stay silent: two minutes, the least RFC 4787 (REQ-5) allows, since a program may count on it and
+// send its keepalives no more often. The server at the other end has a time of its own. Windows sends every DNS question
+// from a port of its own, so those flows are many and one question each: they go sooner.
 var (
-	hy2UDPIdleTimeout = 60 * time.Second // variables for the test
+	udpIdleTimeout    = 2 * time.Minute // variables for the test
 	dnsUDPIdleTimeout = 10 * time.Second
 )
 
 type gvisorBridge struct {
 	tun          tun.Device
 	vpn          outbound
+	dialLimit    time.Duration // a test's; 0: tcpDialTimeout
 	vpnRx        atomic.Uint64 // bytes that arrived from the VPN side: the link guard's sign of a live server
 	vpnTx        atomic.Uint64 // bytes that went out to it: with vpnRx, the sign of a stall
 	direct       outbound
@@ -51,6 +54,8 @@ type gvisorBridge struct {
 	apps         *appRouter   // nil: no program has a rule of its own
 	track        *geo.Tracker // nil: flows are not watched for "doesn't open?"
 	dns          *dnsMemory
+	quic         *quicMemory
+	quicReaders  atomic.Int32
 	stack        *stack.Stack
 	link         *channel.Endpoint
 	ctx          context.Context
@@ -58,10 +63,11 @@ type gvisorBridge struct {
 
 	// names says, for a host name, whether it is blocked and which resolver (zero: none) its DNS question is sent to
 	// directly. nil: DNS questions and TLS names are left alone.
-	names   func(name string) (block bool, resolver netip.AddrPort)
+	names   func(name string) (block bool, resolver dnsTarget)
 	dnsDown atomic.Int64 // unix nanoseconds until which regional resolvers are not tried, after one was silent
-	// doh: the preset's DoH resolver for the questions that go through the VPN; nil leaves them plain.
-	doh *dohResolver
+	// doh: the resolver for the questions that go through the VPN (the preset's DoH, or the DNS tunnel itself); nil leaves
+	// them plain.
+	doh dnsAsker
 	// noVPN6: the VPN carries no IPv6 (an AmneziaWG server that hands out an address and routes nothing, a Hysteria2
 	// server without IPv6). Asked once when the tunnel comes up. Names that go through the VPN then get no IPv6
 	// addresses and IPv6 connections are refused at once, so every app uses IPv4 instead of waiting on a dead path.
@@ -75,10 +81,14 @@ type gvisorBridge struct {
 	mu     sync.Mutex
 	closed bool
 	flows  map[*udpFlow]struct{}
-	wg     sync.WaitGroup
+	live   liveSet // the open TCP flows, for flows.now
+	// openingUDP: flows let in and not in flows yet, and whether each is DNS (see admitUDP)
+	openingUDP  map[net.Conn]bool
+	udpFullTold time.Time // when the log was last told that a limit is reached
+	wg          sync.WaitGroup
 }
 
-func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh *dohResolver) (*gvisorBridge, error) {
+func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, dnsTarget), apps *appRouter, doh dnsAsker) (*gvisorBridge, error) {
 	if vpn == nil {
 		return nil, errors.New("VPN outbound is unavailable")
 	}
@@ -92,6 +102,15 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 		cancel()
 		link.Close()
 		st.Close()
+	}
+	// RACK, gVisor's default way to find lost packets, takes most of what is on its way over this link for lost and sends it
+	// again and again; when the adapter then pauses for a moment, a segment already sent 16 times ends a live connection.
+	// Without RACK, SACK, also on by default, finds the losses; one at the end of an answer, or in a short one, waits for the
+	// timer, 200 ms and more. See google/gvisor#16670 and tailscale/tailscale#21946.
+	recovery := tcpip.TCPRecovery(0)
+	if err := st.SetTransportProtocolOption(tcp.ProtocolNumber, &recovery); err != nil {
+		fail()
+		return nil, errors.New("turn off RACK in the gVisor stack")
 	}
 	if err := st.CreateNIC(1, link); err != nil {
 		fail()
@@ -121,15 +140,17 @@ func newGvisorBridge(parent context.Context, tunDevice tun.Device, mtu int, vpn,
 		names:        names,
 		doh:          doh,
 		dns:          &dnsMemory{entries: make(map[netip.Addr]dnsEntry)},
+		quic:         pastQUIC,
 		stack:        st,
 		link:         link,
 		ctx:          ctx,
 		cancel:       cancel,
 		flows:        make(map[*udpFlow]struct{}),
+		openingUDP:   make(map[net.Conn]bool),
 	}
 	tcpForwarder := tcp.NewForwarder(st, 0, 1024, bridge.forwardTCP)
 	udpForwarder := udp.NewForwarder(st, func(req *udp.ForwarderRequest) bool {
-		// every UDP flow is ours but QUIC the bypass refuses: an unhandled one gets an ICMP unreachable
+		// every UDP flow is ours but those forwardUDP refuses: an unhandled one gets an ICMP unreachable
 		return bridge.forwardUDP(req)
 	})
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
@@ -312,10 +333,13 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		return
 	}
 	needsName, watching := b.readsName(app, target.Port())
+	extraBypass := app == appNone && target.Port() != 443 && bypassTLSPort(target.Port()) && b.bypass.Load() != nil && b.bypassDNSName(target.Addr())
+	needsName = needsName || extraBypass
 	var remote net.Conn
 	var local *gonet.TCPConn
 	var sniffed []byte
 	var watch *flowWatch
+	var route geo.Route
 	if needsName {
 		var queue waiter.Queue
 		endpoint, endpointErr := req.CreateEndpoint(&queue)
@@ -326,10 +350,10 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		req.Complete(false)
 		local = gonet.NewTCPConn(&queue, endpoint)
 		name := ""
-		if target.Port() == 443 || target.Port() == 80 {
+		if target.Port() == 80 || target.Port() == 443 || extraBypass {
 			name, sniffed = sniffTCPName(local, target.Port())
 		}
-		if name != "" && b.names != nil {
+		if name != "" && (target.Port() == 80 || target.Port() == 443) && b.names != nil {
 			if block, _ := b.names(name); block {
 				_ = local.Close()
 				return
@@ -339,8 +363,10 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		if b.openTCP(local, target, name, sniffed, app, watching) {
 			return
 		}
+		if target.Port() != 80 && target.Port() != 443 {
+			name = "" // preserve routing rules for other ports
+		}
 		var err error
-		var route geo.Route
 		remote, route, err = b.dialTCPName(b.ctx, target, name, app)
 		if err != nil {
 			// A cancelled context is the app closing, not the site failing.
@@ -370,7 +396,7 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		}
 	} else {
 		var err error
-		remote, _, err = b.dialTCPName(b.ctx, target, "", app)
+		remote, route, err = b.dialTCPName(b.ctx, target, "", app)
 		if err != nil {
 			req.Complete(true)
 			return
@@ -387,10 +413,63 @@ func (b *gvisorBridge) forwardTCP(req *tcp.ForwarderRequest) {
 		req.Complete(false)
 		local = gonet.NewTCPConn(&queue, endpoint)
 	}
-	if !b.startForward(func() { proxyTCP(local, remote, watch) }) {
+	b.forward(local, remote, target, b.liveRoute(route), watch)
+}
+
+// forward copies an application's TCP flow to its end, beside the caller; for that long flows.now counts it.
+func (b *gvisorBridge) forward(local, remote net.Conn, target netip.AddrPort, way string, watch *flowWatch) {
+	end := func() {}
+	if target.Port() != 53 {
+		var source netip.AddrPort
+		if address, ok := local.RemoteAddr().(*net.TCPAddr); ok {
+			source = netip.AddrPortFrom(address.AddrPort().Addr().Unmap(), address.AddrPort().Port())
+		}
+		end = b.live.add(liveFlow{source: source, route: way})
+	}
+	if !b.startForward(func() {
+		defer end()
+		proxyTCP(b.ctx, local, remote, watch)
+	}) {
+		end()
 		_ = local.Close()
 		_ = remote.Close()
 	}
+}
+
+// liveRoute is the way flows.now names for a flow given route. With no server the VPN's side goes direct too.
+func (b *gvisorBridge) liveRoute(route geo.Route) string {
+	vpn := b.vpn
+	if counted, ok := vpn.(countedOutbound); ok {
+		vpn = counted.outbound
+	}
+	if _, noServer := vpn.(noTunnelOutbound); noServer || route == geo.ViaDirect {
+		return liveDirect
+	}
+	return liveVPN
+}
+
+// liveFlows are the flows open now: a copy, so that no lock is held while their programs are looked for.
+func (b *gvisorBridge) liveFlows() []liveFlow {
+	flows := b.live.list()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for flow := range b.flows {
+		// what Windows calls out to the whole network is no connection
+		if to := flow.target.Addr(); flow.target.Port() != 53 && !to.IsMulticast() && to != netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			flows = append(flows, flow.live)
+		}
+	}
+	return flows
+}
+
+func (b *gvisorBridge) bypassDNSName(addr netip.Addr) bool {
+	return slices.ContainsFunc(b.dns.lookupNames(addr), b.bypassHandles)
+}
+
+// bypassHandles says whether the bypass always takes the name: a chosen service's or the person's own site.
+func (b *gvisorBridge) bypassHandles(name string) bool {
+	d := b.bypassDNS.Load()
+	return d != nil && d.always != nil && d.always(name)
 }
 
 // readsName says whether a TCP flow is accepted first and read for its name before it is dialed, and whether the
@@ -410,11 +489,14 @@ var noAnswerAfter = 10 * time.Second // a variable for the test
 // flowWatch reads the answers of one TLS flow for the tracker: the first byte is a success; a close, a reset or
 // 10 s of silence before it is a failure. Read runs on the one goroutine that copies remote -> local.
 type flowWatch struct {
-	track   *geo.Tracker
-	route   geo.Route
-	name    string
-	remote  net.Conn
-	closing atomic.Bool // proxyTCP is ending the flow itself (the app went away), so a read error is not the site's
+	track  *geo.Tracker
+	route  geo.Route
+	name   string
+	remote net.Conn
+	ctx    context.Context // the bridge's: once it has ended, the path is being closed and an error says nothing of the site
+	// closing: the app has ended its side, or proxyTCP ends the flow, so silence or a close is not the site's failure. (A TLS
+	// app has more to say until the first answer: one that ends its side before that has given up.)
+	closing atomic.Bool
 	started bool
 	got     bool
 	silent  bool // the 10 s ran out and the failure is counted
@@ -438,10 +520,15 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 			w.track.OK(w.route, w.name, time.Now())
 			return n, err
 		}
+		if w.ctx.Err() != nil {
+			return n, err
+		}
 		var timeout net.Error
 		if !w.silent && errors.As(err, &timeout) && timeout.Timeout() {
 			w.silent = true
-			w.track.Fail(w.route, w.name, time.Now())
+			if !w.closing.Load() {
+				w.track.Fail(w.route, w.name, time.Now())
+			}
 			_ = w.remote.SetReadDeadline(time.Time{})
 			continue
 		}
@@ -453,31 +540,114 @@ func (w *flowWatch) Read(p []byte) (int, error) {
 	}
 }
 
-func proxyTCP(local, remote net.Conn, watch *flowWatch) {
+// How long a flow of which one direction has ended may stay quiet; variables for the test. afterApp: the server has been
+// told that the app has said all, and may take a while to answer. afterEnd: everything else, where nothing much is to be
+// expected. The server has closed (an app that keeps such a connection in its pool must not hold a stream of a tunnel that
+// has 64 of them), or it cannot be told of the app's end (Hysteria2 and VLESS close only both ways).
+var (
+	quietAfterApp = time.Minute
+	quietAfterEnd = 15 * time.Second
+	slowWrite     = 5 * time.Minute // on top while a write waits: whoever takes the bytes is slow, or takes none at all
+)
+
+// proxyTCP copies both ways until both have ended and closes both sides. The end of one direction is passed on as a
+// half-close and the other goes on: an app may close its side and then read the answer.
+func proxyTCP(ctx context.Context, local, remote net.Conn, watch *flowWatch) {
 	var answers io.Reader = remote
 	if watch != nil {
-		watch.remote = remote
+		watch.remote, watch.ctx = remote, ctx
 		answers = watch
 	}
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(remote, local)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(local, answers)
-		done <- struct{}{}
-	}()
-	<-done
-	if watch != nil {
-		watch.closing.Store(true)
+	moved := movement{start: time.Now()}
+	ended := make(chan time.Duration, 2) // how long the other direction may stay quiet, 0: the flow is over
+	leaving := func() {
+		if watch != nil {
+			watch.closing.Store(true)
+		}
 	}
+	go func() { ended <- pumpTCP(remote, local, &moved, quietAfterApp, leaving) }()
+	go func() { ended <- pumpTCP(local, answers, &moved, quietAfterEnd, func() {}) }()
+
+	running := 2
+	var quiet time.Duration
+	var limit <-chan time.Time // none while both directions run
+	for running > 0 {
+		select {
+		case quiet = <-ended:
+			running--
+			if quiet > 0 && running > 0 {
+				limit = time.After(quiet)
+				continue
+			}
+		case <-limit:
+			if rest := quiet - moved.quiet(); rest > 0 {
+				limit = time.After(min(rest, quiet))
+				continue
+			}
+		case <-ctx.Done(): // a direction that waits for the outbound does not see that the bridge closes
+		}
+		break
+	}
+	leaving()
 	_ = local.Close()
 	_ = remote.Close()
-	<-done
+	for ; running > 0; running-- {
+		<-ended
+	}
 }
 
-// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away).
+// pumpTCP copies one direction to its end, calls atEnd and passes the end on. It returns how long the other direction may
+// stay quiet from now on: told when dst has taken the end, 0 after an error, when the flow is over.
+func pumpTCP(dst net.Conn, src io.Reader, moved *movement, told time.Duration, atEnd func()) time.Duration {
+	_, err := io.Copy(movedWriter{dst, moved}, src)
+	atEnd() // first: a site may answer the end with its own at once
+	if err != nil {
+		return 0
+	}
+	// no reason to end the flow: the answer may be here already, and a dead connection shows in the read
+	if half, ok := dst.(interface{ CloseWrite() error }); !ok || half.CloseWrite() != nil {
+		return quietAfterEnd
+	}
+	return told
+}
+
+// movement is when bytes last went through a flow, either way, by the clock that nobody sets.
+type movement struct {
+	start   time.Time
+	last    atomic.Int64
+	writing atomic.Int32
+}
+
+// quiet is how long nothing has moved; the first slowWrite of a write that waits does not count.
+// ponytail: a write tells nothing of its progress, and gVisor wakes it only when half its buffer is free. A reader of a few
+// KB a second may still lose the end; a write in parts would not help, only an endpoint that says how much it has sent.
+func (m *movement) quiet() time.Duration {
+	waits := m.writing.Load() > 0 // first: a write that ends between the two has set last already
+	quiet := time.Since(m.start) - time.Duration(m.last.Load())
+	if waits {
+		quiet -= slowWrite
+	}
+	return quiet
+}
+
+func (m *movement) note() { m.last.Store(int64(time.Since(m.start))) }
+
+type movedWriter struct {
+	io.Writer
+	moved *movement
+}
+
+func (w movedWriter) Write(p []byte) (int, error) {
+	w.moved.note() // its five minutes begin here, however long the flow was idle
+	w.moved.writing.Add(1)
+	n, err := w.Writer.Write(p)
+	w.moved.note()
+	w.moved.writing.Add(-1)
+	return n, err
+}
+
+// forwardUDP says false only for a flow it refuses, which then gets an ICMP unreachable (QUIC the bypass turns away, IPv6
+// with no way out, a flow over the limit).
 func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	id := req.ID()
 	address, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
@@ -497,37 +667,64 @@ func (b *gvisorBridge) forwardUDP(req *udp.ForwarderRequest) bool {
 	if b.udpDeadEnd6(target, app, ready) {
 		return false
 	}
+	dns := target.Port() == 53
+	if !b.admitUDP(dns) {
+		return false
+	}
 	var queue waiter.Queue
 	endpoint, err := req.CreateEndpoint(&queue)
 	if err != nil {
 		return true
 	}
 	local := gonet.NewUDPConn(&queue, endpoint)
+	b.openUDP(local, dns)
 	if !b.startForward(func() {
+		defer b.openedUDP(local)
 		if !ready {
 			app = b.appResolve(true, src)
 		}
-		b.runUDP(local, target, app)
+		b.runUDP(local, src, target, app)
 	}) {
+		b.openedUDP(local)
 		_ = local.Close()
 	}
 	return true
 }
 
 // runUDP gives an accepted flow its outbound once the program is known.
-func (b *gvisorBridge) runUDP(local net.Conn, target netip.AddrPort, app appVerdict) {
+func (b *gvisorBridge) runUDP(local net.Conn, src, target netip.AddrPort, app appVerdict) {
+	var start quicStart
+	if b.readsQUICName(target, app) {
+		start = b.startQUIC(local, quicKey{src.Port(), target})
+		if b.closesQUIC(target, app, start.quicPast) {
+			b.quic.put(start.key, start.quicPast)
+			_ = local.Close() // before the answer: what the program sends after it opens a new flow
+			b.refuseUDP(src, target, len(start.first[len(start.first)-1]))
+			return
+		}
+	}
 	flowCtx, cancel := context.WithCancel(b.ctx)
-	remote, err := b.listenUDP(flowCtx, target, app)
+	remote, route, err := b.listenUDPName(flowCtx, target, app, start.quicPast)
+	if errors.Is(err, errDNSTNoUDP) && target.Port() == 53 && b.doh != nil {
+		// The path carries no UDP, but a DNS flow needs none: its questions are answered by b.doh (see dnsPacket).
+		remote, err = noUDPFlow{flowCtx}, nil
+	}
 	if err != nil {
 		cancel()
+		if start.name != "" {
+			b.quic.put(start.key, start.quicPast)
+		}
 		_ = local.Close()
 		return
 	}
-	b.serveUDP(local, remote, target, flowCtx, cancel)
+	b.serveUDP(local, remote, target, flowCtx, cancel, start, liveFlow{source: src, udp: true, route: b.liveRoute(route)})
 }
 
-func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.AddrPort, flowCtx context.Context, cancel context.CancelFunc) {
+func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.AddrPort, flowCtx context.Context, cancel context.CancelFunc, start quicStart, live liveFlow) {
 	flow := &udpFlow{
+		live:   live,
+		start:  start,
+		quic:   b.quic,
 		local:  local,
 		remote: remote,
 		target: target,
@@ -546,6 +743,7 @@ func (b *gvisorBridge) serveUDP(local net.Conn, remote packetFlow, target netip.
 		flow.close()
 		return
 	}
+	delete(b.openingUDP, local) // under one lock: never counted twice
 	b.flows[flow] = struct{}{}
 	b.mu.Unlock()
 	if !b.startForward(func() {
@@ -563,6 +761,15 @@ func (b *gvisorBridge) removeFlow(flow *udpFlow) {
 	b.mu.Unlock()
 }
 
+// dnsAsker answers DNS questions in place of a plain UDP packet through the VPN. ready: a question may be sent now;
+// ask returns the answer or nil; rest is called after a nil (the asker may pause itself); close ends it with the bridge.
+type dnsAsker interface {
+	ready() bool
+	ask(ctx context.Context, query []byte) []byte
+	rest()
+	close()
+}
+
 type udpFlow struct {
 	local        net.Conn // the app's side; a *gonet.UDPConn
 	remote       packetFlow
@@ -572,13 +779,16 @@ type udpFlow struct {
 	lastActivity atomic.Int64
 	dns          *dnsMemory
 	once         sync.Once
+	start        quicStart // the datagrams read for the site's name; empty for most flows
+	quic         *quicMemory
+	live         liveFlow // what flows.now counts it by
 
 	// Set for port 53 only; names == nil leaves every packet alone.
-	names  func(string) (bool, netip.AddrPort)
+	names  func(string) (bool, dnsTarget)
 	direct outbound
 	down   *atomic.Int64
 	noVPN6 func() bool       // port 53 only: the VPN carries no IPv6
-	doh    *dohResolver      // port 53 only; nil: questions for the VPN stay plain
+	doh    dnsAsker          // port 53 only; nil: questions for the VPN stay plain
 	bypass func() *bypassDNS // port 53 only; read at each question: the bridge may get it after its first flows
 
 	sendMu  sync.Mutex // the VPN flow takes one writer at a time (Hysteria2 reuses one send buffer)
@@ -594,6 +804,7 @@ type dnsAsk struct {
 	payload []byte
 	end     int // where its question section ends
 	timer   *time.Timer
+	own     bool // dnsTarget.own
 }
 
 var (
@@ -610,7 +821,7 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 		// Another kind of question (TXT, a name with "_"...) is not ours to judge, but it belongs in the DoH too.
 		return len(payload) > 12 && payload[2]&0xF8 == 0 && f.askDoH(payload)
 	}
-	block, resolver := false, netip.AddrPort{}
+	block, resolver := false, dnsTarget{}
 	if f.names != nil {
 		block, resolver = f.names(name)
 	}
@@ -644,7 +855,7 @@ func (f *udpFlow) dnsPacket(payload []byte) bool {
 // askDoH sends a question that goes through the VPN to the DoH resolver, when there is one and it is not resting. The
 // round runs on its own goroutine (the read loop must not wait); a failure sends the same question through the VPN.
 func (f *udpFlow) askDoH(payload []byte) bool {
-	if !f.doh.ready() {
+	if f.doh == nil || !f.doh.ready() {
 		return false
 	}
 	go func() {
@@ -673,11 +884,11 @@ func (f *udpFlow) askDoH(payload []byte) bool {
 	return true
 }
 
-func (f *udpFlow) askDirect(payload []byte, end int, resolver netip.AddrPort) bool {
+func (f *udpFlow) askDirect(payload []byte, end int, resolver dnsTarget) bool {
 	f.mu.Lock()
 	flow, target, closed := f.dflow, f.dtarget, f.closed
 	f.mu.Unlock()
-	if closed || flow != nil && target != resolver {
+	if closed || flow != nil && target != resolver.AddrPort {
 		return false
 	}
 	if flow == nil {
@@ -691,12 +902,12 @@ func (f *udpFlow) askDirect(payload []byte, end int, resolver netip.AddrPort) bo
 			_ = flow.Close()
 			return false
 		}
-		f.dflow, f.dtarget = flow, resolver
+		f.dflow, f.dtarget = flow, resolver.AddrPort
 		f.mu.Unlock()
-		go f.readDirect(flow, resolver)
+		go f.readDirect(flow, resolver.AddrPort)
 	}
 	id := uint16(payload[0])<<8 | uint16(payload[1])
-	ask := &dnsAsk{payload: payload, end: end}
+	ask := &dnsAsk{payload: payload, end: end, own: resolver.own}
 	f.mu.Lock()
 	if f.pending == nil {
 		f.pending = make(map[uint16]*dnsAsk)
@@ -718,7 +929,7 @@ func (f *udpFlow) askDirect(payload []byte, end int, resolver netip.AddrPort) bo
 			_ = f.send(old.payload)
 		}
 	}
-	if err := flow.WriteTo(payload, resolver); err != nil {
+	if err := flow.WriteTo(payload, resolver.AddrPort); err != nil {
 		f.settle(id, ask)
 		f.down.Store(time.Now().Add(dnsDirectPause).UnixNano())
 		return false
@@ -783,6 +994,13 @@ func (f *udpFlow) readDirect(flow packetFlow, resolver netip.AddrPort) {
 		if ask == nil || len(payload) < ask.end || !bytes.Equal(payload[12:ask.end], ask.payload[12:ask.end]) || !f.settle(id, ask) {
 			continue
 		}
+		// The network's own resolver may block a name or not know it: the VPN is asked at once.
+		if ask.own && gradeAnswer(payload) != dnsGood {
+			if !f.askDoH(ask.payload) {
+				_ = f.send(ask.payload)
+			}
+			continue
+		}
 		// With no server the provider's resolver is the one that blocks: a stub address is no answer, and the question
 		// goes to the chain at once (no wait, and the resolver does not rest: the next name may be fine).
 		if f.bypassNow() != nil && stubAnswer(payload) {
@@ -812,7 +1030,17 @@ func (f *udpFlow) run() {
 	}
 	go func() {
 		defer func() { failed(recover()) }()
-		buf := make([]byte, 65535)
+		for _, payload := range f.start.first { // as they came, before all that follows
+			if err := f.send(payload); err != nil {
+				done <- struct{}{}
+				return
+			}
+		}
+		f.start.first = nil
+		buf := f.start.buf
+		if buf == nil {
+			buf = make([]byte, 65535)
+		}
 		for {
 			// No deadline: closing local (the idle timer, the context, the other side) wakes this read with an error.
 			n, err := f.local.Read(buf)
@@ -854,7 +1082,7 @@ func (f *udpFlow) run() {
 	}()
 
 	// One timer, moved to what is left of the idle time each time it fires: a flow that is silent wakes no one twice.
-	idleTimeout := hy2UDPIdleTimeout
+	idleTimeout := udpIdleTimeout
 	if f.target.Port() == 53 {
 		idleTimeout = dnsUDPIdleTimeout
 	}
@@ -885,6 +1113,9 @@ func (f *udpFlow) run() {
 
 func (f *udpFlow) close() {
 	f.once.Do(func() {
+		if f.start.name != "" { // before the endpoint goes: the next packet opens a new flow
+			f.quic.put(f.start.key, f.start.quicPast)
+		}
 		f.cancel()
 		f.mu.Lock()
 		f.closed = true
@@ -921,7 +1152,9 @@ func (b *gvisorBridge) Close() {
 	b.mu.Unlock()
 
 	b.cancel()
-	b.doh.close()
+	if b.doh != nil {
+		b.doh.close()
+	}
 	for _, flow := range flows {
 		flow.close()
 	}
@@ -967,21 +1200,46 @@ func (b *gvisorBridge) dialTCP(ctx context.Context, target netip.AddrPort) (net.
 	return conn, err
 }
 
+// tcpDialTimeout bounds the opening of a program's connection. Windows gives up on its own after 21 seconds, while a tunnel
+// may go on for two minutes (AmneziaWG) or as long as its session lives. Where no name is read, a connection that waits
+// holds one of the stack's 1024 places for new ones: a program that tries many dead addresses would stop everybody's.
+const tcpDialTimeout = 30 * time.Second
+
+func (b *gvisorBridge) openVia(ctx context.Context, out outbound, target netip.AddrPort) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(b.dialLimit, tcpDialTimeout))
+	defer cancel()
+	return out.DialTCP(ctx, target)
+}
+
 // dialTCPName also says which route the flow was given, even when the dial fails.
 func (b *gvisorBridge) dialTCPName(ctx context.Context, target netip.AddrPort, name string, app appVerdict) (net.Conn, geo.Route, error) {
 	out, route := selectOutbound(target, name, b.rememberedNames(target, app, name), b.shouldDirect, app, b.vpn, b.direct)
-	conn, err := out.DialTCP(ctx, target)
+	conn, err := b.openVia(ctx, out, target)
 	return conn, route, err
 }
 
 func (b *gvisorBridge) listenUDP(ctx context.Context, target netip.AddrPort, app appVerdict) (packetFlow, error) {
-	name := ""
+	flow, _, err := b.listenUDPName(ctx, target, app, quicPast{})
+	return flow, err
+}
+
+// listenUDPName is listenUDP with what the flow's first packets told; it also says which route the flow was given.
+func (b *gvisorBridge) listenUDPName(ctx context.Context, target netip.AddrPort, app appVerdict, known quicPast) (packetFlow, geo.Route, error) {
+	out, route := b.routeUDP(target, app, known)
+	flow, err := out.ListenUDP(ctx)
+	return flow, route, err
+}
+
+func (b *gvisorBridge) routeUDP(target netip.AddrPort, app appVerdict, known quicPast) (outbound, geo.Route) {
 	var remembered []string
 	if app == appNone && target.Port() != 53 && b.hasSiteRules != nil && b.hasSiteRules() && b.dns != nil {
-		remembered = b.dns.lookupNames(target.Addr())
+		remembered = append(b.dns.lookupNames(target.Addr()), known.remembered...)
 	}
-	out, _ := selectOutbound(target, name, remembered, b.shouldDirect, app, b.vpn, b.direct)
-	return out.ListenUDP(ctx)
+	shouldDirect := b.shouldDirect
+	if known.name != "" && shouldDirect != nil {
+		shouldDirect = b.directQUIC
+	}
+	return selectOutbound(target, known.name, remembered, shouldDirect, app, b.vpn, b.direct)
 }
 
 // selectOutbound: the program's verdict replaces the site and address rules in its own direction. The DNS port, the
@@ -1039,6 +1297,14 @@ func (c countedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.rx.Add(uint64(n))
 	return n, err
+}
+
+// CloseWrite is the half-close of a connection that has one.
+func (c countedConn) CloseWrite() error {
+	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return errors.ErrUnsupported
 }
 
 type countedFlow struct {

@@ -17,6 +17,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/diag"
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/netcfg"
+	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 )
 
@@ -37,6 +38,9 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
+	// No subscription is in use: what the last one's panel said does not outlive it. After the country is known, or the
+	// change of the rules would have it looked for a second time.
+	r.takePanelRules(profile.Profile{})
 	country := func() string { return r.routeRegion(r.settings()) }
 
 	mtu := 1500
@@ -97,8 +101,8 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		},
 		NoFallback: func() bool { return true },
 	})
-	names := func(name string) (bool, netip.AddrPort) {
-		return rules().ByName("smart", name) == geo.RuleBlock, netip.AddrPort{} // every question goes to the chain
+	names := func(name string) (bool, dnsTarget) {
+		return rules().ByName("smart", name) == geo.RuleBlock, dnsTarget{} // every question goes to the chain
 	}
 	hasSiteRules := func() bool {
 		active := rules()
@@ -115,7 +119,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 	}
 	direct := func(netip.Addr, string, []string) bool { return true }
 	// no tracker: it learns which names to send through the VPN, and there is none
-	if err := run.tunnel.createBridge(ctx, adapter.Device(), mtu, noTunnelOutbound{chain: chain, direct: directOutbound{}}, directOutbound{}, direct, hasSiteRules, nil, names, apps, nil); err != nil {
+	if err := run.tunnel.createBridge(ctx, adapter.Device(), mtu, noTunnelOutbound{chain: chain, direct: directOutbound{}, run: ctx}, directOutbound{}, direct, hasSiteRules, nil, names, apps, nil); err != nil {
 		chain.close()
 		if ctx.Err() != nil {
 			return Info{}, ctx.Err()
@@ -131,6 +135,7 @@ func (r *Real) startBypass(ctx context.Context, run *realRun, report func(Step))
 		}},
 		&bypassFlows{
 			flows:   flows,
+			state:   state,
 			never:   exception,
 			quicOff: func(name string) bool { return set.BlocksQUIC(country(), name) },
 		},
@@ -215,6 +220,9 @@ const bypassAutoEvery = 10 * time.Minute
 
 // bypassNetworkKey is how the run tells which network it is on (a variable for the tests).
 var bypassNetworkKey = diag.NetworkKey
+
+// bypassMetered is how a check learns that the network is paid for by what it carries (a variable for the tests).
+var bypassMetered = diag.Metered
 
 // bypassNetwork is what the memory was last told.
 type bypassNetwork struct {
@@ -368,6 +376,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		cctx, cancel := context.WithCancel(ctx)
 		job = &bypassJob{cancel: cancel, done: make(chan struct{})}
 		probe := bypassProbe(chain)
+		probe.Short = bypassMetered()
 		probe.Progress = func(found flow.Found) {
 			state.record(gen, found)
 			pub.signal()
@@ -416,6 +425,7 @@ func (r *Real) keepBypass(ctx context.Context, mem *flow.Memory, chain *dnsChain
 		case <-r.bypassWake:
 			if changed, known, kind := r.meetBypassNetwork(&network, mem, false); changed {
 				stop() // what it finds is of the last network
+				chain.newNetwork()
 				announceBypassNetwork(state, pub, kind, known)
 				r.bypassRegion(ctx)
 				pub.signal() // the country may have changed what the window lists

@@ -113,16 +113,21 @@ func speedDown(ctx context.Context, client *http.Client, url string, maxBytes in
 
 // zeros is the upload body: cheap bytes, counted as the transport takes them.
 type zeros struct {
-	left  int
-	sent  atomic.Int64
-	start atomic.Int64 // unix nanoseconds of the first read: the connect is over, the upload begins
+	left int
+	sent atomic.Int64
+	// start is when the first read was: the connect is over, the upload begins. A time, not nanoseconds, so that what is
+	// counted from it is not moved by a change of the machine's clock.
+	start atomic.Pointer[time.Time]
 }
 
 func (z *zeros) Read(p []byte) (int, error) {
 	if z.left == 0 {
 		return 0, io.EOF
 	}
-	z.start.CompareAndSwap(0, time.Now().UnixNano())
+	if z.start.Load() == nil {
+		now := time.Now()
+		z.start.CompareAndSwap(nil, &now)
+	}
 	n := min(len(p), z.left)
 	clear(p[:n])
 	z.left -= n
@@ -154,10 +159,10 @@ func speedUp(ctx context.Context, client *http.Client, url string, maxBytes int,
 		}
 	}
 	start := body.start.Load()
-	if start == 0 {
+	if start == nil {
 		return 0
 	}
-	return mbps(int(body.sent.Load()), end.Sub(time.Unix(0, start)))
+	return mbps(int(body.sent.Load()), end.Sub(*start))
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }

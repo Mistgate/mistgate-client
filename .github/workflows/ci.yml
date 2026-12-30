@@ -26,6 +26,7 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
       - run: go vet ./...
+      - run: go vet -tags livefw ./internal/session # built and run by live-firewall.yml only
       - run: go test ./...
       # the CLA check (.github/workflows/cla.yml) is its own module
       - run: go vet ./...
@@ -33,8 +34,22 @@ jobs:
       - run: go test ./...
         working-directory: tools/cla
 
-  # No macOS engine or service yet: this keeps the shared packages building and their tests passing there.
-  # cmd/mistgate-clientd does not build for darwin; widen to ./... when it does.
+  # The same tests under the race detector: slower, so beside the job above.
+  service-race:
+    name: service (Go, race)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - run: go test -race ./...
+
+  # No macOS engine yet: the service there runs with the fake one.
   # On Avrea (Apple Silicon): GitHub's own macOS runners were often cancelled for want of capacity. An Avrea runner
   # takes only Avrea labels in runs-on.
   service-macos:
@@ -51,9 +66,21 @@ jobs:
         with:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
-      - run: go vet ./internal/...
-      - run: go build ./internal/...
-      - run: go test ./internal/...
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
+      - run: CGO_ENABLED=0 go test ./internal/netcfg
+      - name: the socket and callers of other accounts (needs root)
+        shell: bash
+        run: |
+          go test -c -o /tmp/mistgate-ipc/ipc.test ./internal/ipc
+          sudo /tmp/mistgate-ipc/ipc.test -test.v -test.run '^TestRootsServiceKnowsTheAccounts$' | tee /tmp/mistgate-ipc/log
+          grep -q -- '--- PASS: TestRootsServiceKnowsTheAccounts' /tmp/mistgate-ipc/log
+          go test -c -o /tmp/mistgate-ipc/subs.test ./internal/subs
+          sudo /tmp/mistgate-ipc/subs.test -test.v -test.run '^TestRootRefusesADataDirectoryOfOthers$' | tee /tmp/mistgate-ipc/log
+          grep -q -- '--- PASS: TestRootRefuses' /tmp/mistgate-ipc/log
+      - name: the service under launchd
+        run: ../.github/macos-service.sh
 
   window:
     name: window (TypeScript, Rust)
@@ -78,11 +105,54 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: node --experimental-strip-types tools/check-updater-gating.mjs
+      - run: node --experimental-strip-types tools/check-links.mjs
+      - run: node --experimental-strip-types tools/check-unblock.mjs
+      - run: node --experimental-strip-types tools/check-kept-server.mjs
+      - run: node --experimental-strip-types tools/check-why.mjs
+      - run: node --experimental-strip-types tools/check-no-protocol.mjs
+      - run: node --experimental-strip-types tools/check-moves.mjs
+      - run: node --experimental-strip-types tools/check-hide-net.mjs
+      - run: node --experimental-strip-types tools/check-crashes.mjs
+      - run: node --experimental-strip-types tools/check-portal.mjs
+      - run: node --experimental-strip-types tools/check-pause.mjs
+      - run: node --experimental-strip-types tools/check-clock.mjs
+      - run: node --experimental-strip-types tools/check-damaged.mjs
+      - run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
+      - run: node --experimental-strip-types tools/check-autostart.mjs
+      - run: node --experimental-strip-types tools/check-notify.mjs
+      - run: node --experimental-strip-types tools/check-what.mjs
+      - run: node --experimental-strip-types tools/check-proxy-ports.mjs
+      - run: node --experimental-strip-types tools/check-transfer.mjs
+      - run: node tools/check-home-lines.mjs
+      - run: node tools/check-inner-words.mjs
+      - run: node tools/check-owner-words.mjs
+      - run: node --experimental-strip-types tools/check-no-samples.mjs
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
+      - run: node tools/check-protocol.mjs
+        timeout-minutes: 5
+      - run: node --experimental-strip-types tools/check-qr.mjs
+        timeout-minutes: 5
+      - run: node --experimental-strip-types tools/check-transfer-screen.mjs
+        timeout-minutes: 5
+      - run: node tools/check-sub-menu.mjs
+        timeout-minutes: 5
+      - run: node tools/check-speed.mjs
+        timeout-minutes: 5
+      - run: node tools/check-flows.mjs
+        timeout-minutes: 5
+      - run: node tools/check-card-gap.mjs
+        timeout-minutes: 5
+      - run: node tools/check-hotkey.mjs
+        timeout-minutes: 5
+      - run: node tools/check-hide.mjs
+        timeout-minutes: 5
       - run: node tools/prepare-bundle.mjs
+      - run: node tools/check-killswitch-note.mjs
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ui/src-tauri
       - run: cargo check --locked
+        working-directory: ui/src-tauri
+      - run: cargo test --locked
         working-directory: ui/src-tauri

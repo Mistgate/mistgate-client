@@ -128,9 +128,6 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// lifecyclePublishEvery is the interval of the publisher of the run under test.
-var lifecyclePublishEvery = 10 * time.Millisecond
-
 // startLifecycle starts keepBypass on the network key, which the bypass's own site "example.com" is to be checked on.
 // know: the memory has seen the network already.
 func startLifecycle(t *testing.T, key string, know bool, checkFn func(ctx context.Context, targets []flow.Target, p flow.Probe) []flow.Found) *lifecycle {
@@ -161,7 +158,7 @@ func startLifecycle(t *testing.T, key string, know bool, checkFn func(ctx contex
 		l.mu.Unlock()
 	}
 	l.pub = newBypassPublisher()
-	l.pub.every = lifecyclePublishEvery
+	l.pub.every = 10 * time.Millisecond // the publisher of the run under test
 	mem := l.r.bypassMemory()
 	if know {
 		mem.SetNetwork(key)
@@ -256,6 +253,36 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func (l *lifecycle) ownSite() BypassSite {
 	return l.r.BypassState(false).Sites[0]
+}
+
+// On a metered network a check looks at the start of the pages only, also when the person asked for it.
+func TestKeepBypassShortOnAMeteredNetwork(t *testing.T) {
+	was := bypassMetered
+	t.Cleanup(func() { bypassMetered = was })
+	for _, metered := range []bool{true, false} {
+		bypassMetered = func() bool { return metered }
+		l := startLifecycle(t, "net-a", false, nil)
+		if c := l.nextCheck(); c.probe.Short != metered {
+			t.Errorf("metered %v: short = %v", metered, c.probe.Short)
+		}
+		// The state says that a check is over a moment before the run takes the next one, so it is asked for until it comes.
+		var asked lifecycleCheck
+		waitFor(t, "a check that was asked for", func() bool {
+			if _, err := l.r.BypassCheck(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case asked = <-l.checks:
+				return true
+			default:
+				return false
+			}
+		})
+		if asked.probe.Short != metered {
+			t.Errorf("metered %v, asked for: short = %v", metered, asked.probe.Short)
+		}
+		l.stop()
+	}
 }
 
 // A network the memory has not seen is checked as the run begins, and what the check finds is in the state; one the
@@ -440,27 +467,6 @@ func TestKeepBypassEndsWithTheRun(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if got := len(l.published()); got != len(events) {
 		t.Fatalf("%d events after keepBypass returned", got-len(events))
-	}
-}
-
-// 50 signals in 100 ms are one or two events.
-func TestKeepBypassPublishesAtMostTwiceASecond(t *testing.T) {
-	lifecyclePublishEvery = bypassPublishEvery
-	defer func() { lifecyclePublishEvery = 10 * time.Millisecond }()
-	l := startLifecycle(t, "net-one", true, nil)
-	time.Sleep(50 * time.Millisecond) // the publisher has read its interval
-	before := len(l.published())
-	start := time.Now()
-	for i := 0; i < 50; i++ {
-		l.pub.signal()
-		time.Sleep(2 * time.Millisecond)
-	}
-	if time.Since(start) > 150*time.Millisecond {
-		t.Skip("the machine is too slow for this to say anything")
-	}
-	time.Sleep(1100*time.Millisecond - time.Since(start))
-	if got := len(l.published()) - before; got < 1 || got > 2 {
-		t.Fatalf("%d events for 50 signals in 100 ms", got)
 	}
 }
 

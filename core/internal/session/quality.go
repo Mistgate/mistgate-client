@@ -105,7 +105,10 @@ func (m *Manager) proofDone(state *actorState, r proofResult) {
 		return
 	}
 	state.proofFreezes++
-	m.auto.Paths.Freeze(r.net, r.path, m.auto.now())
+	excused := m.excused(state) // it moves all the same, but nothing is held against the path
+	if !excused {
+		m.auto.Paths.Freeze(r.net, r.path, m.auto.now())
+	}
 	if state.returned {
 		// a return from the path for allowlists that carries nothing goes back to it, not on to another ordinary path
 		m.auto.Paths.Failure(r.net, r.path, m.auto.now())
@@ -120,6 +123,13 @@ func (m *Manager) proofDone(state *actorState, r proofResult) {
 func (m *Manager) leave(state *actorState, reason, prefer string) {
 	state.roundFailures[state.status.ServerID] = 2
 	state.nextReason, state.prefer = reason, prefer
+	if reason != "upgrade" {
+		why := reason
+		if reason == "freeze" {
+			why = "verify_failed" // the path let the connection start and carried nothing
+		}
+		state.left = leftPath{MovePath: state.up, reason: why}
+	}
 	m.reconnectRoute(state, m.currentSettings())
 }
 
@@ -369,8 +379,15 @@ func (m *Manager) sampleCounters(state *actorState, now time.Time) {
 	state.stalled = stall
 }
 
-// noteProbe keeps the outcome of a probe of an Auto connection.
+// noteProbe keeps the outcome of a probe of an Auto connection, and settles a round of background probes with a
+// silent path: when the connection's own probe passes after it, the network is there and the silence is the path's.
 func (m *Manager) noteProbe(state *actorState, r probeResult) {
+	if silent := state.trouble.silent; silent != nil && r.generation > state.trouble.asked {
+		state.trouble.silent = nil
+		if r.err == nil && silent.live == state.liveID {
+			m.noteRound(state, *silent, true)
+		}
+	}
 	if m.autoOwn(state) {
 		now := m.auto.now()
 		state.samples = append(auto.Trim(state.samples, now), auto.Sample{At: now, Fail: r.err != nil, Took: r.took})
@@ -387,6 +404,9 @@ func (m *Manager) diedStalled(state *actorState, r probeResult) bool {
 	if !stalledDead(state.probeFailures, state.probeStreakStart, state.probeReceivedStart, r.received, state.stalled) {
 		return false
 	}
+	if m.excused(state) {
+		return true
+	}
 	path := state.status.ServerID
 	m.auto.Paths.Failure(state.liveNet, path, m.auto.now())
 	slog.Info("auto: dead path=" + path + " reason=stall")
@@ -396,6 +416,7 @@ func (m *Manager) diedStalled(state *actorState, r probeResult) bool {
 // measureResult is the answer of a round of background probes (Engine.Measure), which ran off the actor.
 type measureResult struct {
 	live    uint64
+	began   time.Time
 	net     string
 	ids     []string
 	rtts    map[string]time.Duration
@@ -437,7 +458,7 @@ func (m *Manager) maybeMeasure(state *actorState, now time.Time, mode string) {
 	go func() {
 		rtts, skipped := m.engine.Measure(ctx, ids)
 		select {
-		case m.commands <- measureResult{live: live, net: net, ids: ids, rtts: rtts, skipped: skipped}:
+		case m.commands <- measureResult{live: live, began: now, net: net, ids: ids, rtts: rtts, skipped: skipped}:
 		case <-ctx.Done():
 		case <-m.done:
 		}
@@ -445,12 +466,33 @@ func (m *Manager) maybeMeasure(state *actorState, now time.Time, mode string) {
 }
 
 // measureDone writes the round to the memory and to the history: a path that answered is a success with its round trip, one
-// that did not is a failure (unless the connection's own probes fail now: see maybeMeasure), one that was skipped nothing.
+// that did not is a failure, one that was skipped nothing. A path is not blamed for a network that was away: not while the
+// connection's own probe fails, which is asked first (noteProbe), nor when the network changed since the round began.
 func (m *Manager) measureDone(state *actorState, r measureResult) {
 	if r.live != state.liveID || state.status.State != "connected" {
 		return
 	}
 	state.measuring = false
+	silent := r
+	silent.ids = slices.DeleteFunc(slices.Clone(r.ids), func(id string) bool {
+		_, answered := r.rtts[id]
+		return answered || slices.Contains(r.skipped, id)
+	})
+	r.ids = slices.DeleteFunc(slices.Clone(r.ids), func(id string) bool { return slices.Contains(silent.ids, id) })
+	m.noteRound(state, r, true)
+	if len(silent.ids) != 0 {
+		state.trouble.silent, state.trouble.asked = &silent, state.generation
+		if state.probeCancel == nil {
+			m.startProbe(state)
+		} else {
+			state.probePending = true // the one under way may have been answered before the network went
+		}
+	}
+}
+
+// noteRound writes what a round found. there: the network is, so a silence is the path's.
+func (m *Manager) noteRound(state *actorState, r measureResult, there bool) {
+	there = there && state.trouble.at.Before(r.began)
 	now, count := m.auto.now(), 0
 	state.measured = auto.TrimProbes(state.measured, now)
 	for _, id := range r.ids {
@@ -461,7 +503,7 @@ func (m *Manager) measureDone(state *actorState, r measureResult) {
 			probe.Skipped = true
 		case answered:
 			m.auto.Paths.Success(r.net, id, int(rtt.Milliseconds()), now)
-		case state.probeFailures < 2:
+		case there:
 			m.auto.Paths.Failure(r.net, id, now)
 		default:
 			continue
@@ -490,11 +532,11 @@ func (m *Manager) noteDeath(state *actorState) {
 		state.shortDeath = ""
 		return
 	}
-	if path == "" { // the bypass: no path to set aside
+	if path == "" || m.excused(state) { // the bypass: no path to set aside
 		return
 	}
 	if state.shortDeath != path {
-		state.shortDeath = path
+		state.shortDeath, state.trouble.died = path, now
 		return
 	}
 	state.shortDeath = ""
@@ -502,4 +544,61 @@ func (m *Manager) noteDeath(state *actorState) {
 	m.auto.Paths.Failure(state.liveNet, path, now) // two in a row: the path is set aside for a while
 	state.roundFailures[path] = 2
 	slog.Info("auto: dead path=" + path + " reason=short")
+}
+
+const (
+	troubleFor   = time.Minute      // a change of the network or a sleep explains what goes wrong this long after it
+	lateWord     = 6 * time.Second  // the word of a wake comes 5 s after the last event of it: a death before the sleep is older than this
+	troubleEvery = 30 * time.Minute // and in this time
+	troubleMost  = 3                // so many changes explain anything: a poor path is found on a restless network too
+)
+
+// netTrouble is what the actor knows of the network's own part in the end of a connection. The times are those of
+// auto.now, which nobody can set: in the service it is time.Now with its monotonic reading, and a wake is told as it comes.
+type netTrouble struct {
+	at     time.Time      // the last change of the network, or wake of the PC
+	used   bool           // it has explained something, and is in spent
+	spent  []time.Time    // the changes that have explained something
+	died   time.Time      // when shortDeath was set
+	silent *measureResult // the silent paths of a round of background probes, until the connection's own probe is back:
+	asked  uint64         // one that began after the round, so of a later generation than this
+}
+
+// troubled is called when the network has changed or the PC has woken up (asleep is for how long it slept). A connection
+// that did not outlive it may have been found dead before that. After a long sleep the session makes a new connection
+// itself, dead or not (networkChanged): that is not counted among the changes.
+func (m *Manager) troubled(state *actorState, reason string, asleep time.Duration) {
+	if reason == "resync" { // the subscription has changed, not the network
+		return
+	}
+	now := m.auto.now()
+	state.trouble.at, state.trouble.used = now, asleep >= m.longSleepThreshold
+	if state.shortDeath != "" && now.Sub(state.trouble.died) < lateWord && state.trouble.explains(now) {
+		state.shortDeath = ""
+	}
+}
+
+// excused says whether the network, and not the path, is to blame for what has just gone wrong with the connection in use:
+// the network changed while it was up, and a short time ago. A path that stays dead is found all the same: the next
+// connection to it fails, or dies with no change of the network to explain it. A return from the path for allowlists is
+// never excused: the mark is what keeps the session from going to the same dead path again at once (returnNow).
+func (m *Manager) excused(state *actorState) bool {
+	if state.returned {
+		return false
+	}
+	now, at := m.auto.now(), state.trouble.at
+	return !at.IsZero() && !at.Before(state.liveSince) && now.Sub(at) < troubleFor && state.trouble.explains(now)
+}
+
+// explains takes the last change as the reason, unless there were too many of them lately.
+func (n *netTrouble) explains(now time.Time) bool {
+	if n.used {
+		return true
+	}
+	n.spent = slices.DeleteFunc(n.spent, func(at time.Time) bool { return now.Sub(at) >= troubleEvery })
+	if len(n.spent) >= troubleMost {
+		return false
+	}
+	n.spent, n.used = append(n.spent, now), true
+	return true
 }

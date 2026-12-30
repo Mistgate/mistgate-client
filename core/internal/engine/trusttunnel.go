@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin
 
 package engine
 
@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,7 +25,7 @@ const ttKeepaliveInterval = 45 * time.Second
 // ttH3CheckEvery is how often an HTTP/3 session is asked whether it still answers. HTTP/2 pings its connection itself;
 // QUIC ends a session only when nothing arrives, and a network that drops our packets while the server's pings still
 // come in keeps it "alive" for a minute (measured: 64 s). A check that gets no answer ends the session, so the redial
-// (HTTP/2, see Connect) starts within about 20 s. A variable for the test.
+// (HTTP/2 first, see Connect) starts within about 20 s. A variable for the test.
 var ttH3CheckEvery = ttKeepaliveInterval / 3
 
 // ttRefusalPatience is how long a tunnel that was up keeps redialing against refusals before it takes them for final.
@@ -327,7 +326,7 @@ func (o *ttOutbound) drop(primary *ttclient.Client, checkErr error) {
 	}
 }
 
-// redial goes through Connect, which keeps a host that just lost its HTTP/3 session on HTTP/2.
+// redial goes through Connect, which dials a host that just lost its HTTP/3 session over HTTP/2 first.
 func (o *ttOutbound) redial() (*ttclient.Client, error) {
 	return ttclient.Connect(o.ctx, o.config)
 }
@@ -384,31 +383,3 @@ func (f ttPacketFlow) WriteTo(payload []byte, target netip.AddrPort) error {
 
 func (f ttPacketFlow) ReadFrom() ([]byte, netip.AddrPort, error) { return f.flow.ReadFrom() }
 func (f ttPacketFlow) Close() error                              { return f.flow.Close() }
-
-func resolveTTAddresses(ctx context.Context, r *Real, run *realRun, p *profile.TrustTunnel, hold bool) ([]netip.AddrPort, error) {
-	if p == nil || len(p.Addresses) == 0 {
-		return nil, ttclient.ErrConfig
-	}
-	endpoints := make([]netip.AddrPort, 0, len(p.Addresses))
-	for _, address := range p.Addresses {
-		host, portText, err := net.SplitHostPort(address)
-		if err != nil {
-			continue
-		}
-		port, err := strconv.ParseUint(portText, 10, 16)
-		if err != nil || port == 0 {
-			continue
-		}
-		ip, err := r.resolveServer(ctx, run, host, hold)
-		if err == nil {
-			endpoints = append(endpoints, netip.AddrPortFrom(ip, uint16(port)))
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
-	if len(endpoints) == 0 {
-		return nil, ttclient.ErrEndpoint
-	}
-	return endpoints, nil
-}

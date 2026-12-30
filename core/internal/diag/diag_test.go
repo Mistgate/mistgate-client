@@ -270,3 +270,33 @@ func TestProbesFollowTheAddressFamily(t *testing.T) {
 		t.Errorf("networkFor(IPv6, udp) = %q", got)
 	}
 }
+
+// A result says when it was made on another network than the machine is on now; without a network nothing is claimed.
+func TestResultOfAnotherNetwork(t *testing.T) {
+	now := "home"
+	runner := NewRunner(Config{NetworkKey: func() string { return now }}, nil)
+	if runner.Get().OtherNetwork {
+		t.Fatal("no result yet, and it is another network's")
+	}
+	runner.look = func(context.Context, string) (*Result, error) {
+		now = "cafe" // the network changes while it checks: the result is of the one it began on
+		return &Result{}, nil
+	}
+	runner.run(context.Background(), "")
+	for key, want := range map[string]bool{"home": false, "cafe": true, "": false} {
+		if now = key; runner.Get().OtherNetwork != want {
+			t.Errorf("on %q: %v, want %v", key, !want, want)
+		}
+	}
+	now, runner.network = "cafe", ""
+	if runner.Get().OtherNetwork {
+		t.Error("the result's network is not known, and it is another one")
+	}
+	// the check did not start for want of a network: that is over once there is one
+	runner.state.State, runner.state.Error = "failed", "offline"
+	for key, want := range map[string]bool{"cafe": true, "": false} {
+		if now = key; runner.Get().OtherNetwork != want {
+			t.Errorf("offline, now on %q: %v, want %v", key, !want, want)
+		}
+	}
+}

@@ -4,6 +4,18 @@ class Component extends DCLogic {
   componentDidMount() {}
   componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearInterval(this.tp); }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.strip || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN yarın %s saatine kadar duraklatıldı", night: "VPN %s saatine kadar duraklatıldı" }[P.d] || "VPN duraklatıldı, %s saatinde açılır").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Şimdi aç", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Ağ kapatılamadı. Yeniden deneniyor' : 'İnternet şu anda VPN’siz', a = no ? w : w + '. ', z = no ? '' : ' sonra kapanacak';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'İnternet engelini kaldır' : 'Şimdi kapat', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   mode() { return this.st().mode || this.props.mode || 'on'; }
   net() { return this.st().net || this.props.net || 'home'; }
   tg() { return (this.st().tg || this.props.tg || 'no') === 'yes'; }
@@ -40,7 +52,8 @@ class Component extends DCLogic {
     this.setState({ mode: 'start' }); this.t1 = setTimeout(() => this.runProbe(false), 1400);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s = this.st(), theme = (s.theme || this.props.theme) === 'light' ? 'light' : 'dark', accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const mode = this.mode(), net = this.net(), tg = this.tg(), hasSub = this.hasSub(), N = this.total(), vpn = s.vpn || {}, tab = s.tab || this.props.tab || 'svc', CT = this.cat(), sel = this.sel(), ids = this.ids();
     const busy = mode === 'start' || mode === 'probe' || mode === 're', probing = mode === 'probe' || mode === 're';
@@ -60,7 +73,7 @@ class Component extends DCLogic {
           else if (mode === 'probe' && i >= done) { o = 'chk'; m = ''; pend = true; if (!cur) cur = d[0] + (src.length > 1 ? ' · ' + p.n.toLowerCase() : ''); }
           else if (mode === 're' && i >= done) { c = ' p-re'; pend = true; if (!cur) cur = d[0] + (src.length > 1 ? ' · ' + p.n.toLowerCase() : ''); }
           else if (probing && i === done - 1) c = ' p-in'; }
-        return { n: p.n, o: OT[o], m: m, c: 'p-' + OC[o] + c };
+        return { n: p.n, o: OT[o], m: m, c: 'p-' + OC[o] + c, code: o };
       });
       const main = src[0].o, anySlow = src.some((p) => p.o === 'slow'), bad = main === 'ip' || main === 'wl' || main === 'ex', deep = main === 'deep', live = !off && !unl, chk = mode === 'probe' && pend;
       const opens = live && !inVpn && !bad && !deep && !chk; if (opens) okN++;
@@ -76,9 +89,9 @@ class Component extends DCLogic {
         if (bad) { st = 'bad'; way = 'Açılmıyor'; } else if (deep) { st = 'deep'; way = 'Yöntem aranıyor'; } else if (anySlow) { st = 'slow'; way = 'Yavaş'; meta = '1,4 Mbps'; } else if (main === 'self') { st = 'self'; way = 'Kendiliğinden açılıyor'; } else { st = 'ok'; way = 'Atlatmayla'; meta = src[0].m.replace(/^.*· /, ''); }
         if ((bad || deep || anySlow) && hasSub) act = { t: 'VPN ile', go: () => this.setState({ vpn: Object.assign({}, vpn, { [id]: true }) }) };
         if (main === 'wl') note = { c: '', i: 'prohibition', t: 'Ağ yalnızca izin verilenleri geçiriyor. Atlatma burada işe yaramaz' + (hasSub ? '' : ', VPN yardımcı olur') };
-        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Adres sağlayıcıda her yöntemle kapalı. Atlatma burada işe yaramaz' + (hasSub ? '' : ', VPN yardımcı olur') };
+        else if (main === 'ip') note = { c: '', i: 'prohibition', t: 'Adres internet sağlayıcısında her yöntemle kapalı. Atlatma burada işe yaramaz' + (hasSub ? '' : ', VPN yardımcı olur') };
         else if (deep) note = { c: '', i: 'timer', t: 'Hızlı arama işe yaramadı, arka planda daha derin arıyoruz. Dakikalar sürer' + (hasSub ? ', bu arada VPN kullanabilirsiniz' : '') };
-        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'Sağlayıcı videoyu yavaşlatıyor. Atlatma bunu kaldırmayabilir' + (hasSub ? '' : ', VPN yardımcı olur') };
+        else if (anySlow) note = { c: 'warn', i: 'dashboard-speed', t: 'İnternet sağlayıcısı videoyu yavaşlatıyor. Atlatma bunu kaldırmayabilir' + (hasSub ? '' : ', VPN yardımcı olur') };
         else if (id === 'tg') note = { c: '', i: 'info-circle', t: 'Mistgate çalıştığı sürece çalışır' };
         else if (id === 'dc') note = { c: '', i: 'info-circle', t: 'Ses ilk aramada denetlenir: bunun için hesaba giriş gerekir' };
         else if (main === 'self') note = { c: '', i: 'info-circle', t: 'Atlatma olmadan çalışır, istemci hiçbir şeyi değiştirmez' };
@@ -105,7 +118,7 @@ class Component extends DCLogic {
     });
     const mobile = net === 'mobile', netV = { ic: mobile ? 'smartphone-device' : 'wifi', t: mobile ? 'Mobil' : 'Wi‑Fi', s: mode === 're' ? 'yeni, az önce' : mobile ? 'yeni, 2 dk önce' : 'yöntem hatırlandı', newC: mode === 're' || mobile ? 'new' : '' };
     let det = { c: '', ic: 'info-circle', t: 'Adresi gizlemez, şifrelemez', a: 'Ayrıntılar', go: () => this.setState({ about: true }) };
-    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube sağlayıcı tarafından yavaşlatılıyor', a: hasSub ? 'VPN ile' : 'Ayrıntılar', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
+    if (slowYt) det = { c: 'warn', ic: 'dashboard-speed', t: 'YouTube internet sağlayıcısı tarafından yavaşlatılıyor', a: hasSub ? 'VPN ile' : 'Ayrıntılar', go: () => (hasSub ? this.setState({ vpn: Object.assign({}, vpn, { yt: true }) }) : this.setState({ about: true })) };
     else if (deepName) det = { c: '', ic: 'timer', t: 'Şunun için yöntem aranıyor: ' + deepName + '', a: 'Ayrıntılar', go: () => this.setState({ tab: 'svc', cat: 'popular', dt: 'dc' }) };
     const set = (o) => () => { clearInterval(this.tp); clearTimeout(this.t1); this.setState(Object.assign({ wave: false }, o)); };
     const dvOn = (b) => (b ? 'on' : ''), dv = {}, dvSet = {};
@@ -116,8 +129,9 @@ class Component extends DCLogic {
     dv.s_yes = dvOn(hasSub); dv.s_no = dvOn(!hasSub); dvSet.s_yes = () => this.setState({ sub: 'yes' }); dvSet.s_no = () => this.setState({ sub: 'no', vpn: {} });
     dv.t_no = dvOn(!tg); dv.t_yes = dvOn(tg); dvSet.t_no = () => this.setState({ tg: 'no', tgAsk: false, done: null }); dvSet.t_yes = () => this.setState({ tg: 'yes', tgAsk: false, done: null });
     dv.th_dark = dvOn(theme === 'dark'); dv.th_light = dvOn(theme === 'light'); dvSet.th_dark = () => this.setState({ theme: 'dark' }); dvSet.th_light = () => this.setState({ theme: 'light' });
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      theme: theme, accent: accent, logo: logos[accent], dv: dv, dvSet: dvSet,
+      hd: hd, nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
       phase: busy ? 'ing' : mode === 'on' ? 'on' : 'off', stCls: (dead ? 'bp-dead ' : '') + (mode === 'err' ? 'bp-err cs-err' : ''),
       isOff: mode === 'off', isBusy: busy, isOn: mode === 'on' && !dead, isDead: dead, isErr: mode === 'err', isRe: mode === 're',
       busyT: mode === 'start' ? 'Atlatma açılıyor' : mode === 're' ? 'Ağ yeniden denetleniyor' : 'Yöntem aranıyor',
@@ -132,7 +146,7 @@ class Component extends DCLogic {
       isSvc: tab === 'svc', isSites: tab === 'sites', isExc: tab === 'exc', tab1C: dvOn(tab === 'svc'), tab2C: dvOn(tab === 'sites'), tab3C: dvOn(tab === 'exc'),
       tab1: () => this.setState({ tab: 'svc', dt: '' }), tab2: () => this.setState({ tab: 'sites', dt: '' }), tab3: () => this.setState({ tab: 'exc', dt: '' }),
       vpnLock: hasSub ? '' : 'lock', dirC: s.dir === false ? '' : 'on', dirOn: s.dir === false ? 'false' : 'true', dirTog: () => this.setState({ dir: s.dir === false }),
-      tbs: { c: mode === 'on' ? (dead ? 'bp-bad' : 'bp-on') : probing ? 'v-ing' : '', t: mode === 'off' || mode === 'err' ? 'Atlatma kapalı' : probing ? 'Aranıyor' : dead ? 'Atlatma yetmiyor' : 'Atlatma çalışıyor', m: mode === 'on' && !dead ? okN + ' / ' + allN : '', mc: mode === 'on' && !dead ? '' : 'hide', a: mode === 'off' ? 'Atlatmayı aç' : 'Atlatmayı kapat', go: () => (mode === 'off' ? this.runProbe(false) : set({ mode: 'off' })()) },
+      tbs: { w: 'Ana sayfayı aç', n: '', c: mode === 'on' ? (dead ? 'bp-bad' : 'bp-on') : probing ? 'v-ing' : '', t: mode === 'off' || mode === 'err' ? 'Atlatma kapalı' : probing ? 'Aranıyor' : dead ? 'Atlatma yetmiyor' : 'Atlatma çalışıyor', m: mode === 'on' && !dead ? okN + ' / ' + allN : '', mc: mode === 'on' && !dead ? '' : 'hide', a: mode === 'off' ? 'Atlatmayı aç' : 'Atlatmayı kapat', go: () => (mode === 'off' ? this.runProbe(false) : set({ mode: 'off' })()) },
       tiles: tiles, cats: cats, dt: dt, sites: sites, sitesN: sites.length, excN: 2, addSite: () => {},
     };
   }

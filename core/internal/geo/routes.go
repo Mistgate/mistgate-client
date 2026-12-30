@@ -3,17 +3,22 @@ package geo
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 )
 
 const (
-	maxApps    = 200 // programs per selection
-	maxAppPath = 512 // bytes of one path
+	maxCollections = 200 // per selection, like the two below
+	maxSites       = 500
+	maxApps        = 200 // programs
+	maxAppPath     = 512 // bytes of one path
 )
 
 type Selection struct {
@@ -46,9 +51,11 @@ type SiteRules struct {
 	HasDirect bool
 	HasVPN    bool
 	HasBypass bool
-	HasBlock  bool // the user's block rules, or the panel's ad list (flows are read for their names then)
+	HasBlock  bool // the user's block rules, or what the panel blocks (flows are read for their names then)
 	// The panel's ad list when its preset blocks ads and the list is loaded, else nil. ByName checks it first, in every mode.
 	Ads *SiteSet
+	// The panel's preset blocks the messenger Max. Read as early as Ads.
+	BlockMax bool
 	// The lists the panel's DNS split names, by collection id; only InPanelSite reads them.
 	Panel map[string]*SiteSet
 	// Programs by normalised path. Only the direct set counts in smart and only the VPN set in selected.
@@ -66,23 +73,77 @@ func emptyRules() Rules {
 	return Rules{Direct: emptySelection(), VPN: emptySelection(), Block: emptySelection(), Bypass: emptySelection()}
 }
 
-func (s *Store) loadRules() {
+func (s *Store) loadRules() error {
 	s.rules = emptyRules()
-	data, err := os.ReadFile(s.routesPath)
+	data, err := aside.Read(s.routesPath)
+	if errors.Is(err, os.ErrNotExist) {
+		s.loss = aside.Note(s.routesPath, nil, "")
+		return nil
+	}
+	// A file that cannot be read may be whole: taken for damaged, it would be written over by the next change.
 	if err != nil {
-		return
+		return errors.New("cannot read route rules")
 	}
 	var rules Rules
-	if json.Unmarshal(data, &rules) != nil {
-		return
+	var kind *json.UnmarshalTypeError // a value of another kind costs only itself: the rest has been read
+	err = json.Unmarshal(data, &rules)
+	if err == nil || errors.As(err, &kind) {
+		lost := err != nil
+		// An entry that this version refuses costs that entry, not the whole file.
+		for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
+			apps := maxApps
+			if selection == &rules.Block || selection == &rules.Bypass {
+				apps = 0
+			}
+			selection.Collections = usable(selection.Collections, maxCollections, validCollection, &lost)
+			selection.Sites = usable(selection.Sites, maxSites, func(site string) bool { _, ok := normalizeUserSite(site); return ok }, &lost)
+			selection.Apps = usable(selection.Apps, apps, func(app string) bool { _, ok := normalizeAppPath(app); return ok }, &lost)
+		}
+		if rules, err = normalizeRules(settleVersions(rules)); err == nil {
+			s.rules = rules
+		}
+		if !lost && err == nil {
+			s.loss = aside.Note(s.routesPath, data, "")
+			return nil
+		}
 	}
-	// An entry an older version stored and IDNA now refuses costs that entry, not the whole file.
-	for _, selection := range []*Selection{&rules.Direct, &rules.VPN, &rules.Block, &rules.Bypass} {
-		selection.Sites = slices.DeleteFunc(selection.Sites, func(site string) bool { _, ok := normalizeUserSite(site); return !ok })
+	s.damaged = true
+	slog.Default().With("src", "geo").Warn("the route rules could not be read whole: what can be read of them is kept")
+	lost := "all"
+	for _, selection := range []Selection{s.rules.Direct, s.rules.VPN, s.rules.Block, s.rules.Bypass} {
+		if len(selection.Collections)+len(selection.Sites)+len(selection.Apps) != 0 {
+			lost = "part"
+		}
 	}
-	if rules, err = normalizeRules(rules); err == nil {
-		s.rules = rules
+	s.loss = aside.Note(s.routesPath, data, lost)
+	return nil
+}
+
+// Lost says what the person has not been told yet of a damaged routes.json: "all" (no rule is left), "part" or "".
+func (s *Store) Lost() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Word
+}
+
+// LossSeen notes that the person has been told. No rule changes, so Changes() is not signalled.
+func (s *Store) LossSeen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Seen()
+}
+
+// usable is what can be used of a saved list. lost is set when something is left out.
+func usable(values []string, most int, valid func(string) bool, lost *bool) []string {
+	kept := make([]string, 0, len(values))
+	for _, value := range values {
+		if len(kept) < most && valid(value) {
+			kept = append(kept, value)
+		} else {
+			*lost = true
+		}
 	}
+	return kept
 }
 
 func (s *Store) GetRules() Rules {
@@ -109,6 +170,11 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 		return current, false, nil
 	}
 	data, err := json.Marshal(normalized)
+	if err == nil && s.damaged {
+		if err := aside.Keep(s.routesPath); err != nil {
+			slog.Default().With("src", "geo").Warn("no copy of the damaged route rules", "error", err)
+		}
+	}
 	if err == nil {
 		err = writeAtomic(s.routesPath, data)
 	}
@@ -117,7 +183,10 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 		s.mu.Unlock()
 		return current, false, errors.New("cannot save route rules")
 	}
-	s.rules = normalized
+	if s.damaged {
+		s.loss.Rewritten()
+	}
+	s.rules, s.damaged = normalized, false
 	s.releaseSites()
 	s.mu.Unlock()
 	s.rebuildSiteRules()
@@ -125,12 +194,19 @@ func (s *Store) SetRules(rules Rules) (Rules, bool, error) {
 	return cloneRules(normalized), true, nil
 }
 
-// releaseSites lets go of a list neither the rules nor the panel name: it can be megabytes. s.mu is held.
-func (s *Store) releaseSites() {
+// namedSites are the lists the rules or the panel name. s.mu is held.
+func (s *Store) namedSites() map[string]bool {
 	named := make(map[string]bool)
 	for _, collection := range slices.Concat(ruleCollections(s.rules), s.panelSites) {
 		named[collection] = true
 	}
+	return named
+}
+
+// releaseSites lets go of a list neither the rules nor the panel name: it can be megabytes. s.mu is held.
+func (s *Store) releaseSites() {
+	named := s.namedSites()
+	s.forgetPauses(named)
 	for collection := range s.siteSets {
 		if !named[collection] {
 			delete(s.siteSets, collection)
@@ -145,11 +221,15 @@ const (
 	adsList       = "geosite:category-ads-all" // what the panel's block_ads names
 )
 
+// MaxDomains are the names the panel's block_max stands for, with what is under them: the messenger's site, and the host it
+// reports to. The same ones as in the panel's rules for other apps: nothing else of VK, and not sferum.ru.
+var MaxDomains = []string{"max.ru", "oneme.ru"}
+
 // SetPanelSites names the geosite lists the panel's DNS split points at (what the profile just started carries): they
 // are loaded from the cache and downloaded when stale, as the rules' lists are, and InPanelSite reads them. A list the
-// rules also name is shared. blockAds adds the panel's ad list, which SiteRules.Ads then carries.
-// ponytail: refreshed whenever the profile starts or a download lands, not on a timer.
-func (s *Store) SetPanelSites(collections []string, blockAds bool) {
+// rules also name is shared. blockAds adds the panel's ad list, which SiteRules.Ads then carries; blockMax is SiteRules.BlockMax.
+// ponytail: refreshed when the profile starts, the routes are read or a download lands, not on a timer (but for one that failed).
+func (s *Store) SetPanelSites(collections []string, blockAds, blockMax bool) {
 	if s == nil {
 		return
 	}
@@ -163,8 +243,8 @@ func (s *Store) SetPanelSites(collections []string, blockAds bool) {
 		}
 	}
 	s.mu.Lock()
-	changed := !slices.Equal(s.panelSites, named) || s.blockAds != blockAds
-	s.panelSites, s.blockAds = named, blockAds
+	changed := !slices.Equal(s.panelSites, named) || s.blockAds != blockAds || s.blockMax != blockMax
+	s.panelSites, s.blockAds, s.blockMax = named, blockAds, blockMax
 	s.releaseSites()
 	s.mu.Unlock()
 	for _, collection := range named {
@@ -213,7 +293,7 @@ func (s *Store) rebuildSiteRules() {
 	bypass := &SiteSet{domains: make(map[string]struct{})}
 	add(bypass, rules.Bypass)
 	s.mu.Lock()
-	panelNames, blockAds := slices.Clone(s.panelSites), s.blockAds
+	panelNames, blockAds, blockMax := slices.Clone(s.panelSites), s.blockAds, s.blockMax
 	s.mu.Unlock()
 	panel := make(map[string]*SiteSet, len(panelNames))
 	for _, collection := range panelNames {
@@ -228,6 +308,7 @@ func (s *Store) rebuildSiteRules() {
 	s.siteRules.Store(&SiteRules{
 		Panel:      panel,
 		Ads:        ads,
+		BlockMax:   blockMax,
 		Direct:     direct,
 		VPN:        vpn,
 		Block:      block,
@@ -235,16 +316,50 @@ func (s *Store) rebuildSiteRules() {
 		HasBypass:  len(rules.Bypass.Collections)+len(rules.Bypass.Sites) != 0,
 		HasDirect:  len(rules.Direct.Collections)+len(rules.Direct.Sites) != 0,
 		HasVPN:     len(rules.VPN.Collections)+len(rules.VPN.Sites) != 0,
-		HasBlock:   len(rules.Block.Collections)+len(rules.Block.Sites) != 0 || ads.Len() != 0,
+		HasBlock:   len(rules.Block.Collections)+len(rules.Block.Sites) != 0 || ads.Len() != 0 || blockMax,
 		DirectApps: appSet(rules.Direct.Apps),
 		VPNApps:    appSet(rules.VPN.Apps),
 	})
 }
 
+// AppKey is what a program's rule is compared by: its path without the version that an update changes, so that the rule
+// outlives the update. That is the folder app-1.2.3 right above the exe (Discord, Figma and others with the same updater)
+// and the package folder of a Store app. All the rest of the path must be the same, or another program would get the rule.
+func AppKey(path string) string {
+	parts := strings.Split(path, `\`)
+	if len(parts) >= 2 {
+		if i := len(parts) - 2; strings.HasPrefix(parts[i], "app-") && dottedVersion(parts[i][len("app-"):]) {
+			parts[i] = "app-*"
+		}
+	}
+	if len(parts) >= 4 && len(parts[0]) == 2 && parts[0][1] == ':' {
+		i := 1
+		if parts[i] == "program files" {
+			i++
+		}
+		if i+2 < len(parts) && parts[i] == "windowsapps" {
+			pkg := strings.Split(parts[i+1], "_")
+			if len(pkg) == 5 && pkg[0] != "" && pkg[2] != "" && pkg[4] != "" {
+				if dottedVersion(pkg[1]) {
+					pkg[1] = "*"
+					parts[i+1] = strings.Join(pkg, "_")
+					return strings.Join(parts, `\`)
+				}
+			}
+		}
+	}
+	return strings.Join(parts, `\`)
+}
+
+// dottedVersion: 1.0.9200, and not the 1 or 1-test that a person may have put into the name of a folder.
+func dottedVersion(s string) bool {
+	return strings.Contains(s, ".") && s[0] >= '0' && s[0] <= '9' && strings.Trim(s, "0123456789.") == ""
+}
+
 func appSet(paths []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
-		set[path] = struct{}{}
+		set[AppKey(path)] = struct{}{}
 	}
 	return set
 }
@@ -256,6 +371,28 @@ func (s *Store) signalChange() {
 	}
 }
 
+// settleVersions is for a routes.json from before one rule spoke for every version of a program. Where its lists name
+// different versions, the direct rule may be the stale one that did nothing any more: it is dropped, so that the program
+// does not leave the VPN by itself. The same path in both lists is a choice for each mode and stays.
+func settleVersions(rules Rules) Rules {
+	direct := make(map[string]bool)
+	for _, app := range rules.Direct.Apps {
+		path, _ := normalizeAppPath(app)
+		direct[path] = true
+	}
+	stale := make(map[string]bool)
+	for _, app := range rules.VPN.Apps {
+		if path, ok := normalizeAppPath(app); ok && !direct[path] {
+			stale[AppKey(path)] = true
+		}
+	}
+	rules.Direct.Apps = slices.DeleteFunc(slices.Clone(rules.Direct.Apps), func(app string) bool {
+		path, ok := normalizeAppPath(app)
+		return ok && stale[AppKey(path)]
+	})
+	return rules
+}
+
 func normalizeRules(rules Rules) (Rules, error) {
 	direct, err := normalizeSelection(rules.Direct, true)
 	if err != nil {
@@ -265,6 +402,15 @@ func normalizeRules(rules Rules) (Rules, error) {
 	if err != nil {
 		return Rules{}, err
 	}
+	// one program is one path in both lists, whichever versions they were given: the window shows it as one tile
+	for i, app := range vpn.Apps {
+		for _, same := range direct.Apps {
+			if AppKey(same) == AppKey(app) {
+				vpn.Apps[i] = same
+			}
+		}
+	}
+	slices.Sort(vpn.Apps)
 	block, err := normalizeSelection(rules.Block, false)
 	if err != nil {
 		return Rules{}, err
@@ -277,7 +423,7 @@ func normalizeRules(rules Rules) (Rules, error) {
 }
 
 func normalizeSelection(selection Selection, allowApps bool) (Selection, error) {
-	if len(selection.Collections) > 200 || len(selection.Sites) > 500 || len(selection.Apps) > maxApps || len(selection.Apps) != 0 && !allowApps {
+	if len(selection.Collections) > maxCollections || len(selection.Sites) > maxSites || len(selection.Apps) > maxApps || len(selection.Apps) != 0 && !allowApps {
 		return Selection{}, ErrBadRules
 	}
 	collections := make([]string, 0, len(selection.Collections))
@@ -310,8 +456,9 @@ func normalizeSelection(selection Selection, allowApps bool) (Selection, error) 
 		if !ok {
 			return Selection{}, ErrBadRules
 		}
-		if _, ok := seen[path]; !ok {
-			seen[path] = struct{}{}
+		key := AppKey(path)
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			apps = append(apps, path)
 		}
 	}

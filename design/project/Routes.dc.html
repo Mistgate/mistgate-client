@@ -16,12 +16,12 @@
 <div class="mg app t-{{theme}} a-{{accent}}">
 
   <nav class="rail" aria-label="Sections">
-    <img class="rlogo {{brLogoC}}" src="{{logo}}" alt="{{brAlt}}" width="32" height="32">
+    <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="Main.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">Home</span></a>
     <a class="rb on" href="Routes.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">Routes</span></a>
     <a class="rb" href="Diag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">Diagnostics</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="Settings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">Settings</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">Subscription page<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>Personal info is hidden. Press “Show” at the top</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -34,10 +34,19 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="Hide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="Main.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="Main.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="Main.dc.html" title="{{tbs.w}}"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}"><span>{{tbs.m}}</span><b>{{tbs.n}}</b></span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>Personal info hidden</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">Show</button></div>
+    </sc-if>
     <div class="cap">
       <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
       <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
@@ -95,6 +104,7 @@
           </div>
         </div>
 
+        <div class="ex-lbw"><button class="ex-lb" onClick="{{fl.go}}" aria-haspopup="dialog"><span class="mono sky"><span class="gl g-activity" aria-hidden="true"></span></span><span class="tx"><b>Active now</b><span>Programs online and their way</span></span><svg class="i ex-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
         <div class="chk2">
           <label class="search chk-in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" value="{{chk}}" placeholder="Check where a site goes" aria-label="Check where a site goes" spellcheck="false"><button class="cres {{res.cls}}" onClick="{{nextChk}}" title="{{res.why}}"><i aria-hidden="true"></i>{{res.short}}</button></label>
           <p class="cwhy">{{res.why}}</p>
@@ -107,7 +117,7 @@
           <div class="rh">
             <div class="rh-t"><b>{{cardTitle}}</b></div>
             <div class="rh-a">
-              <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="Download fresh lists now · last update 2 hours ago"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
+              <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="{{updT}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
               <button class="lsb" onClick="{{openLists}}" title="Manage list sources"><span class="gl g-list" aria-hidden="true"></span><span>Lists</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
           </div>
@@ -180,7 +190,7 @@
               </sc-for>
             </div>
             </sc-if>
-            <p class="sec-h">Suggested from your traffic<span class="n new">auto</span></p>
+            <p class="sec-h">Didn’t open on this way<span class="n new">auto</span><small>The list stays on this computer</small></p>
             <div class="slist">
               <sc-for list="{{sugs}}" as="s" hint-placeholder-count="3">
                 <div class="site sug"><span class="mono sand"><span class="gl g-flash" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="addb sm" onClick="{{s.add}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button></div>
@@ -261,6 +271,27 @@
       </section>
     </main>
   </div>
+  <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{fl.shut}}"></div>
+    <div class="sheet ex-lv" role="dialog" aria-modal="true" aria-label="Active now" aria-busy="{{fl.wait}}" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>Active now</b></div><button class="back" onClick="{{fl.shut}}" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+      <sc-if value="{{fl.off}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>VPN is off, everything goes direct</span></p></sc-if>
+      <sc-if value="{{fl.all}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>Program rules don’t apply in “Everything” mode: all traffic goes through VPN</span></p></sc-if>
+      <sc-if value="{{fl.wait}}" hint-placeholder-val="{{false}}"><div class="ex-em"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span></div></sc-if>
+      <sc-if value="{{fl.none}}" hint-placeholder-val="{{false}}"><div class="ex-em" role="status"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span><b>Nothing is online now</b></div></sc-if>
+      <sc-if value="{{fl.list}}" hint-placeholder-val="{{true}}">
+      <div class="ex-l ex-ls">
+        <sc-for list="{{fl.rows}}" as="a" hint-placeholder-count="6">
+          <div class="ex-ap {{a.oc}}">
+            <button class="ex-r" onClick="{{a.tog}}" aria-expanded="{{a.ox}}"><span class="mono {{a.tone}}"><span class="gl g-{{a.g}}" aria-hidden="true"></span></span><span class="tx"><b title="{{a.name}}" dir="auto">{{a.name}}</b></span><span class="ex-rl {{a.rc}}">Rule</span><span class="ex-wy {{a.wc}}"><i aria-hidden="true"></i>{{a.way}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <sc-if value="{{a.open}}" hint-placeholder-val="{{false}}"><div class="ex-ad"><span>{{a.cnt}}<em class="{{a.nc}}">{{a.note}}</em></span><sc-if value="{{a.can}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{a.rule}}">{{a.ruT}}</button></sc-if><sc-if value="{{a.did}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{a.drop}}">Remove rule</button></sc-if></div></sc-if>
+          </div>
+        </sc-for>
+      </div>
+      </sc-if>
+      <p class="ex-n"><span class="gl g-lock" aria-hidden="true"></span><span>The list lives while this window is open. It is not saved or sent anywhere</span></p>
+    </div>
+  </sc-if>
 
 </div>
   <div class="dev" role="toolbar" aria-label="Prototype states">
@@ -271,9 +302,21 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"live":{"editor":"enum","options":["closed","list","row","rule","system","empty"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN is paused until tomorrow, %s", night: "VPN is paused until %s" }[P.d] || "VPN is paused, turns on at %s").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Turn on now", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Couldn’t close the network. Trying again' : 'You’re online without the VPN', a = no ? w : w + '. Closes in ', z = no ? '' : '';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'Unblock internet' : 'Close now', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   componentDidMount() { this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.catPill(); }
   // плашка активной категории: ширина по тексту, поэтому положение меряем, а не считаем по номеру
@@ -287,19 +330,32 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "Through VPN", D: "Direct", B: "Bypass", M: "Mixed" }, C = { V: "7 connections through VPN", D: "4 connections direct", B: "2 connections through bypass", M: "5 connections through VPN, 2 direct" };
+    const N = { V: "Rule: always through VPN", D: "Rule: always direct", no: "The program is not identified, so it can’t have a rule" }, A = { V: "Always through VPN", D: "Always direct" }, SYS = "System service";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
     setTimeout(() => this.setState({ upd: 'done' }), 1600);
   }
   renderVals() {
-    const logos = { lavender: '/_blob/9d2de0afb8b6790d36f13bd1b5071b3e', mint: '/_blob/f5477c216f0b7d12589860c6f5adf390', sand: '/_blob/84fb7f3b6f7f889d48124b78851ff2f5', rose: '/_blob/7fa8f33903a47546f9d5876df83ca7c1' };
+    const logos = { lavender: '/_blob/6ef4c77f36aa9977e02df940710cd927', mint: '/_blob/09c2a9bb0dad197bb7fb694ef7f33290', sand: '/_blob/b9e010d7d63c780ea38384a1c2e964c7', rose: '/_blob/eb7240c9392ca2ed249e9f90e72dd8c5' };
+    const small = { lavender: '/_blob/54a817c60f33e9ba794d9eb0d9450640', mint: '/_blob/aea9305f35a20443aee4a0a095bc9378', sand: '/_blob/db16a5ee37a493f59020e0c978c65af3', rose: '/_blob/5a5d97952d4a0f37364e4ddb954977f2' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const s0 = this.st();
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'Connected' : (vp === 'ing' ? 'Connecting…' : 'VPN is off'), m: vp === 'on' ? 'Germany' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'Connect VPN' : 'Disconnect VPN',
+    const tbs = { w: 'Open Home', n: '', c: 'v-' + vp, t: vp === 'on' ? 'Connected' : (vp === 'ing' ? 'Connecting…' : 'VPN is off'), m: vp === 'on' ? 'Germany' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'Connect VPN' : 'Disconnect VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const mode = s0.mode || this.props.mode || 'except';
@@ -364,11 +420,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "From your provider", "Picked and kept current by Mistgate", true], ["itdog", "itdoginfo/allow-domains", "Community lists, updated daily", false], ["hoax", "hoaxisr/rulesets", "sing-box rule sets", false], ["url", "Custom URL", "Your own list link", false]];
+    const SRC = [["prov", "From the VPN owner", "Picked and kept current by Mistgate", true], ["itdog", "itdoginfo/allow-domains", "Community lists, updated daily", false], ["hoax", "hoaxisr/rulesets", "sing-box rule sets", false], ["url", "Custom URL", "Your own list link", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "Mistgate provider", "shield-check", "lav", 52140, "Updated 2h ago", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "Updated 2h ago", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Updated yesterday", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Your link · updated 2h ago", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Couldn’t update · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "VPN owner", "shield-check", "lav", 52140, "Updated 2h ago", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "Updated 2h ago", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "Updated yesterday", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "Your link · updated 2h ago", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "Couldn’t update · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('en-US');
@@ -406,12 +462,13 @@ class Component extends DCLogic {
     [0, 1].forEach((v) => devOpt('si', v, siN === v && !s0.sites, () => this.setState({ siN: v, sites: undefined, sugGone: undefined, view: 'sites' })));
     ['ru', 'cn', 'other'].forEach((v) => devOpt('rg', v, reg === v, () => this.setState({ reg: v, mode: 'except', view: 'col' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet,
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'Only selected' : 'Smart mode',
-      theme: theme, accent: accent, logo: logos[accent], tbs: tbs, rdDiag: '', rdSet: 'hide',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),
@@ -419,7 +476,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'Printers and other home devices may become unreachable' : 'Some %s banks and services block foreign addresses'.replace('%s', R.adj),
       allT: vp === 'on' ? 'All traffic goes through VPN' : 'All traffic will go through VPN', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'Germany' : 'Server', srvSub: vp === 'on' ? 'VLESS · TCP' : 'not connected',
-      tunSub: vp === 'on' ? 'encrypted tunnel' : 'tunnel is off', ksSub: vp === 'on' ? 'on · no leaks' : 'starts with VPN', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'encrypted tunnel' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "VPN is paused" : 'tunnel is off', ksSub: vp === 'on' ? 'on · no leaks' : 'starts with VPN', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'Home devices' : '%s sites'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'Goes through VPN' : 'Goes direct, without VPN',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'Local lists updated today, 09:12', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),
@@ -438,6 +495,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, 'Added just now', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

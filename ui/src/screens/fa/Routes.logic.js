@@ -30,6 +30,18 @@ class Component extends DCLogic {
   componentWillUnmount() { if (this.faMo) this.faMo.disconnect(); }
 
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "‏VPN تا فردا ساعت %s در حالت مکث است", night: "‏VPN تا ساعت %s در حالت مکث است" }[P.d] || "‏VPN در حالت مکث است، ساعت %s روشن می‌شود").replace('%s', P.u), l = a.replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]);
+      return { on: false, pz: true, x: "اکنون روشن شود", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
+  }
   componentDidMount() { this.faDigits(); this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.faDigits(); this.catPill(); }
   // плашка активной категории: ширина по тексту, поэтому положение меряем, а не считаем по номеру
@@ -43,19 +55,32 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "از VPN", D: "مستقیم", B: "دور زدن", M: "متفاوت" }, C = { V: "7 اتصال از VPN", D: "4 اتصال مستقیم", B: "2 اتصال از مسیر دور زدن", M: "5 اتصال از VPN‏، 2 اتصال مستقیم" };
+    const N = { V: "قاعده: همیشه از VPN", D: "قاعده: همیشه مستقیم", no: "برنامه مشخص نیست، پس نمی‌شود برایش قاعده گذاشت" }, A = { V: "همیشه از VPN", D: "همیشه مستقیم" }, SYS = "سرویس سیستم";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
     setTimeout(() => this.setState({ upd: 'done' }), 1600);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const s0 = this.st();
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
+    const tbs = { w: 'باز کردن خانه', n: '', c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const mode = s0.mode || this.props.mode || 'except';
@@ -66,7 +91,7 @@ class Component extends DCLogic {
     const listsOpen = s0.lp !== undefined ? s0.lp : this.props.lists === 'open';
     const REG = {"ru": {"name": "روسیه", "adj": "روسی", "cc": "RU", "zones": ".ru .рф .su", "svc": "بانک‌ها، Gosuslugi، VK", "blk": "بیش از 90,000 سایت", "chk": "kinopoisk.ru", "meta": "سایت‌های ‎.ru، Gosuslugi، بانک‌ها", "flag": "/blob/a658d425a4f899c328a7d60b130a9949.svg"}, "by": {"name": "بلاروس", "adj": "بلاروسی", "cc": "BY", "zones": ".by .бел", "svc": "بانک‌ها، درگاه‌های دولتی", "blk": "محدودشده در بلاروس", "chk": "onliner.by", "meta": "سایت‌های ‎.by، بانک‌ها، درگاه‌های دولتی", "flag": "/blob/04222ed858541273845e5c24792dfe0c.svg"}, "cn": {"name": "چین", "adj": "چینی", "cc": "CN", "zones": ".cn", "svc": "WeChat, Alipay, Baidu", "blk": "فهرست GFW · 5,700+", "chk": "baidu.com", "meta": "سایت‌های ‎.cn، WeChat، Alipay", "flag": "/blob/cc51b2fe35bed809d37fd76638f453c4.svg"}, "ir": {"name": "ایران", "adj": "ایرانی", "cc": "IR", "zones": ".ir", "svc": "بانک‌ها، خدمات دولتی، برنامه‌های داخلی", "blk": "فیلترشده در ایران", "chk": "digikala.com", "meta": "سایت‌های ‎.ir، بانک‌ها، برنامه‌های داخلی", "flag": "/blob/c4a7d823cfe2c8b7e1a6b17f6a5a843c.svg"}, "tr": {"name":"ترکیه","adj":"ترکیه‌ای","cc":"TR","zones":".tr","svc":"بانک‌ها، e-Devlet، برنامه‌های داخلی","blk":"مسدودشده در ترکیه","chk":"hepsiburada.com","meta":"سایت‌های ‎.tr، e-Devlet، بانک‌ها","flag":"/blob/bc9caa2c3d3cb9a41eee59f9fe3669ed.svg"}, "other": {"name": "هیچ‌کدام", "adj": "", "cc": "", "zones": "", "svc": "", "blk": "", "chk": "wikipedia.org", "meta": "فقط شبکه خانگی مستقیم است", "flag": ""}};
     const R = Object.assign({}, REG[reg], { hasFlag: reg !== 'other', noFlag: reg === 'other', chip: reg === 'other' ? 'بدون سایت داخلی' : 'سایت‌های %s'.replace('%s', REG[reg].adj) });
-    const S0 = {"rkn": ["مسدود در RU", "shield-check", "sand", "بیش از 90,000 سایت"], "geo": ["محدودیت جغرافیایی", "lock", "sand", "بسته برای روسیه"], "allblk": ["فهرست گسترده", "shield-search", "neu", "itdoginfo · 120k"], "rusvc": ["سرویس‌های RU", "bank", "sky", "بانک‌ها، Gosuslugi، VK"], "rusites": ["سایت‌های RU", "internet", "sky", ".ru .рф .su"], "lan": ["شبکه محلی", "network", "neu", "چاپگر، تلویزیون، NAS"], "ads": ["تبلیغات و ردیاب‌ها", "prohibition", "rose", "کاملاً مسدود"], "yt": ["YouTube", "media-video", "rose", ""], "ig": ["Instagram", "camera", "rose", ""], "fb": ["Facebook", "community", "sky", ""], "wa": ["WhatsApp", "chat-bubble", "mint", ""], "tg": ["Telegram", "send-diagonal", "sky", ""], "dc": ["Discord", "headset", "lav", ""], "x": ["X", "hashtag", "neu", ""], "tt": ["TikTok", "music-double-note", "rose", ""], "th": ["Threads", "at-sign", "neu", ""], "rd": ["Reddit", "chat-lines", "sand", ""], "sg": ["Signal", "message-text", "sky", ""], "pin": ["Pinterest", "pin", "rose", ""], "allmedia": ["همه رسانه‌ها", "modern-tv", "lav", "12 سرویس"], "nf": ["Netflix", "movie", "rose", ""], "sp": ["Spotify", "music-note", "mint", ""], "tw": ["Twitch", "antenna-signal", "lav", ""], "dis": ["Disney+", "magic-wand", "sky", ""], "hbo": ["HBO", "cinema-old", "lav", ""], "pv": ["Prime Video", "playlist-play", "sky", ""], "sc": ["SoundCloud", "sound-high", "sand", ""], "dz": ["Deezer", "album", "lav", ""], "td": ["Tidal", "sea-waves", "neu", ""], "vm": ["Vimeo", "play", "sky", ""], "wiki": ["Wikipedia", "open-book", "neu", ""], "allai": ["همه هوش مصنوعی", "sparks", "mint", "6 سرویس"], "oai": ["ChatGPT", "brain", "mint", ""], "cl": ["Claude", "circle-spark", "sand", ""], "gem": ["Gemini", "bright-star", "sky", ""], "grok": ["Grok", "brain-electricity", "neu", ""], "ppx": ["Perplexity", "search-engine", "mint", ""], "cop": ["Copilot", "code-brackets", "lav", ""], "allgames": ["همه بازی‌ها", "gamepad", "lav", "11 سرویس"], "steam": ["Steam", "arcade", "sky", ""], "epic": ["Epic Games", "trophy", "neu", ""], "ps": ["PlayStation", "medal", "sky", ""], "xb": ["Xbox", "rocket", "mint", ""], "nin": ["Nintendo", "dice-five", "rose", ""], "bz": ["Blizzard", "potion", "sky", ""], "ea": ["EA", "soccer-ball", "rose", ""], "ubi": ["Ubisoft", "hexagon-dice", "neu", ""], "rbx": ["Roblox", "cube", "sand", ""], "quest": ["Meta Quest", "augmented-reality", "neu", ""], "bng": ["Bungie", "planet", "neu", ""], "میلی‌ثانیه": ["Microsoft", "laptop", "sky", ""], "apple": ["Apple", "smartphone-device", "neu", ""], "zoom": ["Zoom", "video-camera", "sky", ""], "gplay": ["Google Play", "shopping-bag", "mint", ""], "bsky": ["Bluesky", "cloud-sunny", "sky", ""], "md": ["Medium", "journal-page", "neu", ""], "pat": ["Patreon", "heart", "rose", ""], "hulu": ["Hulu", "tv", "mint", ""], "bbc": ["BBC", "rss-feed", "neu", ""], "tor": ["تورنت‌ها", "download", "sand", "ردیاب‌ها و DHT"]};
+    const S0 = {"rkn": ["مسدود در RU", "shield-check", "sand", "بیش از 90,000 سایت"], "geo": ["محدودیت جغرافیایی", "lock", "sand", "بسته برای روسیه"], "allblk": ["فهرست گسترده", "shield-search", "neu", "itdoginfo · 120k"], "rusvc": ["سرویس‌های RU", "bank", "sky", "بانک‌ها، Gosuslugi، VK"], "rusites": ["سایت‌های RU", "internet", "sky", ".ru .рф .su"], "lan": ["شبکه محلی", "network", "neu", "چاپگر، تلویزیون، NAS"], "ads": ["تبلیغات و ردیاب‌ها", "prohibition", "rose", "کاملاً مسدود"], "yt": ["YouTube", "media-video", "rose", ""], "ig": ["Instagram", "camera", "rose", ""], "fb": ["Facebook", "community", "sky", ""], "wa": ["WhatsApp", "chat-bubble", "mint", ""], "tg": ["Telegram", "send-diagonal", "sky", ""], "dc": ["Discord", "headset", "lav", ""], "x": ["X", "hashtag", "neu", ""], "tt": ["TikTok", "music-double-note", "rose", ""], "th": ["Threads", "at-sign", "neu", ""], "rd": ["Reddit", "chat-lines", "sand", ""], "sg": ["Signal", "message-text", "sky", ""], "pin": ["Pinterest", "pin", "rose", ""], "allmedia": ["همه رسانه‌ها", "modern-tv", "lav", "12 سرویس"], "nf": ["Netflix", "movie", "rose", ""], "sp": ["Spotify", "music-note", "mint", ""], "tw": ["Twitch", "antenna-signal", "lav", ""], "dis": ["Disney+", "magic-wand", "sky", ""], "hbo": ["HBO", "cinema-old", "lav", ""], "pv": ["Prime Video", "playlist-play", "sky", ""], "sc": ["SoundCloud", "sound-high", "sand", ""], "dz": ["Deezer", "album", "lav", ""], "td": ["Tidal", "sea-waves", "neu", ""], "vm": ["Vimeo", "play", "sky", ""], "wiki": ["Wikipedia", "open-book", "neu", ""], "allai": ["همه هوش مصنوعی", "sparks", "mint", "6 سرویس"], "oai": ["ChatGPT", "brain", "mint", ""], "cl": ["Claude", "circle-spark", "sand", ""], "gem": ["Gemini", "bright-star", "sky", ""], "grok": ["Grok", "brain-electricity", "neu", ""], "ppx": ["Perplexity", "search-engine", "mint", ""], "cop": ["Copilot", "code-brackets", "lav", ""], "allgames": ["همه بازی‌ها", "gamepad", "lav", "11 سرویس"], "steam": ["Steam", "arcade", "sky", ""], "epic": ["Epic Games", "trophy", "neu", ""], "ps": ["PlayStation", "medal", "sky", ""], "xb": ["Xbox", "rocket", "mint", ""], "nin": ["Nintendo", "dice-five", "rose", ""], "bz": ["Blizzard", "potion", "sky", ""], "ea": ["EA", "soccer-ball", "rose", ""], "ubi": ["Ubisoft", "hexagon-dice", "neu", ""], "rbx": ["Roblox", "cube", "sand", ""], "quest": ["Meta Quest", "augmented-reality", "neu", ""], "bng": ["Bungie", "planet", "neu", ""], "ms": ["Microsoft", "laptop", "sky", ""], "apple": ["Apple", "smartphone-device", "neu", ""], "zoom": ["Zoom", "video-camera", "sky", ""], "gplay": ["Google Play", "shopping-bag", "mint", ""], "bsky": ["Bluesky", "cloud-sunny", "sky", ""], "md": ["Medium", "journal-page", "neu", ""], "pat": ["Patreon", "heart", "rose", ""], "hulu": ["Hulu", "tv", "mint", ""], "bbc": ["BBC", "rss-feed", "neu", ""], "tor": ["تورنت‌ها", "download", "sand", "ردیاب‌ها و DHT"]};
     const S = Object.assign({}, S0);
     if (reg !== 'other') {
       S.rusites = ['سایت‌های %s'.replace('%s', R.cc), S0.rusites[1], S0.rusites[2], R.zones];
@@ -77,7 +102,7 @@ class Component extends DCLogic {
     const REGIONAL = ["rusites", "rusvc", "rkn", "geo"];
     const keep = (k) => reg !== 'other' || REGIONAL.indexOf(k) < 0;
     const LIST = {"blocked": ["rkn", "geo", "allblk", "rusvc", "rusites", "ads"], "social": ["yt", "ig", "fb", "wa", "tg", "dc", "x", "tt", "th", "rd", "sg", "pin", "bsky", "md", "pat"], "media": ["allmedia", "nf", "sp", "tw", "dis", "hbo", "pv", "sc", "dz", "td", "vm", "wiki", "hulu", "bbc", "tor"], "ai": ["allai", "oai", "cl", "gem", "grok", "ppx", "cop"], "games": ["allgames", "steam", "epic", "ps", "xb", "nin", "bz", "ea", "ubi", "rbx", "quest", "bng"]};
-    const POP = {"except": ["rusites", "rusvc", "lan", "allgames", "steam", "epic", "ps", "xb", "میلی‌ثانیه", "apple", "zoom", "gplay", "bz", "rbx", "ads"], "only": ["rkn", "geo", "yt", "ig", "dc", "tg", "wa", "x", "tt", "allai", "nf", "sp", "fb", "tw", "ads"]};
+    const POP = {"except": ["rusites", "rusvc", "lan", "allgames", "steam", "epic", "ps", "xb", "ms", "apple", "zoom", "gplay", "bz", "rbx", "ads"], "only": ["rkn", "geo", "yt", "ig", "dc", "tg", "wa", "x", "tt", "allai", "nf", "sp", "fb", "tw", "ads"]};
     const CATS = [["popular", "پرطرفدار", "fire-flame"], ["blocked", "مسدودشده", "shield-check"], ["social", "اجتماعی", "chat-bubble"], ["media", "رسانه", "play"], ["ai", "هوش مصنوعی", "sparks"], ["games", "بازی‌ها", "gamepad"]];
     const m = mode === 'only' ? 'only' : 'except';
     // отмеченное в «Smart» идёт мимо VPN, в «Only selected» — через VPN: подписываем и красим по-разному
@@ -120,11 +145,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "از ارائه‌دهنده شما", "انتخاب و به‌روزرسانی توسط Mistgate", true], ["itdog", "itdoginfo/allow-domains", "فهرست‌های جامعه، به‌روزرسانی روزانه", false], ["hoax", "hoaxisr/rulesets", "مجموعه قواعد sing-box", false], ["url", "نشانی دلخواه", "لینک فهرست خودتان", false]];
+    const SRC = [["prov", "از صاحب VPN", "انتخاب و به‌روزرسانی توسط Mistgate", true], ["itdog", "itdoginfo/allow-domains", "فهرست‌های جامعه، به‌روزرسانی روزانه", false], ["hoax", "hoaxisr/rulesets", "مجموعه قواعد sing-box", false], ["url", "نشانی دلخواه", "لینک فهرست خودتان", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "ارائه‌دهنده Mistgate", "shield-check", "lav", 52140, "2 ساعت پیش به‌روز شد", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 ساعت پیش به‌روز شد", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "دیروز به‌روز شد", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "لینک شما · 2 ساعت پیش به‌روز شد", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "به‌روزرسانی نشد · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "صاحب VPN", "shield-check", "lav", 52140, "2 ساعت پیش به‌روز شد", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 ساعت پیش به‌روز شد", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "دیروز به‌روز شد", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "لینک شما · 2 ساعت پیش به‌روز شد", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "به‌روزرسانی نشد · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('en-US');
@@ -162,12 +187,13 @@ class Component extends DCLogic {
     [0, 1].forEach((v) => devOpt('si', v, siN === v && !s0.sites, () => this.setState({ siN: v, sites: undefined, sugGone: undefined, view: 'sites' })));
     ['ru', 'cn', 'other'].forEach((v) => devOpt('rg', v, reg === v, () => this.setState({ reg: v, mode: 'except', view: 'col' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet,
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'فقط انتخابی‌ها' : 'حالت هوشمند',
-      theme: theme, accent: accent, logo: logos[accent], tbs: tbs, rdDiag: '', rdSet: 'hide',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),
@@ -175,7 +201,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'چاپگرها و دیگر دستگاه‌های خانگی ممکن است در دسترس نباشند' : 'برخی بانک‌ها و سرویس‌های %s نشانی‌های خارجی را مسدود می‌کنند'.replace('%s', R.adj),
       allT: vp === 'on' ? 'همه ترافیک از VPN می‌گذرد' : 'همه ترافیک از VPN خواهد گذشت', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'آلمان' : 'سرور', srvSub: vp === 'on' ? 'VLESS · TCP' : 'وصل نیست',
-      tunSub: vp === 'on' ? 'تونل رمزنگاری‌شده' : 'تونل خاموش است', ksSub: vp === 'on' ? 'روشن · بدون نشتی' : 'با VPN روشن می‌شود', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'تونل رمزنگاری‌شده' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "‏VPN در حالت مکث است" : 'تونل خاموش است', ksSub: vp === 'on' ? 'روشن · بدون نشتی' : 'با VPN روشن می‌شود', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'دستگاه‌های خانگی' : 'سایت‌های %s'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'از VPN می‌گذرد' : 'مستقیم می‌رود، بدون VPN',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'فهرست‌های محلی امروز 09:12 به‌روز شدند', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),
@@ -183,7 +209,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? 'همین حالا' : '2 ساعت پیش'),
+      updTxt: upd === 'busy' ? 'در حال به‌روزرسانی' : (upd === 'done' ? 'همین حالا' : '2 ساعت پیش'),
       updLong: upd === 'busy' ? 'در حال به‌روزرسانی 88 مجموعه…' : (upd === 'done' ? 'همین حالا به‌روز شد · 88 مجموعه' : '2 ساعت پیش به‌روز شد · 88 مجموعه'),
       updBtn: upd === 'busy' ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی اکنون', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? 'در حال به‌روزرسانی…' : (upd === 'done' ? 'به‌روز شد' : 'به‌روزرسانی همه'),
@@ -194,6 +220,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, 'همین حالا افزوده شد', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

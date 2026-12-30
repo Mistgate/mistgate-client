@@ -1,7 +1,6 @@
 package geo
 
 import (
-	"net/netip"
 	"slices"
 	"strings"
 )
@@ -19,14 +18,14 @@ const (
 	RuleBypass
 )
 
-// ByName is the name half of every routing decision (flows and DNS questions use it alike). The panel's ad list blocks
-// in every mode; then the user's block wins; then smart reads only the direct sites and selected only the VPN sites.
+// ByName is the name half of every routing decision (flows and DNS questions use it alike). What the panel blocks
+// (Max, its ad list) is blocked in every mode; then the user's block wins; then smart reads only the direct sites and selected only the VPN sites.
 // Other modes have no forwarder, so no other rule applies there.
 func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 	if r == nil {
 		return NoRule
 	}
-	if r.Ads.Len() != 0 && r.Ads.Match(name) {
+	if r.BlockMax && maxDomain(name) != "" || r.Ads.Len() != 0 && r.Ads.Match(name) {
 		return RuleBlock
 	}
 	if mode != "smart" && mode != "selected" {
@@ -47,6 +46,17 @@ func (r *SiteRules) ByName(mode, name string) RuleVerdict {
 		return RuleBypass
 	}
 	return NoRule
+}
+
+// maxDomain is the one of MaxDomains that a name is or is under, else empty.
+func maxDomain(name string) string {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	for _, domain := range MaxDomains {
+		if name == domain || strings.HasSuffix(name, "."+domain) {
+			return domain
+		}
+	}
+	return ""
 }
 
 // smartVPN are services that smart sends through the VPN whatever the address says: their servers often sit inside the
@@ -112,19 +122,16 @@ func DecideName(name, mode, region string, rules *SiteRules, bypass bool) (route
 }
 
 type regionInfo struct {
-	resolvers []netip.Addr
-	tlds      []string // punycode and UTF-8 forms
+	ownDNS bool     // direct names are asked at the resolver of the person's network when the panel gives none
+	tlds   []string // punycode and UTF-8 forms
 }
 
-var ruResolvers = []netip.Addr{netip.MustParseAddr("77.88.8.8"), netip.MustParseAddr("77.88.8.1")}
-
 var regionTable = map[string]regionInfo{
-	"ru": {ruResolvers, []string{"ru", "su", "xn--p1ai", "xn--80adxhks", "xn--d1acj3b", "рф", "москва", "дети"}},
-	// ponytail: no well-known public resolver inside the country; the panel's split entry replaces this
-	"by": {ruResolvers, []string{"by", "xn--90ais", "бел"}},
-	"cn": {[]netip.Addr{netip.MustParseAddr("223.5.5.5"), netip.MustParseAddr("119.29.29.29")}, []string{"cn", "xn--fiqs8s", "中国"}},
-	"ir": {nil, []string{"ir"}},
-	"tr": {nil, []string{"tr"}},
+	"ru": {true, []string{"ru", "su", "xn--p1ai", "xn--80adxhks", "xn--d1acj3b", "рф", "москва", "дети"}},
+	"by": {true, []string{"by", "xn--90ais", "бел"}},
+	"cn": {true, []string{"cn", "xn--fiqs8s", "中国"}},
+	"ir": {false, []string{"ir"}},
+	"tr": {false, []string{"tr"}},
 }
 
 // RegionTLD reports whether a lower-case name is under one of the region's own top-level domains.
@@ -140,8 +147,9 @@ func RegionTLD(region, name string) bool {
 	return slices.Contains(info.tlds, tld)
 }
 
-// RegionResolvers are the public resolvers inside a region; none when the table has none.
-func RegionResolvers(region string) []netip.Addr { return regionTable[region].resolvers }
+// AsksOwnDNS says whether the names of the region that go direct are asked at the resolver of the person's network. In the
+// other regions such a question goes through the VPN.
+func AsksOwnDNS(region string) bool { return regionTable[region].ownDNS }
 
 // Check is the answer of routes.check.
 type Check struct {
@@ -200,7 +208,11 @@ func (s *Store) matching(route, name string) (by, rule string) {
 	selection := rules.Direct
 	switch route {
 	case NameBlock:
-		if s.ActiveSiteRules().Ads.Match(name) { // ByName reads it first
+		active := s.ActiveSiteRules() // ByName reads the panel's blocks first
+		if domain := maxDomain(name); active.BlockMax && domain != "" {
+			return "site", domain
+		}
+		if active.Ads.Match(name) {
 			return "collection", adsList
 		}
 		selection = rules.Block

@@ -44,6 +44,8 @@ type transfer struct {
 	Done    bool          // all of freezeBytes arrived
 	Stalled bool          // it ended because nothing arrived for the idle limit
 	Replied bool          // the host answered with an HTTP status, good or bad
+	Dated   bool          // the answer said what time it is
+	Off     time.Duration // how far this machine's clock is ahead of that
 }
 
 // transferVerdict: ok (complete), freeze (stalled inside the window), blocked (nothing arrived and the host never
@@ -103,6 +105,7 @@ func fetch(ctx context.Context, client *http.Client, url string, want int, conne
 	}
 	defer response.Body.Close()
 	t.Replied = true
+	t.Off, t.Dated = clockAgainst(response.Header, time.Now())
 	if response.StatusCode/100 != 2 {
 		return t
 	}
@@ -131,18 +134,23 @@ func freezeClient(physical interfaceInfo) *http.Client {
 		DisableKeepAlives:   true,
 		DisableCompression:  true,
 		TLSHandshakeTimeout: freezeConnect,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			ip, err := resolveHost(ctx, host, physical, Config{})
-			if err != nil {
-				return nil, err
-			}
-			return dialBound(ctx, network, net.JoinHostPort(ip.String(), port), physical)
-		},
+		DialContext:         physicalDialer(physical),
 	}}
+}
+
+// physicalDialer resolves the name with the physical interface's DNS servers and connects through that interface.
+func physicalDialer(physical interfaceInfo) dialContextFunc {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		ip, err := resolveHost(ctx, host, physical, Config{})
+		if err != nil {
+			return nil, err
+		}
+		return dialBound(ctx, network, net.JoinHostPort(ip.String(), port), physical)
+	}
 }
 
 type FreezeTarget struct {
@@ -152,8 +160,8 @@ type FreezeTarget struct {
 }
 
 // checkFreeze downloads from the control and all targets at once, in freezeTotal at most. facts is the log line:
-// bytes and idle time per download, control first; no hosts.
-func checkFreeze(ctx context.Context, client *http.Client) (overall string, targets []FreezeTarget, facts string) {
+// bytes and idle time per download, control first; no hosts. clock is what the answers said about the time (checkClock).
+func checkFreeze(ctx context.Context, client *http.Client) (overall string, targets []FreezeTarget, facts string, clock []transfer) {
 	ctx, cancel := context.WithTimeout(ctx, freezeTotal)
 	defer cancel()
 	urls := []string{freezeControl}
@@ -178,7 +186,7 @@ func checkFreeze(ctx context.Context, client *http.Client) (overall string, targ
 	for _, t := range results {
 		facts += fmt.Sprintf(" %dB/%dms", t.Bytes, t.Idle.Milliseconds())
 	}
-	return overall, targets, facts
+	return overall, targets, facts, results
 }
 
 // Proof is the session's own check that data goes through a tunnel it has just built: the first 128 KiB of the first
@@ -191,17 +199,7 @@ func Proof(ctx context.Context, dial func(ctx context.Context, host string, port
 		DisableKeepAlives:   true,
 		DisableCompression:  true,
 		TLSHandshakeTimeout: freezeConnect,
-		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			number, err := strconv.ParseUint(port, 10, 16)
-			if err != nil {
-				return nil, err
-			}
-			return dial(ctx, host, uint16(number))
-		},
+		DialContext:         throughTunnel(dial),
 	}}
 	urls := make([]string, len(freezeTargets))
 	for i, t := range freezeTargets {
@@ -209,6 +207,24 @@ func Proof(ctx context.Context, dial func(ctx context.Context, host string, port
 	}
 	// ponytail: a tunnel's round trip is longer than the bare network's, so the connect gets twice the time
 	return proofOf(ctx, client, urls, 2*freezeConnect, freezeIdle)
+}
+
+// throughTunnel dials by name through dial: the name is resolved on the tunnel's side.
+func throughTunnel(dial func(ctx context.Context, host string, port uint16) (net.Conn, error)) dialContextFunc {
+	return func(ctx context.Context, _, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return nil, err
+		}
+		if dial == nil {
+			return nil, ErrSpeedNoTunnel
+		}
+		return dial(ctx, host, uint16(number))
+	}
 }
 
 func proofOf(ctx context.Context, client *http.Client, urls []string, connect, idle time.Duration) string {

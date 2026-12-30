@@ -130,7 +130,7 @@ func (s *Server) debugPreview(ctx context.Context, sub subs.Subscription, parts 
 	if s.Manager != nil {
 		routes = s.Manager.DebugRoutes()
 	}
-	if len(routes) == 0 && (in.State == "off" || in.State == "error" || in.State == "blocked") && s.Settings != nil && s.Geo != nil {
+	if len(routes) == 0 && (in.State == "off" || in.State == "error" || in.State == "blocked" || in.State == "paused") && s.Settings != nil && s.Geo != nil {
 		configured := s.Settings.Get()
 		if configured.Mode != "bypass" {
 			routes = engine.OfflineDebugRoutes(configured.RouteMode, configured.RouteRegion, s.Geo.ActiveSiteRules())
@@ -140,7 +140,13 @@ func (s *Server) debugPreview(ctx context.Context, sub subs.Subscription, parts 
 		in.Routes = append(in.Routes, debugsend.RouteLine{Label: route.Label, Route: route.Route, Why: route.Why, DNS: route.DNS})
 	}
 
+	// The moves between servers (Manager.Moves) are left out: the owner wants them in the report only once the window shows
+	// them in the preview. They would go in here, and only those of this subscription (MovePath.Sub).
+
 	if s.Diag != nil {
+		if crashes := s.Diag.Get().Crashes; crashes != nil {
+			in.Crashes = crashes.Unix
+		}
 		// only this subscription's check: another one's servers are not this admin's to see
 		if r := s.Diag.Get().Result; r != nil && r.Sub == sub.ID {
 			in.Checks = r

@@ -49,7 +49,21 @@ func settle() { time.Sleep(60 * time.Millisecond) } // a few ticks of the counte
 func (r *rig) searched(t *testing.T, n uint64) {
 	t.Helper()
 	waitFor(t, "the search", func() bool { return r.fake.FastestCount() >= n })
-	settle()
+	r.ticks(t)
+}
+
+// quietUntil lets quiet seconds go by, one by one, until the attempt of that number begins: however slow the PC is, some
+// of them pass after the session has seen that the line is quiet.
+func (r *rig) quietUntil(t *testing.T, starts uint64) {
+	t.Helper()
+	for range 170 { // short of 3 minutes, the window of the probes
+		if r.fake.StartCount() >= starts {
+			return
+		}
+		r.c.advance(time.Second)
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no move: %d attempts, want %d", r.fake.StartCount(), starts)
 }
 
 // moved waits for the connection that follows a move, which is on path to.
@@ -111,7 +125,7 @@ func testSwitchAtAQuietMoment(t *testing.T) {
 	}
 	r.searched(t, 1)
 	r.c.advance(4 * time.Second) // not yet 5 s of quiet
-	settle()
+	r.ticks(t)
 	r.stays(t, "after 4 quiet seconds", 1)
 	r.c.advance(2 * time.Second)
 	r.moved(t, "p2")
@@ -131,7 +145,7 @@ func testSwitchAfterTheLimit(t *testing.T) {
 	r.connect(t)
 	r.searched(t, 1)
 	r.c.advance(59 * time.Second)
-	settle()
+	r.ticks(t)
 	r.stays(t, "after 59 s of a busy line", 1)
 	r.c.advance(2 * time.Second)
 	r.moved(t, "p2")
@@ -172,14 +186,21 @@ func testSwitchGame(t *testing.T) {
 }
 
 func testSwitchLimits(t *testing.T) {
-	r := newRig(t, "FSS", "p1", "p2", "p3", "p4", "p5", "p6")
+	// Half fail, not a third: a new connection may begin with "SS", and a third is then under the 30% of a poor one while
+	// its probes are few, so on a busy PC the last look before a move said that it got better.
+	r := newRig(t, "FS", "p1", "p2", "p3", "p4", "p5", "p6")
+	r.fake.SetFastest("p2")
 	r.connect(t)
 	for i, to := range []string{"p2", "p3", "p4", "p5"} {
 		r.fake.SetFastest(to)
-		r.c.advance(4 * time.Minute) // the 3 minutes between two moves
-		r.searched(t, uint64(i+1))
-		r.c.advance(6 * time.Second)
+		if i > 0 { // nothing holds the first search back, so it may have begun already
+			r.c.advance(4 * time.Minute) // the 3 minutes between two moves
+		}
+		r.quietUntil(t, uint64(i+2))
 		r.moved(t, to)
+		if searches := r.fake.FastestCount(); searches != uint64(i+1) {
+			t.Fatalf("%d searches for %d moves", searches, i+1)
+		}
 	}
 	r.fake.SetFastest("p6")
 	r.c.advance(4 * time.Minute)
@@ -190,8 +211,7 @@ func testSwitchLimits(t *testing.T) {
 	}
 	r.stays(t, "after four moves", 5)
 	r.c.advance(61 * time.Minute) // the hour has passed, the day has not
-	r.searched(t, 5)
-	r.c.advance(6 * time.Second)
+	r.quietUntil(t, 6)
 	r.moved(t, "p6")
 }
 

@@ -1,6 +1,7 @@
 package subs
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"io"
 	"log/slog"
@@ -25,20 +27,25 @@ import (
 	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/ipcsize"
+	"github.com/mistgate/mistgate-client/core/internal/mirrors"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 )
 
 const (
 	fileName                   = "subscriptions.bin"
+	spareName                  = "subscriptions-spare.bin" // the same bytes once more, for when the first cannot be read
 	maxBodyBytes               = 4 << 20
 	maxPublicSubscriptionBytes = ipcsize.MaxLineBytes / 4
 	defaultIntervalHours       = 12
+	preConnectWait             = 3 * time.Second
+	preConnectFresh            = 5 * time.Minute
 )
 
 type Subscription struct {
 	ID          string   `json:"id"`
 	Kind        string   `json:"kind"`
 	Name        string   `json:"name"`
+	OwnName     string   `json:"own_name,omitempty"` // the person's name for it; Name stays what the panel or the link gave
 	Host        string   `json:"host"`
 	UpdatedUnix int64    `json:"updated_unix"`
 	ExpireUnix  int64    `json:"expire_unix"`
@@ -46,9 +53,13 @@ type Subscription struct {
 	TotalBytes  int64    `json:"total_bytes"`
 	Error       string   `json:"error"`
 	Notice      string   `json:"notice"`
+	Stopped     string   `json:"stopped,omitempty"` // why the panel gives no servers: its status, or app_disabled. It outlives requests without an answer
 	Unsupported int      `json:"unsupported"`
 	Managed     bool     `json:"managed"`
 	Servers     []Server `json:"servers"`
+	// The owner removed this device, and the panel has not taken it since. Only a person may ask for that, whatever Error
+	// has become meanwhile: nothing refreshes such a subscription by itself, a window neither.
+	Removed bool `json:"removed,omitempty"`
 	// From a panel's client API only. A Telegram link carries its proxy's secret: it goes to the trusted window and
 	// is never logged. DevicesLimit 0: the panel did not say.
 	Telegram     []Telegram `json:"telegram,omitempty"`
@@ -136,25 +147,42 @@ type diskState struct {
 	Subscriptions []storedSubscription `json:"subscriptions"`
 	Hwids         map[string]string    `json:"hwids,omitempty"`   // origin of a link -> hwid, never deleted
 	Pending       map[string]string    `json:"pending,omitempty"` // link -> device key sent to enrol and not yet confirmed
+	Marks         bool                 `json:"marks,omitempty"`   // written by a build that keeps Subscription.Removed
 }
 
 type Store struct {
-	dir     string
-	path    string
-	mu      sync.RWMutex
-	opMu    sync.Mutex
+	dir  string
+	path string
+	mu   sync.RWMutex
+	opMu sync.Mutex
+	// Online reports network availability; nil means online. Set before Run.
+	Online  func() bool
 	state   diskState
+	loss    aside.Loss // the list was started empty and the person has not been told yet; under mu
 	changes chan struct{}
 	client  *http.Client
 	protect func([]byte) ([]byte, error)
 	clock   func() time.Time // nil: time.Now (tests)
 	// Direct says that a request now leaves outside the tunnel. Set before Run; nil: never (X-Mistgate-Direct is not sent).
 	Direct func() bool
+	// Way names how a request leaves now: the network, and whether it goes through the tunnel. Set before Run; nil: always
+	// the same way.
+	Way func() string
 	// ASNSeen is called with the subscription's id when a sync that left outside the tunnel brought an ASN: it is the
 	// network the device is in now. It runs in the syncing goroutine and takes no store lock. May be nil.
 	ASNSeen func(sub string)
 	// IPv6 says that this device reaches IPv6 outside the tunnel. nil: it is taken to (no row is marked needs_ipv6).
 	IPv6 func() bool
+
+	backgroundMu         sync.Mutex                // guards cancellation and waiting; after opMu or alone
+	backgroundPersonOnly bool                      // a connect does not stop it: the plain fetch, which a connect has never waited for
+	backgroundCancel     context.CancelFunc        // stops the background sync that runs now; nil: none to stop
+	waiting              int                       // calls a person waits for that want opMu
+	routes               map[string]*mirrors.Route // guarded by opMu
+
+	triedBeforeConnect map[string]int64 // id -> unix of the last RefreshBeforeConnect that asked; under mu
+
+	enrolled map[string]time.Time // id -> when a new device key was saved; under mu, in memory only
 
 	reportMu sync.Mutex // after mu, never before it
 	reports  map[string]*reportState
@@ -171,47 +199,99 @@ func openStore(dir string, protectData, unprotectData func([]byte) ([]byte, erro
 		client:  safe.FetchClient(15 * time.Second),
 		protect: protectData,
 	}
-	data, err := os.ReadFile(s.path)
-	if err == nil {
+	_ = os.Remove(s.asidePath()) // the service was stopped while it removed a subscription
+	// what the file at path holds; false: it is damaged, or there is an error
+	read := func(path string) (state diskState, data []byte, ok bool, err error) {
+		data, err = aside.Read(path)
+		if err != nil {
+			return state, nil, false, err
+		}
 		plain, decryptErr := unprotectData(data)
-		var state diskState
-		if decryptErr == nil && json.Unmarshal(plain, &state) == nil && validInstallID(state.InstallID) {
-			if state.Subscriptions == nil {
-				state.Subscriptions = []storedSubscription{}
-			}
-			s.state = state
-			s.fillVersions()
-			return s, nil
+		ok = decryptErr == nil && json.Unmarshal(plain, &state) == nil && validInstallID(state.InstallID)
+		if state.Subscriptions == nil {
+			state.Subscriptions = []storedSubscription{}
 		}
-		badPath := filepath.Join(dir, "subscriptions.bad")
-		if quarantineErr := os.Rename(s.path, badPath); quarantineErr != nil {
-			return nil, errors.New("cannot quarantine unreadable subscription store")
+		state.markRemoved()
+		return state, data, ok, nil
+	}
+	state, data, ok, readErr := read(s.path)
+	if ok {
+		s.noLoss(state)
+		s.state = state
+		s.fillVersions()
+		if spare, err := os.ReadFile(s.sparePath()); err != nil || !bytes.Equal(spare, data) {
+			s.keepSpare(data)
 		}
-		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")
-	} else if !errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	// A file that is there and cannot be read may be whole: it is not written over, neither is the spare below.
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return nil, errors.New("cannot read subscription store")
 	}
+	damaged := readErr == nil
+	if damaged && aside.Keep(s.path) != nil {
+		return nil, errors.New("cannot quarantine unreadable subscription store")
+	}
+	// The spare has the install id and the device keys too: with new ones the panel would count this PC as one more device.
+	spare, _, ok, err := read(s.sparePath())
+	if ok {
+		slog.Default().With("src", "subs").Warn("subscription store could not be read; the spare copy is used", "missing", !damaged)
+		s.noLoss(spare)
+		s.state = spare
+		s.fillVersions()
+		if err := s.save(s.state); err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("cannot read the spare copy of the subscription store")
+	}
+	if err == nil && aside.Keep(s.sparePath()) != nil {
+		return nil, errors.New("cannot quarantine unreadable subscription store")
+	}
+	lost := ""
+	if damaged || err == nil {
+		slog.Default().With("src", "subs").Warn("subscription store could not be decrypted or parsed; starting empty")
+		lost = "all"
+	}
+	s.loss = aside.Note(s.path, data, lost) // before the empty list is saved: after it no start finds a damaged file
 	id, err := installID()
 	if err != nil {
 		return nil, errors.New("cannot create install id")
 	}
-	s.state = diskState{InstallID: id, Subscriptions: []storedSubscription{}}
+	s.state = diskState{InstallID: id, Subscriptions: []storedSubscription{}, Marks: true}
 	if err := s.save(s.state); err != nil {
 		return nil, err
 	}
+	s.loss.Rewritten()
 	return s, nil
 }
 
 func (s *Store) Changes() <-chan struct{} { return s.changes }
+
+// Lost is "all" while the person has not been told that the list was started empty over a damaged file, else "".
+func (s *Store) Lost() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.loss.Word
+}
+
+// LossSeen notes that the person has been told. The list does not change, so Changes() is not signalled.
+func (s *Store) LossSeen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loss.Seen()
+}
 
 // fillVersions gives stored client API paths the AmneziaWG generation an older build did not keep: the panel answers
 // "not changed" to a sync, so the stored copy is all there is until the list changes.
 func (s *Store) fillVersions() {
 	for i := range s.state.Subscriptions {
 		sub := &s.state.Subscriptions[i]
-		// A copy kept by a build that did not read ipv6_egress (the panel sends it on every path) is taken again in
-		// full: "not changed" would never bring the fields that build dropped.
-		if sub.Managed && sub.ETag != "" && !slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.IPv6Egress != nil }) {
+		// A copy kept by a build that did not read ipv6_egress (the panel sends it on every path), or what came after it
+		// (syncReads), is taken again in full: "not changed" would never bring the fields that build dropped.
+		if sub.Managed && sub.ETag != "" && (sub.Reads != syncReads || !slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.IPv6Egress != nil })) {
 			sub.ETag = ""
 		}
 		versions := make(map[string]string)
@@ -282,15 +362,62 @@ func (s *Store) Link(id string) (string, error) {
 }
 
 func (s *Store) Preview(ctx context.Context, text string) (Subscription, error) {
+	if link, ok := subscriptionURL(text); ok {
+		if sub, found := s.known(link); found {
+			// a plain fetch would make a second device through a mirror, and get the placeholder of an enrolled one directly;
+			// Add says what is wrong when there are no servers
+			sub.ID = ""
+			return sub, nil
+		}
+	}
 	stored, err := s.preview(ctx, text, "")
 	return stored.Subscription, err
 }
 
 func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
-	s.opMu.Lock()
+	added, err := s.add(ctx, text)
+	if err == nil {
+		s.endLoss()
+	}
+	return added, err
+}
+
+// noLoss: the store opened with its list. A word of an earlier loss stays only while the list is still empty: the service may
+// have been stopped while it added a subscription, or the file was put back.
+func (s *Store) noLoss(state diskState) {
+	s.loss = aside.Note(s.path, nil, "")
+	if len(state.Subscriptions) != 0 {
+		s.endLoss()
+	}
+}
+
+// endLoss: the person has a list again, and what was lost is no news any more. Told later, over a list that the person has
+// emptied, it would be false: so it is dropped also when that cannot be noted.
+func (s *Store) endLoss() {
+	if err := s.LossSeen(); err != nil {
+		slog.Default().With("src", "subs").Warn("the word of the lost subscriptions stays on the disk", "error", err)
+		s.mu.Lock()
+		s.loss = aside.Loss{}
+		s.mu.Unlock()
+	}
+}
+
+func (s *Store) add(ctx context.Context, text string) (Subscription, error) {
+	// the wait for the lock is in it: the window does not know about the lock
+	ctx, cancel := context.WithTimeout(ctx, mirrors.TotalWait)
+	defer cancel()
+	if err := s.personLock(ctx); err != nil {
+		return Subscription{}, err
+	}
 	defer s.opMu.Unlock()
 
-	var id string
+	if link, ok := subscriptionURL(text); ok {
+		if sub, found := s.known(link); found {
+			return s.refresh(ctx, sub.ID, true)
+		}
+	}
+
+	var id, sameLink string
 	var rotated *storedSubscription // a managed subscription of the same panel whose link the panel has rotated
 	if rawURL, ok := subscriptionURL(text); ok {
 		s.mu.RLock()
@@ -299,12 +426,11 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 				continue
 			}
 			if sub.URL == rawURL {
-				id, rotated = sub.ID, nil
-				if sub.Key != "" {
-					s.mu.RUnlock()
-					return s.refresh(ctx, id) // a managed subscription is never fetched plain again
-				}
+				id, sameLink, rotated = sub.ID, "", nil
 				break
+			}
+			if sameLink == "" && bareLink(sub.URL) == bareLink(rawURL) {
+				id, sameLink = sub.ID, sub.URL
 			}
 			if sub.Error == "link_changed" && sub.Key != "" && originOf(sub.URL) == originOf(rawURL) {
 				copied := cloneStored(sub)
@@ -312,6 +438,9 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 			}
 		}
 		s.mu.RUnlock()
+	}
+	if sameLink != "" { // the link as it was first given: an enrolment that has begun is kept under it
+		text, rotated = sameLink, nil
 	}
 	if rotated != nil {
 		id = rotated.ID
@@ -323,6 +452,7 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 			return Subscription{}, &Error{Code: "service_error"}
 		}
 	}
+	was, _ := s.stored(id)
 	var stored storedSubscription
 	var err error
 	if rotated != nil {
@@ -332,11 +462,14 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 		return publicCopy(stored.Subscription), err
 	}
 	stored.ID = id
+	stored.keepRemoved(was)
 
 	s.mu.Lock()
 	candidate := cloneState(s.state)
+	hadKey := ""
 	for i := range candidate.Subscriptions {
 		if candidate.Subscriptions[i].ID == id {
+			hadKey, stored.OwnName = candidate.Subscriptions[i].Key, candidate.Subscriptions[i].OwnName
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			break
 		}
@@ -348,6 +481,7 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 	saveErr := s.save(candidate)
 	if saveErr == nil {
 		s.state = candidate
+		s.noteKey(id, hadKey, stored.Key)
 	}
 	s.mu.Unlock()
 	if saveErr != nil {
@@ -357,9 +491,50 @@ func (s *Store) Add(ctx context.Context, text string) (Subscription, error) {
 	return publicCopy(stored.Subscription), err
 }
 
+// Shown is the subscription as a window gets it: under the person's own name, if there is one.
+func (sub Subscription) Shown() Subscription {
+	if sub.OwnName != "" {
+		sub.Name, sub.OwnName = sub.OwnName, ""
+	}
+	return sub
+}
+
+// Rename gives a subscription the person's own name; an empty one, or the name it has anyway, takes that away.
+func (s *Store) Rename(id, name string) (Subscription, error) {
+	s.mu.Lock()
+	candidate := cloneState(s.state)
+	for i := range candidate.Subscriptions {
+		sub := &candidate.Subscriptions[i]
+		if sub.ID != id {
+			continue
+		}
+		if name = shortText(name); name == sub.Name {
+			name = ""
+		}
+		renamed := sub.OwnName != name
+		if renamed {
+			sub.OwnName = name
+			if err := s.save(candidate); err != nil {
+				s.mu.Unlock()
+				return Subscription{}, err
+			}
+			s.state = candidate
+		}
+		result := publicCopy(sub.Subscription)
+		s.mu.Unlock()
+		if renamed {
+			s.changed()
+		}
+		return s.withLast(result), nil
+	}
+	s.mu.Unlock()
+	return Subscription{}, &Error{Code: "unknown_subscription"}
+}
+
 func (s *Store) Remove(id string) error {
-	s.opMu.Lock()
+	_ = s.personLock(context.Background())
 	defer s.opMu.Unlock()
+	delete(s.routes, id)
 	var base, key string
 	s.mu.RLock()
 	for _, sub := range s.state.Subscriptions {
@@ -377,11 +552,21 @@ func (s *Store) Remove(id string) error {
 		if sub.ID == id {
 			candidate.Subscriptions = append(candidate.Subscriptions[:i], candidate.Subscriptions[i+1:]...)
 			delete(candidate.Pending, sub.URL)
+			// The spare goes first, to a name that no start reads: whatever stops the service between the writes, it brings
+			// nothing back. A spare that another program holds stays, and the removal goes on.
+			moved := os.Rename(s.sparePath(), s.asidePath()) == nil
 			if err := s.save(candidate); err != nil {
+				// It is not removed. The spare goes back as it was, for the store itself may be damaged by now: a rename
+				// needs neither its bytes nor room on the disk.
+				if moved && os.Rename(s.asidePath(), s.sparePath()) != nil {
+					slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be put back")
+				}
 				s.mu.Unlock()
 				return err
 			}
+			_ = os.Remove(s.asidePath())
 			s.state = candidate
+			delete(s.enrolled, id)
 			s.mu.Unlock()
 			s.forgetReport(id)
 			s.changed()
@@ -393,23 +578,46 @@ func (s *Store) Remove(id string) error {
 }
 
 func (s *Store) Refresh(ctx context.Context, id string) (Subscription, error) {
-	s.opMu.Lock()
+	// the wait for the lock is in it: the window does not know about the lock
+	ctx, cancel := context.WithTimeout(ctx, mirrors.TotalWait)
+	defer cancel()
+	if err := s.personLock(ctx); err != nil {
+		return Subscription{}, err
+	}
 	defer s.opMu.Unlock()
-	return s.refresh(ctx, id)
+	return s.refresh(ctx, id, true)
+}
+
+// RefreshQuietly is Refresh for a request nobody waits for: one that got no answer changes nothing and writes nothing (a
+// router keeps the store in flash memory). An answer that says what became of the device is kept as ever.
+func (s *Store) RefreshQuietly(ctx context.Context, id string) error {
+	_, err := s.inBackground(ctx, id, false)
+	return err
+}
+
+// RefreshInBackground is Refresh for the app itself: it asks fewer mirrors and gives way to a person.
+func (s *Store) RefreshInBackground(ctx context.Context, id string) (Subscription, error) {
+	return s.inBackground(ctx, id, true)
+}
+
+// LeftAlone says whether the service asks nothing of the link by itself now.
+func (s *Store) LeftAlone(id string) bool {
+	sub, ok := s.stored(id)
+	return ok && leftAlone(sub, s.now().Unix())
 }
 
 // Resync is Refresh for a session that could reach no server, and says how it ended: "changed" when the panel gave other
 // paths (the ETag is not asked: it covers more of the answer than the paths), "same" for a 304 or the same paths, "failed"
 // when it gave nothing.
 func (s *Store) Resync(ctx context.Context, id string) string {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
-	raws := s.pathRaws(id)
-	if _, err := s.refresh(ctx, id); err != nil {
-		return "failed"
-	}
-	if !slices.Equal(s.pathRaws(id), raws) {
+	raws := s.pathRaws(id) // before the wait for the lock: what a person's refresh brings meanwhile is new to the session too
+	_, err := s.inBackground(ctx, id, true)
+	// A stop that keeps the plain servers brings new ones too; none at all, of a blocked or a removed device, are no paths.
+	// Without a stop they are a change: the subscription has ended, and the session has to learn that to come back later.
+	if now, ok := s.stored(id); ok && (len(now.Entries) > 0 || !now.Halt) && !slices.Equal(s.pathRaws(id), raws) {
 		return "changed"
+	} else if err != nil {
+		return "failed"
 	}
 	return "same"
 }
@@ -428,7 +636,8 @@ func (s *Store) pathRaws(id string) (raws []string) {
 	return nil
 }
 
-func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
+// refresh takes the subscription anew. noteFailure: an attempt that got no answer leaves its error in the subscription.
+func (s *Store) refresh(ctx context.Context, id string, noteFailure bool) (Subscription, error) {
 	s.mu.RLock()
 	var current storedSubscription
 	found := false
@@ -449,17 +658,68 @@ func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
 	var next storedSubscription
 	var err error
 	if current.Key != "" {
-		next, err = s.syncNow(ctx, current)
-	} else if next, err = s.loadURL(ctx, current.URL, id); err != nil {
+		syncCtx, done := s.interruptible(ctx, false)
+		next, err = s.syncNow(syncCtx, current)
+		stopped := err != nil && syncCtx.Err() == context.Canceled
+		done()
+		if stopped { // it got no answer because nobody waits for it any more: nothing is known, nothing is written
+			return publicCopy(current.Subscription), context.Canceled
+		}
+		if err != nil && (current.Error == "device_blocked" || next.Error == "device_blocked") {
+			if next, err = s.afterBlock(ctx, current, next, err); err == context.Canceled {
+				return publicCopy(current.Subscription), err
+			}
+		}
+		if err != nil && !noteFailure && next.Halt == current.Halt && next.Key == current.Key {
+			return publicCopy(current.Subscription), err
+		}
+	} else if next, err = s.loadAgain(ctx, current); err != nil {
+		if err == context.Canceled { // stopped, for a person or by one: nothing is known, nothing is written
+			return publicCopy(current.Subscription), err
+		}
 		code := errorCode(err)
+		removed := !next.taken && (next.Removed || current.removed() || next.Error == "device_removed")
+		dies := code == "bad_link" && !unanswered(next.Error) && !current.Halt && current.Error != "device_blocked" // an answer, and its wait begins
+		if !noteFailure && !dies && next.Halt == current.Halt {
+			return publicCopy(current.Subscription), err
+		}
+		// no answer, or a placeholder of a panel that gave none to the enrolment: nothing is known of the link or the device
+		silent := unanswered(code) || unanswered(next.Error)
+		switch {
+		case next.taken && current.removed(): // the service finishes it, with the key that waits
+			code = next.Error
+		case silent && (current.Halt && current.Error != "device_blocked" || current.Dead > 0): // what it said last stands, and so does the wait
+			code, next.Halt, next.RetryUnix, next.Dead, next.NextUnix = current.Error, current.Halt, current.RetryUnix, current.Dead, current.NextUnix
+		case !silent && code == "bad_link" && (current.Halt || current.Error == "device_blocked"): // it is asked about once a day
+			next.Halt = true
+			if next.RetryUnix = current.RetryUnix; !retryWaits(current, s.now().Unix()) {
+				next.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
+			}
+		case !silent && code == "bad_link":
+			next.Dead, next.NextUnix = current.Dead, current.NextUnix
+			if now := s.now(); !deadLinkWaits(current, now.Unix()) { // asked sooner, by a person or a connect, it is the same answer
+				next.Dead++
+				next.NextUnix = now.Add(min(deadLinkFirst<<min(current.Dead, 10), deadLinkMost)).Unix()
+			}
+		}
+		if current.Error == "device_blocked" && !next.Halt { // no word on the device: the block stands, and so does the pause
+			code, next.Halt, next.RetryUnix = current.Error, true, current.RetryUnix
+			if s.askedInEarnest(ctx) {
+				next.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
+			} else if unanswered(next.Error) { // a connect that had no time for the enrolment: the background has it
+				next.RetryUnix = s.now().Unix()
+			}
+		}
 		changed := false
 		s.mu.Lock()
 		candidate := cloneState(s.state)
 		for i := range candidate.Subscriptions {
 			if candidate.Subscriptions[i].ID == id {
-				if candidate.Subscriptions[i].Error != code || next.Notice != "" && candidate.Subscriptions[i].Notice != next.Notice || candidate.Subscriptions[i].Halt != next.Halt || candidate.Subscriptions[i].RetryUnix != next.RetryUnix {
+				if candidate.Subscriptions[i].Error != code || next.Notice != "" && candidate.Subscriptions[i].Notice != next.Notice || candidate.Subscriptions[i].Halt != next.Halt || candidate.Subscriptions[i].RetryUnix != next.RetryUnix || candidate.Subscriptions[i].Dead != next.Dead || candidate.Subscriptions[i].NextUnix != next.NextUnix || candidate.Subscriptions[i].Removed != removed {
 					candidate.Subscriptions[i].Error = code
 					candidate.Subscriptions[i].Halt, candidate.Subscriptions[i].RetryUnix = next.Halt, next.RetryUnix
+					candidate.Subscriptions[i].Dead, candidate.Subscriptions[i].NextUnix = next.Dead, next.NextUnix
+					candidate.Subscriptions[i].Removed = removed
 					if next.Notice != "" {
 						candidate.Subscriptions[i].Notice = next.Notice
 					}
@@ -479,18 +739,21 @@ func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
 			s.changed()
 		}
 		return publicCopy(current.Subscription), err
+	} else {
+		next.keepRemoved(current)
 	}
 	next.ID = id
 	s.mu.Lock()
 	candidate := cloneState(s.state)
 	for i := range candidate.Subscriptions {
 		if candidate.Subscriptions[i].ID == id {
-			next.Report = candidate.Subscriptions[i].Report // the person may have used the switch while the sync ran
+			// the person may have used the switch, or given a name, while the sync ran
+			next.Report, next.OwnName = candidate.Subscriptions[i].Report, candidate.Subscriptions[i].OwnName
 			candidate.Subscriptions[i] = next
 			break
 		}
 	}
-	if next.Key != "" {
+	if next.Key != "" && candidate.Pending[next.URL] == next.Key { // another one is of an enrolment without an answer yet
 		delete(candidate.Pending, next.URL)
 	}
 	if saveErr := s.save(candidate); saveErr != nil {
@@ -498,6 +761,7 @@ func (s *Store) refresh(ctx context.Context, id string) (Subscription, error) {
 		return publicCopy(current.Subscription), saveErr
 	}
 	s.state = candidate
+	s.noteKey(id, current.Key, next.Key)
 	s.mu.Unlock()
 	s.changed()
 	return publicCopy(next.Subscription), err
@@ -513,12 +777,15 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 	profiles := make([]profile.Profile, 0)
 	for _, sub := range s.state.Subscriptions {
 		for _, entry := range sub.Entries {
-			p := profile.Profile{ID: entry.Server.ID, Name: entry.Server.Name, Protocol: entry.Server.Protocol, Sub: sub.ID, Via: entry.Server.Via, Purpose: entry.Server.Purpose, PanelDNS: sub.DNS, PanelSplit: sub.DNSSplit, PanelBlockAds: sub.DNSBlockAds, PanelDoH: sub.DNSDoH, PanelDoHIPs: sub.DNSDoHIPs,
+			p := profile.Profile{ID: entry.Server.ID, Name: entry.Server.Name, Protocol: entry.Server.Protocol, Sub: sub.ID, Via: entry.Server.Via, Purpose: entry.Server.Purpose, PanelDNS: sub.DNS, PanelSplit: sub.DNSSplit, PanelBlockAds: sub.DNSBlockAds, PanelBlockMax: sub.DNSBlockMax, PanelDoH: sub.DNSDoH, PanelDoHIPs: sub.DNSDoHIPs,
 				NoIPv6: entry.Server.IPv6Egress != nil && !*entry.Server.IPv6Egress || sub.DNSIPv4Only}
 			var err error
 			switch {
 			case strings.HasPrefix(entry.Raw, "{"):
 				err = pathProfile(entry.Raw, &p)
+				if p.DNST != nil {
+					p.Purpose, p.PanelDNST = profile.PurposeWhitelist, sub.DNSTunnel // never an ordinary path, even from an older store
+				}
 			case entry.Server.Protocol == "hysteria2":
 				if strings.Contains(entry.Raw, "://") {
 					p.Hy2, err = profile.ParseHy2(entry.Raw)
@@ -551,17 +818,161 @@ func (s *Store) profiles() ([]profile.Profile, error) {
 	return profiles, nil
 }
 
+// RefreshBeforeConnect is the quick refresh as a person connects, so the connect uses what the panel gives now. It
+// waits at most preConnectWait (a blocked panel must not hold the connect), asks no mirror, and asks nothing when the
+// subscription was refreshed or asked within preConnectFresh (the panel limits how often a link is fetched), when the
+// panel stopped it or removed this device (but for a block, which the owner may have lifted), or when a refresh runs now that is not to be interrupted.
+func (s *Store) RefreshBeforeConnect(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(ctx, preConnectWait)
+	defer cancel()
+	fresh := int64(preConnectFresh / time.Second)
+	stale := func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		now := s.now().Unix()
+		for _, sub := range s.state.Subscriptions {
+			if sub.ID == id {
+				return sub.Kind == "url" && !sub.removed() && (!sub.Halt || sub.Error == "device_blocked") &&
+					!within(now, sub.UpdatedUnix, fresh) && !within(now, s.triedBeforeConnect[id], fresh)
+			}
+		}
+		return false
+	}
+	// before the lock: a connect that has nothing to ask interrupts nothing
+	if !stale() || !s.connectLock(ctx) {
+		return
+	}
+	defer s.opMu.Unlock()
+	if !stale() { // the refresh it waited for has brought it
+		return
+	}
+	s.mu.Lock()
+	if s.triedBeforeConnect == nil {
+		s.triedBeforeConnect = make(map[string]int64)
+	}
+	s.triedBeforeConnect[id] = s.now().Unix()
+	s.mu.Unlock()
+	_, _ = s.refresh(context.WithValue(ctx, askerKey{}, beforeConnect), id, true)
+}
+
+// Renewal is what tells a renewed subscription from an unchanged one: a digest of its paths with their keys ("" when it
+// has none), its plan (the end and the traffic limit), whether that plan holds now, and the unix of the last successful
+// refresh. A failed refresh changes none of it. The subscription is the one that has the server, else id; with neither it
+// is every subscription together, as it is for the choice of a server: valid when one of them is.
+func (s *Store) Renewal(serverID, id string) (paths, plan string, valid bool, synced int64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	id = s.owner(serverID, id)
+	digest, found := sha256.New(), false
+	for _, sub := range s.state.Subscriptions {
+		if id != "" && sub.ID != id {
+			continue
+		}
+		for _, entry := range sub.Entries {
+			path := entry.Raw
+			if sub.Key == "" {
+				path = entry.Server.ID // of all but the name: providers write the traffic that is left into it
+			}
+			_, _ = io.WriteString(digest, path+"\n")
+			found = true
+		}
+		// to the hour: some providers count the end from the moment of the request, and it is another one at every refresh
+		plan += strconv.FormatInt(sub.ExpireUnix/3600, 10) + "/" + strconv.FormatInt(sub.TotalBytes, 10) + " "
+		ended := sub.ExpireUnix > 0 && sub.ExpireUnix <= s.now().Unix() || sub.TotalBytes > 0 && sub.UsedBytes >= sub.TotalBytes
+		valid = valid || !ended && !sub.Halt
+		if sub.UpdatedUnix <= s.now().Unix() { // else of a clock that was wrong: it would be newer than every refusal
+			synced = max(synced, sub.UpdatedUnix)
+		}
+	}
+	if found {
+		paths = hex.EncodeToString(digest.Sum(nil))
+	}
+	return paths, plan, valid, synced
+}
+
+// owner is the subscription that has the server, else id. The caller holds mu.
+func (s *Store) owner(serverID, id string) string {
+	for _, sub := range s.state.Subscriptions {
+		if serverID != "" && slices.ContainsFunc(sub.Servers, func(server Server) bool { return server.ID == serverID }) {
+			return sub.ID
+		}
+	}
+	return id
+}
+
+// Enrolled is when a new key of this device was saved for the subscription that has the server, else for id; zero when
+// none was since the store was opened. The servers hear of the key from the panel, so they may refuse it for a moment.
+func (s *Store) Enrolled(serverID, id string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.enrolled[s.owner(serverID, id)]
+}
+
+// noteKey is called under mu as a subscription is saved: a device key it did not have is a new enrolment.
+func (s *Store) noteKey(id, had, key string) {
+	if key == "" || key == had {
+		return
+	}
+	if s.enrolled == nil {
+		s.enrolled = make(map[string]time.Time)
+	}
+	s.enrolled[id] = time.Now() // not the store's clock: this one goes on when the PC's time is changed
+}
+
+const refreshTick = 10 * time.Minute
+
+// quiet is a panel that gives nothing: how many automatic requests in a row, until when it is left alone, the way
+// (Store.Way) the requests went, and the UpdatedUnix of the subscription: another one is a request that went through.
+type quiet struct {
+	failed  int
+	until   time.Time
+	way     string
+	updated int64
+}
+
+// Run asks for the subscriptions that are due. A panel that gives nothing of use is asked after 10 minutes, then after 20,
+// 40 and so on, up to the subscription's usual interval (longestQuiet). Only these requests wait: a person, a connect and
+// the session ask as ever, and the count is kept in memory only. It starts anew when somebody's request goes through, when
+// there is no network at the time of a request, and when the requests take another way than before: another network, the VPN up or down.
 func (s *Store) Run(ctx context.Context) {
+	silent := make(map[string]quiet)
+	online := func() bool { return s.Online == nil || s.Online() }
 	refreshDue := func() {
-		for _, id := range s.due(time.Now().Unix()) {
+		due := s.due(time.Now().Unix())
+		maps.DeleteFunc(silent, func(id string, _ quiet) bool { return !slices.Contains(due, id) })
+		for _, id := range due {
 			if ctx.Err() != nil {
 				return
 			}
-			_, _ = s.Refresh(ctx, id)
+			// looked at before each request: those before it may have taken long
+			had, way := online(), ""
+			if s.Way != nil {
+				way = s.Way()
+			}
+			sub, _ := s.stored(id)
+			was := silent[id]
+			if !had || was.way != way || was.updated != sub.UpdatedUnix {
+				was = quiet{way: way, updated: sub.UpdatedUnix}
+			}
+			if time.Until(was.until) > refreshTick/2 { // the nearest turn: the timer is not exact
+				continue
+			}
+			// the one before it may have taken long, and a person may have refreshed or stopped this one meanwhile
+			if !slices.Contains(s.due(time.Now().Unix()), id) {
+				continue
+			}
+			_, err := s.RefreshInBackground(ctx, id)
+			if err == nil || !had || !online() { // no network, before it or after
+				delete(silent, id)
+				continue
+			}
+			was.failed++
+			was.until = time.Now().Add(min(refreshTick<<min(was.failed-1, 10), s.longestQuiet(id)))
+			silent[id] = was
 		}
 	}
 	refreshDue()
-	ticker := time.NewTicker(10 * time.Minute)
+	ticker := time.NewTicker(refreshTick)
 	defer ticker.Stop()
 	for {
 		select {
@@ -573,6 +984,19 @@ func (s *Store) Run(ctx context.Context) {
 	}
 }
 
+// longestQuiet is the usual interval of a subscription, a day at most.
+func (s *Store) longestQuiet(id string) time.Duration {
+	sub, _ := s.stored(id)
+	seconds := sub.SyncEvery
+	if sub.Key == "" || seconds < 1 {
+		seconds = sub.IntervalHours * 3600
+		if seconds < 1 {
+			seconds = defaultIntervalHours * 3600
+		}
+	}
+	return time.Duration(min(seconds, 24*3600)) * time.Second
+}
+
 // due lists the URL subscriptions whose automatic refresh is due. Subscriptions stopped by the panel's answer wait for
 // a refresh by hand, except those with a RetryUnix, which come due once when it passes.
 func (s *Store) due(now int64) []string {
@@ -580,19 +1004,57 @@ func (s *Store) due(now int64) []string {
 	defer s.mu.RUnlock()
 	var ids []string
 	for _, sub := range s.state.Subscriptions {
-		if sub.Kind != "url" || sub.Halt && (sub.RetryUnix == 0 || now < sub.RetryUnix) {
+		halted := sub.Halt && (sub.RetryUnix == 0 || retryWaits(sub, now))
+		if sub.Error == "device_blocked" { // an older build wrote no time
+			halted = retryWaits(sub, now)
+		}
+		if sub.Kind != "url" || halted || leftAlone(sub, now) {
 			continue
 		}
 		hours := sub.IntervalHours
 		if hours < 1 {
 			hours = defaultIntervalHours
 		}
-		if sub.Key != "" && now >= sub.NextUnix ||
-			sub.Key == "" && (sub.UpdatedUnix == 0 || now >= sub.UpdatedUnix && (now-sub.UpdatedUnix)/int64(time.Hour/time.Second) >= hours) {
+		const hour = int64(time.Hour / time.Second)
+		done := (now-sub.UpdatedUnix)/hour < hours && (sub.UpdatedUnix-now)/hour < min(hours, 24)
+		if sub.Key != "" && !syncWaits(sub, now) || sub.Key == "" && (sub.Halt || sub.Error == "device_blocked" || sub.UpdatedUnix == 0 || !done) {
 			ids = append(ids, sub.ID)
 		}
 	}
 	return ids
+}
+
+// waits says whether a saved time is still ahead. One further away than the longest wait of its kind is of a clock that was
+// wrong, and no wait: the panel is asked, and its answer sets the time anew; while it gives none, it is asked
+// as after a wait that has passed. The hour is for a clock that is adjusted.
+func waits(until, now int64, longest time.Duration) bool {
+	return now < until && until-now <= int64((longest+time.Hour)/time.Second)
+}
+
+// within: the two times are less than that far apart, whichever is later.
+func within(a, b, seconds int64) bool { return max(a-b, b-a) < seconds }
+
+// leftAlone says whether nothing that the app does by itself may ask the link now. The owner removed the device: the panel
+// makes it anew at any request that names it, an enrolment or not, and that is for a person. Or the link is dead, and its
+// wait is not over. A stop on a live link holds the timer alone (due): a session without a server may ask for other paths.
+func leftAlone(sub storedSubscription, now int64) bool {
+	stopped := sub.Key == "" && sub.Halt && sub.Error == "bad_link" && retryWaits(sub, now)
+	return sub.removed() || stopped || deadLinkWaits(sub, now)
+}
+
+// deadLinkWaits is the wait of a dead link that nothing else had stopped.
+func deadLinkWaits(sub storedSubscription, now int64) bool {
+	return sub.Dead > 0 && waits(sub.NextUnix, now, deadLinkMost)
+}
+
+// retryWaits is the pause of a refusal or a block. What they stop stays stopped after it, until the panel says otherwise.
+func retryWaits(sub storedSubscription, now int64) bool {
+	return waits(sub.RetryUnix, now, retryAfterRefusal)
+}
+
+// syncWaits: the panel's interval with its random part, or the wait it asked for, which is a day at most.
+func syncWaits(sub storedSubscription, now int64) bool {
+	return waits(sub.NextUnix, now, max(time.Duration(sub.SyncEvery+sub.SyncEvery/10+1)*time.Second, 24*time.Hour))
 }
 
 func (s *Store) preview(ctx context.Context, text, id string) (storedSubscription, error) {
@@ -630,7 +1092,9 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" {
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	interruptCtx, done := s.interruptible(ctx, true) // the fetch only: an enrolment that has begun is finished
+	defer done()
+	requestCtx, cancel := context.WithTimeout(interruptCtx, 15*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -651,6 +1115,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if len(via) > 5 || request.URL.Scheme != "https" {
 			return errors.New("invalid subscription redirect")
 		}
+		request.Header.Del("Referer") // Go puts the address there, and the subscription's holds its token
 		// the device id of this panel is not for another host
 		if !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
 			request.Header.Del("x-hwid")
@@ -659,7 +1124,13 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return storedSubscription{}, &Error{Code: fetchErrorCode(err)}
+		if interruptCtx.Err() == context.Canceled {
+			return storedSubscription{}, context.Canceled
+		}
+		if response != nil { // it has answered, with a redirect that is not followed (CheckRedirect)
+			return storedSubscription{}, &Error{Code: "server_error"}
+		}
+		return storedSubscription{}, &Error{Code: s.fetchCode(err)}
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
@@ -667,9 +1138,12 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		return storedSubscription{}, &Error{Code: "bad_link"}
 	case http.StatusOK:
 	default:
-		return storedSubscription{}, &Error{Code: "fetch_failed"}
+		return storedSubscription{}, &Error{Code: "server_error"} // it has answered, so it is not silent
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
+	if interruptCtx.Err() == context.Canceled {
+		return storedSubscription{}, context.Canceled
+	}
 	if err != nil || len(body) > maxBodyBytes {
 		return storedSubscription{}, &Error{Code: "fetch_failed"}
 	}
@@ -695,7 +1169,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 		if managed.Key != "" || err == nil {
 			return managed, nil
 		}
-		plain.Halt, plain.RetryUnix = managed.Halt, managed.RetryUnix // the plain answer is a placeholder; enrol said not to try again
+		plain.Error, plain.Halt, plain.RetryUnix, plain.taken, plain.Removed = managed.Error, managed.Halt, managed.RetryUnix, managed.taken, managed.Removed // the plain answer is a placeholder; enrol said not to try again
 		if noRetryCodes[managed.Error] {
 			err = &Error{Code: managed.Error} // what the person needs to hear is the refusal, not how the placeholder reads
 		}
@@ -831,6 +1305,12 @@ func subscriptionURL(text string) (string, bool) {
 	return text, strings.HasPrefix(text, "https://")
 }
 
+// bareLink is a link without its fragment, a name some app has added: no server ever sees it.
+func bareLink(link string) string {
+	link, _, _ = strings.Cut(link, "#")
+	return link
+}
+
 func decodeSubscription(value string) ([]byte, error) {
 	value = strings.TrimSpace(value)
 	for _, encoding := range []*base64.Encoding{
@@ -901,6 +1381,16 @@ func parseInterval(value string) int64 {
 	return hours
 }
 
+// fetchCode says why nothing came from the panel. A closed port, a broken connection and a name that is not found look the
+// same with the network and without it: "offline" is only said where there is none.
+func (s *Store) fetchCode(err error) string {
+	code := fetchErrorCode(err)
+	if code == "offline" && s.Online != nil && s.Online() {
+		return "fetch_failed"
+	}
+	return code
+}
+
 func fetchErrorCode(err error) string {
 	var timeout interface{ Timeout() bool }
 	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout() {
@@ -954,6 +1444,30 @@ func (s *Store) save(state diskState) error {
 	if err != nil {
 		return errors.New("cannot protect subscription store")
 	}
+	if err := s.replace(s.path, data); err != nil {
+		return err
+	}
+	s.keepSpare(data)
+	return nil
+}
+
+func (s *Store) sparePath() string { return filepath.Join(s.dir, spareName) }
+
+// asidePath is where the spare is while a subscription is removed. It is never read.
+func (s *Store) asidePath() string { return s.sparePath() + ".old" }
+
+// keepSpare makes the spare the same as the store that was just read or written. An older one must not stay: it may hold
+// a subscription that the person has removed.
+func (s *Store) keepSpare(data []byte) {
+	if s.replace(s.sparePath(), data) == nil {
+		return
+	}
+	err := os.Remove(s.sparePath())
+	slog.Default().With("src", "subs").Warn("the spare copy of the subscription store could not be written", "removed", err == nil || errors.Is(err, os.ErrNotExist))
+}
+
+// replace writes a file whole or not at all.
+func (s *Store) replace(path string, data []byte) error {
 	temp, err := os.CreateTemp(s.dir, ".subscriptions-*.tmp")
 	if err != nil {
 		return errors.New("cannot write subscription store")
@@ -969,7 +1483,7 @@ func (s *Store) save(state diskState) error {
 	if err != nil {
 		return errors.New("cannot write subscription store")
 	}
-	if err := os.Rename(tempPath, s.path); err != nil {
+	if err := aside.Replace(tempPath, path); err != nil {
 		return errors.New("cannot replace subscription store")
 	}
 	return nil
@@ -985,10 +1499,17 @@ func (s *Store) changed() {
 func publicCopy(sub Subscription) Subscription {
 	sub.ID = shortTextN(sub.ID, 128)
 	sub.Kind = shortText(sub.Kind)
-	sub.Name = shortText(sub.Name)
+	sub.Name, sub.OwnName = shortText(sub.Name), shortText(sub.OwnName)
 	sub.Host = shortText(sub.Host)
 	sub.Error = shortText(sub.Error)
 	sub.Notice = shortTextN(sub.Notice, maxNotice)
+	switch sub.Error {
+	case "inactive", "app_disabled":
+	case "offline", "fetch_failed", "server_error", "unsupported_format": // nothing new of the subscription: what the panel said last stands
+	default: // whatever came after the stop has its own code
+		sub.Stopped = ""
+	}
+	sub.Stopped = shortText(sub.Stopped)
 	if sub.Debug != nil { // a copy of its own; a request past its time is not shown
 		d := *sub.Debug
 		if d.Request != nil && d.Request.ExpiresUnix <= time.Now().Unix() {
@@ -1075,8 +1596,28 @@ func publicCopy(sub Subscription) Subscription {
 	return sub
 }
 
+// markRemoved finds the removed devices in a file of a build that kept no mark. A person's refresh had put another error in
+// the place of device_removed, but only that answer takes the servers of a link without a key away. An unblocked device had
+// it too: such a home, still refused, needs one press; the other mistake would enrol a device that the owner removed.
+// A stop with servers and no time to ask again was robbed of it by a dead link, or is of v0.1.8 and before, which wrote none,
+// at times under the error of a placeholder: it is asked about at once, and once a day from then on.
+func (state *diskState) markRemoved() {
+	for i := range state.Subscriptions {
+		sub := &state.Subscriptions[i]
+		if state.Marks || sub.Kind != "url" || sub.Key != "" {
+			continue
+		}
+		if len(sub.Servers) == 0 {
+			sub.Removed = true
+		} else if sub.Halt && sub.RetryUnix == 0 && !slices.Contains([]string{"device_limit", "device_exists", "device_blocked"}, sub.Error) {
+			sub.RetryUnix = 1
+		}
+	}
+	state.Marks = true
+}
+
 func cloneState(state diskState) diskState {
-	copyState := diskState{InstallID: state.InstallID, Hwids: maps.Clone(state.Hwids), Pending: maps.Clone(state.Pending), Subscriptions: make([]storedSubscription, len(state.Subscriptions))}
+	copyState := diskState{InstallID: state.InstallID, Marks: state.Marks, Hwids: maps.Clone(state.Hwids), Pending: maps.Clone(state.Pending), Subscriptions: make([]storedSubscription, len(state.Subscriptions))}
 	for i := range state.Subscriptions {
 		copyState.Subscriptions[i] = cloneStored(state.Subscriptions[i])
 	}

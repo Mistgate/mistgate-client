@@ -25,7 +25,7 @@ class Component extends DCLogic {
       const c = stage.querySelector('.mxc'); if (!c) return;
       if (c !== cv || c.offsetWidth !== W || c.offsetHeight !== H) { cv = c; if (!fit(c)) return; W = c.offsetWidth; H = c.offsetHeight; ctx = c.getContext('2d'); grid(); readAt = 0; }
       if (now > readAt) { readAt = now + 240; const cs = getComputedStyle(stage), v = cs.getPropertyValue('--st').trim(); if (v) col = v; base = root.classList.contains('t-light') ? '20,20,28' : '255,255,255';
-        const o = stage.querySelector('.orb'), a = c.getBoundingClientRect(); if (o && a.width) { const b = o.getBoundingClientRect(), k = W / a.width; cx = (b.left + b.width / 2 - a.left) * k; cy = (b.top + b.height / 2 - a.top) * k; } else { cx = W / 2; cy = H / 2; } }
+        const o = stage.querySelector('.orb,.fw-v'), a = c.getBoundingClientRect(); if (o && a.width) { const b = o.getBoundingClientRect(), k = W / a.width; cx = (b.left + b.width / 2 - a.left) * k; cy = (b.top + b.height / 2 - a.top) * k; } else { cx = W / 2; cy = H / 2; } }
       const p2 = stage.classList.contains('s-on') ? 'on' : stage.classList.contains('s-ing') ? 'ing' : 'off';
       if (p2 !== ph) { if (p2 === 'on' && ph) { emit(11, 44, 520, 1); setTimeout(() => emit(7, 36, 430, .8), 170); setTimeout(() => emit(4, 30, 360, .55), 380); } ph = p2; emitAt = now + (p2 === 'ing' ? 80 : 1500); }
       if (now > emitAt && !still) { if (ph === 'ing') { emit(4.5, 28, 310, .7); emitAt = now + 640; } else if (ph === 'on') { emit(4, 40, 170, .6); emitAt = now + 4200; } else { emit(2.2, 52, 96, .22); emitAt = now + 5600; } }
@@ -58,6 +58,34 @@ class Component extends DCLogic {
     this._mxOff = () => { cancelAnimationFrame(raf); document.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', out); };
   }
   st() { return this.state || {}; }
+  // сеть открыта для входа, а место карточки занято формой подписки: полоска в шапке, как на других экранах; bad: закрыть сеть не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar(n, left) {
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN is paused until tomorrow, %s", night: "VPN is paused until %s" }[P.d] || "VPN is paused, turns on at %s").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "Turn on now", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed', cs: '', phase: 'on' }) };
+    }
+    const t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'Couldn’t close the network. Trying again' : 'You’re online without the VPN', a = no ? w : w + '. Closes in ', z = no ? '' : '';
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'Unblock internet' : 'Close now', a: a, t: t, z: z, l: a + t + z, close: () => this.setState(n === 'maybe' ? { strip: 'closed' } : { cs: 'cpd' }) };
+  }
+  // пауза. pz: u время окончания, d завтра или нет по дате, left и of секунды, open сеть открыта, always защита «Всегда», end кончилась (wait: VPN ещё нет, yes: не подключился), can: служба умеет. pzUi: что открыто у кнопки
+  pause(on, off) {
+      const pr = this.props, c = pr.conn || '', day = c === 'pzday', x = Object.assign(day ? { u: '6:00', d: 'tomorrow', left: 18720, of: 52500 } : {}, { always: c === 'pzks', open: pr.pzend !== 'shut', end: { wait: 'wait', yes: 'yes', shut: 'yes' }[pr.pzend] || '' });
+      const D = Object.assign({ u: '15:40', d: '', left: 872, of: 900, open: true, always: false, end: '', can: true, terms: [['15:40', ''], ['16:25', ''], ['6:00', 'tomorrow']] }, x, this.st().pz);
+      const say = (a, b) => (D.d === 'tomorrow' ? b : a).replace('%s', D.u), U = (t) => (t[1] ? "tomorrow, %s" : "%s").replace('%s', t[0]), long = D.left >= 3600, z2 = (n) => String(n).padStart(2, '0');
+      const ui = this.st().pzUi !== undefined ? this.st().pzUi : (pr.pause || 'none'), t = Math.max(0, this.st().pzT === undefined ? 0 : this.st().pzT), at = say("Turns on at %s", "Turns on tomorrow at %s"), put = (k) => () => this.setState({ pzUi: k });
+      const go = (k) => () => { this.setState({ pzUi: 'busy', pzT: k }); clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState({ cs: 'pz', phase: 'off', pzUi: 'none', pz: { u: D.terms[k][0], d: D.terms[k][1], left: [900, 3600, 52500][k], of: [900, 3600, 52500][k] } }), 900); };
+      return {
+        D: D, line: D.end ? (D.open ? "The pause ended at %s. You’re online without the VPN" : "The pause ended at %s. The internet is blocked until VPN connects").replace('%s', D.u) : '', at: at, l: "VPN is paused. " + at + ". Turn on now",
+        a: long ? String(Math.floor(D.left / 3600)) : z2(Math.floor(D.left / 60)) + ':' + z2(D.left % 60), au: "h", b: long ? String(Math.floor(D.left / 60) % 60) : '', bu: "min", uC: long ? '' : 'hide',
+        p: (Math.min(60, Math.ceil(D.left / D.of * 60)) / .6).toFixed(2),
+        btn: on && D.can, bC: ui === 'busy' ? 'busy' : ui === 'open' ? 'on' : '', bT: ui === 'busy' ? "Pausing…" : "Pause", openA: ui === 'open' ? 'true' : 'false', busyA: ui === 'busy' ? 'true' : 'false',
+        open: ui === 'open', ask: on && ui === 'ask', fail: on && ui === 'fail', gone: off && ui === 'gone', q: "Until %s this PC will be online without VPN. Then Mistgate blocks the internet again and connects. “Block internet without VPN” stays on “Always”".replace('%s', U(D.terms[t])),
+        toggle: put(ui === 'open' ? 'none' : 'open'), no: put('none'), yes: go(t),
+        list: ["15 minutes", "1 hour", "Until tomorrow"].map((n, k) => ({ t: n, u: "until %s".replace('%s', D.terms[k][0]), n: ['15', '1', ''][k], c: ['o-m', 'o-h', 'o-d'][k], go: D.always ? () => this.setState({ pzUi: 'ask', pzT: k }) : go(k) })),
+      };
+  }
   wlTip() { const el = document.querySelector('.r.wlr'); if (!el) return; const l = el.closest('.list'); if (l) l.scrollTop = l.scrollHeight; const r = el.getBoundingClientRect(), sv = el.closest('.servers').getBoundingClientRect(), rtl = getComputedStyle(el).direction === 'rtl'; this.setState({ tipId: 'wl', tipX: Math.round(rtl ? sv.right + 10 : sv.left - 282), tipY: Math.round(Math.max(sv.top, Math.min(r.top - 10, sv.bottom - Math.max((document.querySelector('.stip') || {}).offsetHeight || 250, 356)))) }); }
   wlEnd() { setTimeout(() => { const l = document.querySelector('.list'); if (l) l.scrollTop = l.scrollHeight; }, 60); }
   openAdd(kind) { clearTimeout(this.ta); this.setState({ add: 'check' }); this.ta = setTimeout(() => this.setState({ add: kind }), 900); }
@@ -95,9 +123,9 @@ class Component extends DCLogic {
   }
   toggle() {
     if (this.blk) return;
-    if (this.cs === 'offline' || this.cs === 'svc') return;
-    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
-    if (this.cs === 'error' || this.cs === 'ks') { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
+    if (this.cs === 'offline' || (this.cs || '').indexOf('svc') === 0) return;
+    if (this.cs === 'rec' || this.cs === 'rf' || this.cs === 'rfnew' || this.cs === 'cpc') { this.setState({ cs: '', phase: 'off', wave: false }); return; }
+    if (this.cs) { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); return; }
     const p = this.phase();
     clearTimeout(this.t1); clearTimeout(this.t2);
     if (p !== 'off') { this.setState({ phase: 'off', sw: false, wave: false }); return; }
@@ -120,7 +148,8 @@ class Component extends DCLogic {
     }
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const phase = this.phase();
@@ -158,7 +187,7 @@ class Component extends DCLogic {
     // вердикт последней проверки сети — тот же, что на экране «Диагностика»
     const VERD = { nl: 'slow', ro: 'freeze', fi: 'down', pl: 'config' };
     const VDX = { slow: ['Slowed down', 'dashboard-speed', 'warn', 1], freeze: ['Freezes', 'snow-flake', 'ice', 2], down: ['Server down', 'cloud-xmark', 'neu', 3], config: ['Config error', 'wrench', 'lav', 4] };
-    const cs0 = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
+    const cs0 = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn.replace(/^pz.+/, 'pz') : '');
     const wlK = this.st().wl !== undefined ? this.st().wl : (this.props.wl || 'none'), wlHas = wlK !== 'none' && NODES.length > 0 && siPre < 4, wlDown = wlK === 'down', wlSel = wlHas && !wlDown && sel === 'wl';
     const wlN = Number(this.st().wlN !== undefined ? this.st().wlN : (this.props.wln || 1)), WLL = [['nl', 'Netherlands'], ['de', 'Germany'], ['fi', 'Finland'], ['lv', 'Latvia'], ['pl', 'Poland']].slice(0, wlN), wlC = WLL.find((x) => x[0] === this.st().wlCur) || WLL[0];
     const pickSrv = (id) => { const to = id === 'auto' ? 'de' : id; if (phase === 'on' && !cs0 && to !== (wlSel ? 'wl' : node[0])) this.switchTo(id); else this.setState({ sel: id, pop: false }); };
@@ -204,25 +233,89 @@ class Component extends DCLogic {
     const si = this.st().si !== undefined ? this.st().si : (SUBIX[this.props.sub] || 0);
     const subsOpen = this.st().subsPop !== undefined ? this.st().subsPop : this.props.subs === 'open';
     const gone = this.st().gone || [];
-    const mFor = this.st().mFor;
+    // ---- the subscription's link as a QR code (a sample; in the app live-qr.ts draws the real one)
+    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21, dot = (x, y) => `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0`;
+    const qrE = (far) => [[0, 0], [far, 0], [0, far]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
+    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? dot(x, y) : ''))).join('') + qrE(22);
+    const qrHid = qrK === 'ok' && (this.st().hide || this.props.hide) === 'on' && !this.st().qrSee;
+    // what stands in the place of a hidden one is like a code and means nothing: always these dots, around a clear middle
+    const qrH = !qrHid ? '' : Array.from({ length: 1089 }, (_, i) => [i % 33, i / 33 | 0]).filter(([x, y]) => !(y < 8 && (x < 8 || x > 24) || x < 8 && y > 24) && (Math.abs(x - 16) > 10 || Math.abs(y - 16) > 11)
+      && ((v) => (v = Math.imul(v ^ (v >>> 13), 1274126177), (v ^ (v >>> 16)) & 1))((x + 307) * 374761393 + y * 668265263 | 0)).map(([x, y]) => dot(x, y)).join('') + qrE(26);
+    const qr = { name: SUBS[this.st().qrI || 0].name, on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok' && !qrHid, long: qrK === 'long', hid: qrHid, see: () => this.setState({ qrSee: true }), box: '-4 -4 37 37', d: qrD, hd: qrH, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'Copied' : 'Copy link', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false, qrSee: false }) };
+    const mFor = this.st().mFor, { rfI, cpI, rnI, rnT } = this.st();
+    const ren = { t: rnT, set: (e) => this.setState({ rnT: e.target.value }), c: '', bad: false, busy: false, bc: '', no: () => this.setState({ rnI: undefined }), go: () => this.setState({ rnI: undefined }) };
     const subs = SUBS.slice(0, 4).map((u, i) => Object.assign({}, u, { i: i, cls: i === si ? 'on' : '', on: i === si ? 'true' : 'false', pick: () => this.setState({ si: i, subsPop: false, mFor: undefined }),
-      mOpen: mFor === i, menu: () => this.setState({ mFor: mFor === i ? undefined : i }),
+      mOpen: mFor === i || (qrK === 'menu' && i === 0 && mFor === undefined), menu: () => this.setState({ mFor: mFor === i ? undefined : i }),
+      rf: rfI === i, rfC: rfI === i ? 'busy' : '', say: '', sayC: '', sayNo: rfI !== i, rfGo: () => { this.setState({ rfI: i }); setTimeout(() => this.setState({ rfI: undefined }), 1300); },
+      cp: cpI === i, cpNo: cpI !== i, cpC: cpI === i ? 'done' : '', cpGo: () => { this.setState({ cpI: i }); setTimeout(() => this.setState({ cpI: undefined }), 2000); },
+      rn: rnI === i, rnNo: rnI !== i, rnGo: () => this.setState({ rnI: i, rnT: u.name, mFor: undefined }),
+      qrCan: u.src !== 'file', qrGo: () => this.setState({ qr: 'ok', qrI: i, subsPop: false, mFor: undefined }),
       ask: () => this.setState({ rmAsk: i, mFor: undefined }), rmT: u.src === 'mg' ? 'Sign out of this PC' : 'Remove',
       rm: () => { const g = gone.concat([i]); const left = [0, 1, 2, 3].filter((k) => g.indexOf(k) < 0); this.setState({ gone: g, mFor: undefined, si: i === si ? (left.length ? left[0] : 5) : si }); } })).filter((u) => gone.indexOf(u.i) < 0);
     const s = this.secs();
     const timer = Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
-    const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
+    const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (si === 0 && ['removed', 'off', 'over', 'noapp'].indexOf(subst) >= 0 ? subst : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
-    const CSX = {"rec": ["Reconnecting…", "Network changed — traffic is held safely", ""], "offline": ["No internet", "We’ll connect as soon as it’s back", ""], "error": ["No server answers", "Tried 12 ways on 8 servers from your network", "warn"], "ks": ["Internet is blocked", "VPN is off, so nothing leaves this PC", ""], "svc": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "rf": ["Refreshing subscription…", "Servers didn’t answer", ""], "rfnew": ["New settings", "Reconnecting with them", ""], "rfsame": ["Settings unchanged", "The problem is on the network side", "warn"], "wlerr": ["Channel didn’t come up", "No DNS server responds", "warn"]};
-    if (this.props.why === 'sleep') CSX.rec[1] = 'Your PC woke up — traffic is held safely';
-    const csRaw = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn : '');
-    const cs = blk ? '' : csRaw;
-    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = cs === 'error' || cs === 'rfsame' || cs === 'wlerr';
-    const ph = blk ? 'off' : (cs === 'rec' || rfIng ? 'ing' : (cs ? 'off' : phase));
+    const CSX = {"rec": ["Reconnecting…", "", ""], "offline": ["No internet", "We’ll connect as soon as it’s back", ""], "error": ["No server answers", "This network may not let VPN through", "warn"], "ks": ["Internet is blocked", "VPN is off, so nothing leaves this PC", ""], "svc": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "rf": ["Refreshing subscription…", "Servers didn’t answer", ""], "rfnew": ["New settings", "Reconnecting with them", ""], "rfsame": ["Settings unchanged", "The problem is on the network side", "warn"], "wlerr": ["Channel didn’t come up", "No DNS server responds", "warn"],
+      "key": ["The server didn’t accept the key", "Your subscription may have changed. Update it", "warn"], "addr": ["Server address not found", "Try another server or another network", "warn"], "nodata": ["Nothing opens through VPN", "The server answered, but sites don’t load through it", "warn"], "start": ["VPN didn’t start on this PC", "Another VPN or an antivirus may have got in the way", "warn"], "cert": ["Couldn’t verify the server", "Its certificate didn’t match, so connecting isn’t safe", "warn"], "ipv6": ["This server needs IPv6", "Your network doesn’t have it", "warn"], "proto": ["Your subscription doesn’t have the chosen protocol", "Choose Auto or another protocol in Settings", "warn"],
+      "kskey": ["Internet is blocked: the server didn’t accept the key", "Update the subscription or unblock the internet", ""], "svcask": ["Service isn’t responding", "Mistgate needs its background service to connect", "warn"], "svcdeny": ["Service isn’t responding", "The service can’t start without administrator rights", "warn"], "svcfail": ["Service didn’t start", "Reinstall Mistgate, your subscription and settings will be kept", "warn"]};
+    // сеть просит войти: a нашли, b открыта, c вошли, d снова закрыта, e нашли, но браузер и так дойдёт, f открыта и не закрывается
+    Object.assign(CSX, { "cpa": ["This network seems to want you to sign in", "Open its sign-in page. The internet will work without the VPN for 5\u00a0minutes", ""], "cpb": ["Sign in to the network", "You’re online without the VPN", "warn"], "cpc": ["Done, connecting", "", ""], "cpd": ["The network is closed again", "Sign-in isn’t finished. You can open it again", "warn"], "cpe": ["This network seems to want you to sign in", "Open its sign-in page, then connect the VPN", ""], "cpf": ["Sign in to the network", "Couldn’t close the network. Trying again", "warn"] });
+    // пауза кончилась, а VPN ещё нет: об этом строка карточки. Не там, где причина в самой сети (offline, вход): «без VPN» спорило бы с ней
+    const pzEnd = this.pause().line;
+    CSX.pz = ["VPN is paused", '', '']; CSX.rec[1] = pzEnd;
+    // the clock of this PC is wrong (ck: ahead or behind, by how much): said in place of the reason the attempt gave
+    const ck = Object.assign({ ahead: false, t: '3\u00a0hours' }, this.st().ck);
+    CSX.clock = [ck.ahead ? "Your PC’s clock seems to be ahead" : "Your PC’s clock seems to be behind", "It’s off by {t}. That can keep the VPN from connecting".replace('{t}', ck.t), 'warn'];
+    const csSt = this.st().cs !== undefined ? this.st().cs : (this.props.conn && this.props.conn !== 'none' ? this.props.conn.replace(/^pz.+/, 'pz') : '');
+    // без подписки её экран главнее карточек входа: под карточкой остаётся прежнее состояние (st.under), с ним и «Снять блокировку».
+    // Открытая сеть важнее: отсчёт и «Закрыть сейчас» видны всегда. Форма подписки остаётся: эти минуты для неё могут быть единственными, отсчёт над ней в шапке
+    const netUp = csSt === 'cpb' || csSt === 'cpf', stg = netUp && blk !== 'none' ? '' : blk;
+    // открыта и без входа, хотя kill switch должен её держать: полоска над любым состоянием, само состояние прежнее
+    const strip = this.st().strip || this.props.net, stuck = (strip === 'stuck' || strip === 'maybe') && csSt.indexOf('svc') !== 0;
+    const csRaw = stg && csSt.indexOf('cp') === 0 ? this.st().under || '' : csSt, cs = stg ? '' : csRaw;
+    this.cs = cs; const rfIng = cs === 'rf' || cs === 'rfnew', rfErr = ['error', 'rfsame', 'wlerr', 'key', 'addr', 'nodata', 'start', 'cert', 'ipv6', 'proto', 'cpd'].indexOf(cs) >= 0 || (cs === 'clock' && phase !== 'ing'), isSvcX = cs.indexOf('svc') === 0, isKsX = cs === 'ks' || cs === 'kskey', isNet = netUp && !stg;
+    // ---- карточка неудачи: первая кнопка делает то, что написано в строке; больше двух не бывает ----
+    const later = (ms, st) => { clearTimeout(this.t1); this.t1 = setTimeout(() => this.setState(st), ms); }, open = () => this.setState({ cs: '', phase: 'off' });
+    const again = () => { this.setState({ cs: '' }); this.setPhase('ing'); this.t1 = setTimeout(() => this.setPhase('on'), 1900); }, fix = () => { this.setState({ cs: 'svcask' }); later(2200, { cs: '', phase: 'off' }); };
+    const net = () => this.setState({ cs: 'cpb', cpLeft: 300 });
+    const ACT = { check: ['Check network'], help: ['Ask the VPN owner'], again: ['Try again', again], connect: ['Connect VPN', again], unblock: ['Unblock internet', open], fix: ['Fix it', fix], retry: ['Try again', fix], ask: ['Confirm in the Windows prompt', () => {}], get: ['Download Mistgate'],
+      other: ['Choose another server', () => { this.setState({ tab: 'vpn', svHi: true }); setTimeout(() => this.setState({ svHi: false }), 1400); }],
+      refresh: [this.st().ref ? 'Updating…' : 'Update subscription', () => { this.setState({ ref: true }); setTimeout(() => { this.setState({ ref: false }); again(); }, 1300); }],
+      time: ['Set the time', () => {}], settings: ['Open Settings', () => {}],
+      signin: ['Open sign-in page', net], more: ['Open for 5 more minutes', net], skip: ['Not now', open], done: ['I’ve signed in', () => { this.setState({ cs: 'cpc' }); later(1900, { cs: '', phase: 'on', secs: 0 }); }], on: ["Turn on now", again], keep: ["Keep it off", open], shut: ['Close now', () => this.setState({ cs: 'cpd' })] };
+    const BTN = { error: ['check', 'help'], rfsame: ['check', 'help'], wlerr: ['check', 'help'], key: ['refresh', 'help'], addr: ['again', 'check'], nodata: ['other', 'check'], start: ['again', 'help'], cert: ['other', 'help'], ipv6: ['other'], proto: ['settings'], clock: ['time', 'again'],
+      kskey: ['refresh', 'unblock'], ks: ['connect', 'unblock'], svc: ['fix'], svcask: ['ask'], svcdeny: ['retry'], svcfail: ['get'],
+      cpa: ['signin', 'skip'], cpb: ['done', 'shut'], cpd: ['more', 'skip'], cpe: ['signin', 'skip'], cpf: ['done', 'shut'], pz: this.pause().D.always ? ['on'] : ['on', 'keep'] }[cs] || [];
+    const link = (a) => a === 'check' || a === 'help', a1 = BTN[0] || '', a2 = BTN[1] || '', busyB = a1 === 'ask' || (a1 === 'refresh' && !!this.st().ref);
+    const csB = { a: a1, a2: a2, c: a2 ? '' : 'one', t: a1 ? ACT[a1][0] : '', t2: a2 ? ACT[a2][0] : '', diag: link(a1), get: a1 === 'get', btn: !!a1 && !link(a1) && a1 !== 'get', diag2: link(a2), btn2: !!a2 && !link(a2),
+      busy: busyB ? 'busy' : '', busyA: busyB ? 'true' : 'false', go: a1 ? ACT[a1][1] : null, go2: a2 ? ACT[a2][1] : null };
+    // ---- путь «этот ПК → сервер → сайты»: видно, где он оборвался ----
+    // узел: ok, bad (сбой здесь), dim (сюда не дошли); отрезок: ok, cut (обрыв здесь), dim
+    const M = (pc, l1, sv, l2, web, x) => Object.assign({ pc: pc, l1: l1, sv: sv, l2: l2, web: web }, x);
+    const MAP = { error: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: 'All servers' }), rfsame: M('ok', 'cut', 'dim many', 'dim', 'dim', { svT: 'All servers' }), wlerr: M('ok', 'cut', 'dim', 'dim', 'dim'),
+      key: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'key' }), addr: M('ok', 'dim', 'bad lost', 'dim', 'dim', { svI: 'search', svT: 'Address?' }), nodata: M('ok', 'ok', 'ok', 'cut', 'dim'),
+      start: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'warning-triangle' }), cert: M('ok', 'ok', 'bad', 'dim', 'dim', { svI: 'shield-xmark' }), ipv6: M('ok', 'cut txt', 'dim', 'dim', 'dim', { l1T: 'IPv6' }), proto: M('bad', 'dim', 'dim many', 'dim', 'dim', { pcI: 'settings', svT: 'All servers' }), clock: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'clock' }),
+      ks: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), kskey: M('ok', 'ok', 'bad', 'cut', 'dim', { svI: 'key', l2I: 'lock' }),
+      svc: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'wrench' }), svcask: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'shield-check' }), svcdeny: M('bad', 'dim', 'dim', 'dim', 'dim', { pcI: 'lock' }), svcfail: M('bad', 'dim', 'dim', 'dim', 'dim'),
+      cpa: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpb: {}, cpd: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'lock' }), cpe: M('ok', 'cut', 'dim', 'dim', 'dim', { l1I: 'wifi' }), cpf: {}, pz: {} }[cs], pzNote = !!pzEnd && cs !== 'offline' && !isSvcX && cs.indexOf('cp') !== 0;
+    // named: под средней плиткой имя сервера, а не общие слова
+    const fl = MAP ? Object.assign({ on: true, off: false, map: !isNet && cs !== 'pz', c: isSvcX || isNet ? 'solo' : '', pcI: 'xmark', svI: 'xmark', l1I: 'xmark', l2I: 'xmark', l1T: '', named: !MAP.svT, svT: cur.country, flag: cur.flag, alt: CSX[cs][0], bar: !isSvcX && !isNet && cs !== 'pz', note: pzNote ? pzEnd : cs === 'svc' ? 'Windows will ask for administrator rights' : cs === 'ks' ? 'Kill switch can be changed in Settings' : '' }, MAP) : { on: false, off: blk !== 'none', bar: false };
+    // сеть открыта: вместо пути отсчёт. На доске он стоит, в приложении идёт
+    const cpL = this.st().cpLeft === undefined ? 272 : this.st().cpLeft, cpT = Math.floor(cpL / 60) + ':' + String(cpL % 60).padStart(2, '0');
+    const cpDial = { on: isNet, t: cpT, p: (cpL / 3).toFixed(2), a: 'The network closes in ' + cpT };
+    // тихая кнопка под главными: страница ещё раз, если браузер не открылся или вкладку закрыли
+    const cpPage = { on: isNet && this.props.cppage !== 'no', t: ACT.signin[0], go: () => {} };
+    const ph = stg ? 'off' : (cs === 'rec' || cs === 'cpc' || rfIng ? 'ing' : (cs ? 'off' : phase)),
+      pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
-    const BLK = { none: ['Add a subscription', 'Paste the link from your VPN provider to get servers', ''], expired: ['Subscription expired', 'Renew it to connect again', 'bad'], nosrv: ['No servers yet', 'Your subscription has no servers right now', ''], removed: ['This PC was removed', 'It’s no longer in the subscription, so VPN can’t connect', 'bad'] };
+    const BLK = { none: ['Add a subscription', 'Paste the link from the VPN owner to get servers', ''], expired: ['Subscription expired', 'Renew it to connect again', 'bad'], nosrv: ['No servers yet', 'Your subscription has no servers right now', ''], removed: ['This PC was removed', 'It’s no longer in the subscription, so VPN can’t connect', 'bad'], off: ['The subscription is turned off by the VPN owner', 'Ask the VPN owner', 'bad'], over: ['The subscription has no traffic left', 'Ask the VPN owner to add more traffic', 'bad'], noapp: ['The app is switched off for this account', 'Ask the VPN owner', 'bad'] };
+    // why there are no servers, when the subscription itself is the reason
+    const SEW = { off: 'They appear when the VPN owner turns it back on', expired: 'They appear when you renew the subscription', over: 'They appear when traffic is available again', noapp: 'They appear when the VPN owner turns the app back on' };
+    // the Telegram proxies of a subscription that the panel has stopped: the reason alone, for the app does not know whether there were any
+    const TGW = { off: 'The subscription is turned off by the VPN owner', ended: 'The subscription has expired', over: 'The traffic is used up', noapp: 'The app is switched off for this account' }[blk === 'expired' ? subst : blk] || '';
     /*BRANDS*/const BRS = {"polar": {"name": "Polar VPN", "host": "polar.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%232f6fed'/%3E%3Cpath d='M24 8.5l3.7 11.8L39.5 24l-11.8 3.7L24 39.5l-3.7-11.8L8.5 24l11.8-3.7z' fill='%23fff'/%3E%3C/svg%3E", "shape": "round", "ini": "P", "dark": {"raw": "#2f6fed", "accent": "#558efa", "ink": "#0c0c0e", "text": "#558efb", "moved": true, "c_ink": 6.2, "c_text": 5.8}, "light": {"raw": "#2f6fed", "accent": "#2f6fed", "ink": "#ffffff", "text": "#2f6fed", "moved": false, "c_ink": 4.5, "c_text": 4.5}}, "sunline": {"name": "Sunline", "host": "sunline.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 44'%3E%3Ccircle cx='22' cy='22' r='9' fill='%23ffb800'/%3E%3Cg stroke='%23ffb800' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M22 3.5v4.5M22 36v4.5M3.5 22H8M36 22h4.5M9 9l3.2 3.2M31.8 31.8L35 35M35 9l-3.2 3.2M12.2 31.8L9 35'/%3E%3C/g%3E%3Ctext x='50' y='30' font-family='Arial,Helvetica,sans-serif' font-size='24' font-weight='700' letter-spacing='-.5' fill='%231b1b1f'%3Esunline%3C/text%3E%3C/svg%3E", "shape": "wide", "ini": "S", "dark": {"raw": "#ffd400", "accent": "#ffd400", "ink": "#0c0c0e", "text": "#ffd400", "moved": false, "c_ink": 13.7, "c_text": 12.7}, "light": {"raw": "#ffd400", "accent": "#efc705", "ink": "#0c0c0e", "text": "#8a7203", "moved": true, "c_ink": 12.0, "c_text": 4.7}}, "onyx": {"name": "Onyx Net", "host": "onyx.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23141416'/%3E%3Ccircle cx='24' cy='24' r='10.5' fill='none' stroke='%23fff' stroke-width='5'/%3E%3C/svg%3E", "shape": "square", "ini": "O", "dark": {"raw": "#141416", "accent": "#929294", "ink": "#0c0c0e", "text": "#929295", "moved": true, "c_ink": 6.3, "c_text": 5.9}, "light": {"raw": "#141416", "accent": "#141416", "ink": "#ffffff", "text": "#141416", "moved": false, "c_ink": 18.4, "c_text": 18.4}}};/*END*/
     const BR = BRS[this.props.brand] || null, BT = BR ? BR[theme] : null;
     const brTok = BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '';
@@ -261,16 +354,18 @@ class Component extends DCLogic {
       tryGo: () => { if (wlTrying) return; clearTimeout(this.t1); clearTimeout(this.t2); this.setState({ sel: 'wl', cs: '', pop: false, wlTry: true, phase: 'ing', sw: false, wave: false, cstep: 2 }); this.t1 = setTimeout(() => { this.setState({ phase: 'on', secs: 0, wave: true, wlTry: false }); this.wlEnd(); this.t2 = setTimeout(() => this.setState({ wave: false }), 1900); }, 2100); } };
     // ---- баннер в шапке: один, самый важный ----
     const bnK = this.st().bn !== undefined ? this.st().bn : (this.props.banner || 'none');
-    const BN = { news: ['megaphone', 'From your provider', 'Maintenance on Nov 14, 02:00–04:00', 'Settings.dc.html', '', ''], debug: ['lifebelt', 'Your admin asks for diagnostics', 'It helps fix your connection', 'Diag.dc.html', 'Send', ''], update: ['cloud-download', 'Mistgate 1.5.0 is ready', 'Restart to finish', 'Settings.dc.html', 'Restart', ''], newver: ['warning-circle', 'Some servers need a newer Mistgate', 'Update to use them', 'Settings.dc.html', 'Update', 'warn'] };
+    const BN = { news: ['megaphone', 'From the VPN owner', 'Maintenance on Nov 14, 02:00–04:00', 'Settings.dc.html', '', ''], debug: ['lifebelt', 'The VPN owner asks for diagnostics', 'It helps fix your connection', 'Diag.dc.html', 'Send', ''], update: ['cloud-download', 'Mistgate 1.5.0 is ready', 'Restart to finish', 'Settings.dc.html', 'Restart', ''], newver: ['warning-circle', 'Some servers need a newer Mistgate', 'Update to use them', 'Settings.dc.html', 'Update', 'warn'] };
     const bnD = blk === 'none' ? null : BN[bnK];
     const bn = bnD ? { on: true, icon: bnD[0], t: bnD[1], s: bnD[2], sC: bnD[4] ? 'hide' : '', href: bnD[3], act: bnD[4], hasAct: !!bnD[4], tone: bnD[5], close: () => this.setState({ bn: 'none' }) } : { on: false };
     // ---- плашка детектора: не больше одной ----
     const detK = this.props.det || 'udp';
     const DET = { udp: ['UDP is blocked — using VLESS · TCP', 'Details', ''], dpi: ['Looks like blocking on your route', 'Check', 'warn'] };
-    const det = DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
+    const det = detK === 'mv' ? { on: false, mv: true, t: "Switched to Amsterdam at 14:32: Frankfurt didn’t answer", go: () => {} } : DET[detK] ? { on: true, t: DET[detK][0], a: DET[detK][1], c: DET[detK][2] } : { on: false };
+    const pz = this.pause(ph === 'on' && !cs, ph === 'off' && !stg && !cs); pz.run = cs === 'pz'; pz.net = pz.run && pz.D.open; pz.always = pz.run && pz.D.always;
+    if (pz.fail) det.on = det.mv = false; // одна строка под скоростью
     // ---- лист добавления подписки ----
     const adK = this.st().add !== undefined ? this.st().add : (this.props.add || 'none');
-    const AERR = { badlink: ['link', 'This link doesn’t work', 'It may be mistyped or already replaced. Copy it again from your subscription page', 'Paste another link', 'Close', ''], limit: ['laptop', 'All 5 devices are in use', 'Remove one on the subscription page and try again — the link stays here', 'Open subscription page', 'Try again', 'warn'], expired: ['calendar', 'This subscription has ended', 'It ended on Nov 2. Renew it and the same link will work again', 'Renew', 'Close', 'bad'], offline: ['cloud-xmark', 'Can’t reach the provider', 'Its server isn’t answering. Your link is fine — try again in a minute', 'Try again', 'Close', ''] };
+    const AERR = { badlink: ['link', 'This link doesn’t work', 'It may be mistyped or already replaced. Copy it again from your subscription page', 'Paste another link', 'Close', ''], limit: ['laptop', 'All 5 devices are in use', 'Remove one on the subscription page and try again — the link stays here', 'Open subscription page', 'Try again', 'warn'], expired: ['calendar', 'This subscription has ended', 'It ended on Nov 2. Renew it and the same link will work again', 'Renew', 'Close', 'bad'], offline: ['cloud-xmark', 'The subscription server isn’t answering', 'Your link is fine — try again in a minute', 'Try again', 'Close', ''] };
     const adErr = AERR[adK], adBasic = adK === 'basic', first = si === 5;
     const ad = { open: adK !== 'none' && adK !== 'drop', isDrop: adK === 'drop', isCheck: adK === 'check', isConfirm: adK === 'confirm' || adBasic, isMg: adK === 'confirm', isBasic: adBasic, isConsent: adK === 'consent', isErr: !!adErr,
       style: adBasic ? '' : brTok, c: adErr ? 'conf' : '', name: adBasic ? 'servers.json' : (BR ? BR.name : 'My subscription'), host: adBasic ? 'File on this PC' : (BR ? BR.host : 'vpn.example.com'),
@@ -286,35 +381,38 @@ class Component extends DCLogic {
       b1Go: () => { if (adK === 'offline') this.openAdd('confirm'); else this.setState({ add: 'none' }); },
       b2Go: () => { if (adK === 'limit') this.openAdd('confirm'); else this.setState({ add: 'none' }); } };
 
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvOn: dvOn, dvSet: dvSet, wl: wl,
       ingT: this.isSw() ? 'Switching server' : 'Connecting',
       stepTxt: this.isSw() ? 'To %s — your traffic is held safely'.replace('%s', cur.country) : (wlSel ? 'Looking for a working DNS server' : ['Checking your network', 'UDP looks blocked — trying TCP', 'Reaching %s'.replace('%s', cur.title), 'Securing the tunnel'][this.st().cstep || 0]),
-      rdDiag: (ph === 'on' && !cs) || cs === 'error' ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
+      connT: 'Connecting…',
+      rdDiag: (ph === 'on' && !cs) || ['error', 'addr', 'nodata'].indexOf(cs) >= 0 ? '' : 'hide', rdSet: si === 3 || si === 4 ? '' : 'hide',
       stepCls: (this.st().cstep || 0) % 2 ? 'sB' : 'sA',
       sbc: [0, 1, 2, 3].map((k) => (k < (this.st().cstep || 0) ? 'done' : (k === (this.st().cstep || 0) ? 'now' : ''))),
-      theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
+      theme: theme, accent: accent, logo: BR && si !== 5 ? BR.logo : logos[accent], logoS: BR && si !== 5 ? BR.logo : small[accent], ad: ad, bn: bn, det: wlSel ? { on: false } : det,
       brC: BR && si !== 5 ? 'branded' : '', brStyle: BR && si !== 5 ? brTok : '', brLogoC: BR && si !== 5 ? 'br br-' + BR.shape : '', brAlt: BR && si !== 5 ? BR.name : 'mistgate', phase: ph,
-      isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !blk && !cs,
-      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: cs === 'rec' || rfIng ? '' : 'hide',
-      csCls: cs === 'offline' || cs === 'svc' ? 's-blk' : (cs === 'ks' ? 'cs-ks' : (rfErr ? 'cs-err' : '')),
-      csAct: rfErr || cs === 'ks' || cs === 'svc', isErr: rfErr, isKs: cs === 'ks', isSvc: cs === 'svc',
-      showBar: !blk && !(rfErr || cs === 'ks' || cs === 'svc'), csNote: cs === 'rec' || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Nothing to do' : cs === 'rec' || cs === 'rf' ? 'Usually takes a few seconds' : 'Checking the connection every few seconds',
-      csConnect: () => { this.setState({ cs: '' }); this.setPhase('on'); }, csUnblock: () => this.setState({ cs: '', phase: 'off' }),
-      fixCls: this.st().fix ? 'busy' : '', fixTxt: this.st().fix ? 'Fixing…' : 'Fix it', csFix: () => { this.setState({ fix: true }); setTimeout(() => this.setState({ fix: false, cs: '', phase: 'off' }), 1400); },
-      blk: !!blk, notBlk: !blk, blkCls: blk ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
-      isExpired: blk === 'expired', isNone: blk === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? 'No proxies yet' : 'This subscription has no Telegram proxies', tgeS: blk === 'none' ? 'They appear here as soon as you add a subscription' : 'Your provider hasn’t added any yet', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
+      isOn: ph === 'on' && !cs, isOff: ph === 'off', isIng: ph === 'ing' && !cs, offOk: ph === 'off' && !stg && !cs,
+      hasCs: !!cs, csT: cs ? CSX[cs][0] : '', csS: cs ? CSX[cs][1] : '', csTone: cs ? CSX[cs][2] : '', csComet: (cs === 'rec' || cs === 'cpc' || rfIng) && !pzEnd ? '' : 'hide', cpDial: cpDial, cpPage: cpPage, hd: hd, nb: this.netBar(netUp ? (isNet ? 'closed' : csSt === 'cpf' ? 'bad' : 'open') : stuck ? strip : csSt === 'pz' && stg ? 'pause' : 'closed', cpL), pz: pz,
+      csCls: cs === 'offline' ? 's-blk' : cs === 'rec' && pzEnd ? 'pz-e' : (fl.on ? 'fx' + (isKsX ? ' cs-ks' : isNet ? ' cp-open' : cs === 'pz' ? ' pz-on' : '') + (pzNote ? ' pz-e' : '') : ''), fl: fl, csB: csB, svHi: this.st().svHi ? 'hi' : '',
+      showBar: !stg && !fl.on, csNote: cs === 'rec' && !pzEnd || cs === 'offline' || rfIng, csNoteT: cs === 'rfnew' ? 'Nothing to do' : cs === 'rec' || cs === 'rf' ? 'Usually takes a few seconds' : 'Checking the connection every few seconds',
+      csUnblock: open,
+      blk: !!stg, notBlk: !stg, blkKs: !!stg && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: stg ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
+      // why a card of the plan does not open is said once: under the button that renews, when it is there
+      plOwn: stg !== 'expired', plBy: stg === 'expired' ? 'rn-hf' : 'pl-hf',
+      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: TGW ? TGW : blk === 'none' ? 'No proxies yet' : 'This subscription has no Telegram proxies', tgeS: blk === 'none' ? 'They appear here as soon as you add a subscription' : TGW ? '' : 'The VPN owner hasn’t added any yet', isNoSrv: ['nosrv', 'off', 'over', 'noapp'].indexOf(blk) >= 0, isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s with trouble'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
-      seT: blk === 'none' ? 'No servers yet' : 'This subscription has no servers', seS: blk === 'none' ? 'They appear here as soon as you add a subscription' : 'Your provider may be updating it. Try again in a few minutes',
+      updT: 'Last updated 3 minutes ago',
+      seT: blk === 'none' ? 'No servers yet' : 'This subscription has no servers', seS: blk === 'none' ? 'They appear here as soon as you add a subscription' : SEW[blk] || 'The VPN owner may be updating it. Try again in a few minutes',
       svCls: blk === 'expired' ? 'dim' : '',
-      refCls: ref ? 'busy' : '', refTxt: ref ? 'Updating…' : 'Update subscription',
+      refCls: ref ? 'busy' : '', refTxt: ref ? 'Updating…' : SEW[blk] ? 'Check subscription' : 'Update subscription',
       refreshSub: () => { const n = NODES.length || 8; this.setState({ ref: true }); setTimeout(() => this.setState({ ref: false, svN: n }), 1300); },
       addSub: () => this.openAdd('confirm'), addFile: () => this.openAdd('basic'),
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',
       toggle: () => this.toggle(),
       pressed: phase === 'off' ? 'false' : 'true',
-      pwLabel: cs === 'error' ? 'Try again' : (phase === 'on' ? 'Disconnect VPN' : (phase === 'ing' ? 'Cancel connecting' : 'Connect VPN')),
+      pwLabel: rfErr || isKsX ? 'Try again' : (pwP === 'on' ? 'Disconnect VPN' : (pwP === 'ing' ? 'Cancel connecting' : 'Connect VPN')),
       timer: timer,
       down: (6.3 + Math.sin(s * 1.7) * 0.4).toFixed(1), up: (1.4 + Math.cos(s * 1.3) * 0.2).toFixed(1),
       cur: cur, notOn: phase !== 'on',
@@ -324,13 +422,13 @@ class Component extends DCLogic {
       tabVpn: () => this.setState({ tab: 'vpn' }), tabTg: () => this.setState({ tab: 'telegram' }),
       pickAuto: () => pickSrv('auto'),
       rcls: rcls, rOn: rOn, pickN: pickN, nowN: nowN,
-      tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok ? 'hide' : '',
+      tgWarn: !!this.st().tgw, tgOk: !!this.st().tgok, tgFootCls: this.st().tgw || this.st().tgok || hdOn ? 'hide' : '',
       tgOpen: () => { if (tgMissing) this.setState({ tgw: true, tgCopied: false }); else { this.setState({ tgok: true }); setTimeout(() => this.setState({ tgok: false }), 2200); } },
       tgCopy: () => this.setState({ tgCopied: true }), tgCopyCls: this.st().tgCopied ? 'done' : '', tgCopyTxt: this.st().tgCopied ? 'Copied' : 'Copy link',
-      sub: subV, subs: subs,
+      sub: subV, subs: subs, ren: ren, qr: qr,
       rmOpen: this.st().rmAsk !== undefined && this.st().rmAsk !== null, rmName: this.st().rmAsk != null ? SUBS[this.st().rmAsk].name : '',
       rmTitle: this.st().rmAsk != null ? (SUBS[this.st().rmAsk].src === 'mg' ? 'Sign out of “%s”?' : 'Remove “%s”?').replace('%s', SUBS[this.st().rmAsk].name) : '',
-      rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'This PC leaves the subscription and frees one device slot. Its servers disappear from Mistgate. To come back, you’ll need the link again.' : 'Its servers disappear from Mistgate. Nothing changes on the provider’s side, and you can add the link again later.',
+      rmText: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'This PC leaves the subscription and frees one device slot. Its servers disappear from Mistgate. To come back, you’ll need the link again.' : 'Its servers disappear from Mistgate. Nothing changes for the VPN owner, and you can add the link again later.',
       rmBtn: this.st().rmAsk != null && SUBS[this.st().rmAsk].src === 'mg' ? 'Sign out' : 'Remove',
       rmCancel: () => this.setState({ rmAsk: null }),
       rmDo: () => { const i = this.st().rmAsk; const g = gone.concat([i]); const left = [0, 1, 2, 3].filter((k) => g.indexOf(k) < 0); this.setState({ gone: g, rmAsk: null, si: i === si ? (left.length ? left[0] : 5) : si, subsPop: false }); }, subsOpen: !!subsOpen, toggleSubs: () => this.setState({ subsPop: !subsOpen, pop: false }),

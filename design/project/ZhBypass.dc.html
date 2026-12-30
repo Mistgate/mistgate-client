@@ -15,22 +15,31 @@
 <div class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
-    <img class="rlogo" src="{{logo}}" alt="mistgate" width="32" height="32">
+  <nav class="rail" aria-label="分区">
+    <img class="rlogo" src="{{logoS}}" alt="mistgate" width="32" height="32">
     <a class="rb on" href="ZhMain.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">主页</span></a>
     <a class="rb" href="ZhRoutesBypass.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">路由</span></a>
     <a class="rb" href="ZhDiag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">诊断</span></a>
     <a class="rb" href="ZhSettings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">设置</span></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">订阅页面</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">订阅页面<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>个人信息已隐藏。请点击顶部的“显示”</small></sc-if></span></a>
   </nav>
 
   <div class="content">
     <header class="tb">
     <div class="bp-mode m2" role="tablist" aria-label="模式"><a role="tab" class="{{vpnLock}}" aria-selected="false" href="ZhMain.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.4 3 8.2 7 9.5 4-1.3 7-5.1 7-9.5V6z"/></svg>VPN</a><a role="tab" class="on" aria-selected="true" href="ZhBypass.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="15" r="2.2"/><path d="M3 15h2.2a6.8 6.8 0 0 1 13.6 0H21"/></svg>绕过</a></div>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="ZhMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="ZhMain.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>个人信息已隐藏</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">显示</button></div>
+    </sc-if>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="最小化到托盘"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="最大化"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="关闭窗口"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -243,11 +252,23 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode": {"editor": "enum", "options": ["off", "start", "probe", "on", "re", "err"], "default": "on", "section": "State"}, "net": {"editor": "enum", "options": ["home", "slow", "deep", "mobile"], "default": "home", "section": "State"}, "sub": {"editor": "enum", "options": ["yes", "no"], "default": "yes", "section": "State"}, "tg": {"editor": "enum", "options": ["no", "yes"], "default": "no", "section": "State"}, "tab": {"editor": "enum", "options": ["svc", "sites", "exc"], "default": "svc", "section": "State"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Look"}, "accent": {"editor": "enum", "options": ["lavender", "mint", "sand", "rose"], "default": "lavender", "section": "Look"}}'>
+<script type="text/x-dc" data-dc-script data-props='{"strip": {"editor": "enum", "options": ["closed", "open", "bad","pause","pauseday","pausenight"], "default": "closed", "section": "State"}, "mode": {"editor": "enum", "options": ["off", "start", "probe", "on", "re", "err"], "default": "on", "section": "State"}, "net": {"editor": "enum", "options": ["home", "slow", "deep", "mobile"], "default": "home", "section": "State"}, "sub": {"editor": "enum", "options": ["yes", "no"], "default": "yes", "section": "State"}, "tg": {"editor": "enum", "options": ["no", "yes"], "default": "no", "section": "State"}, "tab": {"editor": "enum", "options": ["svc", "sites", "exc"], "default": "svc", "section": "State"}, "hide": {"editor": "enum", "options": ["off", "on"], "default": "off", "section": "State"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark", "section": "Look"}, "accent": {"editor": "enum", "options": ["lavender", "mint", "sand", "rose"], "default": "lavender", "section": "Look"}}'>
 class Component extends DCLogic {
   componentDidMount() { this.mxBoot(); }
   componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearInterval(this.tp); if (this._mxOff) this._mxOff(); }
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.strip || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "VPN 已暂停至明天 %s", night: "VPN 已暂停至 %s" }[P.d] || "VPN 已暂停，将于 %s 开启").replace('%s', P.u), l = a;
+      return { on: false, pz: true, x: "立即开启", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? '无法关闭网络，正在重试' : '当前互联网未经过 VPN', a = no ? w : w + '，', z = no ? '' : ' 后关闭';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? '解除阻断' : '立即关闭', w: w, a: a, t: t, z: z, l: a + t + z, close: () => this.setState({ strip: 'closed' }) };
+  }
   mode() { return this.st().mode || this.props.mode || 'on'; }
   net() { return this.st().net || this.props.net || 'home'; }
   tg() { return (this.st().tg || this.props.tg || 'no') === 'yes'; }
@@ -275,7 +296,8 @@ class Component extends DCLogic {
     this.setState({ mode: 'start' }); this.t1 = setTimeout(() => this.runProbe(false), 1400);
   }
   renderVals() {
-    const logos = { lavender: '/_blob/9d2de0afb8b6790d36f13bd1b5071b3e', mint: '/_blob/f5477c216f0b7d12589860c6f5adf390', sand: '/_blob/84fb7f3b6f7f889d48124b78851ff2f5', rose: '/_blob/7fa8f33903a47546f9d5876df83ca7c1' };
+    const logos = { lavender: '/_blob/6ef4c77f36aa9977e02df940710cd927', mint: '/_blob/09c2a9bb0dad197bb7fb694ef7f33290', sand: '/_blob/b9e010d7d63c780ea38384a1c2e964c7', rose: '/_blob/eb7240c9392ca2ed249e9f90e72dd8c5' };
+    const small = { lavender: '/_blob/54a817c60f33e9ba794d9eb0d9450640', mint: '/_blob/aea9305f35a20443aee4a0a095bc9378', sand: '/_blob/db16a5ee37a493f59020e0c978c65af3', rose: '/_blob/5a5d97952d4a0f37364e4ddb954977f2' }; // up to 32 px
     const s = this.st(), theme = (s.theme || this.props.theme) === 'light' ? 'light' : 'dark', accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const mode = this.mode(), net = this.net(), tg = this.tg(), hasSub = this.hasSub(), N = this.total(), vpn = s.vpn || {}, tab = s.tab || this.props.tab || 'svc';
     const busy = mode === 'start' || mode === 'probe' || mode === 're', probing = mode === 'probe' || mode === 're';
@@ -352,8 +374,9 @@ class Component extends DCLogic {
     dv.s_yes = dvOn(hasSub); dv.s_no = dvOn(!hasSub); dvSet.s_yes = () => this.setState({ sub: 'yes' }); dvSet.s_no = () => this.setState({ sub: 'no', vpn: {} });
     dv.t_no = dvOn(!tg); dv.t_yes = dvOn(tg); dvSet.t_no = () => this.setState({ tg: 'no', tgAsk: false, done: null }); dvSet.t_yes = () => this.setState({ tg: 'yes', tgAsk: false, done: null });
     dv.th_dark = dvOn(theme === 'dark'); dv.th_light = dvOn(theme === 'light'); dvSet.th_dark = () => this.setState({ theme: 'dark' }); dvSet.th_light = () => this.setState({ theme: 'light' });
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      theme: theme, accent: accent, logo: logos[accent], dv: dv, dvSet: dvSet,
+      hd: hd, nb: this.netBar(), theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], dv: dv, dvSet: dvSet,
       phase: busy ? 'ing' : mode === 'on' ? 'on' : 'off', stCls: (dead ? 'bp-dead ' : '') + (mode === 'err' ? 'bp-err cs-err' : ''),
       isOff: mode === 'off', isBusy: busy, isOn: mode === 'on' && !dead, isDead: dead, isErr: mode === 'err', isRe: mode === 're',
       busyT: mode === 'start' ? '正在开启绕过' : mode === 're' ? '正在重新检查网络' : '正在匹配方法',

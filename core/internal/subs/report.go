@@ -76,7 +76,8 @@ func (s *Store) now() time.Time {
 	return time.Now()
 }
 
-// withLast is a subscription as the window sees it: with the end of its latest send, if there was one.
+// withLast is a subscription as the window sees it: with the end of its latest send, if there was one, and under
+// the name the person gave it.
 func (s *Store) withLast(sub Subscription) Subscription {
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
@@ -84,7 +85,7 @@ func (s *Store) withLast(sub Subscription) Subscription {
 		last := *st.last
 		sub.ReportLast = &last
 	}
-	return sub
+	return sub.Shown()
 }
 
 func (s *Store) forgetReport(id string) {
@@ -200,7 +201,7 @@ func (s *Store) SendReport(ctx context.Context, id string, body []byte) ReportOu
 func (s *Store) postReport(ctx context.Context, target string, body []byte) (ReportOutcome, time.Duration) {
 	r, err := s.call(ctx, http.MethodPost, target, "", body, 15*time.Second, "", "Probe-Report", "1")
 	if err != nil {
-		return ReportOutcome{Code: fetchErrorCode(err)}, 0
+		return ReportOutcome{Code: s.fetchCode(err)}, 0
 	}
 	if r.status == http.StatusOK {
 		var answer struct {

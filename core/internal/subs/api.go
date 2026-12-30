@@ -15,17 +15,24 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/mistgate/mistgate-client/core/internal/mirrors"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
 	"github.com/mistgate/mistgate-client/core/internal/version"
 )
 
+// dnsTunnelEngine says that this build has an engine for dnstunnel paths: the Windows one does (engine/dnstunnel_windows.go).
+// Where it is false, a path of that kind is read and counted as unsupported, not offered, and capsHeader leaves
+// "dnstunnel=1" out so that the panel does not send it. A variable only for the tests.
+var dnsTunnelEngine = runtime.GOOS == "windows"
+
 const (
-	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1"
+	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2"
 	apiUserAgent       = "Mistgate/" + version.Service + " (Windows)"
 	minSyncSeconds     = 600
 	maxSyncSeconds     = 7 * 24 * 3600
@@ -34,10 +41,14 @@ const (
 )
 
 var capsHeader = func() string {
+	caps := baseCapsHeader
 	if profile.MistAvailable {
-		return baseCapsHeader + "; mist=1"
+		caps += "; mist=1"
 	}
-	return baseCapsHeader
+	if dnsTunnelEngine {
+		caps += "; dnstunnel=1"
+	}
+	return caps
 }()
 
 func plainUserAgent() string { return "mihomo/1.19.33 " + apiUserAgent }
@@ -49,24 +60,42 @@ var noRetryCodes = map[string]bool{
 }
 
 // Of those, the ones that may pass without the person doing anything: the owner can switch the subscription or the app
-// back on. They are asked once a day (retryAfterRefusal) while the ordinary refresh stays stopped; the other refusals
-// wait for a refresh by hand, since asking again changes nothing (a device that is blocked or over the limit) or costs
-// a device slot.
-var retryCodes = map[string]bool{"user_inactive": true, "app_disabled": true, "client_api_off": true}
+// back on, or unblock the device. They are asked once a day (retryAfterRefusal) while the ordinary refresh stays stopped;
+// the other refusals wait for a refresh by hand, since asking again changes nothing (a device over the limit) or costs a
+// device slot.
+var retryCodes = map[string]bool{"user_inactive": true, "app_disabled": true, "client_api_off": true, "device_blocked": true}
 
-const retryAfterRefusal = 24 * time.Hour
+const (
+	retryAfterRefusal = 24 * time.Hour
+	// A blocked device that has a key asks with it whether it is unblocked: 70 to 130 % of this, by chance.
+	retryAfterBlock = 6 * time.Hour
+	// A dead link without a key: the first wait, twice as long after each such answer, up to deadLinkMost. It may be dead for
+	// a moment only, so it is asked again soon, and a day apart after about a day and a half of nothing else.
+	deadLinkFirst = 30 * time.Minute
+	deadLinkMost  = 24 * time.Hour
+)
+
+// syncReads goes up when this build reads something of a sync answer that the one before did not: see fillVersions.
+const syncReads = 1 // 1: dns.block_max
 
 // apiState is what a subscription keeps once the panel has enrolled this device (Key set).
 type apiState struct {
-	Base      string `json:"base,omitempty"`
-	Key       string `json:"key,omitempty"`
-	ETag      string `json:"etag,omitempty"`
-	SyncEvery int64  `json:"sync_every_s,omitempty"`
-	NextUnix  int64  `json:"next_unix,omitempty"` // no automatic sync before this
-	Halt      bool   `json:"halt,omitempty"`      // no automatic refresh at all
+	// Mirrors contains secret paths; it is never shown or logged and is replaced, not mutated.
+	Mirrors   *mirrors.List `json:"mirrors,omitempty"`
+	Base      string        `json:"base,omitempty"`
+	Key       string        `json:"key,omitempty"`
+	ETag      string        `json:"etag,omitempty"`
+	Reads     int           `json:"reads,omitempty"` // syncReads of the build that took the answer of ETag
+	SyncEvery int64         `json:"sync_every_s,omitempty"`
+	NextUnix  int64         `json:"next_unix,omitempty"` // no automatic sync before this; without a key, see Dead
+	Halt      bool          `json:"halt,omitempty"`      // no automatic refresh at all
 
 	// With Halt: the one automatic attempt that is still made, after a refusal the owner can undo (retryCodes).
 	RetryUnix int64 `json:"retry_unix,omitempty"`
+	// In memory only, on its way from manage: the panel took this device, and the first sync brought no servers yet.
+	taken bool
+	// Without a key: how many times in a row the link was dead, each asked after the wait of the one before (until NextUnix).
+	Dead int `json:"dead,omitempty"`
 	// The panel's plain resolvers: the tunnel's DNS, and per region the ones its own people use. Not secret.
 	DNS      []netip.Addr       `json:"dns,omitempty"`
 	DNSSplit []profile.DNSSplit `json:"dns_split,omitempty"`
@@ -74,18 +103,24 @@ type apiState struct {
 	DNSIPv4Only bool `json:"dns_ipv4_only,omitempty"`
 	// The preset blocks the names of geosite:category-ads-all, before any other rule and in every route mode.
 	DNSBlockAds bool `json:"dns_block_ads,omitempty"`
+	// The preset blocks the messenger Max (geo.MaxDomains), as early and in every route mode.
+	DNSBlockMax bool `json:"dns_block_max,omitempty"`
 	// The preset's DoH resolver (its URL, and the addresses the panel gave for its host), for the tunnel's questions.
 	DNSDoH    string       `json:"dns_doh,omitempty"`
 	DNSDoHIPs []netip.Addr `json:"dns_doh_ips,omitempty"`
+	// The panel's resolvers for the experimental DNS tunnel. Kept past its ttl (under an allowlist the panel cannot be reached),
+	// and kept by a sync that has a dnstunnel path but no block.
+	DNSTunnel *profile.DNSTunnelResolvers `json:"dns_tunnel,omitempty"`
 	// The ASN of this device's network as the panel saw it; only a block report uses it, the window never gets it.
 	ASN uint32 `json:"asn,omitempty"`
 }
 
 type syncBody struct {
-	V         int    `json:"v"`
-	Status    string `json:"status"`
-	Reason    string `json:"reason"`
-	SyncEvery int64  `json:"sync_every_s"`
+	Mirrors   json.RawMessage `json:"mirrors"`
+	V         int             `json:"v"`
+	Status    string          `json:"status"`
+	Reason    string          `json:"reason"`
+	SyncEvery int64           `json:"sync_every_s"`
 	Brand     struct {
 		Parts []string `json:"parts"`
 	} `json:"brand"`
@@ -97,8 +132,9 @@ type syncBody struct {
 		QuotaBytes  int64 `json:"quota_bytes"`
 		UsedBytes   int64 `json:"used_bytes"`
 	} `json:"plan"`
-	DNS   *syncDNS `json:"dns"`
-	Probe *struct {
+	DNS       *syncDNS        `json:"dns"`
+	DNSTunnel json.RawMessage `json:"dns_tunnel"`
+	Probe     *struct {
 		Intake bool `json:"intake"`
 		V      int  `json:"v"`
 	} `json:"probe"`
@@ -206,6 +242,7 @@ type syncDNS struct {
 	} `json:"split"`
 	SplitDirect bool `json:"split_direct"`
 	BlockAds    bool `json:"block_ads"`
+	BlockMax    bool `json:"block_max"`
 	IPv4Only    bool `json:"ipv4_only"`
 }
 
@@ -447,7 +484,10 @@ func (s *Store) call(ctx context.Context, method, target, bearer string, body []
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
 	if err != nil || len(data) > maxBodyBytes {
-		return reply{}, errors.New("unreadable answer")
+		if response.StatusCode == http.StatusOK || ctx.Err() != nil {
+			return reply{}, errors.New("unreadable answer")
+		}
+		data = nil // the status says enough: the server has answered with an error
 	}
 	return reply{response.StatusCode, response.Header, data}, nil
 }
@@ -486,7 +526,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 	}
 	r, err := s.call(ctx, http.MethodPost, target, bearer, body, 15*time.Second, "")
 	if err != nil {
-		return "", &Error{Code: fetchErrorCode(err)}
+		return "", &Error{Code: s.fetchCode(err)}
 	}
 	if r.status == http.StatusOK {
 		var answer struct {
@@ -500,7 +540,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 	if code := replyCode(r.body); noRetryCodes[code] || code == "device_removed" {
 		return "", &Error{Code: code}
 	}
-	return "", &Error{Code: "fetch_failed"}
+	return "", &Error{Code: "server_error"} // no silence, though it tells as little of the subscription: unanswered
 }
 
 // manage enrols this device on a panel that announced the Client API and takes the first sync. If anything fails the
@@ -509,8 +549,9 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 	link := plain.URL
 	hwid, err := s.enrolHwid(originOf(link))
 	var key string
+	var sent bool
 	if err == nil {
-		key, err = s.pendingKey(link)
+		key, sent, err = s.pendingKey(link)
 	}
 	if err != nil {
 		plain.Error = "service_error"
@@ -524,7 +565,14 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 			if retryCodes[plain.Error] {
 				plain.RetryUnix = s.now().Add(retryAfterRefusal).Unix()
 			}
-			_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
+			// With a new key another one's device has the place. A key that was sent before had taken it, its answer or its first
+			// sync was lost, and the owner has removed the device since: the panel keeps the keys of removed devices.
+			// It stays through the other refusals, which say nothing of it: the panel gives them before it looks at the key.
+			if plain.Removed = plain.Error == "device_exists" && sent; plain.Removed {
+				s.dropPending(link)
+			} else if !sent || plain.Error == "device_blocked" { // an unblocked device is to come with a new key
+				_ = s.remember(func(d *diskState) { delete(d.Pending, link) })
+			}
 		}
 		return plain
 	}
@@ -532,6 +580,7 @@ func (s *Store) manage(ctx context.Context, plain storedSubscription) storedSubs
 	managed.Key, managed.Base, managed.Managed = key, base, true
 	if managed, err = s.syncNow(ctx, managed); err != nil {
 		plain.Error = errorCode(err)
+		plain.taken = plain.Error != "device_removed"
 		return plain
 	}
 	return managed
@@ -542,7 +591,7 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 	hwid, err := s.enrolHwid(originOf(link))
 	var key string
 	if err == nil {
-		key, err = s.pendingKey(link)
+		key, _, err = s.pendingKey(link)
 	}
 	if err != nil {
 		return st, &Error{Code: "service_error"}
@@ -554,18 +603,23 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 		}
 		return st, err
 	}
+	if st.Base != base {
+		st.Mirrors = nil
+	}
 	st.URL, st.Base, st.Key, st.ETag, st.Halt, st.Error = link, base, key, "", false, ""
 	return s.syncNow(ctx, st)
 }
 
 // applyDeviceCode records an answer that says what became of this device.
 func applyDeviceCode(st *storedSubscription, code string) {
-	st.Error, st.Halt = code, true
+	st.Error, st.Stopped, st.Halt, st.RetryUnix = code, "", true, 0
 	if code == "device_removed" || code == "device_blocked" {
 		st.Probe, st.ASN = nil, 0 // no panel to report to any more; the person's switch stays
 	}
 	switch code {
 	case "device_removed":
+		st.Removed = true
+		st.Mirrors = nil
 		st.Key, st.Base, st.ETag, st.Managed, st.Notice = "", "", "", false, ""
 		st.Servers, st.Entries, st.Unsupported, st.UnsupportedKinds, st.Telegram = []Server{}, nil, 0, nil, nil
 	case "device_blocked":
@@ -574,10 +628,105 @@ func applyDeviceCode(st *storedSubscription, code string) {
 	// link_changed keeps the servers: the tunnel works, only the sync is cut off.
 }
 
+// afterBlock is what to keep of a subscription whose device is or was blocked, after a sync with its key that brought err:
+// next, with the time to ask again while the block stands. An unblocked device stays revoked on the panel, which waits for
+// it to enrol again: its old key now says device_removed, and what a person's refresh does about that is done here, once.
+// The block in the store is the mark, so a restart loses nothing and any other device_removed stays for a person. The mark
+// goes when the panel has taken the new key or refused it; until then the key stays pending, and the same one is sent.
+func (s *Store) afterBlock(ctx context.Context, blocked, next storedSubscription, err error) (storedSubscription, error) {
+	if next.Error == "device_removed" {
+		joined, joinErr := s.loadURL(ctx, blocked.URL, blocked.ID)
+		if joinErr == context.Canceled && ctx.Value(askerKey{}) != beforeConnect { // a connect cut short is one without the time, below
+			return blocked, joinErr
+		}
+		code := joined.Error
+		if code == "" && joinErr != nil {
+			code = errorCode(joinErr)
+		}
+		switch {
+		case unanswered(code):
+			next, err = blocked, &Error{Code: code}
+			if ctx.Value(askerKey{}) == beforeConnect { // it waits a few seconds only: the background has the time
+				next.RetryUnix = s.now().Unix()
+			}
+		case code == "device_removed": // the new key as well: for a person
+			s.dropPending(blocked.URL)
+			return next, err
+		case joinErr == nil:
+			return joined, nil
+		case noRetryCodes[code]: // refused anew; without a key the next request is by the link
+			next.Error, next.RetryUnix, next.Removed = code, joined.RetryUnix, joined.Removed
+			return next, joinErr
+		default: // the link is no good any more: for a person
+			return next, err
+		}
+	}
+	if next.Error == "device_blocked" && (errorCode(err) == "device_blocked" || s.askedInEarnest(ctx)) {
+		next.RetryUnix = s.now().Add(retryAfterBlock * time.Duration(70+mrand.N(61)) / 100).Unix()
+	}
+	return next, err
+}
+
+// loadAgain is loadURL for a subscription without a key. Of a blocked device, an enrolment without an answer is no answer,
+// though the link gave something; and one that is removed at once is not made again, it is for a person.
+func (s *Store) loadAgain(ctx context.Context, current storedSubscription) (storedSubscription, error) {
+	next, err := s.loadURL(ctx, current.URL, current.ID)
+	if current.Error == "device_blocked" && next.Error == "device_removed" {
+		applyDeviceCode(&next, next.Error)
+		s.dropPending(current.URL)
+		err = nil
+	} else if err == nil && current.Error == "device_blocked" && next.Key == "" && unanswered(next.Error) {
+		err = &Error{Code: next.Error}
+	}
+	return next, err
+}
+
+// dropPending forgets the key of a device that is removed already: the panel would answer it with device_exists, and the
+// person's refresh is to enrol a new one. Only for a subscription that is stopped (Halt), or a connect would do that too.
+// The mark is kept with the same write: the key was a sign of the removal, and what asked may be called off or keep nothing.
+func (s *Store) dropPending(link string) {
+	_ = s.remember(func(d *diskState) {
+		delete(d.Pending, link)
+		for i := range d.Subscriptions {
+			if d.Subscriptions[i].URL == link {
+				d.Subscriptions[i].Removed = true
+			}
+		}
+	})
+}
+
+// unanswered says whether a code means that the panel has said nothing of the subscription.
+func unanswered(code string) bool {
+	return code == "fetch_failed" || code == "server_error" || code == "offline" || code == "service_error"
+}
+
+func (sub *storedSubscription) removed() bool { return sub.Removed || sub.Error == "device_removed" } // the latter alone: of an older build
+
+// keepRemoved carries the mark over to what a person's request made of the subscription, unless the panel took the device:
+// with a key, or, where it has no Client API, by giving servers and no refusal to a request that names the device.
+func (sub *storedSubscription) keepRemoved(was storedSubscription) {
+	took := sub.Key != "" || sub.taken || sub.Error == "" && len(sub.Servers) > 0
+	sub.Removed = !took && (sub.Removed || was.removed() || sub.Error == "device_removed")
+}
+
+// askedInEarnest says whether a request that got no answer counts as the one that was due: not the short one of a connect,
+// nor one made with no network, or they would put off the one that can be answered.
+func (s *Store) askedInEarnest(ctx context.Context) bool {
+	return ctx.Value(askerKey{}) != beforeConnect && (s.Online == nil || s.Online())
+}
+
 // syncNow takes the subscription from the panel. The returned subscription is what to keep, error or not.
 func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubscription, error) {
 	fail := func(code string) (storedSubscription, error) {
 		if !st.Halt { // a stopped subscription keeps saying why it stopped
+			if st.Stopped == "" { // an older build has the reason in the code, or in the notice when the owner has announced nothing
+				switch {
+				case st.Error == "app_disabled":
+					st.Stopped = st.Error
+				case st.Error == "inactive" && (st.Notice == "disabled" || st.Notice == "expired" || st.Notice == "limited"):
+					st.Stopped = st.Notice
+				}
+			}
 			st.Error = code
 		}
 		return st, &Error{Code: code}
@@ -597,9 +746,43 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 	if direct {
 		headers = []string{"X-Mistgate-Direct", "1"}
 	}
-	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, 15*time.Second, etag, headers...)
+	route := s.mirrorRoute(st.ID)
+	wait := mirrors.BaseWait
+	if st.Mirrors != nil { // the short wait after a mirror's answer is for one who can go on to a mirror
+		wait = route.BaseWait()
+	}
+	r, err := s.call(ctx, http.MethodGet, target, st.Key, nil, wait, etag, headers...)
+	baseCode := "fetch_failed" // what the person sees when the answer is no answer: how the panel's own address failed
 	if err != nil {
-		return fail(fetchErrorCode(err))
+		baseCode = s.fetchCode(err)
+	} else if r.status != http.StatusOK {
+		baseCode = "server_error"
+	}
+	verdict := mirrors.Verdict{}
+	if err == nil {
+		verdict = mirrors.JudgeBase(mirrors.Answer{Status: r.status, Header: r.header, Body: r.body})
+	}
+	fromMirror := false
+	if verdict.Panel {
+		route.BaseAnswered()
+	} else {
+		a, v, ok := s.askMirrors(ctx, route, st, etag)
+		if !ok {
+			if ctx.Value(askerKey{}) == beforeConnect && st.Mirrors != nil {
+				return st, &Error{Code: baseCode} // the mirrors are not asked now and may well answer: no trouble to show yet
+			}
+			return fail(baseCode)
+		}
+		r, verdict, fromMirror, direct = reply{a.Status, a.Header, a.Body}, v, true, false
+	}
+	if r.status == http.StatusOK && verdict.Code == "unsupported_format" {
+		return fail("unsupported_format")
+	}
+	if r.status == http.StatusOK && !verdict.Accept {
+		return fail(baseCode)
+	}
+	if r.status == 0 { // a mirror brought an answer too large to read: no error of the server's
+		return fail(baseCode)
 	}
 	now := time.Now()
 	switch {
@@ -608,33 +791,40 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.schedule(now, st.SyncEvery)
 		return st, nil
 	case r.status != http.StatusOK:
-		switch code := replyCode(r.body); code {
+		switch code := verdict.Code; code {
 		case "device_removed", "device_blocked", "link_changed":
-			applyDeviceCode(&st, code)
-			return st, &Error{Code: code}
+			if !fromMirror || r.status == http.StatusUnauthorized {
+				applyDeviceCode(&st, code)
+				return st, &Error{Code: code}
+			}
 		}
-		if n, err := strconv.ParseInt(r.header.Get("Retry-After"), 10, 64); err == nil && n > 0 && (r.status == 429 || r.status == 503) {
-			st.NextUnix = now.Unix() + min(n, maxRetryAfter)
+		if d := mirrors.RetryAfter(r.header); !fromMirror && d > 0 && (r.status == 429 || r.status >= 500) {
+			st.NextUnix = now.Unix() + int64(d/time.Second)
 		}
-		return fail("fetch_failed")
+		return fail("server_error") // also through a mirror: its own address may have been silent, and the panel was not
 	}
 	var b syncBody
 	if json.Unmarshal(r.body, &b) != nil {
-		return fail("fetch_failed")
+		return fail(baseCode)
 	}
-	if b.V != 1 {
-		return fail("unsupported_format")
+	if list, ok := mirrors.ParseList(b.Mirrors); ok {
+		st.Mirrors = list
 	}
 	st.Halt, st.Error, st.ETag, st.UpdatedUnix = false, "", r.header.Get("ETag"), now.Unix()
+	st.Reads = syncReads
 	st.schedule(now, b.SyncEvery)
 	if name := shortText(strings.Join(b.Brand.Parts, "")); name != "" {
 		st.Name = name
 	}
 	st.ExpireUnix, st.TotalBytes, st.UsedBytes = b.Plan.ExpiresUnix, b.Plan.QuotaBytes, b.Plan.UsedBytes
-	st.Notice = shortTextN(b.Notice.Text, maxNotice)
+	st.Notice, st.Stopped = shortTextN(b.Notice.Text, maxNotice), ""
 	st.DNS, st.DNSSplit, st.DNSIPv4Only = panelDNS(b.DNS) // absent unless active: the old resolvers go with the old answer
 	st.DNSBlockAds = b.DNS != nil && b.DNS.BlockAds
+	st.DNSBlockMax = b.DNS != nil && b.DNS.BlockMax
 	st.DNSDoH, st.DNSDoHIPs = panelDoH(b.DNS)
+	oldDNSTunnel := st.DNSTunnel
+	st.DNSTunnel = panelDNSTunnel(b.DNSTunnel)
+	sawDNSTunnel := false
 	st.Servers, st.Entries, st.Unsupported, st.UnsupportedKinds = []Server{}, nil, 0, nil
 	st.Telegram, st.DevicesUsed, st.DevicesLimit = nil, 0, 0
 	st.Debug = panelDebug(b.Debug)
@@ -651,14 +841,14 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		st.DevicesUsed, st.DevicesLimit = min(b.Devices.Used, 1000), b.Devices.Limit
 	}
 	if b.Status != "active" {
-		st.Error = "inactive"
+		st.Error, st.Stopped = "inactive", shortText(b.Status)
 		if st.Notice == "" {
 			st.Notice = shortTextN(b.Status, maxNotice)
 		}
 		return st, nil
 	}
 	if b.Reason == "app_disabled" { // the owner switched the app off for this person: no servers, the device and its
-		st.Error = b.Reason // key stay, and the usual sync brings the servers back when it is switched on again
+		st.Error, st.Stopped = b.Reason, b.Reason // key stay, and the usual sync brings the servers back when it is switched on again
 		return st, nil
 	}
 	seen := make(map[string]bool)
@@ -670,7 +860,10 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 				continue
 			}
 			path.Via = shortText(path.Via)
-			if path.Purpose != profile.PurposeWhitelist {
+			if path.Protocol == "dnstunnel" {
+				sawDNSTunnel = true
+				path.Purpose = profile.PurposeWhitelist // never an ordinary path, whatever the panel says
+			} else if path.Purpose != profile.PurposeWhitelist {
 				path.Purpose = ""
 			}
 			raw, err := json.Marshal(path)
@@ -704,6 +897,9 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 			st.Servers = append(st.Servers, entry)
 			st.Entries = append(st.Entries, storedEntry{Server: entry, Raw: string(raw)})
 		}
+	}
+	if st.DNSTunnel == nil && sawDNSTunnel {
+		st.DNSTunnel = oldDNSTunnel // a sync with the path but no block keeps the list it had
 	}
 	for _, proxy := range b.Telegram {
 		if len(st.Telegram) < maxTelegram && telegramLink(proxy.Link) {
@@ -804,20 +1000,20 @@ func (s *Store) enrolHwid(origin string) (string, error) {
 }
 
 // pendingKey is the device key to send for a link: made and saved before the first request, so that a lost answer is
-// repaired by repeating the same request.
-func (s *Store) pendingKey(link string) (string, error) {
+// repaired by repeating the same request. sent: it was made for an earlier one.
+func (s *Store) pendingKey(link string) (key string, sent bool, err error) {
 	s.mu.RLock()
-	key := s.state.Pending[link]
+	key = s.state.Pending[link]
 	s.mu.RUnlock()
 	if key != "" {
-		return key, nil
+		return key, true, nil
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", false, err
 	}
 	key = base64.RawURLEncoding.EncodeToString(raw)
-	return key, s.remember(func(d *diskState) { d.Pending[link] = key })
+	return key, false, s.remember(func(d *diskState) { d.Pending[link] = key })
 }
 
 // pathProfile turns stored panel JSON into a protocol profile using that protocol's settings parser.
@@ -840,6 +1036,12 @@ func pathProfile(raw string, p *profile.Profile) error {
 		return err
 	case "trusttunnel":
 		p.TT, err = profile.ParseTrustTunnelPath(path.Settings)
+		return err
+	case "dnstunnel":
+		p.DNST, err = profile.ParseDNSTunnelPath(path.Settings)
+		if err == nil && !dnsTunnelEngine {
+			err = errors.New("DNS tunnel is not supported by this client") // read and counted, but not offered
+		}
 		return err
 	case "hysteria2":
 		proxy, err = hy2Proxy(path.Settings)
@@ -940,4 +1142,49 @@ func awgProxy(settings json.RawMessage) (map[string]any, error) {
 		proxy["amnezia-wg-option"] = s.Params
 	}
 	return proxy, nil
+}
+
+// maxDNSTunnelResolvers is what is kept of the panel's dns_tunnel list.
+const maxDNSTunnelResolvers = 64
+
+// panelDNSTunnel reads the sync's dns_tunnel block: nil when it is absent or not an object. A resolver that is not
+// "system" or an IP (or IP:port, port 53 by default), or whose proto is not udp, is dropped on its own; so are those
+// past the 64th. The ttl is kept but does not expire the list.
+func panelDNSTunnel(raw json.RawMessage) *profile.DNSTunnelResolvers {
+	var block struct {
+		TTL       int64             `json:"ttl"`
+		ClientASN uint32            `json:"client_asn"`
+		Resolvers []json.RawMessage `json:"resolvers"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &block) != nil {
+		return nil
+	}
+	out := &profile.DNSTunnelResolvers{TTL: max(block.TTL, 0), ClientASN: block.ClientASN}
+	for _, item := range block.Resolvers {
+		var r struct {
+			Addr     string   `json:"addr"`
+			Proto    string   `json:"proto"`
+			ASN      []uint32 `json:"asn"`
+			Operator string   `json:"operator"`
+		}
+		if len(out.Resolvers) >= maxDNSTunnelResolvers {
+			break
+		}
+		if json.Unmarshal(item, &r) != nil || r.Proto != "" && strings.ToLower(r.Proto) != "udp" {
+			continue
+		}
+		addr := r.Addr
+		if addr != "system" {
+			ap, err := netip.ParseAddrPort(addr)
+			if ip, ipErr := netip.ParseAddr(addr); ipErr == nil {
+				ap, err = netip.AddrPortFrom(ip, 53), nil
+			}
+			if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().IsUnspecified() || ap.Addr().IsMulticast() {
+				continue
+			}
+			addr = ap.String()
+		}
+		out.Resolvers = append(out.Resolvers, profile.DNSResolver{Addr: addr, ASN: r.ASN[:min(len(r.ASN), 16)], Operator: shortText(r.Operator)})
+	}
+	return out
 }

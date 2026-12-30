@@ -3,19 +3,19 @@
 // with the service: what the service says is put into the design's own state, and what the user flips there is
 // sent to the service. What this build does not do yet is drawn but cannot be pressed (shell.css): the lists'
 // "update automatically" switch (the service refreshes a list older than a day by itself).
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import BRANDS from '../tools/brands.json';
-const ICONS = new Map<string, string>(); // a program's icon as a picture address, by its path; '' while asked or when it has none
 import './brands.css';
+import { paintIcon } from './app-icon';
 import type { DCLogic } from './dc';
-import { flagOf, PROTO } from './live';
+import { coverServer, flagOf, PROTO, type Sub } from './live';
+import { appKey, withFlows } from './live-flows';
+import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { liveChip } from './live-settings';
 
 type Selection = { collections: string[]; sites: string[]; apps?: string[] }; // apps: full paths of programs
 // a program the service has seen running, or one the rules name
-type App = { path: string; name: string; running: boolean };
+type App = { path: string; file?: string; name: string; running: boolean };
 type Routes = {
   mode: 'all' | 'smart' | 'selected'; region: string; effective: string; available: boolean; entries: number; updated_unix: number;
   rules?: { direct: Selection; vpn: Selection; block?: Selection };
@@ -71,6 +71,7 @@ const OFFER: Record<string, Record<string, string[]>> = {
 const TONES = ['lav', 'sky', 'mint', 'sand', 'rose'];
 // a list as its row names it: the public collection's id, or the host and path of a link
 const listName = (id: string) => id.replace(/^geosite:/, '').replace(/^list:https:\/\/(www\.)?/, '').replace(/^raw\.githubusercontent\.com\//, '');
+const theirs = (id: string) => id.startsWith('list:') && !BACK[id]; // a link of the person's
 // the links the user added and switched off: the window keeps them so their row stays (the service knows only lists in use)
 const OFF_KEY = 'mg.lists.off';
 const offLinks = (): string[] => { try { return JSON.parse(localStorage.getItem(OFF_KEY) ?? '[]'); } catch { return []; } };
@@ -84,7 +85,7 @@ export const siteNames = (text: string) => text.split(/[\s,;]+/)
   .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
 
 export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveRoutes extends (liveChip(Base) as any) {
+  return class LiveRoutes extends (withFlows(liveChip(Base)) as any) {
     routes: Routes | null = null;
     sent = ''; // the rules as last heard from or sent to the service
     lists: Lists | null = null;
@@ -104,6 +105,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
       rpc<Routes>('routes.get').then((r) => this.applyRoutes(r), () => {});
       this.loadLists(); // the Lists button counts them
+      const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload)));
+      rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
       void this.loadApps();
       // the "add a site" row is plain markup in the design
       document.addEventListener('click', this.onClick);
@@ -113,11 +117,11 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     // "Check where a site goes": the service answers by the same code as a real flow
     onInput = (e: Event) => {
       const find = (e.target as Element | null)?.closest?.('.lc-s input') as HTMLInputElement | null;
-      if (find && this.state?.view === 'apps') return this.setState({ appQ: find.value.trim().toLowerCase() });
+      if (find && this.state?.view === 'apps') return this.setState({ appQ: valueOf(find).trim().toLowerCase() });
       const input = (e.target as Element | null)?.closest?.('.chk-in input') as HTMLInputElement | null;
       if (!input) return;
       window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(() => this.check(input.value.trim()), 250);
+      this.timer = window.setTimeout(() => this.check(valueOf(input).trim()), 250); // the person may have left it by then
     };
     check(site: string) {
       this.asked = site;
@@ -126,12 +130,17 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       rpc<Verdict>('routes.check', { site }).then(done, () => done(null));
     }
     loadApps = () => rpc<{ apps: App[] }>('apps.list').then((x) => { this.apps = x.apps; this.forceUpdate(); }, () => {});
-    // a program goes on or off for the mode on screen
-    flipApp(path: string, on: boolean) {
-      const m = this.state?.mode === 'only' ? 'only' : 'except';
+    // a program goes on or off for the mode on screen, or in the list named (the "Active now" sheet: live-flows.ts)
+    flipApp(path: string, on: boolean, m = this.state?.mode === 'only' ? 'only' : 'except') {
       const cur: string[] = this.state?.xapps?.[m] ?? [];
-      this.setState({ xapps: { ...this.state?.xapps, [m]: on ? [...new Set([...cur, path])] : cur.filter((x) => x !== path) } });
+      this.setState({ xapps: { ...this.state?.xapps, [m]: on ? [...new Set([...cur, path])] : cur.filter((x) => appKey(x) !== appKey(path)) } });
     }
+    fwRules() {
+      const r = this.routes;
+      return r && { mode: r.mode as string, direct: r.rules?.direct.apps ?? [], vpn: r.rules?.vpn.apps ?? [] };
+    }
+    fwFlip(path: string, on: boolean, list: 'except' | 'only') { this.flipApp(path, on, list); }
+    fwFile(path: string) { return this.apps.find((a) => a.path === path)?.file ?? path; }
     // "Add .exe": Windows' own file dialog; the program is switched on and stays in the list
     picking = false; // one file dialog at a time
     pickApp() {
@@ -172,9 +181,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     }
     addList() {
       const input = document.querySelector<HTMLInputElement>('.lcard .addrow .add-in input');
-      const link = (input?.value ?? '').trim();
+      const link = valueOf(input).trim();
       if (!input || !/^https:\/\/[^\s/]+\/\S+$/.test(link) || link.length > 512) return;
-      input.value = '';
+      fill(input, '');
       this.flipList('list:' + link, true);
     }
     componentWillUnmount() {
@@ -203,9 +212,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     };
     addSites(row: Element | null) {
       const input = row?.querySelector('input') as HTMLInputElement | null;
-      const names = siteNames(input?.value ?? '');
+      const names = siteNames(valueOf(input));
       if (!names.length) return;
-      input!.value = '';
+      fill(input!, '');
       this.addNames(names);
     }
     addNames(names: string[]) {
@@ -265,34 +274,13 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       img.style.display = this.server && !flag ? 'none' : '';
       glyph.style.display = this.server && !flag ? 'block' : '';
     }
-    // The programs' own icons on their tiles, in place of the design's one symbol for all. Asked for one by one, the
-    // first time a tile is on screen, and kept for the session.
+    // The programs' own icons on their tiles, in place of the design's one symbol for all.
     shown: string[] = [];
     paintIcons() {
       document.querySelectorAll('.grid.apps > .tile').forEach((tile, i) => {
         const path = this.shown[i], mono = tile.querySelector('.mono');
         if (!path || !mono) return;
-        const url = ICONS.get(path);
-        let img = mono.querySelector<HTMLImageElement>('img.mg-appic');
-        if (url) {
-          if (!img) { img = document.createElement('img'); img.className = 'mg-appic'; img.alt = ''; mono.prepend(img); }
-          if (img.src !== url) img.src = url;
-        } else img?.remove();
-        mono.classList.toggle('mg-has-ic', !!url);
-        if (url === undefined) {
-          ICONS.set(path, ''); // asked: not again
-          void invoke<ArrayBuffer>('app_icon', { path }).then((raw) => {
-            const b = new Uint8Array(raw);
-            if (b.length < 8) return;
-            const w = b[0] | (b[1] << 8), h = b[2] | (b[3] << 8);
-            if (!w || !h || b.length !== 4 + w * h * 4) return;
-            const c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(b.buffer, b.byteOffset + 4, w * h * 4), w, h), 0, 0);
-            ICONS.set(path, c.toDataURL());
-            this.paintIcons();
-          }, () => {});
-        }
+        paintIcon(mono, path, () => this.paintIcons());
       });
     }
     componentDidUpdate() {
@@ -323,9 +311,10 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const v = super.renderVals();
       const r = this.routes;
+      if (v.schCls && !this.open) v.schCls += ' shut'; // no line for "goes direct" while the network is closed, or may be
       if (this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
       // the server in use instead of the design's sample (off, the design words it itself)
-      if (this.server) Object.assign(v, { srvName: flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
+      if (this.server) Object.assign(v, { srvName: hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
       v.setExc = () => this.save({ route_mode: 'smart' });
       v.setOnly = () => this.save({ route_mode: 'selected' });
       v.setAll = () => this.save({ route_mode: 'all' });
@@ -340,29 +329,29 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const today = !!r && r.available && new Date(r.updated_unix * 1000).toDateString() === new Date().toDateString();
       v.regUpCls = today ? '' : 'hide';
       if (today) v.regUp = String(v.regUp).replace(/\d{1,2}:\d{2}/, words().time(r!.updated_unix));
-      v.sites = v.sites.map((s: any) => ({ ...s, meta: String(s.meta).replace(/^\s*·\s*/, '') }));
+      v.sites = v.sites.map((s: any) => ({ ...s, name: mask(s.name), meta: String(s.meta).replace(/^\s*·\s*/, '') }));
       // "Suggested from your traffic": the service's list for this mode, in the design's words (its first sample's line)
       const m = this.state?.mode === 'only' ? 'only' : 'except';
       const line = String(v.sugs?.[0]?.meta ?? '');
       const listed = new Set(((this.state?.sites?.[m] ?? []) as string[][]).map((x) => x[0]));
       v.sugs = (this.state?.mode === 'all' ? [] : (m === 'only' ? r?.suggest?.vpn : r?.suggest?.direct) ?? [])
         .filter((x) => !listed.has(x.site))
-        .map((x) => ({ name: x.site, meta: line.replace(/\d+/, String(x.count)), add: () => this.addNames([x.site]) }));
+        .map((x) => ({ name: mask(x.site), meta: line.replace(/\d+/, String(x.count)), add: () => this.addNames([x.site]) }));
       // the Apps tab: the programs the service sees (running ones first), switched for the mode on screen. The design's
       // sample tiles lend their words: "Running" / "Installed" and the way a chosen one goes.
       const sample: any[] = v.apps ?? [];
       const onTile = sample.find((a) => a.way) ?? {}, runTile = sample.find((a) => a.mcls === 'run') ?? {}, idleTile = sample.find((a) => a.mcls !== 'run') ?? {};
       const chosen = new Set<string>((this.state?.xapps?.[m] ?? []) as string[]);
       const q: string = this.state?.appQ ?? '';
-      v.apps = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q)).map((a, i) => {
+      v.apps = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q) || a.file?.includes(q)).map((a, i) => {
         const on = chosen.has(a.path);
         return {
-          name: a.name, g: 'app-window', tone: TONES[i % TONES.length], meta: a.running ? runTile.meta ?? '' : idleTile.meta ?? '', mcls: a.running ? 'run' : '',
+          name: mask(a.name), g: 'app-window', tone: TONES[i % TONES.length], meta: a.running ? runTile.meta ?? '' : idleTile.meta ?? '', mcls: a.running ? 'run' : '',
           way: on ? onTile.way ?? '' : '', wayC: on ? onTile.wayC ?? '' : 'hide', cls: on ? onTile.cls ?? 'on' : '', on: on ? 'true' : 'false',
           flip: () => this.flipApp(a.path, !on),
         };
       });
-      this.shown = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q)).map((a) => a.path);
+      this.shown = this.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.path.includes(q) || a.file?.includes(q)).map((a) => a.file ?? a.path);
       // the design scrolls its own sample list by its own count; here the count is the real one
       Object.assign(v, { appCnt: chosen.size, appTotal: this.apps.length, hasApps: this.apps.length > 0, noApps: this.apps.length === 0, appScroll: v.apps.length > 15 ? 'scroll' : '' });
       const openApps = v.vPick.apps;
@@ -372,13 +361,16 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
 
       // a service's own logo instead of the design's symbol, where an open one exists
       const brands = BRANDS as Record<string, string>;
-      v.tiles = v.tiles.map((t: any) => (brands[t.name] ? { ...t, g: 'b-' + brands[t.name] } : t));
+      own(v.tiles.map((t: any) => t.name)); // our catalogue, even where a program or a list of the person's goes by the same name
+      // what of it a person has chosen says something about them: while personal things are hidden, such a tile keeps its state alone
+      v.tiles = v.tiles.map((t: any) => (hidden() && t.on === 'true' ? { ...t, name: DOTS, g: 'app-window', tone: 'neu', meta: '', mcls: 'hide', wayC: t.wayC.replace(' sep', '') }
+        : brands[t.name] ? { ...t, g: 'b-' + brands[t.name] } : t));
 
       // the test line: what the service would do with the typed name (the design cycles three samples)
       const w = words(), x = this.verdict;
       const [cVPN, cDir, cBlock, cAll, cOn, cNotSel, cDirect, cNotExc] = w.chk;
-      const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : listName(rule));
-      v.chk = this.asked;
+      const named = (rule: string) => (x!.by === 'region' ? (r?.effective ?? '').toUpperCase() : mask(listName(rule))); // a rule there is, is one the person has chosen
+      v.chk = hidden() ? '' : this.asked; // the field keeps what is typed: this is only an attribute of it
       v.nextChk = () => {};
       v.res = !x ? { cls: 'hide', short: '', why: '' }
         : x.route === 'block' ? { cls: 'dir', short: cBlock, why: cOn.replace('%s', named(x.rule)) }
@@ -389,6 +381,8 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
 
       // the Lists sheet: the lists behind the rules of the mode on screen, with the service's numbers
       v.updateNow = () => this.updateNow();
+      const at = Math.max(0, ...(this.lists?.lists ?? []).map((l) => l.updated_unix)); // 0: none was taken yet
+      v.updT = at ? w.synced(w.time(at)) : '';
       v.openLists = () => { this.setState({ view: 'lists', back: this.state?.view }); this.loadLists(); };
       v.addList = () => this.addList();
       const inUse = new Set<string>([...(m === 'only' ? r?.rules?.vpn.collections : r?.rules?.direct.collections) ?? [], ...(m === 'except' && r?.available ? ['region:' + r.effective] : [])]);
@@ -397,10 +391,11 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const num = (n: number) => n.toLocaleString(w.locale);
       v.mSegs = [];
       v.srcRows = ids.map((id, i) => {
-        const l = this.seen.get(id), on = inUse.has(id), own = id.startsWith('list:') && !BACK[id], fixed = id.startsWith('region:');
+        const l = this.seen.get(id), on = inUse.has(id), own = theirs(id), fixed = id.startsWith('region:');
         const tone = TONES[i % TONES.length];
         if (on && l && !l.error) v.mSegs.push({ c: tone, w: Math.max(l.entries, 1) });
-        const name = fixed ? w.lists.region(id.slice(7).toUpperCase()) : listName(id);
+        // what is offered to everybody has its name while it is off. The rest is there because the person has chosen it, now or before
+        const name = fixed ? w.lists.region(id.slice(7).toUpperCase()) : on || !offered.includes(id) ? mask(listName(id)) : listName(id);
         const meta = !l ? (on ? w.lists.checking : '') : l.error && !l.entries ? w.lists.failed
           : [w.lists.entries(num(l.entries)), l.error ? w.lists.failed : l.updated_unix ? w.lists.updated(w.time(l.updated_unix)) : ''].filter(Boolean).join(' · ');
         return {

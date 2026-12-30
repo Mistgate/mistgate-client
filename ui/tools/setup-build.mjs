@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rustEnv } from './no-home-paths.mjs';
 
 // Windows only: the setup program carries the NSIS installer, which a macOS build does not make.
 if (process.platform !== 'win32') {
@@ -25,7 +26,7 @@ const mb = Math.ceil(parts.reduce((sum, file) => sum + statSync(file).size, 0) /
 const target = join(tauri, 'target', 'setup');
 const conf = join(tauri, 'target', 'bundle.conf.json'); // what tauri-bundle.mjs added for this build
 execFileSync('pnpm', ['tauri', 'build', '--no-bundle', '--features', 'setup', ...(existsSync(conf) ? ['--config', '"' + conf + '"'] : [])],
-  { cwd: ui, stdio: 'inherit', shell: true, env: { ...process.env, CARGO_TARGET_DIR: target, MG_SETUP_PAYLOAD: payload, MG_SETUP_MB: String(mb) } });
+  { cwd: ui, stdio: 'inherit', shell: true, env: { ...rustEnv(), CARGO_TARGET_DIR: target, MG_SETUP_PAYLOAD: payload, MG_SETUP_MB: String(mb) } });
 const out = join(release, 'bundle', 'setup');
 mkdirSync(out, { recursive: true });
 const file = join(out, `MistgateSetup_${version}_x64.exe`);

@@ -15,13 +15,13 @@
 <div dir="rtl" class="desk">
 <div class="mg app t-{{theme}} a-{{accent}}">
 
-  <nav class="rail" aria-label="Sections">
-    <img class="rlogo {{brLogoC}}" src="{{logo}}" alt="{{brAlt}}" width="32" height="32">
+  <nav class="rail" aria-label="بخش‌ها">
+    <img class="rlogo {{brLogoC}}" src="{{logoS}}" alt="{{brAlt}}" width="32" height="32">
     <a class="rb" href="FaMain.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/></svg><span class="rbl">خانه</span></a>
     <a class="rb on" href="FaRoutes.dc.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M8.6 19H16.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h7.9"/></svg><span class="rbl">مسیرها</span></a>
     <a class="rb" href="FaDiag.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5H21"/></svg><span class="rbl">عیب‌یابی</span><i class="rdot {{rdDiag}}" aria-hidden="true"></i></a>
     <a class="rb" href="FaSettings.dc.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="rbl">تنظیمات</span><i class="rdot {{rdSet}}" aria-hidden="true"></i></a>
-    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">صفحه اشتراک</span></a>
+    <a class="rb sub" href="https://vpn.example.com" target="_blank" rel="noopener" aria-disabled="{{hd.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg><span class="rbl">صفحه اشتراک<sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}"><small>اطلاعات شخصی پنهان است. «نمایش» را در بالا بزنید</small></sc-if></span></a>
   </nav>
 
   <div class="content">
@@ -34,14 +34,23 @@
       <button class="bn-x" onClick="{{bn.close}}" aria-label="پنهان کردن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
     </sc-if>
+    <sc-if value="{{nb.on}}" hint-placeholder-val="{{false}}">
+    <div class="nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="FaMain.dc.html" aria-label="{{nb.w}}"><span class="gl g-wifi" aria-hidden="true"></span><span>{{nb.a}}<b>{{nb.t}}</b>{{nb.z}}</span></a><sc-if value="{{nb.x}}" hint-placeholder-val="{{true}}"><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></sc-if></div>
+    </sc-if>
+    <sc-if value="{{nb.pz}}" hint-placeholder-val="{{false}}">
+    <div class="nb pz-nb" role="group" aria-label="{{nb.l}}"><a class="nb-m" href="FaMain.dc.html" aria-label="{{nb.w}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg><span>{{nb.a}}</span></a><button class="nb-x" onClick="{{nb.close}}">{{nb.x}}</button></div>
+    </sc-if>
     <div class="tbs {{tbs.c}}">
-      <a class="tbs-s" href="FaMain.dc.html" title="Open Home"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}">{{tbs.m}}</span></a>
+      <a class="tbs-s" href="FaMain.dc.html" title="{{tbs.w}}"><i class="tbs-d" aria-hidden="true"></i><span>{{tbs.t}}</span><span class="tbs-m {{tbs.mc}}"><span>{{tbs.m}}</span><b>{{tbs.n}}</b></span></a>
       <button class="tbs-p" onClick="{{tbs.go}}" aria-label="{{tbs.a}}" title="{{tbs.a}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/></svg></button>
     </div>
+    <sc-if value="{{hd.on}}" hint-placeholder-val="{{false}}">
+    <div class="ex-hb"><span class="gl g-eye-closed" aria-hidden="true"></span><span>اطلاعات شخصی پنهان است</span><i aria-hidden="true">·</i><button onClick="{{hd.show}}">نمایش</button></div>
+    </sc-if>
     <div class="cap">
-      <button aria-label="Minimize to tray"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Maximize"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
-      <button aria-label="Close window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button aria-label="کوچک کردن به سینی سیستم"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="بزرگ کردن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></button>
+      <button aria-label="بستن پنجره"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     </header>
 
@@ -49,7 +58,7 @@
       <section class="rt-l">
         <h1 class="h1x">مسیرها</h1>
         <p class="rt-sub">تعیین کنید چه چیزی از VPN بگذرد</p>
-        <div class="mgrp" role="radiogroup" aria-label="Routing mode">
+        <div class="mgrp" role="radiogroup" aria-label="حالت مسیرها">
           <div class="mrow {{mExc}}">
             <button class="mr-b" role="radio" aria-checked="{{isExc}}" onClick="{{setExc}}">
               <span class="rd" aria-hidden="true"></span>
@@ -57,7 +66,7 @@
             </button>
             <sc-if value="{{isExc}}" hint-placeholder-val="{{true}}">
               <div class="reg">
-                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="Local sites of {{R.name}}. Change region">
+                <button class="regc" onClick="{{toggleReg}}" aria-expanded="{{regOpen}}" aria-haspopup="listbox" aria-label="سایت‌های محلی {{R.name}}. تغییر منطقه">
                   <sc-if value="{{R.hasFlag}}" hint-placeholder-val="{{true}}"><img class="rfl" src="{{R.flag}}" alt="" width="20" height="20"></sc-if>
                   <sc-if value="{{R.noFlag}}" hint-placeholder-val="{{false}}"><span class="rfl none"><span class="gl g-internet" aria-hidden="true"></span></span></sc-if>
                   <span>{{R.chip}}</span>
@@ -66,7 +75,7 @@
                 </button>
                 <p class="reg-up {{regUpCls}}">{{regUp}}</p>
                 <sc-if value="{{regOpen}}" hint-placeholder-val="{{false}}">
-                  <div class="regpop" role="listbox" aria-label="Region">
+                  <div class="regpop" role="listbox" aria-label="منطقه">
                     <p class="pop-h">کدام سایت‌های محلی مستقیم بمانند</p>
                     <sc-for list="{{regs}}" as="r" hint-placeholder-count="5">
                       <button class="ro {{r.cls}}" role="option" aria-selected="{{r.on}}" onClick="{{r.pick}}">
@@ -95,23 +104,24 @@
           </div>
         </div>
 
+        <div class="ex-lbw"><button class="ex-lb" onClick="{{fl.go}}" aria-haspopup="dialog"><span class="mono sky"><span class="gl g-activity" aria-hidden="true"></span></span><span class="tx"><b>اکنون چه در جریان است</b><span>برنامه‌های آنلاین و مسیرشان</span></span><svg class="i ex-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
         <div class="chk2">
           <label class="search chk-in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" value="{{chk}}" placeholder="بررسی مسیر یک سایت" aria-label="بررسی مسیر یک سایت" spellcheck="false"><button class="cres {{res.cls}}" onClick="{{nextChk}}" title="{{res.why}}"><i aria-hidden="true"></i>{{res.short}}</button></label>
           <p class="cwhy">{{res.why}}</p>
         </div>
       </section>
 
-      <section class="lcard" aria-label="Rules">
+      <section class="lcard" aria-label="قوانین">
         <sc-if value="{{notAll}}" hint-placeholder-val="{{true}}">
           <sc-if value="{{notLists}}" hint-placeholder-val="{{true}}">
           <div class="rh">
             <div class="rh-t"><b>{{cardTitle}}</b></div>
             <div class="rh-a">
-              <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="Download fresh lists now · last update 2 hours ago"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
-              <button class="lsb" onClick="{{openLists}}" title="Manage list sources"><span class="gl g-list" aria-hidden="true"></span><span>فهرست‌ها</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+              <button class="lsb {{updCls}}" onClick="{{updateNow}}" title="{{updT}}"><svg class="i rf" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.57 12.66A7.6 7.6 0 1 1 17.37 6.63L19.3 8.55"/><path d="M19.3 4.75v3.8h-3.8"/></svg><span>{{updBtn2}}</span></button>
+              <button class="lsb" onClick="{{openLists}}" title="منابع فهرست‌ها"><span class="gl g-list" aria-hidden="true"></span><span>فهرست‌ها</span><span class="k">{{mN}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
           </div>
-          <div class="utabs" role="tablist" aria-label="What to route">
+          <div class="utabs" role="tablist" aria-label="چه چیزی مسیردهی شود">
             <button class="{{vCls.col}}" role="tab" aria-selected="{{vOn.col}}" onClick="{{vPick.col}}"><span class="gl g-view-grid" aria-hidden="true"></span>مجموعه‌ها<span class="k">{{cnt}}</span></button>
             <button class="{{vCls.apps}}" role="tab" aria-selected="{{vOn.apps}}" onClick="{{vPick.apps}}"><span class="gl g-app-window" aria-hidden="true"></span>برنامه‌ها<span class="k">{{appCnt}}</span></button>
             <button class="{{vCls.sites}}" role="tab" aria-selected="{{vOn.sites}}" onClick="{{vPick.sites}}"><span class="gl g-internet" aria-hidden="true"></span>سایت‌ها<span class="k">{{siteCnt}}</span></button>
@@ -120,9 +130,9 @@
 
           <sc-if value="{{isCol}}" hint-placeholder-val="{{true}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در 88 مجموعه" aria-label="Search collections"></label>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در 88 مجموعه" aria-label="جستجوی مجموعه"></label>
             </div>
-            <div class="cats {{catM}}" role="tablist" aria-label="Categories" style="--px:{{catX}}px;--pw:{{catW}}px">
+            <div class="cats {{catM}}" role="tablist" aria-label="دسته‌ها" style="--px:{{catX}}px;--pw:{{catW}}px">
               <sc-for list="{{cats}}" as="c" hint-placeholder-count="6">
                 <button class="cat {{c.cls}}" role="tab" aria-selected="{{c.on}}" onClick="{{c.pick}}"><span class="gl g-{{c.g}}" aria-hidden="true"></span>{{c.label}}</button>
               </sc-for>
@@ -139,8 +149,8 @@
 
           <sc-if value="{{isApps}}" hint-placeholder-val="{{false}}">
             <div class="lc-row">
-              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در {{appTotal}} برنامه" aria-label="Search apps"></label>
-              <button class="lsb" title="Choose a program file"><span class="gl g-folder-plus" aria-hidden="true"></span><span>افزودن exe</span></button>
+              <label class="search lc-s"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="text" placeholder="جست‌وجو در {{appTotal}} برنامه" aria-label="جستجوی برنامه"></label>
+              <button class="lsb" title="انتخاب فایل برنامه"><span class="gl g-folder-plus" aria-hidden="true"></span><span>افزودن exe</span></button>
             </div>
             <sc-if value="{{hasApps}}" hint-placeholder-val="{{true}}">
               <p class="found"><span class="pulse" aria-hidden="true"></span>‏{{appTotal}} برنامه در این رایانه پیدا شد · ابتدا موارد در حال اجرا<button class="lnk">جست‌وجوی دوباره</button></p>
@@ -165,7 +175,7 @@
 
           <sc-if value="{{isSites}}" hint-placeholder-val="{{false}}">
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="افزودن سایت، مثلاً example.com" aria-label="Add a site" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-internet" aria-hidden="true"></span><input type="text" placeholder="افزودن سایت، مثلاً example.com" aria-label="افزودن سایت" spellcheck="false"></label>
               <button class="addb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>افزودن</button>
             </div>
             <p class="hint">زیردامنه‌ها هم شامل می‌شوند. می‌توانید چند مورد را هم‌زمان جای‌گذاری کنید — هر خط یکی</p>
@@ -176,11 +186,11 @@
             <p class="sec-h">سایت‌های شما<span class="n">{{siteCnt}}</span></p>
             <div class="slist">
               <sc-for list="{{sites}}" as="s" hint-placeholder-count="2">
-                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="Remove {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+                <div class="site"><span class="mono neu"><span class="gl g-internet" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="rm" onClick="{{s.rm}}" aria-label="حذف {{s.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
               </sc-for>
             </div>
             </sc-if>
-            <p class="sec-h">پیشنهاد بر اساس ترافیک شما<span class="n new">خودکار</span></p>
+            <p class="sec-h">در این مسیر باز نشدند<span class="n new">خودکار</span><small>این فهرست فقط روی این رایانه است</small></p>
             <div class="slist">
               <sc-for list="{{sugs}}" as="s" hint-placeholder-count="3">
                 <div class="site sug"><span class="mono sand"><span class="gl g-flash" aria-hidden="true"></span></span><span class="tx"><b>{{s.name}}</b><span>{{s.meta}}</span></span><button class="addb sm" onClick="{{s.add}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>افزودن</button></div>
@@ -201,7 +211,7 @@
               </div>
             </div>
             <div class="addrow">
-              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="لینک فهرست را جای‌گذاری کنید — txt، lst، srs، geosite" aria-label="List link" spellcheck="false"></label>
+              <label class="search add-in"><span class="gl g-link" aria-hidden="true"></span><input type="text" placeholder="لینک فهرست را جای‌گذاری کنید — txt، lst، srs، geosite" aria-label="لینک فهرست" spellcheck="false"></label>
               <button class="addb" onClick="{{addList}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>افزودن</button>
             </div>
             <p class="hint">دامنه‌ها، IPها و زیرشبکه‌ها. موارد تکراری خودکار ادغام می‌شوند</p>
@@ -210,8 +220,8 @@
                 <div class="src {{o.cls}}">
                   <span class="mono {{o.tone}}"><span class="gl g-{{o.g}}" aria-hidden="true"></span></span>
                   <span class="tx"><b><span class="rn">{{o.name}}</span><span class="rtag {{o.biCls}}">داخلی</span></b><span class="{{o.mcls}}">{{o.meta}}<sc-if value="{{o.err}}" hint-placeholder-val="{{false}}"><button class="lnk" onClick="{{o.retry}}">تلاش دوباره</button></sc-if></span></span>
-                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="Remove {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
-                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="Use {{o.name}}"></button>
+                  <sc-if value="{{o.custom}}" hint-placeholder-val="{{false}}"><button class="rm" onClick="{{o.rm}}" aria-label="حذف {{o.name}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></sc-if>
+                  <button class="sw {{o.sw}}" role="switch" aria-checked="{{o.on}}" onClick="{{o.flip}}" aria-label="استفاده از {{o.name}}"></button>
                 </div>
               </sc-for>
             </div>
@@ -226,7 +236,7 @@
             <div class="rh-t"><b>{{allT}}</b></div>
             <span class="rh-n {{offN}}"><i aria-hidden="true"></i>پس از اتصال</span>
           </div>
-          <div class="sch rise {{schCls}}" aria-label="Every app and site goes through the encrypted tunnel; nothing goes direct">
+          <div class="sch rise {{schCls}}" aria-label="همهٔ برنامه‌ها و سایت‌ها از تونل رمزگذاری‌شده می‌گذرند؛ هیچ‌چیز مستقیم نیست">
             <svg viewBox="0 0 520 250" aria-hidden="true">
               <path class="ln" d="M82 100 H164"/>
               <path class="tube" d="M236 100 H318"/>
@@ -244,7 +254,7 @@
             <span class="nl" style="right:38.46%;top:61%">Mistgate<small>{{tunSub}}</small></span>
             <div class="nd srv" style="right:66.9%;top:40%"><img src="/_blob/b9d142e1783ba5a3056edc5da7cdd20f" alt=""><span class="gl g-server" aria-hidden="true"></span></div>
             <span class="nl" style="right:66.9%;top:61%">{{srvName}}<small>{{srvSub}}</small></span>
-            <div class="bub sky" style="right:91.15%;top:14%" title="Video"><span class="gl g-play" aria-hidden="true"></span></div>
+            <div class="bub sky" style="right:91.15%;top:14%" title="ویدیو"><span class="gl g-play" aria-hidden="true"></span></div>
             <div class="bub lav" style="right:91.15%;top:40%"><span class="gl g-chat-bubble" aria-hidden="true"></span></div>
             <div class="bub mint" style="right:91.15%;top:66%"><span class="gl g-internet" aria-hidden="true"></span></div>
           </div>
@@ -261,6 +271,27 @@
       </section>
     </main>
   </div>
+  <sc-if value="{{fl.on}}" hint-placeholder-val="{{false}}">
+    <div class="scrim" onClick="{{fl.shut}}"></div>
+    <div class="sheet ex-lv" role="dialog" aria-modal="true" aria-label="اکنون چه در جریان است" aria-busy="{{fl.wait}}" tabindex="-1">
+      <div class="sh-h"><div class="tx"><b>اکنون چه در جریان است</b></div><button class="back" onClick="{{fl.shut}}" aria-label="بستن"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+      <sc-if value="{{fl.off}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>‏VPN خاموش است، همه‌چیز مستقیم می‌رود</span></p></sc-if>
+      <sc-if value="{{fl.all}}" hint-placeholder-val="{{false}}"><p class="ex-of" role="status"><span class="gl g-info-circle" aria-hidden="true"></span><span>در حالت «همه‌چیز» قاعده‌های برنامه اثر ندارند: همه از VPN می‌گذرد</span></p></sc-if>
+      <sc-if value="{{fl.wait}}" hint-placeholder-val="{{false}}"><div class="ex-em"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span></div></sc-if>
+      <sc-if value="{{fl.none}}" hint-placeholder-val="{{false}}"><div class="ex-em" role="status"><span class="mono neu"><span class="gl g-activity" aria-hidden="true"></span></span><b>اکنون چیزی در جریان نیست</b></div></sc-if>
+      <sc-if value="{{fl.list}}" hint-placeholder-val="{{true}}">
+      <div class="ex-l ex-ls">
+        <sc-for list="{{fl.rows}}" as="a" hint-placeholder-count="6">
+          <div class="ex-ap {{a.oc}}">
+            <button class="ex-r" onClick="{{a.tog}}" aria-expanded="{{a.ox}}"><span class="mono {{a.tone}}"><span class="gl g-{{a.g}}" aria-hidden="true"></span></span><span class="tx"><b title="{{a.name}}" dir="auto">{{a.name}}</b></span><span class="ex-rl {{a.rc}}">قاعده</span><span class="ex-wy {{a.wc}}"><i aria-hidden="true"></i>{{a.way}}</span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <sc-if value="{{a.open}}" hint-placeholder-val="{{false}}"><div class="ex-ad"><span>{{a.cnt}}<em class="{{a.nc}}">{{a.note}}</em></span><sc-if value="{{a.can}}" hint-placeholder-val="{{false}}"><button class="addb sm2" onClick="{{a.rule}}">{{a.ruT}}</button></sc-if><sc-if value="{{a.did}}" hint-placeholder-val="{{false}}"><button class="lsb" onClick="{{a.drop}}">حذف قاعده</button></sc-if></div></sc-if>
+          </div>
+        </sc-for>
+      </div>
+      </sc-if>
+      <p class="ex-n"><span class="gl g-lock" aria-hidden="true"></span><span>این فهرست فقط تا باز بودن این پنجره هست. جایی ذخیره یا ارسال نمی‌شود</span></p>
+    </div>
+  </sc-if>
 
 </div>
   <div lang="en" class="dev" role="toolbar" aria-label="Prototype states">
@@ -271,7 +302,7 @@
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"$preview":{"width":1160,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["except","only","all"],"default":"except","section":"State"},"view":{"editor":"enum","options":["col","apps","sites"],"default":"col","section":"State"},"cat":{"editor":"enum","options":["popular","blocked","social","media","ai","games"],"default":"popular","section":"State"},"lists":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"reg":{"editor":"enum","options":["ru","by","cn","ir","other"],"default":"ru","section":"State"},"region":{"editor":"enum","options":["closed","open"],"default":"closed","section":"State"},"hide":{"editor":"enum","options":["off","on"],"default":"off","section":"State"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Look"},"accent":{"editor":"enum","options":["lavender","mint","sand","rose"],"default":"lavender","section":"Look"},"vpn":{"editor":"enum","options":["on","off"],"default":"on","section":"State"},"net":{"editor":"enum","options":["closed","open","bad","stuck","maybe","pause","pauseday","pausenight"],"default":"closed","section":"State"},"live":{"editor":"enum","options":["closed","list","row","rule","system","empty"],"default":"closed","section":"State"},"$preview":{"width":1160,"height":800}}'>
 class Component extends DCLogic {
   faDigits() {
     if (this.faMo || typeof document === 'undefined') return;
@@ -302,6 +333,18 @@ class Component extends DCLogic {
   componentWillUnmount() { if (this.faMo) this.faMo.disconnect(); }
 
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "‏VPN تا فردا ساعت %s در حالت مکث است", night: "‏VPN تا ساعت %s در حالت مکث است" }[P.d] || "‏VPN در حالت مکث است، ساعت %s روشن می‌شود").replace('%s', P.u), l = a.replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]);
+      return { on: false, pz: true, x: "اکنون روشن شود", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
+  }
   componentDidMount() { this.faDigits(); this.catPill(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.catPill()); }
   componentDidUpdate() { this.faDigits(); this.catPill(); }
   // плашка активной категории: ширина по тексту, поэтому положение меряем, а не считаем по номеру
@@ -315,19 +358,32 @@ class Component extends DCLogic {
     if (s.catX !== x || s.catW !== w || !!s.catT !== tight) this.setState({ catX: x, catW: w, catT: tight });
   }
   pick(k, v, d) { const s = this.st(); return s[k] !== undefined ? s[k] : (this.props[k] !== undefined ? this.props[k] : d); }
+  // «Что идёт сейчас»: программы в сети и их путь. V: через VPN, D: напрямую, B: обход, M: по-разному. Правило одно на режим: в «Умном» мимо VPN, в «Только выбранном» через VPN
+  flows(mode, off) {
+    const s = this.st(), st = s.lv !== undefined ? s.lv : this.props.live || 'closed', all = mode === 'all', to = mode === 'only' ? 'V' : 'D', none = st === 'empty';
+    const W = { V: "از VPN", D: "مستقیم", B: "دور زدن", M: "متفاوت" }, C = { V: "7 اتصال از VPN", D: "4 اتصال مستقیم", B: "2 اتصال از مسیر دور زدن", M: "5 اتصال از VPN‏، 2 اتصال مستقیم" };
+    const N = { V: "قاعده: همیشه از VPN", D: "قاعده: همیشه مستقیم", no: "برنامه مشخص نیست، پس نمی‌شود برایش قاعده گذاشت" }, A = { V: "همیشه از VPN", D: "همیشه مستقیم" }, SYS = "سرویس سیستم";
+    const P = [['Telegram', 'send-diagonal', 'sky', 'V'], ['Chrome', 'internet', 'mint', 'M'], ['Discord', 'headset', 'lav', 'V'], ['Steam', 'gamepad', 'sky', 'D'], ['Spotify', 'music-note', 'mint', 'B'], [SYS, 'settings', 'neu', 'D']];
+    const ruled = Object.assign(to === 'V' ? { 0: true, 2: true } : { 3: true }, s.lvR), op = s.lvO !== undefined ? s.lvO : { row: 1, rule: to === 'V' ? 0 : 3, system: 5 }[st];
+    const put = (i, on) => () => this.setState({ lvR: Object.assign({}, s.lvR, { [i]: on }) });
+    return { W: W, N: N, A: A, sys: SYS, on: st !== 'closed', wait: false, go: () => this.setState({ lv: 'list', lvO: -1 }), shut: () => this.setState({ lv: 'closed' }), off: off && !none, all: all && !off && !none, none: none, list: !none,
+      rows: P.map((a, i) => { const w = off ? 'D' : (all ? 'V' : (ruled[i] ? to : a[3])), o = op === i, did = !all && !!ruled[i], no = i === 5;
+        return { name: a[0], g: a[1], tone: a[2], way: W[w], wc: 'w' + w, open: o, oc: o ? 'open' : '', ox: o ? 'true' : 'false', tog: () => this.setState({ lvO: o ? -1 : i }), cnt: C[w], did: did, can: !all && !did && !no && (off || w !== to), rc: did ? '' : 'hide', note: did ? N[to] : (no ? N.no : ''), nc: did ? 'on' : (no ? '' : 'hide'), ruT: A[to], rule: put(i, true), drop: put(i, false) }; }) };
+  }
   updateNow() {
     if (this.st().upd === 'busy') return;
     this.setState({ upd: 'busy' });
     setTimeout(() => this.setState({ upd: 'done' }), 1600);
   }
   renderVals() {
-    const logos = { lavender: '/_blob/9d2de0afb8b6790d36f13bd1b5071b3e', mint: '/_blob/f5477c216f0b7d12589860c6f5adf390', sand: '/_blob/84fb7f3b6f7f889d48124b78851ff2f5', rose: '/_blob/7fa8f33903a47546f9d5876df83ca7c1' };
+    const logos = { lavender: '/_blob/6ef4c77f36aa9977e02df940710cd927', mint: '/_blob/09c2a9bb0dad197bb7fb694ef7f33290', sand: '/_blob/b9e010d7d63c780ea38384a1c2e964c7', rose: '/_blob/eb7240c9392ca2ed249e9f90e72dd8c5' };
+    const small = { lavender: '/_blob/54a817c60f33e9ba794d9eb0d9450640', mint: '/_blob/aea9305f35a20443aee4a0a095bc9378', sand: '/_blob/db16a5ee37a493f59020e0c978c65af3', rose: '/_blob/5a5d97952d4a0f37364e4ddb954977f2' }; // up to 32 px
     const theme = (this.st().theme || this.props.theme) === 'light' ? 'light' : 'dark';
     const accent = logos[this.props.accent] ? this.props.accent : 'lavender';
     const s0 = this.st();
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
+    const tbs = { w: 'باز کردن خانه', n: '', c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
     const mode = s0.mode || this.props.mode || 'except';
@@ -338,7 +394,7 @@ class Component extends DCLogic {
     const listsOpen = s0.lp !== undefined ? s0.lp : this.props.lists === 'open';
     const REG = {"ru": {"name": "روسیه", "adj": "روسی", "cc": "RU", "zones": ".ru .рф .su", "svc": "بانک‌ها، Gosuslugi، VK", "blk": "بیش از 90,000 سایت", "chk": "kinopoisk.ru", "meta": "سایت‌های ‎.ru، Gosuslugi، بانک‌ها", "flag": "/_blob/a658d425a4f899c328a7d60b130a9949"}, "by": {"name": "بلاروس", "adj": "بلاروسی", "cc": "BY", "zones": ".by .бел", "svc": "بانک‌ها، درگاه‌های دولتی", "blk": "محدودشده در بلاروس", "chk": "onliner.by", "meta": "سایت‌های ‎.by، بانک‌ها، درگاه‌های دولتی", "flag": "/_blob/04222ed858541273845e5c24792dfe0c"}, "cn": {"name": "چین", "adj": "چینی", "cc": "CN", "zones": ".cn", "svc": "WeChat, Alipay, Baidu", "blk": "فهرست GFW · 5,700+", "chk": "baidu.com", "meta": "سایت‌های ‎.cn، WeChat، Alipay", "flag": "/_blob/cc51b2fe35bed809d37fd76638f453c4"}, "ir": {"name": "ایران", "adj": "ایرانی", "cc": "IR", "zones": ".ir", "svc": "بانک‌ها، خدمات دولتی، برنامه‌های داخلی", "blk": "فیلترشده در ایران", "chk": "digikala.com", "meta": "سایت‌های ‎.ir، بانک‌ها، برنامه‌های داخلی", "flag": "/_blob/c4a7d823cfe2c8b7e1a6b17f6a5a843c"}, "other": {"name": "هیچ‌کدام", "adj": "", "cc": "", "zones": "", "svc": "", "blk": "", "chk": "wikipedia.org", "meta": "فقط شبکه خانگی مستقیم است", "flag": ""}};
     const R = Object.assign({}, REG[reg], { hasFlag: reg !== 'other', noFlag: reg === 'other', chip: reg === 'other' ? 'بدون سایت داخلی' : 'سایت‌های %s'.replace('%s', REG[reg].adj) });
-    const S0 = {"rkn": ["مسدود در RU", "shield-check", "sand", "بیش از 90,000 سایت"], "geo": ["محدودیت جغرافیایی", "lock", "sand", "بسته برای روسیه"], "allblk": ["فهرست گسترده", "shield-search", "neu", "itdoginfo · 120k"], "rusvc": ["سرویس‌های RU", "bank", "sky", "بانک‌ها، Gosuslugi، VK"], "rusites": ["سایت‌های RU", "internet", "sky", ".ru .рф .su"], "lan": ["شبکه محلی", "network", "neu", "چاپگر، تلویزیون، NAS"], "ads": ["تبلیغات و ردیاب‌ها", "prohibition", "rose", "کاملاً مسدود"], "yt": ["YouTube", "media-video", "rose", ""], "ig": ["Instagram", "camera", "rose", ""], "fb": ["Facebook", "community", "sky", ""], "wa": ["WhatsApp", "chat-bubble", "mint", ""], "tg": ["Telegram", "send-diagonal", "sky", ""], "dc": ["Discord", "headset", "lav", ""], "x": ["X", "hashtag", "neu", ""], "tt": ["TikTok", "music-double-note", "rose", ""], "th": ["Threads", "at-sign", "neu", ""], "rd": ["Reddit", "chat-lines", "sand", ""], "sg": ["Signal", "message-text", "sky", ""], "pin": ["Pinterest", "pin", "rose", ""], "allmedia": ["همه رسانه‌ها", "modern-tv", "lav", "12 سرویس"], "nf": ["Netflix", "movie", "rose", ""], "sp": ["Spotify", "music-note", "mint", ""], "tw": ["Twitch", "antenna-signal", "lav", ""], "dis": ["Disney+", "magic-wand", "sky", ""], "hbo": ["HBO", "cinema-old", "lav", ""], "pv": ["Prime Video", "playlist-play", "sky", ""], "sc": ["SoundCloud", "sound-high", "sand", ""], "dz": ["Deezer", "album", "lav", ""], "td": ["Tidal", "sea-waves", "neu", ""], "vm": ["Vimeo", "play", "sky", ""], "wiki": ["Wikipedia", "open-book", "neu", ""], "allai": ["همه هوش مصنوعی", "sparks", "mint", "6 سرویس"], "oai": ["ChatGPT", "brain", "mint", ""], "cl": ["Claude", "circle-spark", "sand", ""], "gem": ["Gemini", "bright-star", "sky", ""], "grok": ["Grok", "brain-electricity", "neu", ""], "ppx": ["Perplexity", "search-engine", "mint", ""], "cop": ["Copilot", "code-brackets", "lav", ""], "allgames": ["همه بازی‌ها", "gamepad", "lav", "11 سرویس"], "steam": ["Steam", "arcade", "sky", ""], "epic": ["Epic Games", "trophy", "neu", ""], "ps": ["PlayStation", "medal", "sky", ""], "xb": ["Xbox", "rocket", "mint", ""], "nin": ["Nintendo", "dice-five", "rose", ""], "bz": ["Blizzard", "potion", "sky", ""], "ea": ["EA", "soccer-ball", "rose", ""], "ubi": ["Ubisoft", "hexagon-dice", "neu", ""], "rbx": ["Roblox", "cube", "sand", ""], "quest": ["Meta Quest", "augmented-reality", "neu", ""], "bng": ["Bungie", "planet", "neu", ""], "میلی‌ثانیه": ["Microsoft", "laptop", "sky", ""], "apple": ["Apple", "smartphone-device", "neu", ""], "zoom": ["Zoom", "video-camera", "sky", ""], "gplay": ["Google Play", "shopping-bag", "mint", ""], "bsky": ["Bluesky", "cloud-sunny", "sky", ""], "md": ["Medium", "journal-page", "neu", ""], "pat": ["Patreon", "heart", "rose", ""], "hulu": ["Hulu", "tv", "mint", ""], "bbc": ["BBC", "rss-feed", "neu", ""], "tor": ["تورنت‌ها", "download", "sand", "ردیاب‌ها و DHT"]};
+    const S0 = {"rkn": ["مسدود در RU", "shield-check", "sand", "بیش از 90,000 سایت"], "geo": ["محدودیت جغرافیایی", "lock", "sand", "بسته برای روسیه"], "allblk": ["فهرست گسترده", "shield-search", "neu", "itdoginfo · 120k"], "rusvc": ["سرویس‌های RU", "bank", "sky", "بانک‌ها، Gosuslugi، VK"], "rusites": ["سایت‌های RU", "internet", "sky", ".ru .рф .su"], "lan": ["شبکه محلی", "network", "neu", "چاپگر، تلویزیون، NAS"], "ads": ["تبلیغات و ردیاب‌ها", "prohibition", "rose", "کاملاً مسدود"], "yt": ["YouTube", "media-video", "rose", ""], "ig": ["Instagram", "camera", "rose", ""], "fb": ["Facebook", "community", "sky", ""], "wa": ["WhatsApp", "chat-bubble", "mint", ""], "tg": ["Telegram", "send-diagonal", "sky", ""], "dc": ["Discord", "headset", "lav", ""], "x": ["X", "hashtag", "neu", ""], "tt": ["TikTok", "music-double-note", "rose", ""], "th": ["Threads", "at-sign", "neu", ""], "rd": ["Reddit", "chat-lines", "sand", ""], "sg": ["Signal", "message-text", "sky", ""], "pin": ["Pinterest", "pin", "rose", ""], "allmedia": ["همه رسانه‌ها", "modern-tv", "lav", "12 سرویس"], "nf": ["Netflix", "movie", "rose", ""], "sp": ["Spotify", "music-note", "mint", ""], "tw": ["Twitch", "antenna-signal", "lav", ""], "dis": ["Disney+", "magic-wand", "sky", ""], "hbo": ["HBO", "cinema-old", "lav", ""], "pv": ["Prime Video", "playlist-play", "sky", ""], "sc": ["SoundCloud", "sound-high", "sand", ""], "dz": ["Deezer", "album", "lav", ""], "td": ["Tidal", "sea-waves", "neu", ""], "vm": ["Vimeo", "play", "sky", ""], "wiki": ["Wikipedia", "open-book", "neu", ""], "allai": ["همه هوش مصنوعی", "sparks", "mint", "6 سرویس"], "oai": ["ChatGPT", "brain", "mint", ""], "cl": ["Claude", "circle-spark", "sand", ""], "gem": ["Gemini", "bright-star", "sky", ""], "grok": ["Grok", "brain-electricity", "neu", ""], "ppx": ["Perplexity", "search-engine", "mint", ""], "cop": ["Copilot", "code-brackets", "lav", ""], "allgames": ["همه بازی‌ها", "gamepad", "lav", "11 سرویس"], "steam": ["Steam", "arcade", "sky", ""], "epic": ["Epic Games", "trophy", "neu", ""], "ps": ["PlayStation", "medal", "sky", ""], "xb": ["Xbox", "rocket", "mint", ""], "nin": ["Nintendo", "dice-five", "rose", ""], "bz": ["Blizzard", "potion", "sky", ""], "ea": ["EA", "soccer-ball", "rose", ""], "ubi": ["Ubisoft", "hexagon-dice", "neu", ""], "rbx": ["Roblox", "cube", "sand", ""], "quest": ["Meta Quest", "augmented-reality", "neu", ""], "bng": ["Bungie", "planet", "neu", ""], "ms": ["Microsoft", "laptop", "sky", ""], "apple": ["Apple", "smartphone-device", "neu", ""], "zoom": ["Zoom", "video-camera", "sky", ""], "gplay": ["Google Play", "shopping-bag", "mint", ""], "bsky": ["Bluesky", "cloud-sunny", "sky", ""], "md": ["Medium", "journal-page", "neu", ""], "pat": ["Patreon", "heart", "rose", ""], "hulu": ["Hulu", "tv", "mint", ""], "bbc": ["BBC", "rss-feed", "neu", ""], "tor": ["تورنت‌ها", "download", "sand", "ردیاب‌ها و DHT"]};
     const S = Object.assign({}, S0);
     if (reg !== 'other') {
       S.rusites = ['سایت‌های %s'.replace('%s', R.cc), S0.rusites[1], S0.rusites[2], R.zones];
@@ -349,7 +405,7 @@ class Component extends DCLogic {
     const REGIONAL = ["rusites", "rusvc", "rkn", "geo"];
     const keep = (k) => reg !== 'other' || REGIONAL.indexOf(k) < 0;
     const LIST = {"blocked": ["rkn", "geo", "allblk", "rusvc", "rusites", "ads"], "social": ["yt", "ig", "fb", "wa", "tg", "dc", "x", "tt", "th", "rd", "sg", "pin", "bsky", "md", "pat"], "media": ["allmedia", "nf", "sp", "tw", "dis", "hbo", "pv", "sc", "dz", "td", "vm", "wiki", "hulu", "bbc", "tor"], "ai": ["allai", "oai", "cl", "gem", "grok", "ppx", "cop"], "games": ["allgames", "steam", "epic", "ps", "xb", "nin", "bz", "ea", "ubi", "rbx", "quest", "bng"]};
-    const POP = {"except": ["rusites", "rusvc", "lan", "allgames", "steam", "epic", "ps", "xb", "میلی‌ثانیه", "apple", "zoom", "gplay", "bz", "rbx", "ads"], "only": ["rkn", "geo", "yt", "ig", "dc", "tg", "wa", "x", "tt", "allai", "nf", "sp", "fb", "tw", "ads"]};
+    const POP = {"except": ["rusites", "rusvc", "lan", "allgames", "steam", "epic", "ps", "xb", "ms", "apple", "zoom", "gplay", "bz", "rbx", "ads"], "only": ["rkn", "geo", "yt", "ig", "dc", "tg", "wa", "x", "tt", "allai", "nf", "sp", "fb", "tw", "ads"]};
     const CATS = [["popular", "پرطرفدار", "fire-flame"], ["blocked", "مسدودشده", "shield-check"], ["social", "اجتماعی", "chat-bubble"], ["media", "رسانه", "play"], ["ai", "هوش مصنوعی", "sparks"], ["games", "بازی‌ها", "gamepad"]];
     const m = mode === 'only' ? 'only' : 'except';
     // отмеченное в «Smart» идёт мимо VPN, в «Only selected» — через VPN: подписываем и красим по-разному
@@ -392,11 +448,11 @@ class Component extends DCLogic {
     const regs = ORDER.map((k) => ({ name: REG[k].name, meta: REG[k].meta, flag: REG[k].flag, hasFlag: k !== 'other', noFlag: k === 'other', det: k === 'ru', detCls: k === 'ru' ? '' : 'hide',
       cls: k === reg ? 'on' : '', on: k === reg ? 'true' : 'false', pick: () => this.setState({ reg: k, regOpen: false }) }));
     // списки
-    const SRC = [["prov", "از ارائه‌دهنده شما", "انتخاب و به‌روزرسانی توسط Mistgate", true], ["itdog", "itdoginfo/allow-domains", "فهرست‌های جامعه، به‌روزرسانی روزانه", false], ["hoax", "hoaxisr/rulesets", "مجموعه قواعد sing-box", false], ["url", "نشانی دلخواه", "لینک فهرست خودتان", false]];
+    const SRC = [["prov", "از صاحب VPN", "انتخاب و به‌روزرسانی توسط Mistgate", true], ["itdog", "itdoginfo/allow-domains", "فهرست‌های جامعه، به‌روزرسانی روزانه", false], ["hoax", "hoaxisr/rulesets", "مجموعه قواعد sing-box", false], ["url", "نشانی دلخواه", "لینک فهرست خودتان", false]];
     const src = s0.src || 'prov';
     const srcs = SRC.map((o) => ({ name: o[1], sub: o[2], rec: o[3], cls: o[0] === src ? 'on' : '', on: o[0] === src ? 'true' : 'false', pick: () => this.setState({ src: o[0] }) }));
     const upd = s0.upd || 'idle';
-    const LS0 = [["prov", "ارائه‌دهنده Mistgate", "shield-check", "lav", 52140, "2 ساعت پیش به‌روز شد", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 ساعت پیش به‌روز شد", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "دیروز به‌روز شد", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "لینک شما · 2 ساعت پیش به‌روز شد", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "به‌روزرسانی نشد · 404", 0, 1, 1, 1]];
+    const LS0 = [["prov", "صاحب VPN", "shield-check", "lav", 52140, "2 ساعت پیش به‌روز شد", 1, 1, 0, 0], ["itdog", "itdoginfo/allow-domains", "code-brackets", "sky", 31905, "2 ساعت پیش به‌روز شد", 0, 1, 0, 0], ["hoax", "hoaxisr/rulesets", "code-brackets", "mint", 12470, "دیروز به‌روز شد", 0, 0, 0, 0], ["my", "lists.example.org/my.lst", "link", "sand", 1005, "لینک شما · 2 ساعت پیش به‌روز شد", 0, 1, 1, 0], ["anti", "antifilter.example/domains.lst", "link", "rose", 0, "به‌روزرسانی نشد · 404", 0, 1, 1, 1]];
     const lsList = s0.lsList || LS0;
     const lsOn = Object.assign({}, s0.lsOn || {});
     const fmt = (n) => n.toLocaleString('en-US');
@@ -434,12 +490,13 @@ class Component extends DCLogic {
     [0, 1].forEach((v) => devOpt('si', v, siN === v && !s0.sites, () => this.setState({ siN: v, sites: undefined, sugGone: undefined, view: 'sites' })));
     ['ru', 'cn', 'other'].forEach((v) => devOpt('rg', v, reg === v, () => this.setState({ reg: v, mode: 'except', view: 'col' })));
     ['dark', 'light'].forEach((v) => devOpt('th', v, theme === v, () => this.setState({ theme: v })));
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
       dv: dv, dvSet: dvSet,
       hasApps: APPS.length > 0, noApps: APPS.length === 0, appTotal: APPS.length, appScroll: APPS.length > 15 ? 'scroll' : '',
       hasSites: sites.length > 0, noSites: sites.length === 0,
       modeName: mode === 'only' ? 'فقط انتخابی‌ها' : 'حالت هوشمند',
-      theme: theme, accent: accent, logo: logos[accent], tbs: tbs, rdDiag: '', rdSet: 'hide',
+      theme: theme, accent: accent, logo: logos[accent], logoS: small[accent], tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', updT: '',
       isExc: mode === 'except', isOnly: mode === 'only', isAll: mode === 'all', notAll: mode !== 'all',
       mExc: mode === 'except' ? 'on' : '', mOnly: mode === 'only' ? 'on' : '', mAll: mode === 'all' ? 'on' : '',
       setExc: () => this.setState({ mode: 'except' }), setOnly: () => this.setState({ mode: 'only' }), setAll: () => this.setState({ mode: 'all' }),
@@ -447,7 +504,7 @@ class Component extends DCLogic {
       allNote: reg === 'other' ? 'چاپگرها و دیگر دستگاه‌های خانگی ممکن است در دسترس نباشند' : 'برخی بانک‌ها و سرویس‌های %s نشانی‌های خارجی را مسدود می‌کنند'.replace('%s', R.adj),
       allT: vp === 'on' ? 'همه ترافیک از VPN می‌گذرد' : 'همه ترافیک از VPN خواهد گذشت', offN: vp === 'on' ? 'hide' : '', schCls: vp === 'on' ? '' : 'idle',
       srvName: vp === 'on' ? 'آلمان' : 'سرور', srvSub: vp === 'on' ? 'VLESS · TCP' : 'وصل نیست',
-      tunSub: vp === 'on' ? 'تونل رمزنگاری‌شده' : 'تونل خاموش است', ksSub: vp === 'on' ? 'روشن · بدون نشتی' : 'با VPN روشن می‌شود', ksTone: vp === 'on' ? 'mint' : 'neu',
+      tunSub: vp === 'on' ? 'تونل رمزنگاری‌شده' : (this.st().strip || this.props.net || '').indexOf('pause') === 0 ? "‏VPN در حالت مکث است" : 'تونل خاموش است', ksSub: vp === 'on' ? 'روشن · بدون نشتی' : 'با VPN روشن می‌شود', ksTone: vp === 'on' ? 'mint' : 'neu',
       allNoteT: reg === 'other' ? 'دستگاه‌های خانگی' : 'سایت‌های %s'.replace('%s', R.adj),
       cardTitle: m === 'only' ? 'از VPN می‌گذرد' : 'مستقیم می‌رود، بدون VPN',
       R: R, regs: regs, regOpen: !!regOpen, regUp: 'فهرست‌های محلی امروز 09:12 به‌روز شدند', regUpCls: reg === 'other' ? 'hide' : '', regAuto: reg === 'ru', regAutoCls: reg === 'ru' ? '' : 'hide', toggleReg: () => this.setState({ regOpen: !regOpen }),
@@ -455,7 +512,7 @@ class Component extends DCLogic {
       cnt: cnt, cats: cats, catM: (s0.catW ? 'm' : '') + (s0.catT ? ' tight' : ''), catX: s0.catX || 0, catW: s0.catW || 0, tiles: tiles, apps: apps, appCnt: appCnt, sites: sites, sugs: sugs, siteCnt: sites.length,
       listsOpen: !!listsOpen, toggleLists: () => this.setState({ lp: !listsOpen }), srcs: srcs,
       updCls: upd === 'busy' ? 'busy' : (upd === 'done' ? 'done' : ''),
-      updTxt: upd === 'busy' ? 'updating' : (upd === 'done' ? 'همین حالا' : '2 ساعت پیش'),
+      updTxt: upd === 'busy' ? 'در حال به‌روزرسانی' : (upd === 'done' ? 'همین حالا' : '2 ساعت پیش'),
       updLong: upd === 'busy' ? 'در حال به‌روزرسانی 88 مجموعه…' : (upd === 'done' ? 'همین حالا به‌روز شد · 88 مجموعه' : '2 ساعت پیش به‌روز شد · 88 مجموعه'),
       updBtn: upd === 'busy' ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی اکنون', updateNow: () => this.updateNow(),
       updAll: upd === 'busy' ? 'در حال به‌روزرسانی…' : (upd === 'done' ? 'به‌روز شد' : 'به‌روزرسانی همه'),
@@ -466,6 +523,7 @@ class Component extends DCLogic {
       srcRows: srcRows, mSegs: mSegs, mUnique: fmt(sum - dup), mDup: fmt(dup), mN: nOn,
       addList: () => { const id = 'n' + lsList.length; this.setState({ lsList: lsList.concat([[id, 'new-list.example.com/list.txt', 'link', 'sky', 2310, 'همین حالا افزوده شد', 0, 1, 1, 0, 'checking']]) }); setTimeout(() => this.setState({ lsList: (this.st().lsList || []).map((x) => x[0] === id ? x.slice(0, 10) : x) }), 1300); },
       autoCls: auto ? 'on' : '', autoOn: auto ? 'true' : 'false', toggleAuto: () => this.setState({ auto: !auto }),
+      fl: this.flows(mode, vp === 'off'),
       chk: DOM[ck][0], tryTxt: { kp: DOM.kp[0] }, res: res, tryCls: tryCls, tryD: tryD,
       nextChk: () => this.setState({ chk: ck === 'kp' ? 'yt' : (ck === 'yt' ? 'ai' : 'kp') }),
     };

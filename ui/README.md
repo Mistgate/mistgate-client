@@ -20,4 +20,7 @@ pnpm tauri dev      # the app window, 1000×660, frameless
 pnpm build && pnpm tauri build --no-bundle
 ```
 
+The last one is for your own machine: such a program has the paths of your folders in it, and with them the name of your
+Windows account. What is given to other people is made by `pnpm bundle`, which leaves them out and checks that.
+
 `?shell` in the browser shows a screen the way the app window does, without the desk.

@@ -80,7 +80,7 @@ func newDoHRig(t *testing.T, handler func(w http.ResponseWriter, query []byte)) 
 	rig.doh = newDoH(context.Background(), "https://example.com:"+parsed.Port()+"/dns-query", []netip.Addr{netip.MustParseAddr("198.51.100.9")}, rig.out, netip.MustParseAddr("192.0.2.53"))
 	pool := x509.NewCertPool()
 	pool.AddCert(rig.server.Certificate())
-	rig.doh.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: pool}
+	rig.doh.client.Load().Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: pool}
 	t.Cleanup(func() {
 		rig.doh.close()
 		rig.server.Close()
@@ -98,14 +98,14 @@ func answerWith(t *testing.T) func(http.ResponseWriter, []byte) {
 
 func TestDoHAnswersTheQuestionsThatGoThroughTheVPN(t *testing.T) {
 	doh := newDoHRig(t, answerWith(t))
-	rig := newDNSRigDoH(t, func(name string) (bool, netip.AddrPort) {
+	rig := newDNSRigDoH(t, func(name string) (bool, dnsTarget) {
 		switch name {
 		case "ads.example":
-			return true, netip.AddrPort{}
+			return true, dnsTarget{}
 		case "yandex.ru":
-			return false, testResolver
+			return false, dnsTarget{AddrPort: testResolver}
 		}
-		return false, netip.AddrPort{}
+		return false, dnsTarget{}
 	}, doh.doh)
 
 	query := dnsQuery(t, 0x0102, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
@@ -174,7 +174,7 @@ func TestDoHFailureSendsTheQuestionThroughTheVPNAndRests(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			doh := newDoHRig(t, test.handler)
-			rig := newDNSRigDoH(t, func(string) (bool, netip.AddrPort) { return false, netip.AddrPort{} }, doh.doh)
+			rig := newDNSRigDoH(t, func(string) (bool, dnsTarget) { return false, dnsTarget{} }, doh.doh)
 			first := dnsQuery(t, 0x0A0A, "site.example", dnsmessage.TypeA, dnsmessage.ClassINET)
 			rig.ask(t, first)
 			if got, _ := recvPacket(t, rig.vpn); string(got) != string(first) {

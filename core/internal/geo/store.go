@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 	"github.com/mistgate/mistgate-client/core/internal/safe"
-	"github.com/mistgate/mistgate-client/core/internal/version"
 	"io"
 	"net/http"
 	"net/netip"
@@ -25,6 +25,7 @@ const (
 	minPrefixes     = 100
 	maxAge          = 24 * time.Hour
 	staleCheckEvery = time.Minute
+	userAgent       = "Mistgate" // no version: the hosts of the lists are not told which one the PC runs
 	fetchTimeout    = 20 * time.Second
 	updateTimeout   = time.Minute // routes.update: every list together
 )
@@ -168,8 +169,15 @@ type Options struct {
 }
 
 type Store struct {
+	way             func() string // see SetWay; under mu
+	now             func() time.Time
+	firstPause      time.Duration     // the constant; another one in a test
+	pauses          map[string]*pause // the lists whose downloads fail, by id; under mu
+	asked           map[string]int    // how many times the person asked for a list, by id; under mu
 	dir             string
 	routesPath      string
+	damaged         bool       // routes.json is still as it was found: a copy is kept before it is written over
+	loss            aside.Loss // what the person is still to be told of a damaged routes.json; under mu
 	client          *http.Client
 	primaryURL      string
 	fallbackURL     string
@@ -188,6 +196,7 @@ type Store struct {
 	services        func(id string) []string // the bypass catalogue, see SetServices
 	panelSites      []string                 // "geosite:<name>" lists the panel's DNS split names; kept beside the rules' own
 	blockAds        bool                     // the panel's preset blocks adsList; the list is one of panelSites then
+	blockMax        bool                     // the panel's preset blocks MaxDomains
 	rulesCompileMu  sync.Mutex
 	siteRules       atomic.Pointer[SiteRules]
 	suggest         *Tracker
@@ -207,6 +216,10 @@ func Open(dataDir string, options ...Options) (*Store, error) {
 	}
 	store := &Store{
 		dir:             dir,
+		now:             time.Now,
+		firstPause:      firstPause,
+		pauses:          make(map[string]*pause),
+		asked:           make(map[string]int),
 		client:          safe.FetchClient(0), // the requests carry their own deadlines
 		primaryURL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/%s.list",
 		fallbackURL:     "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/%s.list",
@@ -243,7 +256,9 @@ func Open(dataDir string, options ...Options) (*Store, error) {
 		}
 	}
 	store.suggest = newTracker(store.fixed)
-	store.loadRules()
+	if err := store.loadRules(); err != nil {
+		return nil, err
+	}
 	store.rebuildSiteRules()
 	return store, nil
 }
@@ -271,7 +286,7 @@ func (s *Store) Region(cc string) (*Set, bool) {
 	set := s.sets[cc]
 	// A day-old list is refreshed, so the file's age is needed only now and then, not on every flow (a system call under
 	// the lock that all flows share).
-	if now := time.Now(); now.Sub(s.staleChecked[cc]) >= staleCheckEvery {
+	if now := s.now(); now.Sub(s.staleChecked[cc]) >= staleCheckEvery {
 		s.staleChecked[cc] = now
 		info, statErr := os.Stat(filepath.Join(s.dir, cc+".list"))
 		if (statErr != nil || time.Since(info.ModTime()) >= maxAge) && !s.refreshing[cc] {
@@ -330,7 +345,11 @@ func (s *Store) Routes(mode, region, autoRegion string) Routes {
 	}
 	s.mu.Lock()
 	s.effective = effective
+	panelSites := s.panelSites // replaced whole, never changed
 	s.mu.Unlock()
+	for _, collection := range panelSites {
+		_, _ = s.Sites(collection) // the engine names them before the tunnel is up, and nothing else looks at them after
+	}
 	routes.Rules = s.GetRules()
 	for _, selection := range [...]*Selection{&routes.Rules.Direct, &routes.Rules.VPN, &routes.Rules.Block, &routes.Rules.Bypass} {
 		for i, site := range selection.Sites {
@@ -375,7 +394,7 @@ func (s *Store) refresh(cc string) {
 		s.refreshing[cc] = false
 		s.mu.Unlock()
 	}()
-	if s.pullRegion(context.Background(), cc, false) {
+	if s.download("region:"+cc, func(ctx context.Context) bool { return s.pullRegion(ctx, cc, false) }) {
 		s.signalChange()
 	}
 }
@@ -384,6 +403,7 @@ func (s *Store) refresh(cc string) {
 // A list that came back less than half or more than three times the size of the copy in use is not taken by the
 // daily refresh (see jumped); asked for by the person (manual), it is taken as it is.
 func (s *Store) pullRegion(ctx context.Context, cc string, manual bool) bool {
+	began := s.begin("region:" + cc)
 	data, set, err := s.fetch(ctx, cc)
 	if err == nil && !manual {
 		s.mu.Lock()
@@ -400,9 +420,11 @@ func (s *Store) pullRegion(ctx context.Context, cc string, manual bool) bool {
 	defer s.mu.Unlock()
 	if err != nil {
 		s.errs["region:"+cc] = err.Error()
+		s.failed("region:"+cc, began)
 		return false
 	}
 	delete(s.errs, "region:"+cc)
+	delete(s.pauses, "region:"+cc)
 	if !s.sets[cc].sameRanges(set) {
 		s.versions[cc]++
 	}
@@ -425,7 +447,7 @@ func (s *Store) fetch(ctx context.Context, cc string) ([]byte, *Set, error) {
 			cancel()
 			continue
 		}
-		request.Header.Set("User-Agent", "Mistgate/"+version.Service)
+		request.Header.Set("User-Agent", userAgent)
 		client := *s.client
 		client.Timeout = fetchTimeout
 		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -483,7 +505,7 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), path)
+	return aside.Replace(temp.Name(), path)
 }
 
 // minPrefixBits is the shortest prefix a region list may carry.

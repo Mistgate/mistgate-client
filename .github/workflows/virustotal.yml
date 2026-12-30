@@ -1,0 +1,83 @@
+name: virustotal
+# Each published release (a pre-release too) has its installers (*.exe) checked on VirusTotal, and the release notes get a
+# section with each file's SHA-256 and its result there, so a person can see the build is clean before installing it. A
+# file VirusTotal already knows is not uploaded again. A detection only warns: Go and NSIS builds draw false positives
+# now and then, and the release stays as it is; a person looks at the report.
+#
+# Needs the repository secret VT_API_KEY (a VirusTotal account's API key; the free tier is enough: 4 requests a minute,
+# the job keeps under that). Without it the job says so and stops. Run it by hand for an older release with its tag.
+#
+# Nothing from the event goes into a shell command as text: the tag reaches the script as an environment variable.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.1.11
+        required: true
+
+permissions:
+  contents: write # to add the section to the release notes
+
+concurrency:
+  group: virustotal-${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check on VirusTotal and note it in the release
+        run: |
+          set -euo pipefail
+          if [ -z "$VT_API_KEY" ]; then
+            echo "::warning::The secret VT_API_KEY is not set: nothing checked"
+            exit 0
+          fi
+          api=https://www.virustotal.com/api/v3
+          vt() { curl -sS --fail --retry 3 --retry-delay 20 -H "x-apikey: $VT_API_KEY" "$@"; }
+          dir=$(mktemp -d)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.exe' --dir "$dir"
+          rows=""
+          for f in "$dir"/*.exe; do
+            name=$(basename "$f")
+            sha=$(sha256sum "$f" | cut -d' ' -f1)
+            if ! vt -o /dev/null "$api/files/$sha" 2>/dev/null; then
+              url="$api/files"
+              if [ "$(stat -c%s "$f")" -gt 32000000 ]; then # over 32 MB takes an upload address of its own
+                url=$(vt "$api/files/upload_url" | jq -r .data)
+              fi
+              id=$(vt -F "file=@$f" "$url" | jq -r .data.id)
+              status=queued
+              for _ in $(seq 1 60); do # up to 30 minutes; one request every 30 s keeps under the free limit
+                sleep 30
+                status=$(vt "$api/analyses/$id" | jq -r .data.attributes.status)
+                [ "$status" = completed ] && break
+              done
+              if [ "$status" != completed ]; then
+                echo "::warning::$name: the VirusTotal analysis did not finish in time"
+              fi
+              sleep 15
+            fi
+            stats=$(vt "$api/files/$sha" | jq -c .data.attributes.last_analysis_stats)
+            bad=$(jq '.malicious + .suspicious' <<<"$stats")
+            total=$(jq '.malicious + .suspicious + .undetected + .harmless' <<<"$stats")
+            if [ "$bad" -gt 0 ]; then
+              echo "::warning::$name: $bad of $total engines flag it, look at https://www.virustotal.com/gui/file/$sha"
+            fi
+            rows+="| \`$name\` | \`$sha\` | [$bad / $total](https://www.virustotal.com/gui/file/$sha) |"$'\n'
+            sleep 15
+          done
+          section=$(printf '<!-- virustotal -->\n### VirusTotal\n\n| File | SHA-256 | Flagged / engines |\n|---|---|---|\n%s<!-- /virustotal -->' "$rows")
+          printf '%s\n' "$section" >> "$GITHUB_STEP_SUMMARY"
+          # the notes keep everything else; a section from an earlier run is replaced
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
+            | awk '/<!-- virustotal -->/{skip=1} !skip{print} /<!-- \/virustotal -->/{skip=0}' > notes.md
+          printf '\n%s\n' "$section" >> notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md

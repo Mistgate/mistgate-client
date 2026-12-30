@@ -180,6 +180,9 @@ func StreamConfig(p *profile.VLESS) (*internet.StreamConfig, error) {
 		if p.XPadding != [2]int32{} {
 			config.XPaddingBytes = &splithttp.RangeConfig{From: p.XPadding[0], To: p.XPadding[1]}
 		}
+		if e := p.XHTTP; e != nil {
+			extraOf(config, e)
+		}
 		if m := p.XMux; m != nil {
 			rng := func(set *[2]int32, keep *splithttp.RangeConfig) *splithttp.RangeConfig {
 				if set == nil {
@@ -224,6 +227,42 @@ func StreamConfig(p *profile.VLESS) (*internet.StreamConfig, error) {
 		return nil, errors.New("unsupported VLESS security")
 	}
 	return stream, nil
+}
+
+// extraOf puts a link's own settings over the defaults, with the names Xray's loader gives to what has a place and no key.
+func extraOf(config *splithttp.Config, e *profile.XHTTPExtra) {
+	set := func(to *string, value string) {
+		if value != "" {
+			*to = value
+		}
+	}
+	key := func(to *string, value, placement, header, other string) {
+		switch placement {
+		case splithttp.PlacementHeader:
+			*to = header
+		case splithttp.PlacementCookie, splithttp.PlacementQuery:
+			*to = other
+		}
+		set(to, value)
+	}
+	config.Headers, config.NoGRPCHeader, config.XPaddingObfsMode = e.Headers, e.NoGRPCHeader, e.PaddingObfs
+	set(&config.XPaddingKey, e.PaddingKey)
+	set(&config.XPaddingHeader, e.PaddingHeader)
+	set(&config.XPaddingPlacement, e.PaddingPlacement)
+	set(&config.XPaddingMethod, e.PaddingMethod)
+	set(&config.UplinkHTTPMethod, e.UplinkMethod)
+	set(&config.SessionIDPlacement, e.SessionPlacement)
+	set(&config.SeqPlacement, e.SeqPlacement)
+	set(&config.UplinkDataPlacement, e.DataPlacement)
+	key(&config.SessionIDKey, e.SessionKey, e.SessionPlacement, "X-Session", "x_session")
+	key(&config.SeqKey, e.SeqKey, e.SeqPlacement, "X-Seq", "x_seq")
+	key(&config.UplinkDataKey, e.DataKey, e.DataPlacement, "X-Data", "x_data")
+	if e.ChunkSize[1] > 0 {
+		config.UplinkChunkSize = &splithttp.RangeConfig{From: e.ChunkSize[0], To: e.ChunkSize[1]}
+	}
+	if e.MaxEachPostBytes[1] > 0 {
+		config.ScMaxEachPostBytes = &splithttp.RangeConfig{From: e.MaxEachPostBytes[0], To: e.MaxEachPostBytes[1]}
+	}
 }
 
 // spider takes REALITY's crawler path and its p, c, t, i, r ranges out of the query, as Xray's loader does. The crawler

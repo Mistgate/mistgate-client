@@ -32,6 +32,18 @@ class Component extends DCLogic {
   componentDidMount() { this.faDigits(); }
 
   st() { return this.state || {}; }
+  // сеть открыта для входа: полоска в шапке; bad: закрыть её не вышло; stuck: то же без входа, служба закрывает её сама, нажимать нечего; maybe: сеть может быть и закрыта, поэтому кнопка снимает блокировку
+  netBar() {
+    const s = this.st(), n = s.strip || this.props.net || 'closed', left = s.netLeft === undefined ? 272 : s.netLeft, t = n !== 'open' ? '' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    // пауза: своя полоска, спокойная. day: завтра по дате, night: в 6:00 этого же дня
+    if (n.indexOf('pause') === 0) {
+      const P = Object.assign({ u: n === 'pause' ? '15:40' : '6:00', d: { pauseday: 'tomorrow', pausenight: 'night' }[n] || '' }, this.st().pz), a = ({ tomorrow: "‏VPN تا فردا ساعت %s در حالت مکث است", night: "‏VPN تا ساعت %s در حالت مکث است" }[P.d] || "‏VPN در حالت مکث است، ساعت %s روشن می‌شود").replace('%s', P.u), l = a.replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]);
+      return { on: false, pz: true, x: "اکنون روشن شود", w: l, a: a, t: '', z: '', l: l, close: () => this.setState({ strip: 'closed' }) };
+    }
+    const no = n === 'bad' || n === 'stuck' || n === 'maybe', w = no ? 'شبکه بسته نشد. دوباره تلاش می‌کنیم' : 'اینترنت اکنون بدون VPN است', a = no ? w : w + '. ', z = no ? '' : ' دیگر بسته می‌شود';
+    // l: всё вместе, имя полоски; w: имя ссылки, без времени, иначе диктор читал бы его каждую секунду
+    return { on: n !== 'closed', x: n === 'stuck' ? '' : n === 'maybe' ? 'رفع مسدودی اینترنت' : 'اکنون بسته شود', w: w, a: a, t: t, z: z, l: (a + t + z).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), close: () => this.setState({ strip: 'closed' }) };
+  }
   runUpd(from) {
     clearTimeout(this.ut);
     if (from === 'check') {
@@ -51,7 +63,8 @@ class Component extends DCLogic {
     this.ut = setTimeout(tick, 380);
   }
   renderVals() {
-    const logos = { lavender: '/blob/9d2de0afb8b6790d36f13bd1b5071b3e.svg', mint: '/blob/f5477c216f0b7d12589860c6f5adf390.svg', sand: '/blob/84fb7f3b6f7f889d48124b78851ff2f5.svg', rose: '/blob/7fa8f33903a47546f9d5876df83ca7c1.svg' };
+    const logos = { lavender: '/blob/6ef4c77f36aa9977e02df940710cd927.svg', mint: '/blob/09c2a9bb0dad197bb7fb694ef7f33290.svg', sand: '/blob/b9e010d7d63c780ea38384a1c2e964c7.svg', rose: '/blob/eb7240c9392ca2ed249e9f90e72dd8c5.svg' };
+    const small = { lavender: '/blob/54a817c60f33e9ba794d9eb0d9450640.svg', mint: '/blob/aea9305f35a20443aee4a0a095bc9378.svg', sand: '/blob/db16a5ee37a493f59020e0c978c65af3.svg', rose: '/blob/5a5d97952d4a0f37364e4ddb954977f2.svg' }; // up to 32 px
     const s0 = this.st(), pr = this.props;
     const thSel = s0.thSel || ((pr.theme === 'light') ? 'light' : 'dark');
     const theme = thSel === 'light' ? 'light' : 'dark';
@@ -63,10 +76,10 @@ class Component extends DCLogic {
     const basic = sb === 'basic';
     // статус VPN в шапке: виден на всех экранах, кроме Главной
     const vp = s0.vp || (this.props.vpn === 'off' ? 'off' : 'on');
-    const tbs = { c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
+    const tbs = { w: 'باز کردن خانه', n: '', c: 'v-' + vp, t: vp === 'on' ? 'متصل' : (vp === 'ing' ? 'در حال اتصال…' : '‏VPN خاموش است'), m: vp === 'on' ? 'آلمان' : '', mc: vp === 'on' ? '' : 'hide', a: vp === 'off' ? 'اتصال VPN' : 'قطع VPN',
       go: () => { clearTimeout(this.vt); if (vp === 'off') { this.setState({ vp: 'ing' }); this.vt = setTimeout(() => this.setState({ vp: 'on' }), 1300); } else this.setState({ vp: 'off' }); } };
 
-    const ON = Object.assign({ wl: false, auto: true, game: false, lan: true, nt: true, n0: true, n1: true, n2: true, n3: true, n4: false, min: true, tray: true, au: true, rep: false }, s0.on || {});
+    const ON = Object.assign({ wl: false, start: true, auto: true, game: false, lan: true, nt: true, n0: true, n1: true, n2: true, n3: true, n4: false, min: true, tray: true, au: true, rep: false }, s0.on || {});
     const T = {}, A = {}, tg = {};
     Object.keys(ON).forEach((k) => { T[k] = ON[k] ? 'on' : ''; A[k] = ON[k] ? 'true' : 'false'; tg[k] = () => this.setState({ on: Object.assign({}, ON, { [k]: !ON[k] }) }); });
     const mkPick = (name, val, opts, set) => {
@@ -74,13 +87,13 @@ class Component extends DCLogic {
       opts.forEach((o) => { c[o] = o === val ? 'on' : ''; a[o] = o === val ? 'true' : 'false'; f[o] = () => set(o); });
       return [c, a, f];
     };
-    const ksV = s0.ks || 'while', prV = s0.pr || 'خودکار', chV = s0.ch || 'stable';
-    // «Always» включается только после подтверждения: без VPN интернета не будет даже после перезагрузки
-    const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks';
+    const ksV = s0.ks || 'while', prV = s0.pr || 'auto', chV = s0.ch || 'stable';
+    // «Always» включается только после подтверждения: без VPN интернета не будет, даже когда Mistgate закрыт
+    const ksAsk = s0.ksAsk !== undefined ? s0.ksAsk : pr.confirm === 'ks' || (s0.mv || pr.move) === 'ask';
     const [ks, ksA, ksSet] = mkPick('ks', ksV, ['off', 'while', 'always'], (o) => (o === 'always' && ksV !== 'always' ? this.setState({ ksAsk: true }) : this.setState({ ks: o, ksAsk: false })));
-    const [prk, prA, prSet] = mkPick('pr', prV, ['خودکار', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
+    const [prk, prA, prSet] = mkPick('pr', prV, ['auto', 'h2', 'awg', 'vless', 'tt'], (o) => this.setState({ pr: o }));
     const [ch, chA, chSet] = mkPick('ch', chV, ['stable', 'beta'], (o) => this.setState({ ch: o }));
-    const KSN = { off: 'خاموش — اگر VPN قطع شود، برنامه‌ها بدون آن آنلاین می‌شوند', while: 'اگر VPN قطع شود، تا برگشتنش چیزی از این رایانه خارج نمی‌شود', always: 'تا VPN روشن نباشد اصلاً اینترنت نیست، حتی پس از راه‌اندازی مجدد' };
+    const KSN = { off: 'خاموش — اگر VPN قطع شود، برنامه‌ها بدون آن آنلاین می‌شوند. برنامه‌هایی که پیش از روشن‌شدن VPN باز شده‌اند ممکن است آن را دور بزنند. آن‌ها را دوباره اجرا کنید', while: 'اگر VPN قطع شود، تا برگشتنش چیزی از این رایانه خارج نمی‌شود', always: 'تا وقتی VPN خاموش است اصلاً اینترنت نیست، حتی وقتی Mistgate بسته است' };
     const PRN = { auto: '‏Mistgate همه راه‌ها را امتحان می‌کند و راهی را که در شبکه شما کار می‌کند نگه می‌دارد', h2: 'فقط Hysteria2. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد', awg: 'فقط AmneziaWG. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد', vless: 'فقط VLESS. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد', tt: 'فقط TrustTunnel. اگر مسدود شود، Mistgate خودش تغییر نمی‌دهد' };
     const EX0 = [['192.168.1.50', '‏NAS خانه'], ['10.0.0.0/8', 'شبکه کاری'], ['office.example.com', 'پورتال اداری']];
     const gone = s0.exGone || [];
@@ -101,8 +114,8 @@ class Component extends DCLogic {
       warn: { c: 'warn', tone: 'sand', g: 'calendar', t: '2 روز دیگر تمام می‌شود، 92% حجم مصرف شده', s: 'در صفحه اشتراک تمدید کنید تا VPN کار کند', b: 'تمدید' },
       limit: { c: 'info', tone: 'lav', g: 'laptop', t: 'هر 5 دستگاه در حال استفاده‌اند', s: 'برای افزودن رایانه یا گوشی دیگر، یکی را در صفحه اشتراک حذف کنید', b: 'بازکردن صفحه' },
       removed: { c: 'bad', tone: 'rose', g: 'xmark-circle', t: 'این رایانه از اشتراک حذف شده', s: 'در صفحه اشتراک حذف شده است. تا دوباره اضافه نشود VPN وصل نمی‌شود', b: 'افزودن دوباره' },
-      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'دسترسی به ارائه‌دهنده ممکن نیست', s: '‏Mistgate با نسخه ذخیره‌شده کار می‌کند. سرورها و طرح ممکن است قدیمی باشند', b: '' },
-      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'پنل ارائه‌دهنده شما قدیمی‌تر است', s: 'تا وقتی پنل را به‌روز نکنند، یافتن مسدودی‌ها و کمک مدیر در دسترس نیست. بقیه چیزها کار می‌کند', b: '' },
+      offline: { c: 'warn', tone: 'sand', g: 'cloud-xmark', t: 'سرور اشتراک پاسخ نمی‌دهد', s: '‏Mistgate با نسخه ذخیره‌شده کار می‌کند. سرورها و طرح ممکن است قدیمی باشند', b: '' },
+      old: { c: 'info', tone: 'neu', g: 'info-circle', t: 'پنل صاحب VPN قدیمی‌تر است', s: 'تا وقتی پنل را به‌روز نکنند، یافتن مسدودی‌ها و کمک او در دسترس نیست. بقیه چیزها کار می‌کند', b: '' },
       news: { c: 'news', tone: 'lav', g: 'megaphone', t: 'از «اشتراک من» · امروز', s: 'تعمیرات در 14 نوامبر، 02:00 تا 04:00. سرورهای آلمان ممکن است یک بار راه‌اندازی مجدد شوند', b: 'پشتیبانی' } };
     const bn = BAN[sb];
     const B = bn ? Object.assign({}, bn, { show: '', bc: bn.b ? '' : 'hide', c: bn.c + ' bg-' + bn.g }) : { show: 'hide', c: '', tone: '', t: '', s: '', b: '', bc: 'hide' };
@@ -136,7 +149,26 @@ class Component extends DCLogic {
     U.p = upP + '%'; U.barC = up === 'downloading' ? '' : 'hide'; U.newC = (up === 'available' || up === 'ready') ? '' : 'hide'; U.b2c = U.b2 ? '' : 'hide';
 
     // прокси
-    const pxOn = px !== 'off', pxLan = px === 'lan';
+    const pxOn = px !== 'off', pxLan = px === 'lan', pxHost = s0.pHost || (pxLan ? '192.168.1.24' : '127.0.0.1');
+    // порты, по порядку SOCKS5 и HTTP. pSaved: сохранённые, pVal: введённые и ещё не сохранённые, pErr: почему прокси не работает, pNote: чей порт сменили, pFail: что не удалось, сохранить или подобрать
+    const PW = { noSave: 'ذخیره نشد. دوباره امتحان کنید', noFind: 'درگاه آزادی پیدا نشد. دوباره امتحان کنید', range: 'از 1024 تا 65535', same: 'درگاه‌ها باید متفاوت باشند', busy: (n) => 'درگاه ' + n + ' را برنامهٔ دیگری گرفته است', res: (n) => 'درگاه ' + n + ' را Windows رزرو کرده است', busyA: (n) => 'کار نمی‌کند، درگاه ' + n + ' گرفته شده است', resA: (n) => 'کار نمی‌کند، درگاه ' + n + ' رزرو شده است' };
+    const pk = pr.ports || 'ok', pSv = s0.pSaved || ['1080', pk === 'saved' ? '8081' : '8080'], pDr = s0.pVal || { edit: [null, '8081'], range: [null, '80'], same: [null, '1080'], nosave: [null, '8081'] }[pk] || [];
+    const pEr = s0.pErr || { busy: ['', 'port_busy'], nofind: ['', 'port_busy'], reserved: ['', 'port_reserved'], busysocks: ['port_busy', ''], both: ['port_busy', 'port_reserved'] }[pk] || ['', ''], pNt = s0.pNote || (pk === 'saved' ? [false, true] : []), pFl = s0.pFail || { nosave: ['', 'save'], nofind: ['', 'find'] }[pk] || ['', ''];
+    const pV = pSv.map((x, i) => pDr[i] ?? x), pCh = pV.some((x, i) => x !== pSv[i]), pBad = pV.map((x) => !/^[1-9]\d{3,4}$/.test(x) || +x < 1024 || +x > 65535), pSame = !pBad[0] && pV[0] === pV[1], pOk = pCh && !pBad[0] && !pBad[1] && !pSame;
+    const pLat = (x) => x.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).trim(); // персидская и арабская раскладки печатают свои цифры
+    const pF = pV.map((x, i) => {
+      const same = i === 1 && pSame, er = same || x !== pSv[i] ? '' : pEr[i], lost = pFl[i] === (x !== pSv[i] ? 'save' : er ? 'find' : null), bad = pBad[i] || same || er || lost, res = pEr[i] === 'port_reserved';
+      return { v: x, c: bad ? 'bad' : '', a: bad ? 'true' : 'false', m: same ? PW.same : lost ? (er ? PW.noFind : PW.noSave) : er ? (res ? PW.res : PW.busy)(x) : PW.range, mc: pCh || er ? '' : 'hide', fc: er ? '' : 'hide',
+        set: (e) => { const d = [pDr[0], pDr[1]], t = pLat(e.target.value); d[i] = t === pSv[i] ? null : t; this.setState({ pVal: d, pNote: [], pFail: pFl.map((f, j) => (j === i ? '' : f)) }); },
+        find: () => { const n = pSv.slice(), r = pEr.slice(), c = pNt.slice(); n[i] = String(+n[i] + 1); r[i] = ''; c[i] = true; this.setState({ pSaved: n, pErr: r, pNote: c, pFail: [] }); },
+        dead: pEr[i] ? 'px-dead' : '', addr: pEr[i] ? (res ? PW.resA : PW.busyA)(pSv[i]) : pxHost + ':' + pSv[i] };
+    });
+    const pp = { s: pF[0], h: pF[1], ok: pOk, dis: !pOk, act: pCh ? '' : 'hide', note: pxOn && pNt.some((x, i) => x && !pEr[i]) ? '' : 'hide',
+      save: () => { if (pOk) this.setState({ pSaved: pV, pVal: [], pErr: pV.map((x, i) => (x === pSv[i] ? pEr[i] : '')), pNote: pV.map((x, i) => x !== pSv[i]), pFail: [] }); }, undo: () => this.setState({ pVal: [] }),
+      key: (e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') pp.save(); else if (e.key === 'Escape') pp.undo(); } };
+    // пароль и для программ этого ПК. pw: спрашивать ли, pwNew: включили в этом открытии раздела. Предупреждение видно до включения и сразу после него
+    const pwOn = s0.pw ?? (!!pr.pxpw && pr.pxpw !== 'off'), pwNew = s0.pwNew ?? pr.pxpw === 'new';
+    const pw = { row: true, c: pwOn ? 'on' : '', a: pwOn ? 'true' : 'false', s: pwOn ? 'نام و رمز را در هر برنامه‌ای که از پروکسی استفاده می‌کند وارد کنید' : 'اکنون برنامه‌های این رایانه بدون رمز وارد می‌شوند', w: !pwOn || pwNew, wc: pwOn ? '' : 'calm', tog: () => this.setState({ pw: !pwOn, pwNew: !pwOn }) };
     const langs0 = [['en', 'English', 'انگلیسی', 'ltr'], ['ru', 'Русский', 'روسی', 'ltr'], ['zh', '中文', 'چینی', 'ltr'], ['fa', 'فارسی', 'فارسی', 'rtl'], ['tr', 'Türkçe', 'ترکی', 'ltr']];
     const lg = s0.lg || 'fa';
     const langOpen = s0.lo !== undefined ? s0.lo : pr.lang === 'open';
@@ -150,7 +182,7 @@ class Component extends DCLogic {
       if (n[0] === 'sub' && subBad) { b = ''; bc = 'dot ' + (sb === 'removed' ? 'bad' : 'warn'); }
       if (n[0] === 'upd' && (up === 'available' || up === 'ready')) { b = 'جدید'; bc = 'new'; }
       if (n[0] === 'proxy') { b = pxOn ? 'روشن' : ''; bc = pxOn ? 'onb' : 'hide'; }
-      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false }) };
+      return { g: n[1], t: n[2], c: n[0] === navSec ? 'on' : '', cur: n[0] === navSec ? 'page' : 'false', b: b, bc: bc, go: () => this.setState({ sec: n[0], lo: false, pwNew: false }) };
     });
     const is = {}; ['conn', 'exc', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].forEach((k) => { is[k] = k === sec; });
 
@@ -164,7 +196,7 @@ class Component extends DCLogic {
     const [tm, tmA, tmSet] = mkPick('tm', theme, ['dark', 'light'], (o) => this.setState({ thSel: o }));
     // акцент: по умолчанию — цвет из панели оператора; свой цвет хранится только на этом ПК
     const PANEL = '#b8acf2';
-    const ACC = [['panel', 'رنگ ارائه‌دهنده', PANEL], ['mint', 'نعنایی', '#7dd3a0'], ['lavender', 'اسطوخودوس', '#b8acf2'], ['sky', 'آسمانی', '#8ec8ea'], ['sand', 'شنی', '#dcc68c'], ['rose', 'رز', '#e6a6b0'], ['sage', 'مریم‌گلی', '#b3cc8f']];
+    const ACC = [['panel', 'رنگ صاحب VPN', PANEL], ['mint', 'نعنایی', '#7dd3a0'], ['lavender', 'اسطوخودوس', '#b8acf2'], ['sky', 'آسمانی', '#8ec8ea'], ['sand', 'شنی', '#dcc68c'], ['rose', 'رز', '#e6a6b0'], ['sage', 'مریم‌گلی', '#b3cc8f']];
     const DEMO = ['#ff8a5c', '#3b6cf6', '#2fbf9b', '#c2410c'];
     const accSel = s0.acc || pr.acc || 'panel';
     const hexOf = (k) => (k === 'custom' ? (s0.cHex || DEMO[0]) : (ACC.find((x) => x[0] === k) || ACC[0])[2]);
@@ -178,19 +210,49 @@ class Component extends DCLogic {
     const logoKey = LOGO_BY[accHex];
     U.logo = (up === 'failed' || up === 'badsig') ? logos.sand : ((up === 'ready' || up === 'available') ? logos.mint : logos[logoKey || 'lavender']);
 
+    // ---- the subscription's link as a QR code (a sample; in the app live-qr.ts draws the real one)
+    const qrK = this.st().qr || this.props.qr, qrCp = !!this.st().qrCp, eye = (x, y) => (x < 7 || x > 21) && y < 7 || x < 7 && y > 21, dot = (x, y) => `M${x} ${y}.5a.5 .5 0 1 1 1 0a.5 .5 0 1 1-1 0`;
+    const qrE = (far) => [[0, 0], [far, 0], [0, far]].map(([x, y]) => `M${x} ${y}h7v7h-7zm2.2 1a1.2 1.2 0 0 0-1.2 1.2v2.6a1.2 1.2 0 0 0 1.2 1.2h2.6a1.2 1.2 0 0 0 1.2-1.2v-2.6a1.2 1.2 0 0 0-1.2-1.2zm.5 1h1.6a.7 .7 0 0 1 .7 .7v1.6a.7 .7 0 0 1-.7 .7h-1.6a.7 .7 0 0 1-.7-.7v-1.6a.7 .7 0 0 1 .7-.7z`).join('');
+    const qrD = qrK !== 'ok' ? '' : '1fd22e7f1052c741175b565d1753325d17571e5d1048c2411fd5557f001c9e000d62dc5f0d2284c50464f8271c2909d21a44aa60090159e31e59cda7051669220bef09490c0a28c313dd40af0f336c6b104619f2001295111fda0357104e6d10175255fa174db1941757b631105819621fc93b93'.match(/.{8}/g).map((r, y) => parseInt(r, 16).toString(2).padStart(29, '0').replace(/./g, (m, x) => (m === '1' && !eye(x, y) ? dot(x, y) : ''))).join('') + qrE(22);
+    const qrHid = qrK === 'ok' && (this.st().hide || this.props.hide) === 'on' && !this.st().qrSee;
+    // what stands in the place of a hidden one is like a code and means nothing: always these dots, around a clear middle
+    const qrH = !qrHid ? '' : Array.from({ length: 1089 }, (_, i) => [i % 33, i / 33 | 0]).filter(([x, y]) => !(y < 8 && (x < 8 || x > 24) || x < 8 && y > 24) && (Math.abs(x - 16) > 10 || Math.abs(y - 16) > 11)
+      && ((v) => (v = Math.imul(v ^ (v >>> 13), 1274126177), (v ^ (v >>> 16)) & 1))((x + 307) * 374761393 + y * 668265263 | 0)).map(([x, y]) => dot(x, y)).join('') + qrE(26);
+    const qr = { name: S.name, row: sb !== 'removed', go: () => this.setState({ qr: 'ok' }), on: qrK === 'ok' || qrK === 'long', ok: qrK === 'ok' && !qrHid, long: qrK === 'long', hid: qrHid, see: () => this.setState({ qrSee: true }), box: '-4 -4 37 37', d: qrD, hd: qrH, cpC: qrCp ? 'done' : '', cpT: qrCp ? 'کپی شد' : 'کپی لینک', copy: () => this.setState({ qrCp: true }), shut: () => this.setState({ qr: 'none', qrCp: false, qrSee: false }) };
+    // ---- the settings as a file for another PC (a sample; in the app live-transfer.ts gives the real groups). ks: the words of the kill switch above, weakest first
+    const MV = { g: [['internet', 'sky', 'قاعده‌های سایت'], ['app-window', 'lav', 'قاعده‌های برنامه'], ['dns', 'neu', 'DNS'], ['shield-check', 'rose', 'حالت و کلید قطع اضطراری'], ['color-filter', 'sand', 'ظاهر و زبان']], ks: ['خاموش', 'هنگام اتصال', 'همیشه'], to: '←', ok: 'اعمال شد', no: 'اعمال نشد', done: 'تنظیمات بارگذاری شد', undone: 'تنظیمات قبلی برگشت', part: 'بخشی از تنظیمات اعمال نشد',
+      er: 'فایل ذخیره نشد. پوشه دیگری انتخاب کنید', erDown: 'فایل ذخیره نشد. سرویس Mistgate پاسخ نمی‌دهد', stuck: 'تنظیمات قبلی بازگردانده نشد', none: 'تنظیمات اعمال نشد',
+      apps: (n) => n + ' برنامه اینجا پیدا نشد؛ قاعده\u200cهایشان پس از نصب کار می\u200cکنند' };
+    const mvK = s0.mv || pr.move || 'none', mvOff = s0.mvOff || {}, mvGo = (k) => () => this.setState({ mv: k, mvOff: {} }), mvHead = (i) => ({ g: MV.g[i][0], tone: MV.g[i][1], t: MV.g[i][2] });
+    // n: what is on the right, ks: the kill switch from and to; a weaker one has the sign too, while its group is on
+    const mvRow = (i, off, n, ks, flip) => { const weak = !!ks && ks[1] < ks[0] && !off; return Object.assign(mvHead(i), { id: 'mv-' + i, off: off ? 'off' : '', on: off ? '' : 'on', a: off ? 'false' : 'true', flip: flip, n: n, nc: i === 2 ? 'mo' : '', ks: ks ? { a: MV.ks[ks[0]], to: MV.to, b: MV.ks[ks[1]], c: weak ? 'warn' : 'neu' } : null }); };
+    const mvRes = (i, ok) => Object.assign(mvHead(i), { vc: ok ? 'neu' : 'warn', vi: ok ? 'check-circle' : 'warning-circle', vt: ok ? MV.ok : MV.no });
+    const mvPick = mvK === 'pick' || mvK === 'ks', mvN = { done: MV.done, partdone: MV.part, undone: MV.undone, stuck: MV.stuck, ask: MV.done }[mvK] || '';
+    const mv = { W: MV, row: mvRow, res: mvRes, er: mvK === 'nosave' || mvK === 'nosvc', erT: mvK === 'nosvc' ? MV.erDown : MV.er, down: mvK === 'silent', note: mvN, noteC: mvK === 'partdone' || mvK === 'stuck' ? 'some' : '', back: mvK !== 'undone', pick: mvPick, bad: mvK === 'bad', newer: mvK === 'newer', same: mvK === 'same', none: mvK === 'nothing' || mvK === 'silent', part: mvK === 'part', ask: mvK === 'ask', busy: '',
+      groups: mvPick ? MV.g.map((g, i) => mvRow(i, !!mvOff[i], ['12', '5', '9.9.9.9', '', ''][i], i === 3 && mvK === 'ks' ? [2, 0] : null, () => this.setState({ mvOff: Object.assign({}, mvOff, { [i]: !mvOff[i] }) }))) : MV.g.map((g, i) => mvRes(i, i !== 2)),
+      apps: mvOff[1] ? '' : MV.apps(2), dis: MV.g.every((g, i) => mvOff[i]), save: mvGo('none'), load: mvGo('pick'), apply: mvGo('done'), undo: mvGo('undone'), shut: mvGo(mvK === 'part' ? 'partdone' : mvK === 'ask' ? 'done' : 'none'), upd: () => this.setState({ mv: 'none', sec: 'upd' }) };
+    // ---- the hotkey (a sample; in the app live-hotkey.ts gives the real state). wait: for the keys; mod: they had no Ctrl, Alt or Shift; need: other
+    // programs live by them, so we do not take them; busy: another program has them already; hide: they
+    // put the mode on that hides personal info
+    const HKE = { mod: '‏Ctrl، Alt یا Shift را اضافه کنید', need: 'برنامه‌های دیگر به این کلیدها نیاز دارند', busy: 'برنامه دیگری از این کلیدها استفاده می‌کند', hide: 'این کلیدها اطلاعات شخصی را پنهان می‌کنند' };
+    const hkOf = (k, keys, waits) => ({ row: true, none: k === 'none', wait: k === 'wait' || k === 'mod', set: k === 'set' || k === 'need' || k === 'busy' || k === 'hide', bad: HKE[k] ? 'bad' : '', er: HKE[k] || '',
+      x: k === 'none' ? '' : waits ? 'لغو' : 'حذف کلید', keys: keys.map((x, i) => ({ k: x, p: i < keys.length - 1 ? '+' : '' })) });
+    const hkK = s0.hk || pr.hot || 'none', hk = Object.assign(hkOf(hkK, hkK === 'need' ? ['Ctrl', 'C'] : hkK === 'hide' ? ['Ctrl', 'Shift', 'H'] : ['Ctrl', 'Alt', 'M'], hkK !== 'set'), { of: hkOf, go: () => this.setState({ hk: 'wait' }), drop: () => this.setState({ hk: 'none' }) });
     const repOn = ON.rep && !basic && sb !== 'old';
+    const hdOn = ((this.state || {}).hide || this.props.hide) === 'on', hd = { on: hdOn, c: hdOn ? 'on' : '', a: String(hdOn), tog: () => this.setState({ hide: hdOn ? 'off' : 'on' }), show: () => this.setState({ hide: 'off' }) };
     return {
-      theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
+      theme: theme, accent: accent, logo: logos[logoKey || 'lavender'], logoS: small[logoKey || 'lavender'], lgHue: logoKey ? '' : 'lg-hue', lh: Math.round(hueOf(accHex) - 249) + 'deg', accHex: accHex, inkHex: inkOf(accHex), ver: ver, nav: nav, is: is, secT: (NAV.find((n) => n[0] === navSec) || NAV[0])[2],
       T: T, A: A, tg: tg, dv: dv, dvSet: dvSet,
       ks: ks, ksA: ksA, ksSet: ksSet, pr: prk, prA: prA, prSet: prSet, ch: ch, chA: chA, chSet: chSet,
-      ksNote: KSN[ksV], prNote: PRN[prV], chNote: chV === 'beta' ? 'قابلیت‌های تازه حدود یک هفته زودتر. به‌ندرت ممکن است چیزی خراب شود' : 'نسخه‌های آزموده‌شده. توصیه می‌شود',
+      startOff: ON.start && pr.startup === 'off', openStartup: () => {}, // «Автозагрузка» самой Windows: Mistgate там отключён
+      ksNote: KSN[ksV], prNote: PRN[prV], prNew: pr.proto === 'next', chNote: chV === 'beta' ? 'قابلیت‌های تازه حدود یک هفته زودتر. به‌ندرت ممکن است چیزی خراب شود' : 'نسخه‌های آزموده‌شده. توصیه می‌شود',
       excSum: excSum, excCls: ksV === 'off' ? 'dim' : '', openExc: () => this.setState({ sec: 'exc' }), closeExc: () => this.setState({ sec: 'conn' }), excList: excList, excEmpty: excList.length ? 'hide' : '',
-      S: S, B: B, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
+      S: S, B: B, qr: qr, mv: mv, hk: hk, subDim: sb === 'removed' ? 'dim' : '', devs: devs, devGrp: (basic || sb === 'removed') ? 'hide' : '', basicGrp: basic ? '' : 'hide',
       renaming: renaming && !basic && sb !== 'removed', renOpen: () => this.setState({ ren: true }), renClose: () => this.setState({ ren: false }),
       syncT: syncT, syncS: syncS, syncCls: sb === 'offline' ? 'warn' : '', syncGrp: sb === 'removed' ? 'hide' : '', syncBtn: sb === 'offline' ? 'تلاش دوباره' : (syncing ? 'در حال به‌روزرسانی' : 'به‌روزرسانی اکنون'), syncBtnCls: syncing ? 'busy' : '',
       syncNow: () => { this.setState({ syncing: true }); clearTimeout(this.syt); this.syt = setTimeout(() => this.setState({ syncing: false }), 1300); },
       supCls: basic ? 'hide' : '', outT: basic ? 'حذف این اشتراک' : 'خروج از این رایانه', outS: basic ? 'سرورهای آن از Mistgate حذف می‌شوند. بعداً می‌توانید لینک را دوباره اضافه کنید' : 'یک جای دستگاه آزاد می‌شود. برای بازگشت دوباره به لینک نیاز دارید', outB: basic ? 'حذف' : 'خروج',
-      repSub: basic ? 'برای اشتراک‌های لینکی در دسترس نیست' : (sb === 'old' ? 'پنل ارائه‌دهنده شما هنوز از این پشتیبانی نمی‌کند' : 'ناشناس · برای «اشتراک من» ارسال می‌شود'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
+      repSub: basic ? 'برای اشتراک‌های لینکی در دسترس نیست' : (sb === 'old' ? 'پنل صاحب VPN هنوز از این پشتیبانی نمی‌کند' : 'ناشناس · برای «اشتراک من» ارسال می‌شود'), repCls: (basic || sb === 'old') ? 'dis' : '', repLs: (basic || sb === 'old') ? 'hide' : '',
       repLast: repOn ? 'آخرین ارسال امروز 13:58 · 4 بار در این هفته' : 'چیزی از این رایانه ارسال نشده',
       logCls: s0.logCleared ? 'done' : '', logBtn: s0.logCleared ? 'پاک شد' : 'پاک‌کردن گزارش', clearLog: () => this.setState({ logCleared: true }),
       tm: tm, tmA: tmA, tmSet: tmSet, accs: accs, hexTxt: accHex.slice(1), noteC: accSel === 'panel' ? 'hide' : '', accReset: () => this.setState({ acc: 'panel' }),
@@ -198,10 +260,10 @@ class Component extends DCLogic {
       tst: { t: TST[npv][0], s: TST[npv][1], tone: TST[npv][2] }, npv: npv, npr: npr, nprC: nprC, ntDim: ON.nt ? '' : 'off',
       U: U,
       pxOnC: pxOn ? 'on' : '', pxOnA: pxOn ? 'true' : 'false', pxTog: () => this.setState({ px: pxOn ? 'off' : 'on' }), pxOffShow: pxOn ? 'hide' : '', pxOnShow: pxOn ? 'rise' : 'hide',
-      pxSub: pxOn ? (pxLan ? 'روشن · برای دستگاه‌های Wi-Fi شما با رمز باز است' : 'روشن · فقط برنامه‌های این رایانه می‌توانند استفاده کنند') : 'خاموش · چیزی روی این رایانه گوش نمی‌دهد',
-      pxHost: pxLan ? '192.168.1.24' : '127.0.0.1', pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
-      lanSub: pxLan ? 'هر کسی در این Wi-Fi که رمز را بداند می‌تواند از اشتراک شما استفاده کند' : 'خاموش · فقط این رایانه', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }),
-      tbs: tbs, rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
+      pxSub: pxOn ? (pEr[0] && pEr[1] ? 'کار نمی‌کند · درگاه‌ها را عوض کنید' : pxLan ? 'روشن · برای دستگاه‌های Wi-Fi شما با رمز باز است' : 'روشن · فقط برنامه‌های این رایانه می‌توانند استفاده کنند') : 'خاموش · چیزی روی این رایانه گوش نمی‌دهد',
+      pp: pp, pxLanC: pxLan ? 'on' : '', pxLanA: pxLan ? 'true' : 'false', pxLanTog: () => this.setState({ px: pxLan ? 'on' : 'lan' }),
+      lanSub: pxLan ? 'هر کسی در این Wi-Fi که رمز را بداند می‌تواند از اشتراک شما استفاده کند' : 'خاموش · فقط این رایانه', pwd: s0.pwdShow ? 'k7Rf-29qd-Xm4e' : '••••-••••-••••', pwdOn: String(!!s0.pwdShow), pwdHid: hdOn && !s0.pwdShow, pwdNo: String(hdOn && !s0.pwdShow), pwdTog: () => this.setState({ pwdShow: !s0.pwdShow }), pw: pw,
+      tbs: tbs, hd: hd, nb: this.netBar(), rdDiag: '', rdSet: 'hide', ksAsk: ksAsk, ksNo: () => this.setState({ ksAsk: false }), ksYes: () => this.setState({ ks: 'always', ksAsk: false }),
       verCls: s0.verCopied ? 'done' : '', verBtn: s0.verCopied ? 'کپی شد' : 'کپی اطلاعات نسخه', copyVer: () => this.setState({ verCopied: true })
     };
   }

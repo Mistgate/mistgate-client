@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"maps"
 	"math"
 	"os"
@@ -14,6 +16,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/mistgate/mistgate-client/core/internal/aside"
 )
 
 const (
@@ -73,13 +77,18 @@ type Memory struct {
 	io    sync.Mutex // one file write at a time; taken before mu, and never by a caller of the methods below
 }
 
-// Open reads dir/auto.json. A missing or unreadable file is an empty memory. dir "" keeps everything in memory only.
+// Open reads dir/auto.json. A missing or damaged file is an empty memory. One that another program holds may be whole:
+// it is left alone, and what this run learns stays in memory. dir "" keeps everything in memory only.
 func Open(dir string) *Memory {
 	m := &Memory{nets: map[string]*network{}, asn: map[string]string{}}
 	if dir != "" {
 		m.path = filepath.Join(dir, "auto.json")
-		if data, err := os.ReadFile(m.path); err == nil {
+		data, err := aside.Read(m.path)
+		if err == nil {
 			m.load(data)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("the memory of Auto could not be read, it is not written in this run")
+			m.path = ""
 		}
 	}
 	if len(m.salt) == 0 {
@@ -419,5 +428,5 @@ func save(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tempPath, path)
+	return aside.Replace(tempPath, path)
 }

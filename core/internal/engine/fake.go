@@ -25,7 +25,7 @@ type FakeConfig struct {
 	Changed       chan struct{}
 	// The bypass (fake_bypass.go): with Mode() "bypass" Start brings the bypass up. Rules says which services and
 	// sites it checks; OnBypass hears its state, at most twice a second; Bypass is the scenario of the checks ("",
-	// "allowlist", "closed", "exhausted"); BypassStep is the time one target of a check takes (0: 600 ms).
+	// "allowlist", "closed", "exhausted", "stalls"); BypassStep is the time one target of a check takes (0: 600 ms).
 	Mode       func() string
 	Rules      func() geo.Rules
 	OnBypass   func(BypassState)
@@ -53,6 +53,7 @@ type Fake struct {
 	rttMS         atomic.Int64
 	rxBPS, txBPS  atomic.Int64
 	fastestCalls  atomic.Uint64
+	statsCalls    atomic.Uint64
 	measured      map[string]time.Duration // what Measure answers, by path; a path not here did not answer
 	unmeasured    []string                 // paths Measure skips
 	measureCalls  [][]string               // the paths each Measure was asked about
@@ -80,11 +81,11 @@ func NewFake(config FakeConfig) *Fake {
 }
 
 func (f *Fake) Start(ctx context.Context, target Target, report func(Step)) (Info, error) {
-	f.starts.Add(1)
 	f.received.Store(0)
 	f.sent.Store(0)
 	f.mu.Lock()
 	f.targets = append(f.targets, target)
+	f.starts.Add(1) // after the target: who has counted this start may read it
 	config, failStartCode := f.config, f.failStartCode
 	hasProfiles := len(f.profiles) != 0
 	f.stale = false // a new tunnel is built from the subscriptions as they are now
@@ -192,11 +193,22 @@ func (f *Fake) Hold() bool {
 	return *f.config.HoldResult
 }
 
+// SupportsHold: a HoldResult of false is a console run, which has no firewall at all.
+func (f *Fake) SupportsHold() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.config.HoldResult == nil || *f.config.HoldResult
+}
+
 func (f *Fake) Reapply() { f.reapplies.Add(1) }
 
 func (f *Fake) Stats() Traffic {
+	f.statsCalls.Add(1)
 	return Traffic{RXBPS: f.rxBPS.Load(), TXBPS: f.txBPS.Load(), RTTMS: f.rttMS.Load()}
 }
+
+// StatsCount is how many times the counters were read: at every tick of the session, and twice for a new connection.
+func (f *Fake) StatsCount() uint64 { return f.statsCalls.Load() }
 
 // SetTraffic is the speed, in bits per second, that Stats reports.
 func (f *Fake) SetTraffic(rxBPS, txBPS int64) {

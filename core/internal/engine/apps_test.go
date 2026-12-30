@@ -3,6 +3,8 @@ package engine
 import (
 	"fmt"
 	"testing"
+
+	"github.com/mistgate/mistgate-client/core/internal/geo"
 )
 
 func TestMergeApps(t *testing.T) {
@@ -61,5 +63,23 @@ func TestBaseName(t *testing.T) {
 		if got := baseName(in); got != want {
 			t.Errorf("baseName(%q) = %q; want %q", in, got, want)
 		}
+	}
+}
+
+func TestMergeAppsUpdated(t *testing.T) {
+	old := `c:\discord\app-1.0\discord.exe`
+	current := `c:\discord\app-2.0\discord.exe`
+	rows := mergeApps([]AppInfo{{Path: current, Name: "Discord", Running: true}, {Path: old, Name: "Old", Running: true}}, []string{old}, baseName)
+	if len(rows) != 1 || rows[0].Path != old || rows[0].File != current || rows[0].Name != "Discord" || !rows[0].Running {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestAppRuleUpdated(t *testing.T) {
+	old := `c:\discord\app-1.0\discord.exe`
+	current := `c:\discord\app-2.0\discord.exe`
+	rules := &geo.SiteRules{DirectApps: map[string]struct{}{geo.AppKey(old): {}}, VPNApps: map[string]struct{}{geo.AppKey(old): {}}}
+	if appRule("smart", rules, current) != appDirect || appRule("selected", rules, current) != appVPN {
+		t.Fatal("updated app did not match")
 	}
 }

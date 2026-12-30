@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -28,6 +29,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/geo"
 	"github.com/mistgate/mistgate-client/core/internal/netcfg"
 	"github.com/mistgate/mistgate-client/core/internal/profile"
+	"github.com/mistgate/mistgate-client/core/internal/safe"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/stun"
 	ttclient "github.com/mistgate/mistgate-client/core/internal/trusttunnel"
@@ -48,7 +50,11 @@ type Real struct {
 	mu                   sync.Mutex
 	gatewayMu            sync.Mutex
 	current              *realRun
-	resolved             map[string]netip.Addr
+	resolved             map[string]serverName // the servers' names (names_windows.go)
+	namesFile            sync.Mutex            // taken before mu
+	noFirewall           atomic.Bool
+	unsure               atomic.Bool            // the last Hold left rules that may close the network, or not
+	rulesRefused         bool                   // the last change of the rules was refused; with mu held
 	autoRegion           atomic.Pointer[string] // read by every flow's routing, so not under mu (setFirewall holds mu for a whole transaction)
 	autoRefreshing       bool
 	autoRefreshAgain     bool
@@ -92,7 +98,12 @@ type realRun struct {
 	profile profile.Profile // what the tunnel was built from, as the subscriptions gave it (Stale compares it)
 	luid    uint64
 	dns     []netip.Addr
-	bypass  bool // the run of the bypass: no server, nothing to probe
+	// firewallDown: the last time the rules were set, it failed; the run may go on without them (a reapply that failed,
+	// a console run), and then nothing keeps Windows from asking other adapters' DNS servers.
+	firewallDown bool
+	again        bool                // refused rules wait to be tried again
+	bypass       bool                // the run of the bypass: no server, nothing to probe
+	names        map[string]usedName // with Real.mu held
 
 	lastRX      uint64
 	lastTX      uint64
@@ -108,8 +119,10 @@ type realTunnel struct {
 	vless   *xray.Instance
 	tt      *ttOutbound
 	mist    *mistOutbound
+	dnst    *dnstOutbound
 	bridge  *gvisorBridge
 	awg     *device.Device
+	native  []netip.Prefix // the adapter's addresses once the PC's traffic goes into it with no bridge (AmneziaWG)
 }
 
 func NewReal(load func() ([]profile.Profile, error), getSettings func() settings.Settings, geoStore *geo.Store, verifyOverride ...string) *Real {
@@ -122,7 +135,7 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 		getSettings:       getSettings,
 		geo:               geoStore,
 		verify:            verify,
-		resolved:          make(map[string]netip.Addr),
+		resolved:          make(map[string]serverName),
 		changed:           make(chan struct{}, 1),
 		interfaceChanges:  make(chan struct{}, 1),
 		bypassWake:        make(chan struct{}, 1),
@@ -136,6 +149,11 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 			return run.awgID, run.awgKey, run.rtt
 		}
 		return "", "", 0
+	}
+	diag.FirewallDown = func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.current != nil && r.current.firewallDown
 	}
 	if gateways, err := ipv4GatewayInterfaces(); err == nil {
 		r.gatewayInterfaces = gateways
@@ -239,6 +257,15 @@ func (r *Real) isTunnelInterface(luid winipcfg.LUID) bool {
 }
 
 func (r *Real) signalChange() {
+	// The DNS tunnel's session belongs to the network it was made on (its resolvers, the interface of its sockets).
+	r.mu.Lock()
+	run := r.current
+	r.mu.Unlock()
+	if run != nil {
+		if dnst := run.tunnel.dnstSnapshot(); dnst != nil {
+			go dnst.networkChanged()
+		}
+	}
 	select {
 	case r.changed <- struct{}{}:
 	default:
@@ -413,9 +440,10 @@ func (r *Real) DebugRoutes() []DebugRoute {
 		split = *p
 	}
 	directDNS := bridge.direct != nil && time.Now().UnixNano() >= bridge.dnsDown.Load()
+	doh := bridge.doh != nil && bridge.doh.ready()
 	var result []DebugRoute
 	for _, site := range debugSites {
-		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), bridge.doh.ready(), directDNS)
+		decision := ExplainRoute(bridge.dns.addressForName(site.name), site.name, configured.RouteMode, regionName, region, rules, split, r.bypassOn.Load(), doh, directDNS, ownDNS)
 		result = append(result, DebugRoute{site.label, decision.Route, decision.Why, decision.DNS})
 	}
 	return result
@@ -423,36 +451,43 @@ func (r *Real) DebugRoutes() []DebugRoute {
 
 // nameRoute is the bridge's view of a host name: blocked, or the regional resolver its DNS question goes to (zero: the
 // VPN as before). It runs for every DNS question of the machine, so it only reads.
-func (r *Real) nameRoute(name string) (block bool, resolver netip.AddrPort) {
+func (r *Real) nameRoute(name string) (block bool, resolver dnsTarget) {
 	configured := r.settings()
 	var rules *geo.SiteRules
 	if r.geo != nil {
 		rules = r.geo.ActiveSiteRules()
 	}
 	region := r.routeRegion(configured)
-	// In "all" DecideName only blocks (the panel's ad list); nothing else applies there.
+	// In "all" DecideName only blocks (what the panel blocks); nothing else applies there.
 	switch route, _ := geo.DecideName(name, configured.RouteMode, region, rules, r.bypassOn.Load()); route {
 	case geo.NameBlock:
-		return true, netip.AddrPort{}
+		return true, dnsTarget{}
 	case geo.NameDirect:
 		// With programs on the VPN list the question is asked by the system's DNS service, not by the program, so a
 		// name that is not on the list cannot be told from the program's own. Everything goes through the VPN then;
-		// a direct name resolved in the clear at a regional resolver would leak the program's.
+		// a direct name resolved in the clear outside the tunnel would leak the program's.
 		if configured.RouteMode == "selected" && appsListed("selected", rules) {
-			return false, netip.AddrPort{}
+			return false, dnsTarget{}
 		}
 		return false, r.directResolver(name, region, rules)
 	}
-	return false, netip.AddrPort{}
+	return false, dnsTarget{}
+}
+
+// takePanelRules puts what the panel said about names, with the profile being started, in force.
+func (r *Real) takePanelRules(p profile.Profile) {
+	split := p.PanelSplit
+	r.panelSplit.Store(&split)
+	r.geo.SetPanelSites(panelSites(split), p.PanelBlockAds, p.PanelBlockMax)
 }
 
 // directResolver is nameResolver over the panel's split of the profile last started and the lists loaded so far.
-func (r *Real) directResolver(name, region string, rules *geo.SiteRules) netip.AddrPort {
+func (r *Real) directResolver(name, region string, rules *geo.SiteRules) dnsTarget {
 	var split []profile.DNSSplit
 	if p := r.panelSplit.Load(); p != nil {
 		split = *p
 	}
-	return nameResolver(name, region, split, func(collection string) bool { return rules.InPanelSite(collection, name) })
+	return nameResolver(name, region, split, func(collection string) bool { return rules.InPanelSite(collection, name) }, ownDNS)
 }
 
 // CheckSite is routes.check: where the forwarder would send a site now, by the code the flows use.
@@ -588,6 +623,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	runCtx, run, startErr := r.startRun(ctx, target.Hold)
 	defer func() {
 		if retErr != nil {
+			r.namesFailed(run, retErr)
 			r.finish(run)
 		}
 	}()
@@ -683,15 +719,16 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	if r.verify != "" {
 		selected.Verify = r.verify
 	}
-	split := selected.PanelSplit
-	r.panelSplit.Store(&split)
-	r.geo.SetPanelSites(panelSites(split), selected.PanelBlockAds)
+	r.takePanelRules(selected)
 	run.tunnel.mu.Lock()
 	run.tunnel.noIPv6 = selected.NoIPv6 || selected.TT != nil && !selected.TT.HasIPv6
 	run.tunnel.mu.Unlock()
-	host, port, err := selected.Endpoint()
-	if err != nil {
-		return Info{}, failure("no_subscription", "read profile endpoint")
+	var host string
+	var port uint16
+	if selected.DNST == nil { // the DNS tunnel has no server address: its way in is the network's resolvers
+		if host, port, err = selected.Endpoint(); err != nil {
+			return Info{}, failure("no_subscription", "read profile endpoint")
+		}
 	}
 
 	// AmneziaWG: the round trip is the tunnel's own handshake. A measuring handshake beside it would be one more
@@ -703,7 +740,23 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	var endpoint netip.AddrPort
 	var ttEndpoints []netip.AddrPort
 	var paths mistPaths
-	if selected.Protocol == "mist" {
+	var dnstOut *dnstOutbound
+	if selected.DNST != nil {
+		// Nothing to look up: the resolvers are the panel's list and this network's own. No query is sent yet.
+		dnstOut, err = startDNST(runCtx, selected, physicalDNSTNetwork, dnstControl)
+		switch {
+		case err == nil:
+			if !run.tunnel.setDNST(dnstOut) {
+				return Info{}, context.Canceled
+			}
+		case errors.Is(err, errDNSTConfig):
+			return Info{}, failure("tunnel_failed", "DNS tunnel configuration")
+		case runCtx.Err() == nil && hasDefaultRoute():
+			// No resolver to ask (the panel's list has none for this network): as good as silence, and the subscription
+			// is asked for again.
+			return Info{}, failure("no_server_answers", "DNS tunnel: no resolver")
+		}
+	} else if selected.Protocol == "mist" {
 		paths, err = resolveMist(runCtx, selected.Mist, func(host string) (netip.Addr, error) {
 			return r.resolveServer(runCtx, run, host, target.Hold)
 		})
@@ -720,7 +773,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			endpoint = netip.AddrPortFrom(serverIP, port)
 		}
 	}
-	if err != nil || !serverIP.IsValid() {
+	if err != nil || !serverIP.IsValid() && dnstOut == nil {
 		if runCtx.Err() != nil {
 			return Info{}, runCtx.Err()
 		}
@@ -783,8 +836,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		case "selected":
 			return rules.HasVPN || rules.HasBlock
 		default:
-			// ponytail: the panel's ad list blocks DNS answers only in "all"; reading the name of every TCP flow there
-			// would cost each connection a round trip. Upgrade = return rules.Ads.Len() != 0 here.
+			// ponytail: what the panel blocks (ads, Max) is blocked by DNS answers only in "all"; reading the name of every TCP
+			// flow there would cost each connection a round trip. Upgrade = return rules.Ads.Len() != 0 || rules.BlockMax here.
 			return false
 		}
 	}
@@ -823,8 +876,20 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	}
 
 	step(report, StepHandshake)
-	if selected.Protocol == "hysteria2" {
-		hy2Client, err = startHy2(runCtx, selected.Hy2, endpoint)
+	if dnstOut != nil {
+		// Up to dnstSessionWait: INIT, then the MTU probes. The server never says no, so every failure is the same one:
+		// it did not fit, or there is no way through. The reasons are not told apart.
+		if err := dnstOut.up(runCtx, dnstSessionWait); err != nil {
+			if runCtx.Err() != nil {
+				return Info{}, runCtx.Err()
+			}
+			if !hasDefaultRoute() {
+				return Info{}, failure("offline", "DNS tunnel: no default route")
+			}
+			return Info{}, failure("no_server_answers", "DNS tunnel: no session")
+		}
+	} else if selected.Protocol == "hysteria2" {
+		hy2Client, err = startHysteria(runCtx, selected.Hy2, endpoint)
 		if err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
@@ -881,7 +946,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			case ttclient.IsRefusal(err):
 				return Info{}, failure("auth_rejected", "TrustTunnel endpoint refused the handshake")
 			case errors.Is(err, ttclient.ErrCertificate):
-				return Info{}, failure("tunnel_failed", "TrustTunnel certificate verification")
+				return Info{}, failure("cert_rejected", "TrustTunnel certificate verification")
 			case errors.Is(err, ttclient.ErrALPN):
 				return Info{}, failure("no_server_answers", "TrustTunnel endpoint does not support HTTP/2")
 			default:
@@ -896,6 +961,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	} else {
 		adapter, err := netcfg.Create(awgMTU)
 		if err != nil {
+			r.namesUntried(run)
 			return Info{}, failure("no_server_answers", "AmneziaWG handshake: create adapter")
 		}
 		if !run.tunnel.setAdapter(adapter) {
@@ -906,7 +972,7 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		// that the server routes no IPv6 and turns it away at once (see noVPN6). On the plain adapter Windows would
 		// send IPv6 into a path that carries nothing, and an app without an IPv4 fallback would hang.
 		// ponytail: costs the second stack's throughput; a probe on the plain adapter that drops its IPv6 route if this shows.
-		// The panel's ad block lives in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
+		// The panel's blocks (ads, Max) live in the forwarder too: only its DNS answers can drop a name, the plain adapter has none.
 		// So does a path the panel says carries no IPv6: only the forwarder answers its AAAA with no data and turns IPv6
 		// flows away; on the plain adapter they would run into the allowed ::/0 and wait.
 		awgStack = awgNeedsStack(useForwarder, selected)
@@ -932,12 +998,13 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		}
 	}
 
+	r.namesWorked(run, serverIP)
 	step(report, StepTunnel)
 	if err := runCtx.Err(); err != nil {
 		return Info{}, err
 	}
 	adapter := run.tunnel.adapterSnapshot()
-	if selected.Protocol == "hysteria2" || selected.Protocol == "vless" || selected.Protocol == "trusttunnel" || selected.Protocol == "mist" {
+	if selected.Protocol == "hysteria2" || selected.Protocol == "vless" || selected.Protocol == "trusttunnel" || selected.Protocol == "mist" || dnstOut != nil {
 		// The adapter hands flows to the selected in-process engine.
 		name, via := "Hysteria2", outbound(hy2Outbound{client: hy2Client})
 		if selected.Protocol == "vless" {
@@ -946,6 +1013,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			name, via = "TrustTunnel", ttOut
 		} else if selected.Protocol == "mist" {
 			name, via = "Mist", mistOut
+		} else if dnstOut != nil {
+			name, via = "DNS tunnel", dnstOut
 		}
 		mtu := 1500
 		if customMTU != 0 {
@@ -959,20 +1028,20 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			return Info{}, context.Canceled
 		}
 		dns := tunnelDNS(customDNS, selected.PanelDNS, defaultTunnelDNS)
-		configured = r.settings()
-		if err := r.setFirewall(run, configured.KillSwitchNow() == "off", adapter.LUID(), dns, configured.LAN); err != nil {
+		if err := r.closeAround(run, adapter.LUID(), dns); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
 			}
-			if !consoleFirewallUnavailable(err) || configured.KillSwitchNow() == "always" {
-				return Info{}, failure("tunnel_failed", "enable firewall rules")
-			}
+			return Info{}, failure("tunnel_failed", "enable firewall rules")
 		}
 		if err := adapter.Configure(netcfg.Config{
 			MTU:       mtu,
 			Addresses: []netip.Prefix{netip.MustParsePrefix("198.18.0.1/30")},
 			DNS:       dns,
-			Bypass:    serverIP,
+			// The DNS tunnel has no server to route around the adapter (serverIP is zero and no route is added): its
+			// resolvers are many and change with the network, and every socket to them is bound to the physical interface
+			// (dnstControl), which no route moves. The firewall lets this service's own sockets out and nobody else's.
+			Bypass: serverIP,
 		}); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
@@ -987,9 +1056,15 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		}
 		// The preset's DoH carries the questions the VPN would get in the clear, unless the person set a DNS of their own.
 		// The adapter and the firewall keep the plain address: the bridge takes the questions before they leave.
-		var doh *dohResolver
-		if selected.PanelDoH != "" && len(customDNS) == 0 {
-			doh = newDoH(runCtx, selected.PanelDoH, selected.PanelDoHIPs, via, dns[0])
+		var doh dnsAsker
+		if dnstOut != nil {
+			// No UDP through this tunnel: every question for the VPN is resolved by the tunnel's server, whatever address
+			// the adapter names and whatever DNS the person or the preset set.
+			doh = dnstAsker{dnstOut}
+		} else if selected.PanelDoH != "" && len(customDNS) == 0 {
+			if resolver := newDoH(runCtx, selected.PanelDoH, selected.PanelDoHIPs, via, dns[0]); resolver != nil {
+				doh = resolver
+			}
 		}
 		if err := run.tunnel.createBridge(runCtx, adapter.Device(), mtu, via, directOutbound{}, shouldDirect, hasSiteRules, track, r.nameRoute, apps, doh); err != nil {
 			if runCtx.Err() != nil {
@@ -1002,14 +1077,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 			return Info{}, context.Canceled
 		}
 		dns := awgDNS
-		configured = r.settings()
-		if err := r.setFirewall(run, configured.KillSwitchNow() == "off", adapter.LUID(), dns, configured.LAN); err != nil {
+		if err := r.closeAround(run, adapter.LUID(), dns); err != nil {
 			if runCtx.Err() != nil {
 				return Info{}, runCtx.Err()
 			}
-			if !consoleFirewallUnavailable(err) || configured.KillSwitchNow() == "always" {
-				return Info{}, failure("tunnel_failed", "enable firewall rules")
-			}
+			return Info{}, failure("tunnel_failed", "enable firewall rules")
 		}
 		if err := adapter.Configure(netcfg.Config{
 			MTU:       awgMTU,
@@ -1035,6 +1107,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 				}
 				return Info{}, failure("tunnel_failed", "AmneziaWG tunnel bridge")
 			}
+		} else {
+			run.tunnel.setNative(selected.AWG.Addresses)
 		}
 	}
 
@@ -1044,7 +1118,11 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 	if !ok {
 		return Info{}, failure("verify_failed", "verify tunnel: no IPv4 address")
 	}
-	rtt, err := run.tunnel.probe(runCtx, localIP, verify, 5*time.Second)
+	verifyWait := 5 * time.Second
+	if dnstOut != nil {
+		verifyWait = dnstVerifyWait
+	}
+	rtt, err := run.tunnel.probe(runCtx, localIP, verify, verifyWait)
 	if err != nil {
 		if runCtx.Err() != nil {
 			return Info{}, runCtx.Err()
@@ -1078,6 +1156,8 @@ func (r *Real) Start(ctx context.Context, target Target, report func(Step)) (inf
 		default:
 		}
 		proxyDial = mistOut.dialProxy
+	case dnstOut != nil:
+		proxyDial = dnstDialer(dnstOut)
 	case awgStack:
 		proxyDial = awgStackDialer(awgNet, r.AllowDest)
 	default:
@@ -1108,8 +1188,8 @@ const latencyEvery = 5 * time.Minute
 // either way, so that the clients of one server do not measure together). The tunnel's own probes cannot give it:
 // with the forwarder they are answered inside this process.
 func (r *Real) keepLatency(ctx context.Context, run *realRun, p profile.Profile) {
-	if p.Protocol == "awg" {
-		return // its key is the tunnel's: the time of the tunnel's own handshake stays
+	if p.Protocol == "awg" || p.DNST != nil {
+		return // awg: its key is the tunnel's, the time of its own handshake stays; the DNS tunnel has no server to time
 	}
 	for {
 		if rtt, err := diag.Latency(ctx, p, fastestTimeout); err == nil {
@@ -1325,6 +1405,11 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	r.lifecycle.Lock()
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &realRun{ctx: runCtx, cancel: cancel, tunnel: &realTunnel{}, hold: hold, lastStatsAt: time.Now()}
+	if err := ctx.Err(); err != nil {
+		// called off before it began: the network stays as Stop or Hold has left it since, nobody would open it after this
+		r.lifecycle.Unlock()
+		return runCtx, run, err
+	}
 	r.mu.Lock()
 	old := r.current
 	r.current = run
@@ -1333,7 +1418,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 	var err error
 	if hold {
 		settings := r.settings()
-		err = r.setFirewall(run, false, 0, nil, settings.LAN)
+		err = r.holdRules(run, settings.LAN)
 		if consoleFirewallUnavailable(err) && settings.KillSwitchNow() != "always" {
 			err = nil
 		}
@@ -1343,7 +1428,7 @@ func (r *Real) startRun(ctx context.Context, hold bool) (context.Context, *realR
 		old.tunnel.Close()
 	}
 	if !hold {
-		firewall.DisableFirewall()
+		disableFirewall()
 	}
 	r.lifecycle.Unlock()
 	return runCtx, run, err
@@ -1356,8 +1441,8 @@ func (r *Real) finish(run *realRun) {
 	current := r.current == run
 	r.mu.Unlock()
 	if current {
-		if !run.hold {
-			firewall.DisableFirewall()
+		if !run.hold && run.ctx.Err() == nil { // whoever called it off has the last word: Hold, Stop or the next run
+			disableFirewall()
 		}
 		r.mu.Lock()
 		if r.current == run {
@@ -1381,7 +1466,7 @@ func (r *Real) Stop() {
 		run.cancel()
 		run.tunnel.Close()
 	}
-	firewall.DisableFirewall()
+	disableFirewall()
 	r.lifecycle.Unlock()
 }
 
@@ -1397,13 +1482,14 @@ func (r *Real) Hold() bool {
 	r.bypassOn.Store(false)
 	r.mu.Unlock()
 	configured := r.settings()
-	err := r.setFirewall(run, false, 0, nil, configured.LAN)
+	err := r.holdRules(run, configured.LAN)
+	r.unsure.Store(errors.Is(err, errPerhapsClosed))
 	if old != nil {
 		old.cancel()
 		old.tunnel.Close()
 	}
 	if err != nil {
-		consoleFirewallUnavailable(err)
+		r.noFirewall.Store(consoleFirewallUnavailable(err))
 		r.mu.Lock()
 		if r.current == run {
 			r.current = nil
@@ -1411,20 +1497,79 @@ func (r *Real) Hold() bool {
 		r.mu.Unlock()
 		cancel()
 		run.tunnel.Close()
-		firewall.DisableFirewall()
+		if !errors.Is(err, errPerhapsClosed) {
+			disableFirewall()
+		}
 		return false
 	}
 	return true
 }
 
+// PerhapsClosed is about a Hold that answered false: the network may be closed all the same, by the rules before.
+func (r *Real) PerhapsClosed() bool {
+	closes, _ := firewallCloses() // they may have been taken away since
+	return closes && r.unsure.Load()
+}
+
+// SupportsHold is false once Windows has said that this process may not set such rules at all (a console run).
+func (r *Real) SupportsHold() bool { return !r.noFirewall.Load() }
+
+// holdRules closes the network. Windows changes the rules in one step, so with a refusal those before it stay: when they
+// close the network it is held by them, and the new ones, which may differ in the local network, are tried again. When
+// Windows does not say whether it still has them they stay too, but the network is not said to be closed.
+func (r *Real) holdRules(run *realRun, allowLAN bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.setFirewallLocked(run, false, 0, nil, allowLAN)
+	if err == nil || r.current != run {
+		return err
+	}
+	closes, sure := firewallCloses()
+	switch {
+	case !closes:
+		return err
+	case !sure:
+		return fmt.Errorf("%w: %w", errPerhapsClosed, err)
+	}
+	r.applyAgain(run)
+	return nil
+}
+
+var errPerhapsClosed = errors.New("the rules before may still close the network")
+
+// openRefused opens the network where the setting closes nothing now and the rules for that were refused: nobody is to be left
+// without the internet by a refusal.
+func openRefused() {
+	if closes, _ := firewallCloses(); closes {
+		disableFirewall()
+	}
+}
+
+// applyAgain tries refused rules once more in a while, for as long as the run is there. With mu held.
+func (r *Real) applyAgain(run *realRun) {
+	if run.again {
+		return
+	}
+	run.again = true
+	time.AfterFunc(firewallAgain, func() {
+		r.mu.Lock()
+		run.again = false
+		still := r.current == run && run.firewallDown
+		r.mu.Unlock()
+		if still {
+			r.Reapply()
+		}
+	})
+}
+
 func (r *Real) Reapply() {
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
-	configured := r.settings()
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	configured := r.settings()
 	run := r.current
 	if run == nil {
-		r.mu.Unlock()
 		return
 	}
 	adapter := run.tunnel.adapterSnapshot()
@@ -1432,25 +1577,63 @@ func (r *Real) Reapply() {
 	if adapter != nil {
 		luid = adapter.LUID()
 	}
-	dns := append([]netip.Addr(nil), run.dns...)
 	// the bypass keeps the DNS-only form whatever the kill switch says, as when it started (startBypass)
 	doNotRestrict := adapter != nil && (configured.KillSwitchNow() == "off" || run.bypass)
 	if adapter == nil && run.hold {
 		doNotRestrict = false
 	}
 	if adapter == nil && !run.hold {
-		r.mu.Unlock()
 		return
 	}
-	r.mu.Unlock()
-	if err := r.setFirewall(run, doNotRestrict, luid, dns, configured.LAN); err != nil && !consoleFirewallUnavailable(err) {
-		slog.Error("could not reapply firewall rules", "error", err)
+	_ = r.applyRules(run, doNotRestrict, luid, run.dns, configured.LAN) // setFirewallLocked has said it
+}
+
+// applyRules sets the rules of a run anew, as the settings are now, with mu held.
+func (r *Real) applyRules(run *realRun, open bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
+	err := r.setFirewallLocked(run, open, luid, dns, allowLAN)
+	if err == nil || consoleFirewallUnavailable(err) || r.current != run {
+		return err
 	}
+	if open {
+		openRefused()
+	}
+	r.applyAgain(run)
+	return err
+}
+
+// closeAround sets the rules for an attempt that has its adapter. The kill switch is read under the lock that the rules are
+// set with: a Reapply after a change of it comes before the reading or after the rules, never between the two.
+func (r *Real) closeAround(run *realRun, luid uint64, dns []netip.Addr) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	configured := r.settings()
+	open := configured.KillSwitchNow() == "off"
+	err := r.setFirewallLocked(run, open, luid, dns, configured.LAN)
+	if consoleFirewallUnavailable(err) && configured.KillSwitchNow() != "always" {
+		return nil
+	}
+	if err != nil && open && r.current == run {
+		openRefused()
+	}
+	return err
 }
 
 func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.setFirewallLocked(run, doNotRestrict, luid, dns, allowLAN)
+}
+
+const firewallAgain = 2 * time.Second
+
+// a test takes the place of Windows
+var (
+	enableFirewall  = firewall.EnableFirewall
+	disableFirewall = firewall.DisableFirewall
+	firewallCloses  = firewall.Closes
+)
+
+func (r *Real) setFirewallLocked(run *realRun, doNotRestrict bool, luid uint64, dns []netip.Addr, allowLAN bool) error {
 	if run != nil && r.current != run {
 		return context.Canceled
 	}
@@ -1458,7 +1641,19 @@ func (r *Real) setFirewall(run *realRun, doNotRestrict bool, luid uint64, dns []
 		run.luid = luid
 		run.dns = append([]netip.Addr(nil), dns...)
 	}
-	return firewall.EnableFirewall(luid, doNotRestrict, allowLAN, dns)
+	err := enableFirewall(luid, doNotRestrict, allowLAN, dns)
+	if run != nil {
+		run.firewallDown = err != nil
+	}
+	// once for all the tries: the log of the diagnostics is short
+	if refused := err != nil && !consoleFirewallUnavailable(err); refused != r.rulesRefused {
+		if r.rulesRefused = refused; refused {
+			slog.Error("the firewall refuses new rules, trying again until it takes them", "error", err)
+		} else if err == nil {
+			slog.Info("the firewall takes new rules again")
+		}
+	}
+	return err
 }
 
 func (r *Real) settings() settings.Settings {
@@ -1547,8 +1742,19 @@ func (r *Real) Probe(ctx context.Context) error {
 		return errors.New("no active tunnel")
 	}
 	probeIP, verify := run.probeIP, run.verify
+	wait := 3 * time.Second
+	if run.profile.DNST != nil {
+		wait = dnstProbeWait
+	}
 	r.mu.Unlock()
-	rtt, err := run.tunnel.probe(ctx, probeIP, verify, 3*time.Second)
+	if dnst := run.tunnel.dnstSnapshot(); dnst != nil {
+		// A session that is coming up (another network, a lost one) gets its time first: the check's own would fail a
+		// tunnel that is only starting. With a session up this returns at once.
+		if err := dnst.up(ctx, dnstSessionWait); err != nil {
+			return err
+		}
+	}
+	rtt, err := run.tunnel.probe(ctx, probeIP, verify, wait)
 	if err != nil {
 		return err
 	}
@@ -1565,18 +1771,23 @@ func (r *Real) Probe(ctx context.Context) error {
 func (r *Real) Proof(ctx context.Context) string { return diag.Proof(ctx, r.DialVPN) }
 
 func (r *Real) resolveServer(ctx context.Context, run *realRun, host string, hold bool) (netip.Addr, error) {
-	key := strings.ToLower(strings.TrimSuffix(host, "."))
+	key := nameKey(host)
 	if address, err := netip.ParseAddr(host); err == nil {
 		return address.Unmap(), nil
 	}
+	if address, ok := r.usedAlready(run, key); ok {
+		return address, nil
+	}
+	var known serverName
 	if hold {
-		// ponytail: a name seen before is answered from memory; a new one is asked in the clear from this process, outside
-		// the tunnel, as before the first connect. Upgrade = ask through an authenticated tunnel-side resolver.
+		// ponytail: a name seen before is answered from memory; a new one, and one whose address has just failed, is asked in
+		// the clear from this process, outside the tunnel, as before the first connect. Upgrade = ask through an
+		// authenticated tunnel-side resolver.
 		r.mu.Lock()
-		address, ok := r.resolved[key]
+		known = r.resolved[key]
 		r.mu.Unlock()
-		if ok {
-			return address, nil
+		if known.address.IsValid() && !known.ask {
+			return known.address, r.useName(run, key, known.address, false)
 		}
 	}
 	var address netip.Addr
@@ -1587,19 +1798,24 @@ func (r *Real) resolveServer(ctx context.Context, run *realRun, host string, hol
 		// the service itself, of the same resolvers. Without this the pick ended in "server not found".
 		address, err = resolveServerVia(ctx, ownResolver, host)
 	}
-	if err != nil {
+	if err != nil && !known.address.IsValid() { // with an address at hand there is no waiting for a resolver that is closed
 		address, err = resolveServer(ctx, host)
+	}
+	if err != nil && hasDefaultRoute() {
+		// The resolvers failed, said no such name, or answered with a stub: ask the public ones by DoH and TCP/53,
+		// then use the address that worked last. Not tried with no route: nothing could connect anyway.
+		var found []netip.Addr
+		if found, err = askPublic(ctx, host, notStub); err == nil {
+			address = firstAddr(found)
+		}
+	}
+	if err != nil && known.address.IsValid() && ctx.Err() == nil {
+		address, err = known.address, nil // nobody knows better
 	}
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.current != run {
-		return netip.Addr{}, context.Canceled
-	}
-	r.resolved[key] = address
-	return address, nil
+	return address, r.useName(run, key, address, true)
 }
 
 func probeTunnel(ctx context.Context, localIP netip.Addr, verify string, timeout time.Duration) (time.Duration, error) {
@@ -1687,7 +1903,25 @@ func (t *realTunnel) setTT(out *ttOutbound) bool {
 	return false
 }
 
-func (t *realTunnel) createBridge(ctx context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, netip.AddrPort), apps *appRouter, doh *dohResolver) error {
+func (t *realTunnel) setDNST(out *dnstOutbound) bool {
+	t.mu.Lock()
+	if !t.closed {
+		t.dnst = out
+		t.mu.Unlock()
+		return true
+	}
+	t.mu.Unlock()
+	_ = out.Close()
+	return false
+}
+
+func (t *realTunnel) dnstSnapshot() *dnstOutbound {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.dnst
+}
+
+func (t *realTunnel) createBridge(ctx context.Context, tunDevice tun.Device, mtu int, vpn, direct outbound, shouldDirect func(netip.Addr, string, []string) bool, hasSiteRules func() bool, track *geo.Tracker, names func(string) (bool, dnsTarget), apps *appRouter, doh dnsAsker) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -1717,6 +1951,15 @@ func (t *realTunnel) setAWG(awg *device.Device) bool {
 	return false
 }
 
+// setNative is createBridge for a tunnel without one: from here on the adapter takes the traffic.
+func (t *realTunnel) setNative(addresses []netip.Prefix) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.closed {
+		t.native = addresses
+	}
+}
+
 // forwardedCounters: with the forwarder, the bytes that came from the VPN side and went to it (the adapter also carries
 // direct traffic).
 func (t *realTunnel) forwardedCounters() (rx, tx uint64, forwarded bool) {
@@ -1743,19 +1986,20 @@ func (t *realTunnel) Close() {
 	t.closed = true
 	mist := t.mist
 	t.mist = nil
-	bridge, awg, hclient, adapter, vless, tt := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt
-	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt = nil, nil, nil, nil, nil, nil
+	bridge, awg, hclient, adapter, vless, tt, dnst := t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst
+	t.bridge, t.awg, t.client, t.adapter, t.vless, t.tt, t.dnst, t.native = nil, nil, nil, nil, nil, nil, nil, nil
 	t.mu.Unlock()
+	if hclient != nil {
+		// Beside, not in line: while the client reconnects it holds its lock through the whole handshake, and a
+		// disconnect must not wait seconds for a server that is not answering. Before the bridge: with the queue of
+		// datagrams full a UDP flow's send waits for the end of the connection, and the bridge waits for its flows.
+		go func() { _ = hclient.Close() }()
+	}
 	if bridge != nil {
 		bridge.Close()
 	}
 	if awg != nil {
 		awg.Close()
-	}
-	if hclient != nil {
-		// Beside, not in line: while the client reconnects it holds its lock through the whole handshake, and a
-		// disconnect must not wait seconds for a server that is not answering.
-		go func() { _ = hclient.Close() }()
 	}
 	if vless != nil {
 		_ = vless.Close()
@@ -1766,16 +2010,26 @@ func (t *realTunnel) Close() {
 	if mist != nil {
 		_ = mist.Close()
 	}
+	if dnst != nil {
+		_ = dnst.Close()
+	}
 	if adapter != nil {
 		_ = adapter.Close()
 	}
 }
 
+// Variables for the tests, which send nothing to the network.
+var (
+	startHysteria = startHy2
+	askPublic     = safe.Fallback
+	askWindows    = net.DefaultResolver
+)
+
 // ownResolver asks the network's resolvers from this process, not through Windows' DNS service.
 var ownResolver = &net.Resolver{PreferGo: true}
 
 func resolveServer(ctx context.Context, host string) (netip.Addr, error) {
-	return resolveServerVia(ctx, net.DefaultResolver, host)
+	return resolveServerVia(ctx, askWindows, host)
 }
 
 func resolveServerVia(ctx context.Context, resolver *net.Resolver, host string) (netip.Addr, error) {
@@ -1788,16 +2042,23 @@ func resolveServerVia(ctx context.Context, resolver *net.Resolver, host string) 
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	addresses, err := resolver.LookupNetIP(lookupCtx, "ip", host)
-	if err != nil || len(addresses) == 0 {
+	// a stub answer (0.0.0.0, loopback, private space) is a block, not a server: it counts as no answer
+	if addresses = safe.Keep(addresses, notStub); err != nil || len(addresses) == 0 {
 		return netip.Addr{}, errors.New("server lookup failed")
 	}
+	return firstAddr(addresses), nil
+}
+
+func notStub(address netip.Addr) bool { return !stubAddr(address) }
+
+// firstAddr is the first IPv4 of the list, else the first address.
+func firstAddr(addresses []netip.Addr) netip.Addr {
 	for _, address := range addresses {
-		address = address.Unmap()
 		if address.Is4() {
-			return address, nil
+			return address
 		}
 	}
-	return addresses[0].Unmap(), nil
+	return addresses[0]
 }
 
 func hasDefaultRoute() bool {
@@ -1853,7 +2114,7 @@ func startAWGHandshake(ctx context.Context, tunDevice tun.Device, p *profile.AWG
 
 // awgNeedsStack says whether an AmneziaWG path runs its own stack behind the forwarder instead of on the plain adapter.
 func awgNeedsStack(useForwarder bool, p profile.Profile) bool {
-	return useForwarder || p.PanelBlockAds || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
+	return useForwarder || p.PanelBlockAds || p.PanelBlockMax || p.NoIPv6 || slices.ContainsFunc(p.AWG.Addresses, func(a netip.Prefix) bool { return a.Addr().Is6() })
 }
 
 // dropIPv6 leaves out the paths a device without IPv6 cannot reach: those whose address is an IPv6 literal. The path

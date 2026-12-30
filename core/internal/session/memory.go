@@ -64,6 +64,9 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 		state.autoNet, state.autoPath = r.net, path
 	}
 	state.status.Auto, state.status.Reason = false, ""
+	if state.up.ID != path {
+		state.status.Switched = nil // it tells of the move to the path before this one; this move has its own note, or none
+	}
 	if isAuto(state.target.Server) && r.info.Route != "bypass" {
 		// back on the path the connection died on (the network went and came back) is no failover, whatever failed meanwhile
 		back := state.deadPath != "" && state.deadPath == path
@@ -80,8 +83,57 @@ func (m *Manager) pathUp(state *actorState, r attemptResult) {
 			state.status.Reason = state.nextReason
 		}
 		logPick(path, state.status.Reason, rtt, r.kind)
+		// A move by choice left nothing that had failed. Where it did not come up and the session is back, the older note stands.
+		if l := state.left; state.nextReason != "upgrade" && l.ID != "" && l.ID != path && state.pausing.mark.Up != path {
+			state.status.Switched = &Switched{FromProtocol: l.Protocol, FromServer: l.Name, Reason: l.reason, Unix: time.Now().Unix()}
+		}
 	}
-	state.nextReason, state.deadPath = "", ""
+	m.noteMove(state, r.info)
+	m.dropPause(state) // what was promised is kept
+	state.nextReason, state.deadPath, state.left = "", "", leftPath{}
+}
+
+// noteMove puts the move to the path that is up now into the history: from the path that was up before, with why that one
+// was left. Where the service went on from a named server that the person has just picked, it is from that server; else,
+// where nothing was up, from the path that failed first. A first connect that nothing went wrong with is no move,
+// nor is a pause that ends on the path it began on.
+func (m *Manager) noteMove(state *actorState, info engine.Info) {
+	if info.Route == "bypass" || info.ServerID == "" { // no server
+		state.up = MovePath{}
+		return
+	}
+	from, reason, by, left := state.up, "", "service", state.left
+	// the service has gone on from what the person chose: on_server_down, or the rule for allowlists
+	moved := state.target.Server != state.userServer
+	if home := state.selection.Home; state.person && moved && !isAuto(state.userServer) && home.ServerID != "" {
+		from = m.movePath(state, home)
+	} else if from.ID == "" {
+		from = left.MovePath
+	}
+	switch {
+	case state.nextReason == "upgrade" && state.returned:
+		reason = "return" // to an ordinary path: it answers again, nobody says that it is quicker
+	case state.nextReason == "upgrade":
+		reason = "upgrade"
+	case left.ID == from.ID:
+		reason = left.reason
+	}
+	if state.person && state.up.ID != "" && !moved {
+		by = "person"
+	}
+	state.up, state.person = m.movePath(state, info), false
+	if from.ID != "" && from.ID != info.ServerID && state.pausing.mark.Up != info.ServerID {
+		m.history.add(from, state.up, reason, by, state.status.Auto)
+	}
+}
+
+// movePath names a path for the history. One that a refresh has just taken out of the list is of the session's subscription.
+func (m *Manager) movePath(state *actorState, info engine.Info) MovePath {
+	path := m.history.pathOf(info.ServerID, info.Server, info.Protocol)
+	if path.Sub == "" {
+		path.Sub = state.target.Sub
+	}
+	return path
 }
 
 // noteRTT: the first good probe of a connection that came up, by when the engine has measured the path's round trip.

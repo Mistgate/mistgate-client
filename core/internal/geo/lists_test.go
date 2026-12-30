@@ -19,6 +19,9 @@ func TestUpdateReplacesFreshListsAndListsReportThem(t *testing.T) {
 		mu.Lock()
 		hits[r.URL.Path]++
 		mu.Unlock()
+		if got := r.UserAgent(); got != "Mistgate" { // for a country's list and for a site list: no version, no system
+			t.Errorf("%s is asked with User-Agent %q", r.URL.Path, got)
+		}
 		switch r.URL.Path {
 		case "/geoip/ru":
 			_, _ = w.Write([]byte(listBody("203.0.113.8/32")))

@@ -46,6 +46,7 @@ func memoryManager(t *testing.T, fake *engine.Fake, mem *auto.Memory, c *clock, 
 		Now:        c.now,
 	}}
 	manager := newManagerWithTimings(fake, testSettings(t, "off").Get, timing, []time.Duration{5 * time.Millisecond}, route)
+	t.Cleanup(mem.Flush) // after the manager: a save by the timer must not run into the end of the test's folder
 	t.Cleanup(manager.Close)
 	subscription, err := manager.Events().Subscribe([]string{"status"})
 	if err != nil {

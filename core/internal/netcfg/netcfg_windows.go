@@ -33,7 +33,8 @@ type Config struct {
 	MTU       int
 	Addresses []netip.Prefix
 	DNS       []netip.Addr
-	// The server's address, which keeps its route through the physical interface. Invalid: there is no server (bypass).
+	// The server's address, which keeps its route through the physical interface. Invalid: there is no one server
+	// (bypass, or the DNS tunnel, whose sockets are all bound to the physical interface).
 	Bypass netip.Addr
 }
 
@@ -47,6 +48,7 @@ type Adapter struct {
 	bypassNext   netip.Addr
 	bypassLUID   winipcfg.LUID
 	hasBypass    bool
+	noIPv6       bool // the adapter has no IPv6 interface: IPv6 is turned off in Windows
 }
 
 var persistentDevice struct {
@@ -56,26 +58,41 @@ var persistentDevice struct {
 	luid   winipcfg.LUID
 }
 
+type adapterDevice interface {
+	tun.Device
+	LUID() uint64
+}
+
+// a test takes the place of Windows
+var openDevice = func(mtu int) (adapterDevice, error) { return newRingDevice("Mistgate", &adapterGUID, mtu) }
+
 func Create(mtu int) (*Adapter, error) {
 	persistentDevice.Lock()
 	defer persistentDevice.Unlock()
+	var closeErr error
 	if persistentDevice.active != nil {
-		if err := persistentDevice.active.Close(); err != nil {
-			return nil, fmt.Errorf("close previous Wintun session: %w", err)
+		closeErr = persistentDevice.active.Close()
+	}
+	if pump := persistentDevice.pump; pump != nil && pump.gone.Load() { // removed or disabled in Windows, or its driver replaced
+		select {
+		case <-pump.ended:
+		case <-time.After(pumpEnds):
+			return nil, errors.New("the lost Wintun adapter is still being closed")
 		}
+		slog.Warn("netcfg: the adapter is gone from Windows, making a new one", "clearing", closeErr)
+		persistentDevice.pump, persistentDevice.active, closeErr = nil, nil, nil // of one that is gone nothing is left to clear
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("close previous Wintun session: %w", closeErr)
 	}
 	if persistentDevice.pump == nil {
-		device, err := tun.CreateTUNWithRequestedGUID("Mistgate", &adapterGUID, mtu)
+		device, err := openDevice(mtu)
 		if err != nil {
+			slog.Error("netcfg: no Wintun adapter", "error", err)
 			return nil, errors.New("cannot create Wintun adapter")
 		}
-		native, ok := device.(*tun.NativeTun)
-		if !ok {
-			_ = device.Close()
-			return nil, errors.New("Wintun adapter has no interface identifier")
-		}
+		persistentDevice.luid = winipcfg.LUID(device.LUID()) // before the pump, which closes a device that is gone
 		persistentDevice.pump = newDevicePump(device)
-		persistentDevice.luid = winipcfg.LUID(native.LUID())
 	}
 	adapter := &Adapter{
 		device: persistentDevice.pump.newSession(mtu),
@@ -114,7 +131,13 @@ func (a *Adapter) Configure(cfg Config) error {
 	if err := setInterface(a.luid, windows.AF_INET, cfg.MTU); err != nil {
 		return fmt.Errorf("configure Wintun IPv4 interface: %w", err)
 	}
-	if err := setInterface(a.luid, windows.AF_INET6, cfg.MTU); err != nil {
+	// With IPv6 turned off in Windows (DisabledComponents) the adapter has no IPv6 interface, and every IPv6 step
+	// below would fail and take the IPv4 tunnel down with it. Nothing on the machine can use IPv6 then, so it is left out.
+	if _, err := a.luid.IPInterface(windows.AF_INET6); err != nil {
+		slog.Info("netcfg: the adapter has no IPv6, IPv6 left out", "error", err)
+		a.noIPv6 = true
+		cfg = withoutIPv6(cfg)
+	} else if err := setInterface(a.luid, windows.AF_INET6, cfg.MTU); err != nil {
 		return fmt.Errorf("configure Wintun IPv6 interface: %w", err)
 	}
 	if err := a.luid.SetIPAddresses(cfg.Addresses); err != nil {
@@ -125,16 +148,12 @@ func (a *Adapter) Configure(cfg Config) error {
 			return err
 		}
 	}
-	for _, route := range []struct {
-		prefix  netip.Prefix
-		nextHop netip.Addr
-	}{
-		{netip.MustParsePrefix("0.0.0.0/1"), netip.IPv4Unspecified()},
-		{netip.MustParsePrefix("128.0.0.0/1"), netip.IPv4Unspecified()},
-		{netip.MustParsePrefix("::/1"), netip.IPv6Unspecified()},
-		{netip.MustParsePrefix("8000::/1"), netip.IPv6Unspecified()},
-	} {
-		if err := a.luid.AddRoute(route.prefix, route.nextHop, 0); err != nil && !alreadyExists(err) {
+	for _, prefix := range tunnelRoutes(!a.noIPv6) {
+		nextHop := netip.IPv4Unspecified()
+		if prefix.Addr().Is6() {
+			nextHop = netip.IPv6Unspecified()
+		}
+		if err := a.luid.AddRoute(prefix, nextHop, 0); err != nil && !alreadyExists(err) {
 			return fmt.Errorf("add Wintun route: %w", err)
 		}
 	}
@@ -154,6 +173,28 @@ func (a *Adapter) Configure(cfg Config) error {
 	}
 	a.configured = true
 	return nil
+}
+
+// tunnelRoutes cover every address in two halves per family, so they win over the default route without replacing it.
+func tunnelRoutes(ipv6 bool) []netip.Prefix {
+	routes := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/1"), netip.MustParsePrefix("128.0.0.0/1")}
+	if ipv6 {
+		routes = append(routes, netip.MustParsePrefix("::/1"), netip.MustParsePrefix("8000::/1"))
+	}
+	return routes
+}
+
+// withoutIPv6 is cfg with its IPv6 addresses and DNS servers dropped.
+func withoutIPv6(cfg Config) Config {
+	var addresses []netip.Prefix
+	for _, prefix := range cfg.Addresses {
+		if prefix.Addr().Is4() {
+			addresses = append(addresses, prefix)
+		}
+	}
+	dns, _ := splitDNS(cfg.DNS)
+	cfg.Addresses, cfg.DNS = addresses, dns
+	return cfg
 }
 
 func quietDNS(luid winipcfg.LUID) error {
@@ -238,6 +279,27 @@ func PhysicalInterfaceIndex4() (uint32, error) {
 	return PhysicalInterfaceIndexFor(netip.MustParseAddr("1.1.1.1"))
 }
 
+// PhysicalDNS4 are the IPv4 DNS servers of the interface PhysicalInterfaceIndex4 names, as Windows has them now; none
+// when there is no network.
+func PhysicalDNS4() []netip.Addr {
+	index, err := PhysicalInterfaceIndex4()
+	if err != nil {
+		return nil
+	}
+	luid, err := winipcfg.LUIDFromIndex(index)
+	if err != nil {
+		return nil
+	}
+	servers, _ := luid.DNS()
+	var out []netip.Addr
+	for _, server := range servers {
+		if server = server.Unmap(); server.Is4() {
+			out = append(out, server)
+		}
+	}
+	return out
+}
+
 // PhysicalAddr4 is this machine's IPv4 address on the interface PhysicalInterfaceIndex4 names (the first that is not
 // link-local).
 func PhysicalAddr4() (netip.Addr, error) {
@@ -311,8 +373,10 @@ var routeCache struct {
 	rows [2][]routeCandidate
 }
 
-// InvalidateRoutes drops the cached routes: Windows has said that a route or an interface changed.
+// InvalidateRoutes drops the cached routes and the network's DNS resolver: Windows has said that a route or an interface
+// changed.
 func InvalidateRoutes() {
+	forgetOwnDNS()
 	routeCache.Lock()
 	routeCache.at = [2]time.Time{}
 	routeCache.Unlock()
@@ -445,7 +509,11 @@ func (a *Adapter) Close() error {
 			closeErr = errors.Join(closeErr, fmt.Errorf("remove server bypass route: %w", err))
 		}
 	}
-	for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
+	families := []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6}
+	if a.noIPv6 {
+		families = families[:1]
+	}
+	for _, family := range families {
 		for _, flush := range []struct {
 			name string
 			fn   func(winipcfg.AddressFamily) error
@@ -470,7 +538,12 @@ type devicePump struct {
 	buffers [][]byte
 	sizes   []int
 	size    int
+	slow    *time.Timer
+	gone    atomic.Bool   // the driver has closed the ring, as it does when the adapter goes; no other error of a read proves that
+	ended   chan struct{} // closed when nothing is read any more, and the device of an adapter that is gone is closed
 }
+
+const pumpEnds = 10 * time.Second
 
 func newDevicePump(native tun.Device) *devicePump {
 	p := &devicePump{
@@ -478,6 +551,8 @@ func newDevicePump(native tun.Device) *devicePump {
 		buffer:  make([]byte, 65536),
 		buffers: make([][]byte, 1),
 		sizes:   make([]int, 1),
+		slow:    time.NewTimer(time.Hour),
+		ended:   make(chan struct{}),
 	}
 	p.buffers[0] = p.buffer
 	go p.run()
@@ -485,10 +560,19 @@ func newDevicePump(native tun.Device) *devicePump {
 }
 
 func (p *devicePump) run() {
+	defer close(p.ended)
 	for {
 		p.sizes[0] = 0
 		n, err := p.native.Read(p.buffers, p.sizes, 0)
 		if err != nil {
+			if errors.Is(err, os.ErrClosed) {
+				p.gone.Store(true)
+				// Only now that the driver has let go of it (see ringDevice for what the end of a living session does), and at
+				// once: the driver may close our handles itself, and their numbers may soon be of something else.
+				_ = p.native.Close()
+			} else {
+				slog.Error("netcfg: the adapter gives no more packets", "error", err)
+			}
 			return
 		}
 		if n == 0 || p.sizes[0] <= 0 || p.sizes[0] > len(p.buffer) {
@@ -506,13 +590,27 @@ func (p *devicePump) run() {
 		case <-session.done:
 			continue
 		}
+		p.await(session)
+	}
+}
+
+// await waits until the packet is taken, and keeps the ring behind it from filling up.
+func (p *devicePump) await(session *sessionDevice) {
+	for {
+		p.slow.Reset(time.Millisecond)
 		select {
 		case <-session.ack:
+			return
 		case <-session.done:
 			select {
 			case <-session.packet:
 			default:
 				<-session.ack
+			}
+			return
+		case <-p.slow.C:
+			if ring, ok := p.native.(*ringDevice); ok {
+				ring.thin()
 			}
 		}
 	}
@@ -569,7 +667,7 @@ func (d *sessionDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error
 	default:
 	}
 	if offset > len(bufs[0]) || len(bufs[0])-offset < d.pump.size {
-		return 0, errors.New("Wintun read buffer is too small")
+		return 0, nil // no packet of Windows but a piece of a spoilt ring; an error would end the tunnel of amneziawg-go
 	}
 	size := copy(bufs[0][offset:], d.pump.buffer[:d.pump.size])
 	sizes[0] = size
@@ -613,30 +711,3 @@ func (d *sessionDevice) Close() error {
 }
 
 func (d *sessionDevice) BatchSize() int { return 1 }
-
-// PhysicalDNS4 is the IPv4 DNS servers of the interface PhysicalInterfaceIndex4 names (the provider's, from DHCP as a
-// rule); none when there is no such interface.
-func PhysicalDNS4() []netip.Addr {
-	index, err := PhysicalInterfaceIndex4()
-	if err != nil || index == 0 {
-		return nil
-	}
-	adapters, err := winipcfg.GetAdaptersAddresses(windows.AF_INET, winipcfg.GAAFlagDefault)
-	if err != nil {
-		return nil
-	}
-	for _, adapter := range adapters {
-		if adapter.IfIndex != index {
-			continue
-		}
-		dns, _ := adapter.LUID.DNS()
-		var out []netip.Addr
-		for _, server := range dns {
-			if server = server.Unmap(); server.Is4() {
-				out = append(out, server)
-			}
-		}
-		return out
-	}
-	return nil
-}

@@ -58,6 +58,21 @@ func TestSessionReadsPacketsInOrderWithOffset(t *testing.T) {
 	}
 }
 
+func TestSessionDropsWhatDoesNotFitAndReadsOn(t *testing.T) {
+	pump, fake := startFakePump(t)
+	session := pump.newSession(1500)
+	t.Cleanup(func() { _ = session.Close() })
+	buffer, sizes := make([]byte, 2016), []int{0} // as amneziawg-go gives it, and an error ends its tunnel
+	sendFakePacket(t, fake, make([]byte, 5000))
+	if n, err := session.Read([][]byte{buffer}, sizes, 16); n != 0 || err != nil {
+		t.Fatalf("Read() = %d, %v; want nothing and no error", n, err)
+	}
+	sendFakePacket(t, fake, []byte("next"))
+	if n, err := session.Read([][]byte{buffer}, sizes, 16); n != 1 || err != nil || string(buffer[16:][:sizes[0]]) != "next" {
+		t.Fatalf("Read() = %d, %v, %q; want the next packet", n, err, buffer[16:][:sizes[0]])
+	}
+}
+
 func TestSessionCloseUnblocksRead(t *testing.T) {
 	pump, _ := startFakePump(t)
 	session := pump.newSession(1500)
@@ -244,10 +259,14 @@ func TestCachedPhysicalInterfaceIndexUsesAndDropsTheCache(t *testing.T) {
 			t.Fatalf("index for %s = %d, %v; want %d", destination, got, err, want)
 		}
 	}
+	OwnDNS()
 	InvalidateRoutes()
 	routeCache.Lock()
 	dropped := routeCache.at[0].IsZero()
 	routeCache.Unlock()
+	ownDNS.Lock()
+	dropped = dropped && ownDNS.at.IsZero()
+	ownDNS.Unlock()
 	if !dropped {
 		t.Fatal("InvalidateRoutes kept the cache")
 	}
@@ -264,5 +283,37 @@ func TestCachedPhysicalInterfaceIndexAgreesWithTheTable(t *testing.T) {
 		if (wantErr == nil) != (gotErr == nil) || got != want {
 			t.Fatalf("%s: cached %d, %v; table %d, %v", text, got, gotErr, want, wantErr)
 		}
+	}
+}
+
+func TestWithoutIPv6KeepsOnlyIPv4(t *testing.T) {
+	cfg := withoutIPv6(Config{
+		MTU:       1280,
+		Addresses: []netip.Prefix{netip.MustParsePrefix("10.66.8.29/32"), netip.MustParsePrefix("fd66:66:0:2::1d/128")},
+		DNS:       []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("2606:4700:4700::1111")},
+		Bypass:    netip.MustParseAddr("203.0.113.7"),
+	})
+	if len(cfg.Addresses) != 1 || cfg.Addresses[0] != netip.MustParsePrefix("10.66.8.29/32") {
+		t.Fatalf("addresses = %v, want the IPv4 one only", cfg.Addresses)
+	}
+	if len(cfg.DNS) != 1 || cfg.DNS[0] != netip.MustParseAddr("1.1.1.1") {
+		t.Fatalf("DNS = %v, want the IPv4 one only", cfg.DNS)
+	}
+	if cfg.MTU != 1280 || cfg.Bypass != netip.MustParseAddr("203.0.113.7") {
+		t.Fatalf("MTU or bypass changed: %+v", cfg)
+	}
+}
+
+func TestTunnelRoutesLeaveOutIPv6WhenTheAdapterHasNone(t *testing.T) {
+	for _, route := range tunnelRoutes(false) {
+		if route.Addr().Is6() {
+			t.Fatalf("tunnelRoutes(false) has %v", route)
+		}
+	}
+	if got := len(tunnelRoutes(false)); got != 2 {
+		t.Fatalf("tunnelRoutes(false) = %d routes, want 2", got)
+	}
+	if got := len(tunnelRoutes(true)); got != 4 {
+		t.Fatalf("tunnelRoutes(true) = %d routes, want 4", got)
 	}
 }

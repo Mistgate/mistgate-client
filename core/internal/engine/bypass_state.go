@@ -27,6 +27,7 @@ const (
 	outAddressClosed = flow.OutAddressClosed // no connection can be made to it
 	outAllowlist     = flow.OutAllowlist     // everything is closed but the sites the network allows
 	outExhausted     = flow.OutExhausted     // it connects, and no strategy of the list opened it
+	outStalls        = flow.OutStalls        // the page begins and freezes, and no strategy of the list helped
 	outNoAddress     = flow.OutNoAddress     // the name did not resolve
 	outUnchecked     = "unchecked"
 	outQUICOff       = "quic_off"    // QUIC to it is refused, so that the app falls to TCP
@@ -90,6 +91,7 @@ type BypassResult struct {
 	Strategy int    `json:"strategy,omitempty"`
 	AtUnix   int64  `json:"at_unix,omitempty"`
 	Checking bool   `json:"checking,omitempty"`
+	Short    bool   `json:"short,omitempty"` // the last check read only the start of the page (not said of a `stalls` that it left as it was)
 }
 
 // bypassRun is what a run of the bypass knows in RAM: the network it is on and the check made on it. The window's
@@ -99,14 +101,17 @@ type BypassResult struct {
 // and is dropped if the run has moved on: a check that is being cancelled cannot write into the state of the next.
 // mu guards the fields and is held for nothing but them: no call goes out under it (the state is built from a copy).
 type bypassRun struct {
-	mu        sync.Mutex
-	gen       uint64
-	network   BypassNetwork
-	allowlist bool
-	check     BypassCheck
-	checking  map[flow.Target]struct{} // the targets of the check under way that are not ready
-	found     map[flow.Target]flow.Found
-	opened    map[flow.Target]time.Time // when the ladder last said a connection opened, for what the check found closed
+	mu         sync.Mutex
+	netGen     uint64
+	tcp        map[flow.Target]tcpEvidence
+	checkStart time.Time
+	gen        uint64
+	network    BypassNetwork
+	allowlist  bool
+	check      BypassCheck
+	checking   map[flow.Target]struct{} // the targets of the check under way that are not ready
+	found      map[flow.Target]flow.Found
+	opened     map[flow.Target]time.Time // when the ladder last said a connection opened, for what the check found closed
 }
 
 // setNetwork is a new network: what was found on the last one is not about this one, and a check still reporting is
@@ -115,6 +120,8 @@ func (r *bypassRun) setNetwork(kind string, known bool, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.gen++
+	r.netGen++
+	r.tcp = nil
 	r.network = BypassNetwork{Kind: kind, Known: known, ChangedUnix: unixOf(at)}
 	r.allowlist, r.found, r.checking, r.opened = false, nil, nil, nil
 	r.check = BypassCheck{}
@@ -129,6 +136,7 @@ func (r *bypassRun) begin(first bool, targets []flow.Target) (gen uint64, ok boo
 		return 0, false
 	}
 	r.gen++
+	r.checkStart = time.Now()
 	r.checking = make(map[flow.Target]struct{}, len(targets))
 	for _, key := range targets {
 		r.checking[key] = struct{}{}
@@ -147,7 +155,13 @@ func (r *bypassRun) record(gen uint64, found flow.Found) {
 	if r.found == nil {
 		r.found = map[flow.Target]flow.Found{}
 	}
-	r.found[found.Target] = found
+	// A short look is at the start of the page, which says nothing of a freeze: it does not take that away.
+	if !found.Short || r.found[found.Target].Outcome != flow.OutStalls {
+		r.found[found.Target] = found
+		if found.Target.Service != "" {
+			r.tcpResultLocked(found.Target, found.Outcome, r.checkStart, found.At)
+		}
+	}
 	if _, waiting := r.checking[found.Target]; waiting {
 		delete(r.checking, found.Target)
 		r.check.Done++
@@ -191,6 +205,57 @@ func (r *bypassRun) confirm(e flow.Event) {
 func openedKey(t flow.Target) flow.Target {
 	t.Site = strings.ToLower(strings.TrimSuffix(t.Site, "."))
 	return t
+}
+
+// tcpEvidence keeps only timestamps for a service part, never a name.
+type tcpEvidence struct{ failure, success time.Time }
+
+func (r *bypassRun) tcpResultLocked(key flow.Target, outcome string, start, end time.Time) {
+	if r.tcp == nil {
+		r.tcp = make(map[flow.Target]tcpEvidence)
+	}
+	e := r.tcp[key]
+	switch outcome {
+	case flow.OutSelf, flow.OutBypass:
+		if end.After(e.success) {
+			e.success = end
+		}
+	case flow.OutAddressClosed, flow.OutExhausted, flow.OutStalls: // over TCP that freezes the app gets no further
+		if start.After(e.failure) {
+			e.failure = start
+		}
+	}
+	r.tcp[key] = e
+}
+
+func (r *bypassRun) tcpResult(gen uint64, key flow.Target, outcome string, start, end time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.netGen == gen {
+		r.tcpResultLocked(key, outcome, start, end)
+	}
+}
+
+func (r *bypassRun) tcpGeneration() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.netGen
+}
+
+const tcpOpenHolds = 10 * time.Minute
+
+// tcpClosed says whether TCP to a service part is known not to open on this network.
+func (r *bypassRun) tcpClosed(key flow.Target) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.tcp[key]
+	success := e.success
+	if r.opened[key].After(success) {
+		success = r.opened[key]
+	}
+	// One host of a part can fail while the others open (googlevideo's caches do): after a success the part counts as
+	// closed only when nothing has opened for a while. A network where nothing opened yet has no such wait.
+	return !e.failure.IsZero() && e.failure.After(success.Add(tcpOpenHolds))
 }
 
 // bypassSnap is what buildBypassState reads of a run: a copy, so that nothing is called under the run's lock.
@@ -266,6 +331,10 @@ func bypassHasWays(set *sets.Set, country string, sv *sets.Service) bool {
 // and the check's answer is only for a target the memory holds nothing of. A check that found a target closed writes
 // nothing, so it is shown when it is newer than the memory's result, and than the last time the ladder opened the
 // target (the memory's time moves at most once an hour, and on disk it is a day); a tie goes to the check.
+//
+// A target that stalls is the exception: the ladder calls a connection open at its first bytes, and those come here too,
+// so neither the memory nor the ladder is a witness against it. It stands until a check has another result for the
+// target, or until setNetwork or the end of the run forgets it with the rest.
 func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rules, parts []flow.PartResult, site func(string) (strategy int, at time.Time, ok bool), run *bypassRun) BypassState {
 	state := BypassState{
 		Active:   active,
@@ -294,9 +363,10 @@ func buildBypassState(active bool, set *sets.Set, country string, rules geo.Rule
 		}
 		if f, ok := snap.found[key]; ok {
 			opened := f.Outcome == flow.OutSelf || f.Outcome == flow.OutBypass
-			if out.Outcome == "" || (!opened && !at.After(f.At) && !snap.opened[openedKey(key)].After(f.At)) {
+			if out.Outcome == "" || f.Outcome == flow.OutStalls || (!opened && !at.After(f.At) && !snap.opened[openedKey(key)].After(f.At)) {
 				out = BypassResult{Outcome: f.Outcome, Strategy: f.Strategy, AtUnix: unixOf(f.At)}
 			}
+			out.Short = f.Short
 		}
 		if out.Outcome == "" {
 			out.Outcome = outUnchecked
