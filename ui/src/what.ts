@@ -36,19 +36,33 @@ const DRIVERS = ['wintun', 'tap-windows', 'vpn adapter']; // not a program's nam
 const FOUND: Cause[] = ['expired', 'traffic', 'removed', 'portal', 'ks', 'offline', 'clock', 'other', 'key', 'server', 'start', 'noflow', 'cert', 'ipv6'];
 export const isCause = (id: Cause) => FOUND.includes(id);
 
-// The panel's status of a subscription it has stopped: "disabled", "expired", "limited". An older service has it in the
-// notice, and only when the owner has announced nothing
-export const stopped = (sub: Pick<Sub, 'error' | 'notice' | 'stopped'>) => sub.error === 'inactive' ? sub.stopped || sub.notice || '' : '';
+// Why the panel has stopped a subscription: "disabled", "expired", "limited", "app_disabled". The service keeps it while the
+// panel cannot be asked again (`error` then says why not). An older one has it in the notice, and only when the owner has
+// announced nothing
+export const stopped = (sub: Pick<Sub, 'error' | 'notice' | 'stopped'>) => sub.stopped || (sub.error === 'inactive' ? sub.notice : sub.error === 'app_disabled' ? sub.error : '') || '';
 // The same in words, and then what the owner has announced: it may say what to do
 export function whyStopped(sub: Pick<Sub, 'error' | 'notice' | 'stopped'>, words: Record<string, string>, mask: (text?: string) => string | undefined): string {
   const code = stopped(sub), own = sub.notice === code ? '' : mask(sub.notice);
   return [words[code], words[code] ? own : mask(sub.notice)].filter(Boolean).join(' · ');
 }
 
+// Home's own state (Main.logic.js, `subst`) for a subscription without servers that the panel has stopped. `ended` words
+// only the Telegram proxies, the rest goes by the design's sample 4. Any other empty list may be an update of it
+export function whyBlocked(sub: Pick<Sub, 'error' | 'notice' | 'stopped' | 'servers'> | null): 'off' | 'over' | 'noapp' | 'ended' | '' {
+  if (!sub || sub.servers.length) return '';
+  const code = stopped(sub);
+  return code === 'disabled' ? 'off' : code === 'limited' ? 'over' : code === 'expired' ? 'ended' : code === 'app_disabled' ? 'noapp' : '';
+}
+
+// stopped by the owner's hand, and without servers: with them (`app_disabled` of a link that is not managed) it still works
+const shut = (sub: Sub | null) => ['off', 'noapp'].includes(whyBlocked(sub));
+
 // why the subscription itself gives no VPN
 export function subCause(sub: Sub, now: number): 'expired' | 'traffic' | 'removed' | '' {
-  if (sub.expire_unix > 0 && sub.expire_unix <= now || stopped(sub) === 'expired') return 'expired';
-  if (stopped(sub) === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
+  const code = stopped(sub);
+  if (shut(sub)) return ''; // as Home: the panel's reason comes before the date and the traffic, and Diagnostics has no words for these two
+  if (code !== 'limited' && sub.expire_unix > 0 && sub.expire_unix <= now || code === 'expired') return 'expired';
+  if (code === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
   return sub.error === 'device_removed' ? 'removed' : '';
 }
 
@@ -100,7 +114,8 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   if (bypass) return card(''); // the screen as it was: a button here would turn the bypass into VPN
   const real = now - off, why = sub ? subCause(sub, real) : ''; // by a clock that is ahead every subscription has ended
   const trouble = st !== 'connected' && (!!said || bad && !(st === 'error' && elsewhere) || !!why || signIn || notRun || (chosen ? !!row && !ok(row) : noneOk));
-  if (!trouble) return card(old ? 'old' : fresh && prefs.clean && !status?.gone ? 'ok' : '');
+  const before = !!fresh && prefs.clean && shut(sub); // a clean check of the time before the stop: without a card the screen itself says that everything works
+  if (!trouble) return card(old || before ? 'old' : fresh && prefs.clean && !status?.gone ? 'ok' : '');
 
   // known without the check: an old one does not take these away
   if (why) return card(why, why === 'expired' ? { unix: sub!.expire_unix > 0 && sub!.expire_unix <= real ? sub!.expire_unix : 0 } : {});
@@ -125,5 +140,5 @@ export function what(status: Status | null, sub: Sub | null, diag: Diag, now: nu
   if (allSilent) return card('silent');
   // the servers stopped answering after the check: it says nothing about now. `reconnecting` fails again after every check
   if (down && all.some(ok) && (began >= fresh!.at_unix || st !== 'reconnecting' && newer)) return card('old');
-  return card(fresh && prefs.clean ? 'nothing' : '');
+  return card(before ? 'old' : fresh && prefs.clean ? 'nothing' : '');
 }

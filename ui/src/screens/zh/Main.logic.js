@@ -255,7 +255,7 @@ class Component extends DCLogic {
     const s = this.secs();
     const timer = Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
     const subst = this.st().subst !== undefined ? this.st().subst : (this.props.subst || 'ok');
-    const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (subst === 'removed' && si === 0 ? 'removed' : (NODES.length === 0 ? 'nosrv' : '')));
+    const blk = si === 5 ? 'none' : (si === 4 ? 'expired' : (si === 0 && ['removed', 'off', 'over', 'noapp'].indexOf(subst) >= 0 ? subst : (NODES.length === 0 ? 'nosrv' : '')));
     this.blk = blk;
     const CSX = {"rec": ["正在重新连接…", "", ""], "offline": ["无网络", "网络恢复后将立即连接", ""], "error": ["没有服务器响应", "此网络可能不允许 VPN 通过", "warn"], "ks": ["网络已阻断", "VPN 已关闭，因此这台电脑没有任何流量外发", ""], "svc": ["服务无响应", "Mistgate 需要后台服务才能连接", "warn"], "rf": ["正在更新订阅…", "服务器没有响应", ""], "rfnew": ["已获取新设置", "正在按新设置重新连接", ""], "rfsame": ["设置没有变化", "问题出在网络一侧", "warn"], "wlerr": ["通道未能建立", "没有 DNS 服务器响应", "warn"],
       "key": ["服务器未接受密钥", "订阅可能已变更，请更新订阅", "warn"], "addr": ["找不到服务器地址", "请尝试其他服务器或其他网络", "warn"], "nodata": ["通过 VPN 无法打开任何内容", "服务器有响应，但网站无法通过它加载", "warn"], "start": ["VPN 未能在这台电脑上启动", "可能受到其他 VPN 或杀毒软件的影响", "warn"], "cert": ["无法验证服务器", "证书不匹配，因此连接不安全", "warn"], "ipv6": ["此服务器需要 IPv6", "您的网络没有 IPv6", "warn"], "proto": ["订阅中没有所选协议", "请在设置中选择“自动”或其他协议", "warn"],
@@ -311,7 +311,11 @@ class Component extends DCLogic {
       pwP = cs.indexOf('cp') === 0 ? ph : phase; // под карточкой входа фаза прежняя, а кнопка уже подключает
     rows.forEach((r) => { if (ph !== 'on') r.now = false; });
     Object.keys(nowN).forEach((k) => { if (ph !== 'on') nowN[k] = false; });
-    const BLK = { none: ['添加订阅', '粘贴 VPN 所有者提供的链接以获取服务器', ''], expired: ['订阅已到期', '续订后可再次连接', 'bad'], nosrv: ['暂无服务器', '您的订阅目前没有服务器', ''], removed: ['这台电脑已被移除', '它已不在订阅中，因此 VPN 无法连接', 'bad'] };
+    const BLK = { none: ['添加订阅', '粘贴 VPN 所有者提供的链接以获取服务器', ''], expired: ['订阅已到期', '续订后可再次连接', 'bad'], nosrv: ['暂无服务器', '您的订阅目前没有服务器', ''], removed: ['这台电脑已被移除', '它已不在订阅中，因此 VPN 无法连接', 'bad'], off: ['订阅已被 VPN 所有者停用', '请联系 VPN 所有者', 'bad'], over: ['订阅流量已用完', '请让 VPN 所有者增加流量', 'bad'], noapp: ['此账户已停用本应用', '请联系 VPN 所有者', 'bad'] };
+    // why there are no servers, when the subscription itself is the reason
+    const SEW = { off: 'VPN 所有者重新启用后，服务器会显示', expired: '续订后，服务器会显示', over: '流量恢复后，服务器会显示', noapp: 'VPN 所有者重新启用本应用后，服务器会显示' };
+    // the Telegram proxies of a subscription that the panel has stopped: the reason alone, for the app does not know whether there were any
+    const TGW = { off: '订阅已被 VPN 所有者停用', ended: '订阅已到期', over: '流量已用完', noapp: '此账户已停用本应用' }[blk === 'expired' ? subst : blk] || '';
     /*BRANDS*/const BRS = {"polar": {"name": "Polar VPN", "host": "polar.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%232f6fed'/%3E%3Cpath d='M24 8.5l3.7 11.8L39.5 24l-11.8 3.7L24 39.5l-3.7-11.8L8.5 24l11.8-3.7z' fill='%23fff'/%3E%3C/svg%3E", "shape": "round", "ini": "P", "dark": {"raw": "#2f6fed", "accent": "#558efa", "ink": "#0c0c0e", "text": "#558efb", "moved": true, "c_ink": 6.2, "c_text": 5.8}, "light": {"raw": "#2f6fed", "accent": "#2f6fed", "ink": "#ffffff", "text": "#2f6fed", "moved": false, "c_ink": 4.5, "c_text": 4.5}}, "sunline": {"name": "Sunline", "host": "sunline.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 44'%3E%3Ccircle cx='22' cy='22' r='9' fill='%23ffb800'/%3E%3Cg stroke='%23ffb800' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M22 3.5v4.5M22 36v4.5M3.5 22H8M36 22h4.5M9 9l3.2 3.2M31.8 31.8L35 35M35 9l-3.2 3.2M12.2 31.8L9 35'/%3E%3C/g%3E%3Ctext x='50' y='30' font-family='Arial,Helvetica,sans-serif' font-size='24' font-weight='700' letter-spacing='-.5' fill='%231b1b1f'%3Esunline%3C/text%3E%3C/svg%3E", "shape": "wide", "ini": "S", "dark": {"raw": "#ffd400", "accent": "#ffd400", "ink": "#0c0c0e", "text": "#ffd400", "moved": false, "c_ink": 13.7, "c_text": 12.7}, "light": {"raw": "#ffd400", "accent": "#efc705", "ink": "#0c0c0e", "text": "#8a7203", "moved": true, "c_ink": 12.0, "c_text": 4.7}}, "onyx": {"name": "Onyx Net", "host": "onyx.example", "logo": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23141416'/%3E%3Ccircle cx='24' cy='24' r='10.5' fill='none' stroke='%23fff' stroke-width='5'/%3E%3C/svg%3E", "shape": "square", "ini": "O", "dark": {"raw": "#141416", "accent": "#929294", "ink": "#0c0c0e", "text": "#929295", "moved": true, "c_ink": 6.3, "c_text": 5.9}, "light": {"raw": "#141416", "accent": "#141416", "ink": "#ffffff", "text": "#141416", "moved": false, "c_ink": 18.4, "c_text": 18.4}}};/*END*/
     const BR = BRS[this.props.brand] || null, BT = BR ? BR[theme] : null;
     const brTok = BT ? '--accent:' + BT.accent + ';--ink:' + BT.ink + ';--accent-text:' + BT.text : '';
@@ -396,13 +400,13 @@ class Component extends DCLogic {
       blk: !!stg, notBlk: !stg, blkKs: !!stg && (csRaw === 'ks' || csRaw === 'kskey'), ksT: CSX.ks[0], blkOk: csRaw !== 'ks' && csRaw !== 'kskey', blkCls: stg ? 's-blk' : '', blkT: blk ? BLK[blk][0] : '', blkS: blk ? BLK[blk][1] : '', blkTone: blk ? BLK[blk][2] : '',
       // why a card of the plan does not open is said once: under the button that renews, when it is there
       plOwn: stg !== 'expired', plBy: stg === 'expired' ? 'rn-hf' : 'pl-hf',
-      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: blk === 'none' ? '暂无代理' : '此订阅不含 Telegram 代理', tgeS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : 'VPN 所有者尚未添加', isNoSrv: blk === 'nosrv', isRemoved: blk === 'removed', hasPlan: blk !== 'none',
+      isExpired: blk === 'expired', isNone: stg === 'none', notNone: blk !== 'none', tgN: tgCount, noTg: tgCount === 0, hasTg: tgCount > 0, tgeT: TGW ? TGW : blk === 'none' ? '暂无代理' : '此订阅不含 Telegram 代理', tgeS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : TGW ? '' : 'VPN 所有者尚未添加', isNoSrv: ['nosrv', 'off', 'over', 'noapp'].indexOf(blk) >= 0, isRemoved: blk === 'removed', hasPlan: blk !== 'none',
       tip: tip, tipC: this.st().tipId ? 'show' : '', tipX: this.st().tipX || 0, tipY: this.st().tipY || 0,
       rows: rows.filter((r) => !r.vd), rowsBad: rows.filter((r) => r.vd).sort((x, y) => x.vo - y.vo), badLbl: rows.some((r) => r.vd) ? '' : 'hide', badN: '%s 个有问题'.replace('%s', rows.filter((r) => r.vd).length), srvN: NODES.length, hasSrv: NODES.length > 0, noSrvList: NODES.length === 0,
       updT: '3 分钟前更新',
-      seT: blk === 'none' ? '暂无服务器' : '此订阅没有服务器', seS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : 'VPN 所有者可能正在更新。请几分钟后重试',
+      seT: blk === 'none' ? '暂无服务器' : '此订阅没有服务器', seS: blk === 'none' ? '添加订阅后，服务器会显示在这里' : SEW[blk] || 'VPN 所有者可能正在更新。请几分钟后重试',
       svCls: blk === 'expired' ? 'dim' : '',
-      refCls: ref ? 'busy' : '', refTxt: ref ? '正在更新…' : '更新订阅',
+      refCls: ref ? 'busy' : '', refTxt: ref ? '正在更新…' : SEW[blk] ? '检查订阅' : '更新订阅',
       refreshSub: () => { const n = NODES.length || 8; this.setState({ ref: true }); setTimeout(() => this.setState({ ref: false, svN: n }), 1300); },
       addSub: () => this.openAdd('confirm'), addFile: () => this.openAdd('basic'),
       wave: !!this.st().wave, wavingCls: this.st().wave ? 'waving' : '',

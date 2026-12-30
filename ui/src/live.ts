@@ -18,7 +18,7 @@ import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { whyStopped } from './what';
+import { stopped, whyBlocked, whyStopped } from './what';
 import { downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string;
@@ -427,6 +427,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     // are switched on in the panel (the panel's own menu and control names, which it shows in English) and a button to
     // the person's page on that panel. The app cannot tell the server's owner from anyone else, nor a panel that has
     // none from one too old to send them, so the words fit all of them.
+    // While the panel keeps the subscription stopped, the empty state gives the reason, and only the button is left here.
     // ponytail: the button opens the subscription page; the panel's admin address is not in what the panel sends.
     paintTgHelp() {
       const empty = document.querySelector('.empty.srv-e:has(> .e-ic path[d^="M21 3"])');
@@ -441,7 +442,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const list = document.createElement('ol');
       for (const step of w.steps) list.append(Object.assign(document.createElement('li'), { textContent: step }));
       const open = Object.assign(document.createElement('button'), { className: 'lsb', textContent: w.open });
-      open.onclick = () => void openSubPage(sub.id).catch(() => {});
+      open.onclick = () => void openSubPage(this.sub()?.id).catch(() => {});
       const hid = Object.assign(document.createElement('small'), { id: 'tgp-hf', textContent: how() });
       open.setAttribute('aria-describedby', hid.id);
       box.append(head, list, open, hid);
@@ -449,6 +450,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.paintTgOpen(box);
     }
     paintTgOpen(box: Element) {
+      box.classList.toggle('stop', !!whyBlocked(this.sub()));
       box.querySelector('.lsb')?.setAttribute('aria-disabled', String(hidden()));
       box.querySelector('small')?.toggleAttribute('hidden', !hidden());
     }
@@ -575,7 +577,8 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       return list.find((u) => u.id === this.st().liveSub) ?? list[0] ?? null;
     }
     over = false; // as the list was applied last
-    ended() { const u = this.sub(); return !!u && u.expire_unix > 0 && u.expire_unix < realNow(); }
+    // the panel's word comes before the date: it may have stopped the subscription for another reason, and its clock may be ahead of ours
+    ended() { const u = this.sub(), why = whyBlocked(u); return !!u && (why ? why === 'ended' : u.expire_unix > 0 && u.expire_unix < realNow()); }
     applySubs(list: Sub[]) {
       this.subsList = seen.subs = list;
       this.lost.listed(list.length);
@@ -590,7 +593,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       pref.set('sub', sub?.id ?? '');
       pref.set('server', sel);
       if (other) drawProtocol(); // the tray's icon goes by the choice too
-      this.setState({ si: !sub || this.adding ? 5 : expired ? 4 : 0, svN: sub?.servers.length ? 8 : 0, subst: 'ok', liveSub: sub?.id, sel });
+      this.setState({ si: !sub || this.adding ? 5 : expired ? 4 : 0, svN: sub?.servers.length ? 8 : 0, subst: whyBlocked(sub) || 'ok', liveSub: sub?.id, sel });
       const ids = sub ? sub.id + ':' + sub.servers.map((n) => n.id).join(',') : '';
       if (sub && ids !== hostsFor) {
         hostsFor = ids;
@@ -914,11 +917,13 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const now = realNow();
 
       // why the last update of it gave nothing: a stopped subscription says why (a panel that is inactive gives its status, and the owner's own text after it)
-      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err]) || w.stale(w.time(u.updated_unix), w.keep[err]);
+      // and when it could not be asked again, that comes first: the reason is in the title too
+      const trouble = (u: Sub, err: string) => (err === 'inactive' ? whyStopped({ ...u, error: err }, w.subErr, mask) : w.subErr[err])
+        || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, mask)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
-        const ended = u.expire_unix > 0 && u.expire_unix <= now;
-        const forever = u.expire_unix === 0;
+        const ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now; // by the panel's word: it may give no date, or one that is still ahead
+        const forever = u.expire_unix === 0 && !ended;
         const st = forever ? w.noEndCap : ended ? w.expired : w.left(w.days(daysLeft));
         const tone = ended ? 'bad' : !forever && daysLeft <= 3 ? 'warn' : '';
         const capped = u.total_bytes > 0;
@@ -934,7 +939,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
           name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), tone: 'lav', host: u.host, st, stCls: tone,
           meta: u.error ? trouble(u, u.error) : `${w.servers(nodesOf(u.servers).length)} · ${forever ? w.noEnd : ended ? w.expiredMeta(w.date(u.expire_unix)) : w.left(w.days(daysLeft))}`,
           metaC: u.error ? 'stale' : '',
-          tV: forever ? w.lifetime : ended ? w.expired : w.days(daysLeft), tS: forever ? w.noEnd : ended ? w.expiredOn(w.date(u.expire_unix)) : w.until(w.date(u.expire_unix)),
+          tV: forever ? w.lifetime : ended ? w.expired : w.days(daysLeft), tS: forever ? w.noEnd : ended ? (u.expire_unix && u.expire_unix <= now ? w.expiredOn(w.date(u.expire_unix)) : '\u00a0') : w.until(w.date(u.expire_unix)),
           tP: forever ? '100%' : `${Math.max(0, Math.min(100, Math.round((daysLeft / 30) * 100)))}%`, tG: forever ? 'inf' : tone, tN: 1, tInf: forever, tFin: !forever,
           dV: ended ? '—' : capped ? w.size(left) : u.used_bytes ? w.size(u.used_bytes) : '—', dS: ended ? w.renew : capped ? w.leftOf(w.size(u.total_bytes)) : u.used_bytes ? w.used : '',
           dP: capped ? `${Math.round((left / u.total_bytes) * 100)}%` : '100%', dG: capped ? '' : 'inf', dN: 1, dInf: !capped, dFin: capped,

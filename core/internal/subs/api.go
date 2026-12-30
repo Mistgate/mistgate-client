@@ -612,7 +612,7 @@ func (s *Store) reenrol(ctx context.Context, link string, st storedSubscription)
 
 // applyDeviceCode records an answer that says what became of this device.
 func applyDeviceCode(st *storedSubscription, code string) {
-	st.Error, st.Halt, st.RetryUnix = code, true, 0
+	st.Error, st.Stopped, st.Halt, st.RetryUnix = code, "", true, 0
 	if code == "device_removed" || code == "device_blocked" {
 		st.Probe, st.ASN = nil, 0 // no panel to report to any more; the person's switch stays
 	}
@@ -719,6 +719,14 @@ func (s *Store) askedInEarnest(ctx context.Context) bool {
 func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubscription, error) {
 	fail := func(code string) (storedSubscription, error) {
 		if !st.Halt { // a stopped subscription keeps saying why it stopped
+			if st.Stopped == "" { // an older build has the reason in the code, or in the notice when the owner has announced nothing
+				switch {
+				case st.Error == "app_disabled":
+					st.Stopped = st.Error
+				case st.Error == "inactive" && (st.Notice == "disabled" || st.Notice == "expired" || st.Notice == "limited"):
+					st.Stopped = st.Notice
+				}
+			}
 			st.Error = code
 		}
 		return st, &Error{Code: code}
@@ -840,7 +848,7 @@ func (s *Store) syncNow(ctx context.Context, st storedSubscription) (storedSubsc
 		return st, nil
 	}
 	if b.Reason == "app_disabled" { // the owner switched the app off for this person: no servers, the device and its
-		st.Error = b.Reason // key stay, and the usual sync brings the servers back when it is switched on again
+		st.Error, st.Stopped = b.Reason, b.Reason // key stay, and the usual sync brings the servers back when it is switched on again
 		return st, nil
 	}
 	seen := make(map[string]bool)

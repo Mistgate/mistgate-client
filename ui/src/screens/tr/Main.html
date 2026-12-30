@@ -381,7 +381,7 @@
         <div class="empty srv-e rise">
           <span class="e-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/></svg></span>
           <b>{{tgeT}}</b>
-          <p>{{tgeS}}</p>
+          <sc-if value="{{tgeS}}" hint-placeholder-val="{{true}}"><p>{{tgeS}}</p></sc-if>
         </div>
       </sc-if>
       <sc-if value="{{hasTg}}" hint-placeholder-val="{{true}}">

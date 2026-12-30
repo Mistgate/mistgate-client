@@ -44,7 +44,7 @@ process.on('unhandledRejection', (err) => lost.push(err));
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_766_620_000_000 });
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await new Promise(setImmediate); };
 
-const { what, isCause, whyStopped } = await import('../src/what.ts');
+const { what, isCause, whyStopped, whyBlocked, subCause } = await import('../src/what.ts');
 const { liveDiag } = await import('../src/live-diag.ts');
 const { work, drop, cancel, onResult } = await import('../src/live-what.ts');
 const { connectVPN } = await import('../src/live-settings.ts'), { disconnectVPN, noteAsk } = await import('../src/asks.ts'), { unblock } = await import('../src/unblock.ts');
@@ -96,6 +96,19 @@ is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error
   assert.equal(why({ notice: 'Pay by Friday' }), 'Pay by Friday', 'an older service with an announcement');
   assert.equal(why({ stopped: 'paused', notice: 'Pay by Friday' }), 'Pay by Friday', 'a status without words');
   assert.equal(why({ stopped: 'limited', notice: 'Pay by Friday' }, () => '•••'), 'The traffic is used up · •••', 'hidden');
+  // Home without servers: whose move it is, and nothing about an update when the owner has stopped it
+  const home = (more) => whyBlocked({ error: 'inactive', servers: [], ...more });
+  assert.deepEqual([home({ stopped: 'disabled', notice: 'Pay by Friday' }), home({ notice: 'disabled' }), home({ stopped: 'limited' }), home({ error: 'app_disabled' }), home({ stopped: 'expired' })], ['off', 'off', 'over', 'noapp', 'ended']);
+  assert.deepEqual([home({ stopped: 'paused' }), home({ error: '' }), home({ error: 'app_disabled', servers: SERVERS }), whyBlocked(null)], ['', '', '', '']);
+  const cause = (stopped, expire_unix, error = 'inactive') => subCause({ ...sub({ error, stopped, expire_unix }), servers: [] }, now);
+  assert.deepEqual([cause('limited', now - 60), cause('limited', 0, 'offline'), cause('expired', now + 60, 'offline'), cause('', now - 60, '')], ['traffic', 'traffic', 'expired', 'expired']);
+  assert.deepEqual([cause('disabled', now - 60), cause('app_disabled', now - 60, 'app_disabled'), cause('disabled', now - 60, 'offline')], ['', '', ''], 'Diagnostics gives the date for the panel’s reason');
+  // a link that is not managed keeps its servers with this code: its date and traffic still tell why there is no VPN
+  is('expired', 'app_disabled with servers, and the date has passed', OFF, sub({ error: 'app_disabled', expire_unix: now - 5 }), diag());
+  is('traffic', 'app_disabled with servers, and no traffic', OFF, sub({ error: 'app_disabled', used_bytes: 5, total_bytes: 5 }), diag());
+  // a clean check of the time before the stop does not say that everything works
+  is('ok', 'a clean check', OFF, sub(), diag());
+  for (const stopped of ['disabled', 'app_disabled']) for (const expire_unix of [0, now - 5]) for (const s of [OFF, err('no_subscription')]) is('old', `${stopped}, after a clean check`, s, sub({ error: 'offline', stopped, expire_unix, servers: [] }), diag());
   for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
 }
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());
@@ -232,6 +245,10 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   { const r = await open({ status: err('cert_rejected', { since_unix: at - 60 }), d: diag({ clock_off_s: -2 * DAY }) }); await emit('mg://diag', diag({ at_unix: now })); isOf(r, { t: W.nothing }); await emit('mg://status', GOING); await emit('mg://status', err('cert_rejected', { since_unix: at + 31 })); isOf(r, { t: W.cert });
   await emit('mg://diag', diag({ at_unix: at + 60 })); isOf(r, { t: W.cert }, 'after one more check'); close(r); }
   // the screen reads the check again by itself, for no event tells of another network; not while it is hidden or left
+  for (const stopped of ['disabled', 'app_disabled']) for (const status of [OFF, err('no_subscription')]) { // the whole screen, not only the card
+    const r = await open({ status, subs: sub({ error: 'offline', stopped, servers: [] }) }), c = says(r);
+    assert.deepEqual([c.on, c.v.isDone, c.t, c.s, c.v.R.title], [true, false, W.old.replace('{t}', c.t?.match(W.old.replace('{t}', '(.*)'))?.[1]), W.oldS, c.t], `${stopped}, ${status.state}: the screen says that everything works`); close(r);
+  }
   { const r = await open({}); let read = 0; answer['diag.get'] = () => { read++; return { ...diag(), other_network: true }; }; mock.timers.tick(15_000); await settle(); assert.equal(read, 1); assert.equal(says(r).v.W.b, W.again); document.hidden = true; mock.timers.tick(15_000); await settle(); assert.equal(read, 1); document.hidden = false; close(r); mock.timers.tick(30_000); await settle(); assert.equal(read, 1); }
   // over to another server, and it answers. The second half of a double click is no press, nor is a press while it works
   let r = await open(silentOne);
