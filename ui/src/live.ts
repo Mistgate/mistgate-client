@@ -922,7 +922,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         || (stopped(u) && w.keep[err] ? `${w.keep[err]} · ${whyStopped(u, w.subErr, mask)}` : w.stale(w.time(u.updated_unix), w.keep[err]));
       const card = (u: Sub) => {
         const daysLeft = Math.ceil((u.expire_unix - now) / DAY);
-        const ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now; // by the panel's word: it may give no date
+        const ended = stopped(u) === 'expired' || u.expire_unix > 0 && u.expire_unix <= now; // by the panel's word: it may give no date, or one that is still ahead
         const forever = u.expire_unix === 0 && !ended;
         const st = forever ? w.noEndCap : ended ? w.expired : w.left(w.days(daysLeft));
         const tone = ended ? 'bad' : !forever && daysLeft <= 3 ? 'warn' : '';
@@ -939,7 +939,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
           name: u.name, ini: (u.name.trim()[0] ?? '?').toUpperCase(), tone: 'lav', host: u.host, st, stCls: tone,
           meta: u.error ? trouble(u, u.error) : `${w.servers(nodesOf(u.servers).length)} · ${forever ? w.noEnd : ended ? w.expiredMeta(w.date(u.expire_unix)) : w.left(w.days(daysLeft))}`,
           metaC: u.error ? 'stale' : '',
-          tV: forever ? w.lifetime : ended ? w.expired : w.days(daysLeft), tS: forever ? w.noEnd : ended ? (u.expire_unix ? w.expiredOn(w.date(u.expire_unix)) : '\u00a0') : w.until(w.date(u.expire_unix)),
+          tV: forever ? w.lifetime : ended ? w.expired : w.days(daysLeft), tS: forever ? w.noEnd : ended ? (u.expire_unix && u.expire_unix <= now ? w.expiredOn(w.date(u.expire_unix)) : '\u00a0') : w.until(w.date(u.expire_unix)),
           tP: forever ? '100%' : `${Math.max(0, Math.min(100, Math.round((daysLeft / 30) * 100)))}%`, tG: forever ? 'inf' : tone, tN: 1, tInf: forever, tFin: !forever,
           dV: ended ? '—' : capped ? w.size(left) : u.used_bytes ? w.size(u.used_bytes) : '—', dS: ended ? w.renew : capped ? w.leftOf(w.size(u.total_bytes)) : u.used_bytes ? w.used : '',
           dP: capped ? `${Math.round((left / u.total_bytes) * 100)}%` : '100%', dG: capped ? '' : 'inf', dN: 1, dInf: !capped, dFin: capped,

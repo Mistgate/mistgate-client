@@ -102,6 +102,7 @@ is('traffic', 'used up, with an announcement', err('auth_rejected'), sub({ error
   assert.deepEqual([home({ stopped: 'paused' }), home({ error: '' }), home({ error: 'app_disabled', servers: SERVERS }), whyBlocked(null)], ['', '', '', '']);
   const cause = (stopped, expire_unix, error = 'inactive') => subCause({ ...sub({ error, stopped, expire_unix }), servers: [] }, now);
   assert.deepEqual([cause('limited', now - 60), cause('limited', 0, 'offline'), cause('expired', now + 60, 'offline'), cause('', now - 60, '')], ['traffic', 'traffic', 'expired', 'expired']);
+  assert.deepEqual([cause('disabled', now - 60), cause('app_disabled', now - 60, 'app_disabled'), cause('disabled', now - 60, 'offline')], ['', '', ''], 'Diagnostics gives the date for the panel’s reason');
   for (const file of ['live.ts', 'live-settings.ts']) assert.match(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), /whyStopped\(/, `${file}: says it by the same words`);
 }
 is('start', 'the system is not supported', err('unsupported_os'), sub(), diag());

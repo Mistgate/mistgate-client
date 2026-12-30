@@ -140,7 +140,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const first = { error: stopped === 'app_disabled' ? stopped : 'inactive', stopped, expire_unix };
     assert.deepEqual(said(home(first)), drawn(state), `${at}: Home says something else`);
     if (stopped === 'expired') { // by the panel's word, also with no date or one that this PC's clock has not reached
-      const date = expire_unix ? W.date(expire_unix) : '', { tV, tS, tInf } = home(first).sub, { S } = show(liveSettings(Settings), { subs: [{ ...sub, servers: [], ...first }], state: { sec: 'sub' } });
+      const date = expire_unix && expire_unix < now ? W.date(expire_unix) : '', { tV, tS, tInf } = home(first).sub, { S } = show(liveSettings(Settings), { subs: [{ ...sub, servers: [], ...first }], state: { sec: 'sub' } });
       assert.deepEqual([tV, tS, tInf, S.e, S.eS], [W.expired, date ? W.expiredOn(date) : '\u00a0', false, date || '—', W.expired], `${at}: its term still goes on`);
     }
     for (const error of ['offline', 'fetch_failed', 'server_error', 'unsupported_format']) {

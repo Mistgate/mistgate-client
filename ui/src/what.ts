@@ -57,7 +57,8 @@ export function whyBlocked(sub: Pick<Sub, 'error' | 'notice' | 'stopped' | 'serv
 // why the subscription itself gives no VPN
 export function subCause(sub: Sub, now: number): 'expired' | 'traffic' | 'removed' | '' {
   const code = stopped(sub);
-  if (code !== 'limited' && sub.expire_unix > 0 && sub.expire_unix <= now || code === 'expired') return 'expired'; // as Home: the panel's reason comes before the date
+  if (code === 'disabled' || code === 'app_disabled') return ''; // as Home: the panel's reason comes before the date and the traffic, and Diagnostics has no words for these two
+  if (code !== 'limited' && sub.expire_unix > 0 && sub.expire_unix <= now || code === 'expired') return 'expired';
   if (code === 'limited' || sub.total_bytes > 0 && sub.used_bytes >= sub.total_bytes) return 'traffic';
   return sub.error === 'device_removed' ? 'removed' : '';
 }
