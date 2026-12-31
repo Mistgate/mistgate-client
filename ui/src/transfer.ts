@@ -96,6 +96,12 @@ export function read(text: string, mac = false): Read {
   } catch { return { is: 'bad' }; }
 }
 
+// What a file, read already, has and a Mac does not take: the kill switch when it is on, and the rules for programs
+export const leftOut = (text: string) => {
+  const { mode, apps } = JSON.parse(text.replace(/^\uFEFF/, ''));
+  return { kill: !!mode && mode.no_kill_switch !== true && mode.kill_switch !== 'off', apps: !!apps && apps.direct.length + apps.vpn.length > 0 };
+};
+
 // the order of a list is no difference, nor is the case of a letter, but for the link of a list
 const plain = (x: unknown): unknown => (Array.isArray(x) ? [...x].map((s) => (String(s).startsWith('list:') ? s : String(s).toLowerCase())).sort() : isObject(x) ? Object.keys(x).sort().map((k) => [k, plain(x[k])]) : x);
 const same = (a: unknown, b: unknown) => JSON.stringify([plain(a)]) === JSON.stringify([plain(b)]);

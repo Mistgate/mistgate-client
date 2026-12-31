@@ -12,6 +12,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { inBrowser } from './browser.mjs';
 
 const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'], PAGE = 'https://github.com/Mistgate/mistgate-client/releases/latest';
+// what a file of Windows has and a Mac does not take
+const LEFT = {
+  en: ['Blocking internet without VPN won’t be moved: Mistgate for Mac doesn’t have it yet', 'Program rules won’t be moved: they are for Windows'],
+  ru: ['Блокировка интернета без VPN не перенесётся: в Mistgate для Mac её пока нет', 'Правила программ не перенесутся: они для Windows'],
+  zh: ['“无 VPN 时阻断网络”不会迁移：Mac 版 Mistgate 暂无此功能', '程序规则不会迁移：它们只适用于 Windows'],
+  fa: ['قطع اینترنت بدون VPN منتقل نمی‌شود: هنوز در Mistgate برای Mac نیست', 'قاعده‌های برنامه منتقل نمی‌شوند: آن‌ها برای Windows هستند'],
+  tr: ['VPN yokken interneti engelleme aktarılmaz: Mac için Mistgate’te henüz yok', 'Program kuralları aktarılmaz: bunlar Windows içindir'],
+};
 const read = (lang, file) => readFileSync(new URL(`../src/screens/${lang}/${file}`, import.meta.url), 'utf8');
 // what the screens for Windows call it: where that is, and the words
 const GONE = {
@@ -260,6 +268,27 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     for (const why of [{ expire_unix: 1 }, { removed: true, error: 'device_removed' }, { removed: true, error: 'offline' }, { error: 'device_blocked' }, ...['disabled', 'limited', 'expired', 'app_disabled'].map((stopped) => ({ stopped }))]) {
       const [title, works, empty] = await show(why);
       assert.deepEqual([title === NONE[lang], works, empty], [false, [], 1], `${lang}: ${JSON.stringify(why)}`);
+    }
+  }
+
+  // ---- a file of a PC: what is not moved is said, each by its line, also when nothing else in the file differs from what is here
+  const here = { route_mode: 'smart', route_region: 'none' }, program = { direct: ['C:\\Games\\a.exe'], vpn: [] };
+  for (lang of LANGS) {
+    const [ks, apps] = LEFT[lang];
+    for (const [name, file, lines, groups] of [
+      ['both and a new mode', { mode: { route_mode: 'all', route_region: 'none', kill_switch: 'while' }, apps: program }, [ks, apps], 1],
+      ['the kill switch alone', { mode: { ...here, kill_switch: 'always' } }, [ks], 0],
+      ['a kill switch, and a mark that is not a yes', { mode: { ...here, kill_switch: 'while', no_kill_switch: 'false' } }, [ks], 0],
+      ['programs alone', { mode: { ...here, kill_switch: 'off' }, apps: program }, [apps], 0],
+      ['nothing', { mode: { ...here, kill_switch: 'off' }, apps: { direct: [], vpn: [] } }, null, 0],
+    ]) {
+      await start('', { was: { file: JSON.stringify({ mistgate: 'settings', version: 1, ...file }) } });
+      await evaluate(at('home()'));
+      await evaluate(at('settings.conn()'));
+      await evaluate(at('settings.about()'));
+      await evaluate(at(`press('#mv-load')`));
+      const sheet = await evaluate(at(`until('the sheet', () => document.querySelector('.sheet')).then(() => { const s = document.querySelector('.sheet.ex-mv'); return s && [[...s.querySelectorAll('.ex-n')].map((e) => e.textContent), s.querySelectorAll('.ex-r').length, s.querySelector('.addb').disabled]; })`));
+      assert.deepEqual(sheet, lines && [lines, groups, !groups], `${lang}, the file has ${name}`);
     }
   }
 

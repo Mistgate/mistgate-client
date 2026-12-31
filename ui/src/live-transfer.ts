@@ -4,7 +4,7 @@
 import { invoke, mask } from './live-hide';
 import { once } from './live-portal';
 import { MAC } from './platform';
-import { GROUPS, KILL, changes, count, fileOf, killMove, partsOf, put, read, silent, wasOf, weaker, type Done, type Group, type Parts } from './transfer';
+import { GROUPS, KILL, changes, count, fileOf, killMove, leftOut, partsOf, put, read, silent, wasOf, weaker, type Done, type Group, type Parts } from './transfer';
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -44,6 +44,7 @@ export function withTransfer(Base: any): any {
     mvGroups: Group[] = [];
     mvOff: Partial<Record<Group, boolean>> = {};
     mvGone = 0; // programs of the file that are not on this PC
+    declare mvLeft?: ReturnType<typeof leftOut>; // on a Mac: what of the file is not moved
     mvErr: '' | 'file' | 'down' = ''; // why it was not saved
     mvBusy = false; // Windows' own dialog is open, or its answer is being read
     mvAsk = 0; // an answer to a press before this one is late
@@ -134,6 +135,11 @@ export function withTransfer(Base: any): any {
         const gone = groups.includes('apps') ? await invoke<number>('missing_programs', { paths: [...file.parts.apps!.direct, ...file.parts.apps!.vpn] }).catch(() => 0) : 0;
         if (mine !== this.mvAsk) return;
         this.mvWin = groups.length ? 'pick' : 'same';
+        if (MAC) {
+          this.mvLeft = leftOut(text);
+          // "the same as now" would not be true of them: the sheet says what is not moved, with nothing to apply
+          if (this.mvLeft.kill || this.mvLeft.apps) this.mvWin = 'pick';
+        }
         Object.assign(this, { mvFile: file.parts, mvNow: now, mvGroups: groups, mvOff: {}, mvGone: gone || 0 });
       } catch (e) { if (mine === this.mvAsk) keep({ tell: 'none', down: silent(e) }); } finally {
         this.mvBusy = false;
@@ -208,6 +214,7 @@ export function withTransfer(Base: any): any {
         apps: open === 'pick' && this.mvGone > 0 && !this.mvOff.apps ? W.apps(this.mvGone) : '', dis: open === 'pick' && this.mvGroups.every((g) => this.mvOff[g]),
         upd: () => { this.mvWin = ''; this.setState({ sec: 'upd', lo: false }); }, // where "New" of the side list leads
       });
+      if (MAC) Object.assign(v.mv, { noKs: open === 'pick' && this.mvLeft?.kill, noApps: open === 'pick' && this.mvLeft?.apps });
       if (open === 'ask') Object.assign(v, { ksAsk: true, ksNo: this.mvShut, ksYes: this.mvYes });
       return v;
     }
