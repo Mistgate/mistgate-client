@@ -6,7 +6,7 @@
 // on the app and fails with it.
 // Run: node tools/check-mac-signature.mjs <Mistgate.app>, with MISTGATE_MAC_TEAM_ID and MISTGATE_MAC_SERVICE_CDHASH.
 import { spawnSync } from 'node:child_process';
-import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -58,6 +58,7 @@ export function weaknesses(file) {
 export function problems(app, team, cdhash) {
   if (!/^[A-Z0-9]{10}$/.test(team ?? '')) return ['MISTGATE_MAC_TEAM_ID is not a team'];
   if (!/^[0-9a-f]{40}$/.test(cdhash ?? '')) return ['MISTGATE_MAC_SERVICE_CDHASH is not a code hash'];
+  if (!existsSync(app)) return ['there is no app'];
   const found = [];
   // the same as the window and root ask (ui/src-tauri/src/elevate_mac.rs)
   const byTeam = 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists '
@@ -77,7 +78,7 @@ export function problems(app, team, cdhash) {
   return found;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) { // it may be run through a link
   const found = problems(process.argv[2], process.env.MISTGATE_MAC_TEAM_ID, process.env.MISTGATE_MAC_SERVICE_CDHASH);
   for (const what of found) console.error('not to be given to people:', what);
   if (found.length) process.exit(1);

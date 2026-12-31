@@ -72,9 +72,18 @@ said=$(check ABCDE12345 "") && die "an empty hash passed"
 echo more > "$app/Contents/Resources/more"
 said=$(check ABCDE12345 "$hash") && die "a changed app passed"
 [[ $said == *"its signature is not whole"* ]] || die "a changed app: $said"
-# nor does a build that would put the app where nobody looks at it
-for name in MG_TAURI_CONFIG CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_TARGET; do
-  said=$(env MISTGATE_MAC_TEAM_ID=ABCDE12345 "$name={}" node tools/tauri-bundle.mjs 2>&1) && die "a build with a team and $name"
-  [[ $said == *"a build with a team does not go with $name"* ]] || die "$name: $said"
-done
+# run through a link it looks just the same
+ln -s "$PWD/tools" "$box/tools"
+MISTGATE_MAC_TEAM_ID=ABCDE12345 MISTGATE_MAC_SERVICE_CDHASH=$hash node "$box/tools/check-mac-signature.mjs" "$app" >/dev/null 2>&1 && die "through a link nothing is looked at"
+
+# the whole build, with a `pnpm` that builds nothing: an earlier app is not looked at in place of the new one, and only a
+# build with a team that is looked at gets the word that src-tauri/build.rs waits for
+mkdir "$box/bin"; printf '#!/bin/sh\necho "checks=$MISTGATE_BUNDLE_CHECKS."\n' > "$box/bin/pnpm"; chmod +x "$box/bin/pnpm"
+built=src-tauri/target/release/bundle/macos
+[[ ! -e $built/Mistgate.app ]] || die "this machine has built the app already"
+mkdir -p "$built"; cp -R "$app" "$built/"
+said=$(PATH="$box/bin:$PATH" MISTGATE_MAC_TEAM_ID=ABCDE12345 MISTGATE_MAC_SERVICE_CDHASH=$hash node tools/tauri-bundle.mjs 2>&1) && die "a build that has made no app passed"
+[[ $said == *"checks=1."*"there is no app"* && ! -e $built/Mistgate.app ]] || die "an earlier app was looked at: $said"
+said=$(PATH="$box/bin:$PATH" node tools/tauri-bundle.mjs 2>&1) || die "a build without a team: $said"
+[[ $said == *"checks=."* ]] || die "a build without a team says that it is looked at: $said"
 echo "the check of a signed build: ok"
