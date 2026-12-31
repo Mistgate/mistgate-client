@@ -11,6 +11,7 @@ import { words } from './live-i18n';
 import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
 import { clockSet } from './live-clock';
+import { MAC } from './platform';
 import { ask as askLater, cancel as cancelWork, drop, hear, onResult, start as startWork, work, type Job } from './live-what';
 import { isCause, subCause, what, type Card } from './what';
 import './what.css';
@@ -159,7 +160,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.reading = true;
       const heard = this.heard;
       rpc<{ mode?: string; kill_switch?: string }>('settings.get').then((s) => {
-        const bypass = s.mode === 'bypass', always = s.kill_switch === 'always';
+        const bypass = !MAC && s.mode === 'bypass', always = s.kill_switch === 'always';
         if (this.bypass !== bypass || this.always !== always) { Object.assign(this, { bypass, always }); this.forceUpdate(); }
       }, () => {});
       const done = () => { this.reading = false; if (this.again) { this.again = false; this.reread(true); } };

@@ -5,6 +5,12 @@
 export type Swap = [find: string, put: string, times?: number];
 
 export const SWAPS: Record<string, Swap[]> = {
+  // the screens of the bypass are not in the Mac's build at all
+  'screens/index.ts': [
+    ["glob('./*/*.html'", "glob(['./*/*.html', '!./*/*Bypass.html']"],
+    ["glob('./*/*.logic.js'", "glob(['./*/*.logic.js', '!./*/*Bypass.logic.js']"],
+  ],
+
   'live-i18n.ts': [
     // en
     ['trayMenu: ["Open Mistgate", "Quit"]', 'trayMenu: ["Open Mistgate", "Quit Mistgate"]'],
@@ -57,9 +63,9 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Windows will ask for administrator rights', 'macOS will ask for administrator rights'],
   ],
   'screens/en/Settings.html': [
+    ['Other PCs at home', 'Other computers at home'],
     ['This PC', 'This Mac', 5],
     ['this PC', 'this Mac', 7],
-    ['When Windows starts, Mistgate opens in the tray', 'When you log in, Mistgate opens only in the menu bar'],
     ['The × button hides Mistgate to the tray. VPN stays on', 'When you close the window, Mistgate stays in the menu bar. VPN stays on'],
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
@@ -69,7 +75,6 @@ export const SWAPS: Record<string, Swap[]> = {
   ],
   'screens/en/Routes.html': [
     ['This PC', 'This Mac'],
-    ['this PC', 'this Mac'],
   ],
   'screens/en/Diag.html': [
     ['this PC', 'this Mac'],
@@ -102,7 +107,6 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Windows запросит права администратора', 'macOS запросит права администратора'],
   ],
   'screens/ru/Settings.html': [
-    ['При запуске Windows Mistgate открывается в трее', 'При входе в систему Mistgate открывается только в строке меню'],
     ['Кнопка × сворачивает Mistgate в трей. VPN остаётся включён', 'Когда вы закрываете окно, Mistgate остаётся в строке меню. VPN остаётся включён'],
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
@@ -148,7 +152,6 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Windows 将请求管理员权限', 'macOS 将请求管理员权限'],
   ],
   'screens/zh/Settings.html': [
-    ['Windows 启动时，Mistgate 在托盘中打开', '登录系统时，Mistgate 只在菜单栏中打开'],
     ['× 按钮会将 Mistgate 隐藏到托盘，VPN 保持开启', '关闭窗口时，Mistgate 会留在菜单栏中，VPN 保持开启'],
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
@@ -198,7 +201,6 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Windows yönetici izni isteyecek', 'macOS yönetici izni isteyecek'],
   ],
   'screens/tr/Settings.html': [
-    ['Windows başladığında Mistgate tepside açılır', 'Oturum açtığınızda Mistgate yalnızca menü çubuğunda açılır'],
     ['× düğmesi Mistgate’i tepsiye gizler. VPN açık kalır', 'Pencereyi kapattığınızda Mistgate menü çubuğunda kalır. VPN açık kalır'],
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
@@ -246,7 +248,6 @@ export const SWAPS: Record<string, Swap[]> = {
     ['\'ویندوز مجوز مدیر می‌خواهد', '\'‏macOS مجوز مدیر می‌خواهد'],
   ],
   'screens/fa/Settings.html': [
-    ['با شروع ویندوز، Mistgate در سینی سیستم باز می‌شود', 'هنگام ورود به سیستم، Mistgate فقط در نوار منو باز می‌شود'],
     ['دکمه × برنامه را به سینی سیستم می‌برد. VPN روشن می‌ماند', 'وقتی پنجره را می‌بندید، Mistgate در نوار منو می‌ماند. VPN روشن می‌ماند'],
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],

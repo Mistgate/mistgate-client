@@ -2,8 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { unknownHandlers } from './src/attrs.ts';
-import { macVariant } from './mac/variant.ts';
-import { SWAPS } from './mac/words.ts';
+import { changes, macVariant } from './mac/variant.ts';
 
 // Templates are in the screens' files and in strings of the code.
 const handlers = {
@@ -21,7 +20,7 @@ const macWords = {
   enforce: 'pre' as const,
   load(id: string) {
     const file = id.replaceAll('\\', '/').match(/\/ui\/src\/([^?]+)(\?raw)?$/);
-    if (!file || !(file[1] in SWAPS)) return;
+    if (!file || !changes(file[1])) return;
     const text = macVariant(file[1], readFileSync(id.replace(/\?raw$/, ''), 'utf8'));
     return file[2] ? `export default ${JSON.stringify(text)}` : text;
   },

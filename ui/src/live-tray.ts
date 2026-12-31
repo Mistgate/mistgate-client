@@ -11,6 +11,7 @@ import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { asks, disconnectVPN } from './asks';
 import { startHotkey } from './live-hotkey';
+import { MAC } from './platform';
 import { hotkeyAnswer, hotkeyOff, hotkeyPressed, hotkeySends } from './live-notify';
 import { connectVPN, pref } from './live-settings';
 import { askProtocol, noProtocol, watchProtocol } from './protocol';
@@ -89,7 +90,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
     const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
-    const server = s?.route === 'bypass' ? words().bypass : s?.server && hidden() ? coverServer(s.server, s.server_id) : s?.server ?? '';
+    const server = !MAC && s?.route === 'bypass' ? words().bypass : s?.server && hidden() ? coverServer(s.server, s.server_id) : s?.server ?? '';
     const why = down ? 'svc' : portalCard(s) || reason(s, subs), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
     if (key === last) return;
     last = key;
@@ -273,7 +274,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       if (state === 'on' && s) {
         const secs = Math.max(0, Math.floor(Date.now() / 1000) - s.since_unix);
         if (!busy) v.H.t = Math.floor(secs / 3600) + ':' + String(Math.floor(secs / 60) % 60).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
-        if (s.route === 'bypass') v.H.s = words().bypass; // no server: the mode's word
+        if (!MAC && s.route === 'bypass') v.H.s = words().bypass; // no server: the mode's word
         else if (!(wlSel && v.wl)) v.H.s = name + ' · ' + (LABEL[s.protocol] ?? s.protocol); // the channel keeps the design's line
       } else if (ended) { /* the design's line: whether the internet is open now */ } else if (state === 'ing') v.H.s = sample && name ? String(v.H.s).replace(sample, name) : '';
       else if (state === 'error') v.H.s = reason(s, this.subs, this.mine) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead

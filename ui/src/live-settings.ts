@@ -11,6 +11,7 @@ import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, openSubPage, t
 import { words } from './live-i18n';
 import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
+import { MAC } from './platform';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
 import { disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
@@ -299,7 +300,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     toPort(e: { detail?: number } | undefined, i: number) { if (e?.detail === 0) document.getElementById(PORTS[i][4])?.focus({ preventScroll: true }); }
     // "Start with Windows" shows what the Run key says. Windows has its own switch for what starts with it: off there, our
     // window does not open whatever ours says. That choice is the person's and is only told. They may change it in Windows
-    // and come back, so each return asks again.
+    // and come back, so each return asks again. The window for a Mac has no such row.
     starts = false;
     startOff = false;
     startAsk = 0;
@@ -307,7 +308,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     // the line goes with its button: the keyboard's place moves to the switch above it
     keepFocus() { document.activeElement?.closest?.('.sx-wn')?.parentElement?.previousElementSibling?.querySelector<HTMLElement>('.sw')?.focus({ preventScroll: true }); }
     askStartup = () => {
-      if (this.left || document.hidden) return;
+      if (MAC || this.left || document.hidden) return;
       const mine = ++this.startAsk;
       const is = (command: string) => invoke<boolean>(command).then((yes) => yes === true, () => false);
       // a question waits for the writes under way: their answer is the one that counts

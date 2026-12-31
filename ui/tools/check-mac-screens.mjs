@@ -1,0 +1,199 @@
+// What this checks: the window for a Mac has nothing that Mistgate for Mac does not do. In five languages, on Home, Routes, Diagnostics,
+// all of Settings and the quick panel: no bypass, no programs and no "Active now", no kill switch to press, no start with the system, no
+// move to the channel for allowlists, no updater. Not hidden: it is not in the page. The words looked for are read from the screens for
+// Windows. The row of the kill switch and the page of the new versions say what is so, and the button there opens the download page.
+// Nobody asks the service or the shell about any of it, on a timer neither. With the bypass left in the settings, or named as the screen
+// to open, it is Home, and its button switches the VPN on. The title bar without its tabs keeps its place and still drags the window. A
+// file of settings with the kill switch at "Always" leaves no question that nobody can see.
+// In a browser, on the Mac's pages (../dist-mac) over a stand-in of the service. Run after `pnpm exec vite build --outDir ../dist-mac
+// --emptyOutDir` with MISTGATE_MAC=1: node tools/check-mac-screens.mjs
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { inBrowser } from './browser.mjs';
+
+const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'], PAGE = 'https://github.com/Mistgate/mistgate-client/releases/latest';
+const read = (lang, file) => readFileSync(new URL(`../src/screens/${lang}/${file}`, import.meta.url), 'utf8');
+// what the screens for Windows call it: where that is, and the words
+const GONE = {
+  'the bypass': ['Main.html', /href="Bypass\.dc\.html">.*?<\/svg>([^<]+)<\/a>/],
+  'the Programs tab': ['Routes.html', /vPick\.apps\}\}">.*?<\/span>([^<]+)</], 'Add .exe': ['Routes.html', /g-folder-plus" aria-hidden="true"><\/span><span>([^<]+)</],
+  'Active now': ['Routes.html', /fl\.go\}\}".*?<b>([^<]+)<\/b><span>([^<]+)</],
+  'the kill switch': ['Settings.html', /ksSet\.off\}\}">[^<]+<.*?ksSet\.while\}\}">([^<]+)<.*?ksSet\.always\}\}">([^<]+)</], 'what it lets through': ['Settings.html', /openExc\}\}">.*?<b>([^<]+)</],
+  'the start with the system': ['Settings.html', /g-computer" aria-hidden="true"><\/span><\/span><span class="tx"><b>([^<]+)</], 'the window at that start': ['Settings.html', /aria-label="([^"]+)"><\/button><\/div><div class="sx-row "><span class="mono neu"><span class="gl g-xmark"/],
+  'the channel for allowlists': ['Settings.html', /mono wl">.*?<b>([^<]+)</], 'updates by themselves': ['Settings.html', /g-cloud-download" aria-hidden="true"><\/span><\/span><span class="tx"><b>([^<]+)</],
+  'the latest version': ['Settings.logic.js', /latest: \{ c: 'latest', t: '([^']+)', .*? b: '([^']+)'/],
+};
+const gone = Object.fromEntries(LANGS.map((lang) => [lang, Object.entries(GONE).flatMap(([what, [file, where]]) => {
+  const found = where.exec(read(lang, file));
+  assert.ok(found, `${lang}/${file}: ${what} is not found any more, and this check looks for its words`);
+  return found.slice(1).map((word) => [word.trim(), what]);
+})]));
+// the words the owner took: the row of the kill switch, the line of Updates, its card and button
+const SAID = {
+  en: ['Not in Mistgate for Mac yet. If VPN drops, apps go online without it', 'New versions come out on Mistgate’s GitHub page', 'On Mac, update by hand: Mistgate doesn’t check for new versions itself', 'Open the download page'],
+  ru: ['В Mistgate для Mac этого пока нет. Если VPN оборвётся, приложения выйдут в сеть без него', 'Новые версии выходят на странице Mistgate в GitHub', 'На Mac обновляйте вручную: Mistgate сам не проверяет новые версии', 'Открыть страницу загрузки'],
+};
+
+// what draws "Active now" is not in the build either: with no button it would ask for nothing, and nobody would see that it is there
+const built = new URL('../../dist-mac/assets/', import.meta.url);
+assert.deepEqual(readdirSync(built).filter((file) => file.endsWith('.js') && readFileSync(new URL(file, built), 'utf8').includes('flows.now')), [], 'the code of "Active now" is in the build');
+
+// ---- the service of a Mac, and the shell. sessionStorage "was": the settings and the status it starts with
+const service = () => {
+  if (location.protocol !== 'http:') return;
+  const was = JSON.parse(sessionStorage.getItem('was') ?? '{}'), now = Math.floor(Date.now() / 1000), handlers = [], heard = {};
+  const settings = { kill_switch: 'off', lan: true, protocol: 'auto', game: false, autoconnect: false, mode: 'vpn', route_mode: 'smart', route_region: 'none', dns: 'auto', ...was.settings };
+  const status = { state: 'connected', server: 'Germany', server_id: 's1', protocol: 'hysteria2', error: '', step: '', since_unix: now - 754, ...was.status };
+  const servers = [{ id: 's1', name: 'Germany', protocol: 'hysteria2', country: 'DE' }, { id: 's2', name: 'Finland', protocol: 'awg', country: 'FI' }, { id: 'w1', name: 'Finland', protocol: 'vless', purpose: 'whitelist', country: 'FI' }];
+  const subs = [{ id: 'u1', kind: 'url', managed: true, name: 'Plan', host: 'panel.example.com', updated_unix: now, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers }];
+  const list = () => ({ collections: [], sites: [], apps: [] }), rules = { direct: list(), vpn: list(), block: list() }, routes = () => ({ mode: settings.route_mode, region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules, suggest: { direct: [], vpn: [] } });
+  const result = { at_unix: now, sub: 'u1', network: { kind: 'wifi' }, vpn: true, servers: servers.map((x) => ({ id: x.id, name: x.name, protocol: x.protocol, verdict: 'ok', reason: '', rtt_ms: 40 })), route: { verdict: 'unknown' }, udp: { verdict: 'ok' }, nat: { verdict: 'open' }, foreign: { verdict: 'ok', total: 10, open: 10 }, dns: { verdict: 'unknown', checked: 0, replaced: 0 }, freeze: { verdict: 'ok', targets: [] } };
+  const rpc = {
+    status: () => status, 'settings.get': () => settings, 'subs.list': () => ({ subs }), 'routes.get': routes, 'routes.set': routes, 'routes.lists': () => ({ lists: [], unique: 0, duplicates: 0 }),
+    'settings.set': (p) => { if ((p.kill_switch ?? 'off') !== 'off') throw { code: 'bad_params' }; return Object.assign(settings, p); }, // as on a Mac
+    connect: () => status, 'servers.ping': () => ({ rtt: { s1: 38, s2: 52 } }), 'diag.get': () => ({ state: 'done', step: 0, pct: 0, error: '', result }), 'log.get': () => ({ entries: [] }), 'history.get': () => ({ kept: 'disk', since_unix: now, moves: [] }),
+    'proxy.get': () => ({ on: true, lan: false, local_login: false, host: '192.0.2.10', socks_port: 1080, http_port: 8080, user: 'mistgate', password: 'sample', socks_error: '', http_error: '', clients: 0 }),
+  };
+  Object.assign(window, { calls: [], shell: [], said: [], every: [], tell: (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload })) });
+  const often = window.setInterval.bind(window);
+  window.setInterval = (f, ms, ...a) => { window.every.push(ms); return often(f, ms, ...a); };
+  for (const k of ['warn', 'error']) console[k] = (...a) => window.said.push(a.map((x) => x?.stack ?? String(x)).join(' '));
+  addEventListener('error', (e) => window.said.push('Error ' + e.message));
+  addEventListener('unhandledrejection', (e) => window.said.push('unhandled ' + JSON.stringify(e.reason)));
+  const label = location.search.includes('screen=Tray') ? 'tray' : 'main';
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event, id) => { heard[event] = (heard[event] ?? []).filter((x) => x !== id); } };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label }, currentWebview: { label } }, transformCallback: (f) => handlers.push(f) - 1,
+    invoke: async (cmd, a) => {
+      if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
+      if (cmd !== 'rpc') { window.shell.push([cmd, a]); return cmd === 'open_settings_file' ? was.file ?? null : cmd === 'plugin:window|is_visible' ? true : null; }
+      window.calls.push([a.method, a.params]);
+      if (!rpc[a.method]) throw { code: 'unknown_method' };
+      return structuredClone(rpc[a.method](a.params));
+    },
+  };
+};
+// ---- in the page
+const tools = () => {
+  const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)].filter((e) => !e.closest('.dev')), rest = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+  const until = async (what, f) => { for (let i = 0; i < 200; i++) { const x = f(); if (x) return x; await rest(25); } throw new Error(`not on the screen: ${what}`); };
+  const press = async (s, i = 0) => { (await until(s, () => $$(s).at(i))).click(); await rest(); };
+  const go = async (screen, mark) => { window.tell('mg://nav', screen); await until(`${screen}: ${mark}`, () => $(mark)); await rest(80); };
+  // every text of the page and every word of its attributes, also of what is not drawn
+  const texts = () => $$('body, body *').flatMap((e) => [...['aria-label', 'title', 'alt', 'placeholder'].map((a) => e.getAttribute(a)), ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data)]).filter(Boolean).map((s) => s.trim());
+  const MARKS = '.bp-mode, .bp-seg, .ex-lb, .ex-lv, .up-new, .up-bar, .mono.wl, a[href*="Bypass"], .sx-ni .bd.new';
+  window.t = {
+    rest, until, go, press,
+    // what is there of the words that must not be, and of their marks
+    look: (words) => { const all = new Set(texts()); return [...words.filter(([word]) => all.has(word)).map(([word, what]) => `${what}: “${word}”`), ...$$(MARKS).map((e) => `<${e.localName} class="${e.className.baseVal ?? e.className}">`)]; },
+    home: () => until('Home', () => $('.subsel') && $$('.list .r').length > 1),
+    main: { home: () => go('Main', '.subsel'), subscriptions: () => press('.subsel'), protocols: () => go('Settings', '.sx-nav').then(() => go('Main', '.subsel')).then(() => press('.cb-pr')) },
+    routes: { routes: () => go('Routes', '.lcard .grid'), sites: () => press('.utabs button', -1), lists: () => press('.rh-a .lsb', -1), all: async () => { await go('Main', '.subsel'); await go('Routes', '.lcard'); await press('.mr-b', 2); await until('the scheme', () => $('.sch')); }, selected: async () => { await press('.mr-b', 1); await until('the collections', () => $('.lcard .grid')); } },
+    diag: { diagnostics: () => go('Diag', '.ck'), log: () => press('.utabs button', 1) },
+    settings: Object.fromEntries(['conn', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].map((sec, i) => [sec, async () => { if (!i) await go('Settings', '.sx-ni'); await press('.sx-ni', i); await until(sec, () => $$('.sx-ni')[i].getAttribute('aria-current') === 'page' && $('.sx-pg')); }])),
+    tabs: () => $$('.utabs button').length,
+    // the row of the kill switch: its line, and whatever of its group may be pressed
+    ks: () => { const card = $('.sx-pg .g-lock').closest('.sx-card'); return { rows: card.children.length, line: card.querySelector('.tx > span').textContent, controls: card.querySelectorAll('button, a, input, select, [role]').length }; },
+    upd: () => { const pg = $('.sx-pg'), b = pg.querySelectorAll('button, a, input, select'); return { line: pg.querySelector('.sx-h p').textContent, title: pg.querySelector('.up-top b').textContent, text: pg.querySelector('.up-top .tx > span').textContent, button: b[0].textContent, controls: b.length, cards: pg.children.length }; },
+    box: (s) => { const r = $(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); },
+    kept: () => ({ inert: $$('[inert]').length, sheet: !!$('.sheet'), scrim: !!$('.scrim') }),
+    always: async () => { await window.t.settings.conn(); await window.t.settings.about(); await press('#mv-load'); await until('the groups', () => $('.sheet')); await press('.sheet .addb'); await until('the end', () => window.calls.some(([m]) => m === 'settings.set')); await rest(400); },
+  };
+};
+
+const FORBIDDEN = /^(bypass|flows|apps)\.|^(autostart|autostart_on|autostart_blocked|open_startup_settings|pick_exe|missing_programs|plugin:updater\|.*)$/;
+await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
+  // as the engine of a Mac names itself: some of the code goes by that
+  await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', platform: 'MacIntel' });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  let lang = 'en';
+  const wrong = [], at = (x) => `t.${x}`;
+  const quiet = async (where) => {
+    const { calls, shell, every, said } = await evaluate('({ calls, shell, every, said })');
+    for (const [name, params] of [...calls, ...shell]) if (FORBIDDEN.test(name) || name === 'settings.set' && 'whitelist_auto' in params) wrong.push(`${lang}, ${where}: asks for ${name}`);
+    if (every.some((ms) => ms > 3_600_000)) wrong.push(`${lang}, ${where}: a timer of ${every.find((ms) => ms > 3_600_000) / 3_600_000} hours, the updater's`);
+    const words = new Set(gone[lang].map(([word]) => word));
+    for (const [name, a] of shell) if (name === 'tray_state') for (const word of words) if (a.tooltip.includes(word)) wrong.push(`${lang}, ${where}: “${word}” in the hint of the icon`);
+    assert.deepEqual(said, [], `${lang}, ${where}: the console`);
+  };
+  const look = async (where) => { for (const x of await evaluate(`t.look(${JSON.stringify(gone[lang])})`)) wrong.push(`${lang}, ${where}: ${x}`); };
+  const start = async (query = '', { was = {}, screen } = {}) => {
+    await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('lang', '${lang}'); sessionStorage.setItem('was', ${JSON.stringify(JSON.stringify(was))}); ${screen ? `sessionStorage.setItem('mg.screen', '${screen}')` : ''}`);
+    await open(query);
+  };
+  await open('');
+  for (lang of LANGS) {
+    await start();
+    await evaluate(at('home()'));
+    for (const part of ['main', 'routes', 'diag', 'settings']) for (const step of await evaluate(`Object.keys(t.${part})`)) {
+      await evaluate(at(`${part}.${step}()`));
+      await look(step);
+      if (step === 'routes') assert.equal(await evaluate(at('tabs()')), 2, `${lang}: Routes has two tabs`);
+      if (step === 'conn') {
+        const { line, ...ks } = await evaluate(at('ks()'));
+        if (ks.controls || ks.rows !== 1) wrong.push(`${lang}: the kill switch has ${ks.rows} rows and ${ks.controls} controls`);
+        if (SAID[lang]) assert.equal(line, SAID[lang][0]);
+      }
+      if (step === 'upd') {
+        const { line, title, text, button, ...upd } = await evaluate(at('upd()'));
+        assert.deepEqual(upd, { controls: 1, cards: 2 }, `${lang}: Updates has its line, one card and one button`);
+        assert.match(title, /^Mistgate \d+\.\d+\.\d+$/);
+        if (SAID[lang]) assert.deepEqual([line, text, button], SAID[lang].slice(1));
+        const [x, y, w, h] = await evaluate(at(`box('.up-act a')`));
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: x + w / 2, y: y + h / 2, button: 'left', clickCount: 1 });
+        await evaluate(at('rest(100)'));
+        assert.deepEqual(await evaluate(`shell.filter(([cmd]) => cmd === 'open_url')`), [['open_url', { url: PAGE }]], `${lang}: the button opens the download page`);
+      }
+    }
+    await quiet('the window');
+
+    await start('?screen=Tray');
+    await evaluate(at(`until('the panel', () => document.querySelectorAll('.fy-r').length > 2)`));
+    await look('the panel');
+    await quiet('the panel');
+
+    // the mode was left at "bypass", and the screen to come back to is the bypass's
+    const was = { settings: { mode: 'bypass' }, status: { state: 'connected', route: 'bypass', server: '', server_id: '', protocol: '' } };
+    for (const [query, screen] of [['', 'Bypass'], ['?screen=RoutesBypass', undefined]]) {
+      await start(query, { was, screen });
+      await evaluate(at('home()'));
+      await look('Home with the bypass kept');
+      await evaluate(at(`go('Settings', '.sx-nav')`));
+      await evaluate(at(`go('Bypass', '.subsel')`)); // named by an event, too
+      await look('the bypass by its name');
+    }
+    await evaluate(at(`press('.orb .pw')`)); // and it is the VPN that is switched on
+    await evaluate(at(`until('the call to connect', () => calls.some(([m]) => m === 'connect'))`));
+    assert.deepEqual(await evaluate(`calls.filter(([m]) => m === 'settings.set' || m === 'connect').map(([m, p]) => m + ' ' + (p.mode ?? ''))`), ['settings.set vpn', 'connect '], lang);
+    await quiet('the bypass kept');
+    await start('?screen=Tray', { was });
+    await evaluate(at(`until('the panel', () => document.querySelectorAll('.fy-r').length > 2)`));
+    await look('the panel with the bypass kept');
+    await quiet('the panel with the bypass kept');
+  }
+
+  // ---- the title bar without the tabs: as high as it was, its buttons at their side, and all the rest of it drags the window
+  for (lang of ['en', 'fa']) {
+    await start();
+    await evaluate(at('home()'));
+    const [left, , width, height] = await evaluate(at(`box('.tb')`)), [cap, , wide] = await evaluate(at(`box('.tb .cap')`));
+    assert.deepEqual([height, lang === 'fa' ? cap : cap + wide], [48, lang === 'fa' ? left : left + width], `${lang}: the title bar`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: left + (lang === 'fa' ? width - 60 : 60), y: 24, button: 'left', clickCount: 1 });
+    await evaluate(at('rest(60)'));
+    assert.equal(await evaluate(`shell.filter(([cmd]) => cmd === 'plugin:window|start_dragging').length`), 1, `${lang}: the title bar drags the window where the tabs were`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
+  }
+
+  // ---- a file of a PC whose kill switch is "Always": there is no such question here, the service says no and the window tells it
+  lang = 'en';
+  await start('', { was: { file: JSON.stringify({ mistgate: 'settings', version: 1, mode: { route_mode: 'all', route_region: 'none', kill_switch: 'always' } }) } });
+  await evaluate(at('home()'));
+  await evaluate(at('always()'));
+  assert.deepEqual(await evaluate(`calls.filter(([m]) => m === 'settings.set')`), [['settings.set', { route_mode: 'all', route_region: 'none', kill_switch: 'always' }]]);
+  const { inert, ...kept } = await evaluate(at('kept()'));
+  assert.deepEqual([kept, inert > 0], [{ sheet: true, scrim: true }, true], 'what was not done is said in a window that is seen');
+  await quiet('the file of settings');
+  assert.deepEqual([...new Set(wrong)], [], 'what Mistgate for Mac does not have');
+}, `(${service})(); (${tools})();`, '../../dist-mac');
+console.log('the screens of the Mac: ok');
+process.exit(0); // the page's socket is still open

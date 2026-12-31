@@ -11,6 +11,7 @@ import { coverServer, flagOf, PROTO, type Sub } from './live';
 import { appKey, withFlows } from './live-flows';
 import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
+import { MAC } from './platform';
 import { liveChip } from './live-settings';
 
 type Selection = { collections: string[]; sites: string[]; apps?: string[] }; // apps: full paths of programs
@@ -85,7 +86,7 @@ export const siteNames = (text: string) => text.split(/[\s,;]+/)
   .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
 
 export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
-  return class LiveRoutes extends (withFlows(liveChip(Base)) as any) {
+  return class LiveRoutes extends ((MAC ? liveChip(Base) : withFlows(liveChip(Base))) as any) {
     routes: Routes | null = null;
     sent = ''; // the rules as last heard from or sent to the service
     lists: Lists | null = null;
@@ -108,7 +109,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload)));
       rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
-      void this.loadApps();
+      void this.loadApps(); // a Mac's window has no programs, and "Active now" neither
       // the "add a site" row is plain markup in the design
       document.addEventListener('click', this.onClick);
       document.addEventListener('keydown', this.onKey);
@@ -129,7 +130,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       if (!site) return done(null);
       rpc<Verdict>('routes.check', { site }).then(done, () => done(null));
     }
-    loadApps = () => rpc<{ apps: App[] }>('apps.list').then((x) => { this.apps = x.apps; this.forceUpdate(); }, () => {});
+    loadApps = () => MAC ? undefined : rpc<{ apps: App[] }>('apps.list').then((x) => { this.apps = x.apps; this.forceUpdate(); }, () => {});
     // a program goes on or off for the mode on screen, or in the list named (the "Active now" sheet: live-flows.ts)
     flipApp(path: string, on: boolean, m = this.state?.mode === 'only' ? 'only' : 'except') {
       const cur: string[] = this.state?.xapps?.[m] ?? [];
