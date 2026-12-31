@@ -3,7 +3,7 @@
 // phase, the step, the timer, the traffic, the subscriptions and their servers come from the service (docs/ipc.md).
 // Where the design computes a text itself (titles, hints, button labels) its text is kept and only the data changes.
 import type { DCLogic } from './dc';
-import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
+import { fixService, fixStep, onFixStep, onService, serviceSaid, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
@@ -358,6 +358,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
         listen('mg://add', () => this.takeLink()),
         Promise.resolve(watchProtocol(() => this.forceUpdate())),
+        Promise.resolve(onService(this.hear)),
         listen<{ whitelist_auto?: boolean }>('mg://settings', (e) => this.setState({ wlAuto: !!e.payload.whitelist_auto })),
       ];
       onFixStep(() => this.forceUpdate());
@@ -536,6 +537,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     lists = order(); // an answer that an event or a later question has overtaken is of before
     askSubs() { const newest = this.lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest() && !this.gone) this.applySubs(r.subs); /* applied, it chooses for the tray too */ }, () => {}); }
     lost = damage(() => { if (!this.gone) this.forceUpdate(); });
+    hear = (code: string) => { if (code) this.setState({ cs: 'svc', wave: false }); else this.sync(); }; // what the icon's question found
     ask(method: string, params?: object) {
       const own = method === 'connect';
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
@@ -543,9 +545,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     take(answer: Promise<Status>, look = true, own = false) {
       const newest = this.seq.ask(), was = this.live;
       // an event has overtaken the answer: what it said is drawn again, now as of our own connect
-      answer.then((s) => { serviceUp(); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
+      answer.then((s) => { serviceUp(); serviceSaid('', this.hear); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (downOf(err)) { if (newest()) this.setState({ cs: 'svc', wave: false }); }
+        if (downOf(err)) { if (newest()) { this.setState({ cs: 'svc', wave: false }); serviceSaid(err.code, this.hear); } }
         else if (look) this.ask('status'); // a refused call sends no event: show what is true
       });
     }

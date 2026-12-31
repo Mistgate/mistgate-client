@@ -10,6 +10,7 @@ import { coverServer, goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Ser
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { asks, disconnectVPN } from './asks';
+import { onService, serviceSaid } from './fix-service';
 import { startHotkey } from './live-hotkey';
 import { MAC_ICON, macIcon } from './mac-icon';
 import { MAC } from './platform';
@@ -105,11 +106,18 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     void glyph(state, MAC ? MAC_ICON : 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: MAC ? MAC_ICON : 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
   void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
-  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => {
+  let more: ReturnType<typeof setTimeout> | undefined;
+  const lost = (code: string) => {
+    clearTimeout(more);
+    if (code === 'timeout') { meet(); more = setTimeout(ask, STARTS); } // it is there and silent: nothing tells when it answers again
+    show(null, true);
+  };
+  const hear = (code: string) => { if (!code) return ask(); said.heard(); lost(code); }; // what Home's question found
+  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => { if (newest()) { show(s); serviceSaid('', hear); } }, (e) => {
     if (!newest()) return;
-    show(null, downOf(e));
-    if (e?.code === 'timeout') setTimeout(ask, STARTS); // it is there and silent: nothing tells when it answers again
+    if (downOf(e)) { lost(e.code); serviceSaid(e.code, hear); } else show(null);
   }); };
+  onService(hear);
   void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
   // what a reason may hang on besides the status: the servers of the subscription, the protocol, and which subscription is chosen

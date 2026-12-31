@@ -1,4 +1,4 @@
-// What this checks: once it is known that the service is not there or does not answer, the icon by the clock (in the menu bar of a Mac)
+// What this checks: once it is known that the service is not there or does not answer, also when it is Home that has found it, the icon by the clock (in the menu bar of a Mac)
 // is the one of a failure, not the one of "off"; while Mistgate has only started and nothing has answered yet, it draws none. And the middle
 // square of the scheme on Home says "Server" as long as no server is known by name. For Windows and for a Mac, in five languages.
 // In a browser, on the built pages (dist, and dist-mac built with MISTGATE_MAC=1): node tools/check-service-down.mjs
@@ -63,6 +63,16 @@ async function check(system, pages) {
     await becomes('the service does not answer, and the icon is not the one of a failure', failed);
     await evaluate(`mode = 'up'`); // the connection was there all the time: no event says that it answers
     await becomes('the service answers again, and the icon is still the one of a failure', off);
+
+    // it hangs, and its connection stays: no event. Home finds that at a press, the icon says the same; both see that it answers again
+    const card = `!!document.querySelector('.fw-map .g-wrench')`;
+    await until('Home is as it was', `!${card} && document.querySelectorAll('.list .r').length > 1`);
+    await evaluate(`mode = 'timeout'; document.querySelector('button.pw').click()`);
+    await until('Home does not say that the service is silent', card);
+    await becomes('Home says that the service does not answer, and the icon does not', failed);
+    await evaluate(`mode = 'up'`);
+    await becomes('it answers again, and the icon does not know', off);
+    await until('it answers again, and Home still says that it does not', `!${card}`);
 
     // Mistgate has started before its service: no icon is drawn, and none of a failure when the service then comes and is slow to answer
     await start('late');

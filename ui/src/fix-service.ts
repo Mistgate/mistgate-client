@@ -26,3 +26,15 @@ export function serviceUp() {
   clearTimeout(timer);
   put('');
 }
+
+// Whether the service answers, for Home and the icon alike: the one that has asked tells the other. '' is an answer, else the
+// code of the call that got none
+type Hear = (code: string) => void;
+const ears = new Set<Hear>();
+let known = '';
+export const onService = (f: Hear) => { ears.add(f); return () => { ears.delete(f); }; };
+export function serviceSaid(code: string, by: Hear) {
+  if (!code && !known) return; // nothing new
+  known = code;
+  for (const f of [...ears]) if (f !== by) f(code);
+}
