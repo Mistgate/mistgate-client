@@ -5,6 +5,7 @@
 // on the list of the safe ones below.
 import { invoke as call } from '@tauri-apps/api/core';
 import { listen as hear, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event';
+import { MAC } from './platform';
 
 export type { UnlistenFn };
 export const DOT = '•', DOTS = DOT.repeat(8); // always as many: the length would tell something too
@@ -34,8 +35,8 @@ export function hide(to: boolean) {
   share();
 }
 
-// Ctrl+Shift+H, by the place of the key: "H" is another letter in another layout
-export const isHideKey = (e: KeyboardEvent) => e.code === 'KeyH' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
+// Ctrl+Shift+H (Command on a Mac), by the place of the key: "H" is another letter in another layout
+export const isHideKey = (e: KeyboardEvent) => e.code === 'KeyH' && (MAC ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && !(MAC ? e.ctrlKey : e.metaKey);
 
 // The window's start, before anything is drawn
 export function startHide() {

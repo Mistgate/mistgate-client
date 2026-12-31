@@ -11,6 +11,7 @@ import { transformWithOxc } from 'vite';
 globalThis.document = { documentElement: { lang: 'en' }, querySelectorAll: () => [] };
 let answer; // of the service, to the one method that is asked at the moment
 globalThis.window = { __TAURI_INTERNALS__: { invoke: async () => answer() } };
+registerHooks({ resolve: (name, from, next) => next(name === './platform' ? name + '.ts' : name, from) });
 const { DOTS, hide, invoke, lastSubs, Opened, seal, take } = await import('../src/live-hide.ts');
 const ask = (method, say) => { answer = say; return invoke('rpc', { method }).catch(() => {}); };
 const hides = (text, why = text) => assert.equal(seal(text), DOTS, `is not hidden: ${why}`), stays = (text) => assert.equal(seal(text), text, `is hidden: ${text}`);
