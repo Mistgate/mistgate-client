@@ -8,7 +8,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardTypeString, NSSavePanel, NSWindow, NSWorkspace};
 use objc2_foundation::{NSArray, NSString, NSURL};
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, Wry};
 
 /// The page a Mac itself opens to see whether a network asks to sign in: such a network answers with its own page.
 pub const SIGN_IN: &str = "http://captive.apple.com/hotspot-detect.html";
@@ -134,7 +134,7 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
         "mac-settings" => crate::show_main_window(app, Some("Settings".into())),
         "mac-quit" => crate::quit_app(app),
         "mac-minimize" => {
-            let _ = main.map(|w| w.minimize());
+            let _ = main.filter(|w| w.is_visible().unwrap_or(false)).map(|w| w.minimize()); // a closed one is not in the Dock either
         }
         // the quick panel, when it is the one in front; the main window goes the way of its own button
         "mac-close" => {
@@ -146,15 +146,20 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
 }
 
 /// The icon in the Dock is there while the main window is: after that Mistgate lives in the menu bar.
+/// Not by set_dock_visibility: that one passes over a "hide" within a second of a "show", and takes from every window
+/// for good that "Hide Mistgate" hides it.
 pub fn dock(app: &AppHandle, shown: bool) {
-    let _ = app.set_dock_visibility(shown);
+    let _ = app.set_activation_policy(if shown { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
 }
 
 pub fn on_event(app: &AppHandle, event: RunEvent) {
     match event {
         // a mistgate:// link: macOS tells the app that runs, or the one it has just started, and gives it no argument
         RunEvent::Opened { urls } => {
-            crate::offer_link(app, &urls.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+            // the first good one, as the window asks about one; without any the window comes up, as on Windows
+            if !urls.iter().any(|u| crate::offer_link(app, &[u.to_string()])) {
+                crate::show_main_window(app, None);
+            }
         }
         // a click on the icon in the Dock, or Mistgate opened once more: the window, also when the menu bar has no room
         // for our icon
