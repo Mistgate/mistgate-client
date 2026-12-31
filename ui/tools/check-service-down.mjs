@@ -26,6 +26,7 @@ const service = () => {
       if (cmd === 'tray_state') window.icons.push({ at: performance.now(), rgba: a.rgba.join(), tip: a.tooltip });
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
       if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
+      if (window.hold === a.method) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.mode !== 'up') throw { code: window.mode };
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
@@ -73,6 +74,18 @@ async function check(system, pages) {
     await evaluate(`mode = 'up'`);
     await becomes('it answers again, and the icon does not know', off);
     await until('it answers again, and Home still says that it does not', `!${card}`);
+
+    // a press gets no answer, the service answers the icon meanwhile, and only then the press is given up: that is no news any more,
+    // whether Home is still open or not
+    for (const left of [false, true]) {
+      await until('Home can be pressed', `!!document.querySelector('button.pw') && document.querySelectorAll('.list .r').length > 1`);
+      await evaluate(`lose = null; hold = 'connect'; document.querySelector('button.pw').click()`);
+      await until('the press is not sent', '!!lose');
+      if (left) { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: 'Settings' }))`); await until('Home is not left', `!document.querySelector('button.pw')`); }
+      await evaluate(`dispatchEvent(new Event('mg-portal'))`); await rest(300);
+      await evaluate('icons.length = 0; lose()'); await rest(500);
+      assert.equal(await evaluate(`icons.some((i) => i.rgba === ${JSON.stringify(failed)}) || ${card}`), false, `${system}: a press given up late says that the service does not answer, though it does${left ? ', Home is left' : ''}`);
+    }
 
     // Mistgate has started before its service: no icon is drawn, and none of a failure when the service then comes and is slow to answer
     await start('late');

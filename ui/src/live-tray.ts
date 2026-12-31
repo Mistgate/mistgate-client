@@ -10,7 +10,7 @@ import { coverServer, goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Ser
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { asks, disconnectVPN } from './asks';
-import { onService, serviceSaid } from './fix-service';
+import { answered, onService, serviceSaid } from './fix-service';
 import { startHotkey } from './live-hotkey';
 import { MAC_ICON, macIcon } from './mac-icon';
 import { MAC } from './platform';
@@ -105,7 +105,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
     void glyph(state, MAC ? MAC_ICON : 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: MAC ? MAC_ICON : 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
-  void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
+  void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); serviceSaid('', hear); });
   let more: ReturnType<typeof setTimeout> | undefined;
   const lost = (code: string) => {
     clearTimeout(more);
@@ -113,9 +113,9 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     show(null, true);
   };
   const hear = (code: string) => { if (!code) return ask(); said.heard(); lost(code); }; // what Home's question found
-  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => { if (newest()) { show(s); serviceSaid('', hear); } }, (e) => {
+  const ask = () => { const newest = said.ask(), since = answered(); void rpc<Status>('status').then((s) => { if (newest()) { show(s); serviceSaid('', hear); } }, (e) => {
     if (!newest()) return;
-    if (downOf(e)) { lost(e.code); serviceSaid(e.code, hear); } else show(null);
+    if (!downOf(e)) show(null); else if (serviceSaid(e.code, hear, since)) lost(e.code); else ask();
   }); };
   onService(hear);
   void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });

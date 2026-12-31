@@ -28,16 +28,21 @@ export function serviceUp() {
 }
 
 // Whether the service answers, for Home and the icon alike: the one that has asked tells the other. '' is an answer, else the
-// code of the call that got none
+// code of the call that got none. That one says nothing when the service has answered anybody since the call began
 type Hear = (code: string) => void;
-let known = '';
+let known = '', answers = 0;
 export function onService(hear: Hear) {
   const on = (e: Event) => { const { code, by } = (e as CustomEvent<{ code: string; by: Hear }>).detail; if (by !== hear) hear(code); };
   window.addEventListener('mg-service', on);
   return () => window.removeEventListener('mg-service', on);
 }
-export function serviceSaid(code: string, by: Hear) {
-  if (!code && !known) return; // nothing new
-  known = code;
-  window.dispatchEvent(new CustomEvent('mg-service', { detail: { code, by } }));
+export const answered = () => answers; // to be kept when a call begins
+export function serviceSaid(code: string, by: Hear, since = answers) { // false: it is not so any more
+  if (code && since !== answers) return false;
+  if (!code) answers++;
+  if (code || known) { // else nothing new
+    known = code;
+    window.dispatchEvent(new CustomEvent('mg-service', { detail: { code, by } }));
+  }
+  return true;
 }

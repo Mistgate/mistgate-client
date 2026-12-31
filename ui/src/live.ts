@@ -3,7 +3,7 @@
 // phase, the step, the timer, the traffic, the subscriptions and their servers come from the service (docs/ipc.md).
 // Where the design computes a text itself (titles, hints, button labels) its text is kept and only the data changes.
 import type { DCLogic } from './dc';
-import { fixService, fixStep, onFixStep, onService, serviceSaid, serviceUp } from './fix-service';
+import { answered, fixService, fixStep, onFixStep, onService, serviceSaid, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
@@ -543,12 +543,14 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
     take(answer: Promise<Status>, look = true, own = false) {
-      const newest = this.seq.ask(), was = this.live;
+      const newest = this.seq.ask(), was = this.live, since = answered();
       // an event has overtaken the answer: what it said is drawn again, now as of our own connect
       answer.then((s) => { serviceUp(); serviceSaid('', this.hear); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (downOf(err)) { if (newest()) { this.setState({ cs: 'svc', wave: false }); serviceSaid(err.code, this.hear); } }
-        else if (look) this.ask('status'); // a refused call sends no event: show what is true
+        if (downOf(err)) {
+          if (!newest()) return;
+          if (serviceSaid(err.code, this.hear, since)) this.setState({ cs: 'svc', wave: false }); else this.ask('status');
+        } else if (look) this.ask('status'); // a refused call sends no event: show what is true
       });
     }
     mine = false; // the person's own connect runs: it is shown, though the network asks to sign in all the same
