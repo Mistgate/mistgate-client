@@ -15,9 +15,18 @@ pub const TIME_SETTINGS: &str = "x-apple.systempreferences:com.apple.Date-Time-S
 
 const CLIPBOARD_MOST: usize = 1 << 20; // in UTF-16 units: a subscription is never this long
 
-/// An address opened by the program the Mac has for it. False: nothing took it.
+/// An address opened by the program the Mac has for it. False: nothing took it. Whether there is one is asked first:
+/// macOS may tell the person itself of an address that nothing opens.
 pub fn open(address: &str) -> bool {
-    NSURL::URLWithString(&NSString::from_str(address)).is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
+    url_of(address).is_some_and(|url| {
+        let workspace = NSWorkspace::sharedWorkspace();
+        workspace.URLForApplicationToOpenURL(&url).is_some() && workspace.openURL(&url)
+    })
+}
+
+// a link may have letters of any language in it, and not every macOS takes them as they are
+fn url_of(address: &str) -> Option<Retained<NSURL>> {
+    NSURL::URLWithString(&NSString::from_str(tauri::Url::parse(address).ok()?.as_str()))
 }
 
 pub fn clipboard_text() -> String {
@@ -25,7 +34,7 @@ pub fn clipboard_text() -> String {
 }
 
 fn text_of(board: &NSPasteboard) -> String {
-    // one that is longer is no link: it is left where it is, not copied
+    // a longer one is no link: the window is not given it
     board.stringForType(unsafe { NSPasteboardTypeString }).filter(|t| t.length() <= CLIPBOARD_MOST).map(|t| t.to_string()).unwrap_or_default()
 }
 
@@ -80,17 +89,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_saved_file_is_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("mistgate-test-{}.json", std::process::id()));
+        for text in ["new", "in place of the one that was there"] {
+            crate::write_whole(&path, text.as_bytes()).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+
     // Nothing is opened here: that there is a program for each address, and a part of System Settings by the name in it.
     // Were that renamed, the button would open System Settings on some other page, without a word.
     #[test]
     fn macos_has_what_the_addresses_name() {
-        let taker = |address: &str| NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&NSURL::URLWithString(&NSString::from_str(address)).unwrap());
+        let taker = |address: &str| NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url_of(address).unwrap());
         assert!(taker(TIME_SETTINGS).is_some());
         assert!(taker(SIGN_IN).is_some());
         assert!(taker("mistgate-test-of-no-program:x").is_none());
+        assert!(!open("mistgate-test-of-no-program:x"));
+        assert_eq!(url_of("https://vpn.example.com/s/abc#Пример").unwrap().absoluteString().unwrap().to_string(), "https://vpn.example.com/s/abc#%D0%9F%D1%80%D0%B8%D0%BC%D0%B5%D1%80");
 
         let name = TIME_SETTINGS.split_once(':').unwrap().1.as_bytes();
-        let pages = std::fs::read_dir("/System/Library/ExtensionKit/Extensions").unwrap();
+        let pages = std::fs::read_dir("/System/Library/ExtensionKit/Extensions").expect("this macOS keeps the pages of its settings elsewhere");
         let named = |page: std::fs::DirEntry| std::fs::read(page.path().join("Contents/Info.plist")).is_ok_and(|info| info.windows(name.len()).any(|w| w == name));
         assert!(pages.flatten().any(named), "System Settings have no such page");
     }

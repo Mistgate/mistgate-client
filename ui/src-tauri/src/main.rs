@@ -337,7 +337,8 @@ async fn fix_service() -> &'static str {
 
 #[tauri::command]
 async fn pick_exe(app: AppHandle) -> String {
-    file_dialog(&app, "*.exe", "")
+    // rules for programs are for Windows' own
+    if cfg!(windows) { file_dialog(&app, "*.exe", "") } else { String::new() }
 }
 
 /// Windows' own dialog for one file of a kind ("*.exe"); empty when it was closed. With a name it asks where to save.
@@ -433,7 +434,11 @@ fn write_whole(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     name.push(format!(".{}-{now}.part", std::process::id()));
     let part = path.with_file_name(name);
-    let done = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).and_then(|mut file| {
+    let mut new = std::fs::OpenOptions::new();
+    new.write(true).create_new(true);
+    #[cfg(unix)] // the sites of the person's rules are nobody else's business
+    std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+    let done = new.open(&part).and_then(|mut file| {
         use std::io::Write;
         let written = file.write_all(data).and_then(|()| file.sync_all());
         drop(file);
