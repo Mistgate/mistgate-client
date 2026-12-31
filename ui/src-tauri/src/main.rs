@@ -8,6 +8,8 @@ mod bridge;
 mod elevate;
 #[cfg(windows)]
 mod hotkey;
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(all(feature = "setup", windows))]
 mod setup;
 
@@ -127,6 +129,9 @@ fn quit_app(app: &AppHandle) {
     });
 }
 
+#[cfg(target_os = "macos")]
+use mac::open as shell_open;
+
 /// An address opened by the program Windows has for it. False: nothing took it.
 #[cfg(windows)]
 fn shell_open(address: &str) -> bool {
@@ -144,7 +149,7 @@ fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") || url.len() > 4096 || url.chars().any(|c| c.is_control() || c == '"') {
         return Err("not an https address".into());
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         // A Telegram proxy link goes to Telegram itself, which then offers to connect; as a web address it is only a
         // page with a button. No Telegram on this PC: the page, as before.
@@ -158,19 +163,23 @@ fn open_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
-// The page of a network that asks to sign in (docs/ipc.md): the address Windows itself opens for it, which such a network
+// The page of a network that asks to sign in (docs/ipc.md): the address the system itself opens for it, which such a network
 // answers with its own page. Not https on purpose, so it is a constant here and the window passes nothing.
 #[tauri::command]
 fn open_sign_in() {
     #[cfg(windows)]
     shell_open("http://www.msftconnecttest.com/redirect");
+    #[cfg(target_os = "macos")]
+    shell_open(mac::SIGN_IN);
 }
 
-// "Date & time" of the Windows settings: a wrong clock keeps the VPN from connecting, and only the person may set it.
+// "Date & time" of the system's settings: a wrong clock keeps the VPN from connecting, and only the person may set it.
 #[tauri::command]
 fn open_time_settings() {
     #[cfg(windows)]
     shell_open("ms-settings:dateandtime");
+    #[cfg(target_os = "macos")]
+    shell_open(mac::TIME_SETTINGS);
 }
 
 #[tauri::command]
@@ -207,7 +216,9 @@ fn clipboard_text() -> String {
         CloseClipboard();
         text
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::clipboard_text();
+    #[cfg(not(any(windows, target_os = "macos")))]
     String::new()
 }
 
@@ -326,7 +337,8 @@ async fn fix_service() -> &'static str {
 
 #[tauri::command]
 async fn pick_exe(app: AppHandle) -> String {
-    file_dialog(&app, "*.exe", "")
+    // rules for programs are for Windows' own
+    if cfg!(windows) { file_dialog(&app, "*.exe", "") } else { String::new() }
 }
 
 /// Windows' own dialog for one file of a kind ("*.exe"); empty when it was closed. With a name it asks where to save.
@@ -366,7 +378,11 @@ fn file_dialog(app: &AppHandle, kind: &str, save_as: &str) -> String {
     let len = file.iter().position(|&c| c == 0).unwrap_or(0);
     String::from_utf16_lossy(&file[..len])
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn file_dialog(app: &AppHandle, kind: &str, save_as: &str) -> String {
+    mac::file_dialog(app, kind.trim_start_matches("*."), save_as)
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 fn file_dialog(_: &AppHandle, _: &str, _: &str) -> String {
     String::new()
 }
@@ -418,7 +434,11 @@ fn write_whole(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     name.push(format!(".{}-{now}.part", std::process::id()));
     let part = path.with_file_name(name);
-    let done = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).and_then(|mut file| {
+    let mut new = std::fs::OpenOptions::new();
+    new.write(true).create_new(true);
+    #[cfg(unix)] // the sites of the person's rules are nobody else's business
+    std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+    let done = new.open(&part).and_then(|mut file| {
         use std::io::Write;
         let written = file.write_all(data).and_then(|()| file.sync_all());
         drop(file);
