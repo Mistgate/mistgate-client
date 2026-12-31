@@ -15,14 +15,21 @@ const handlers = {
 
 // The Mac's build: Tauri names the system it builds for; MISTGATE_MAC=1 makes the same window anywhere, to look at it.
 const mac = process.env.MISTGATE_MAC === '1' || process.env.TAURI_ENV_PLATFORM === 'darwin';
+const changed = new Set<string>();
 const macWords = {
   name: 'mac-words',
   enforce: 'pre' as const,
   load(id: string) {
     const file = id.replaceAll('\\', '/').match(/\/ui\/src\/([^?]+)(\?raw)?$/);
     if (!file || !changes(file[1])) return;
+    changed.add(file[1]);
     const text = macVariant(file[1], readFileSync(id.replace(/\?raw$/, ''), 'utf8'));
     return file[2] ? `export default ${JSON.stringify(text)}` : text;
+  },
+  // a file that did not come by here is the one for Windows
+  generateBundle() {
+    const lost = globSync('**/*.*', { cwd: new URL('src/', import.meta.url) }).map((file) => file.replaceAll('\\', '/')).filter((file) => changes(file) && !changed.has(file));
+    if (lost.length) throw new Error('the changes for a Mac did not reach these files:\n' + lost.join('\n'));
   },
 };
 

@@ -36,7 +36,7 @@ const SAID = {
 
 // what draws "Active now" is not in the build either: with no button it would ask for nothing, and nobody would see that it is there
 const built = new URL('../../dist-mac/assets/', import.meta.url);
-assert.deepEqual(readdirSync(built).filter((file) => file.endsWith('.js') && readFileSync(new URL(file, built), 'utf8').includes('flows.now')), [], 'the code of "Active now" is in the build');
+for (const lost of ['flows.now', 'wlh-auto']) assert.deepEqual(readdirSync(built).filter((file) => file.endsWith('.js') && readFileSync(new URL(file, built), 'utf8').includes(lost)), [], `${lost}: "Active now", or the channel for allowlists by itself, is in the build`);
 
 // ---- the service of a Mac, and the shell. sessionStorage "was": the settings and the status it starts with
 const service = () => {

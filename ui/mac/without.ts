@@ -32,7 +32,10 @@ const its = (was: string, tag: string) => was.match(new RegExp(`<${tag}>[^<]*</$
 
 const TABS: Cut = ['<div class="bp-mode"', '<sc-if ']; // "VPN | Bypass"
 export const CUTS: Record<string, Cut[]> = {
-  'Main.html': [TABS],
+  'Main.html': [
+    TABS,
+    ['<span class="wlh-auto">', '\n      </div>\n      </sc-if>'], // the same switch as the one in Settings, on the card of the channel for allowlists
+  ],
   'Routes.html': [
     TABS,
     ['<div class="ex-lbw">', '<div class="chk2">'], // "Active now"

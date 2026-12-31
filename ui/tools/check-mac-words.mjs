@@ -1,5 +1,5 @@
-// What this checks: the window on a Mac does not speak of Windows. The texts of the Mac's variant (mac/words.ts) have no PC, Windows
-// or Ctrl on Home, Settings, Routes, Diagnostics, in the quick panel and in the live words, in five languages, but for the list
+// What this checks: the window on a Mac does not speak of Windows. The texts of the Mac's variant (mac/words.ts) have no PC, Windows,
+// Ctrl or tray on Home, Settings, Routes, Diagnostics, in the quick panel and in the live words, in five languages, but for the list
 // below. A line of that list that is no longer in the text is an error too. And words.ts changes words only: what without.ts has left
 // keeps its holes and classes in their order. What it cuts out is whole: every tag that is opened is still closed.
 // Run: node --experimental-strip-types tools/check-mac-words.mjs
@@ -10,7 +10,7 @@ import { CUTS, cutOut, cutsOf } from '../mac/without.ts';
 import { SWAPS } from '../mac/words.ts';
 
 const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'], SCREENS = ['Main', 'Settings', 'Routes', 'Diag', 'Tray'];
-const WINDOWS = /(?<!\p{L})ПК(?!\p{L})|\bPCs?\b|Windows|Ctrl|ویندوز/u;
+const WINDOWS = /(?<!\p{L})ПК(?!\p{L})|\bPCs?\b|Windows|Ctrl|ویندوز|(?<!\p{L})тре[йея]|(to|in) (the )?tray|[Tt]epsi|托盘|سینی/u;
 const all = (...x) => Object.fromEntries(LANGS.map((lang) => [lang, x]));
 
 // What stays, by the file of a screen: why, and the texts in each language
@@ -40,6 +40,9 @@ const LEFT = [
   ['Diag.logic.js', 'advice about replaced addresses, which are not looked for on a Mac', {
     en: ['Turn on VPN or DoH in Windows'], ru: ['Включите VPN или DoH в Windows'], zh: ['开启 VPN 或 Windows 中的 DoH'], fa: ['را در ویندوز روشن کنید'], tr: ['VPN’i veya Windows’ta DoH’u açın'],
   }],
+  ...['Main', 'Settings', 'Routes', 'Diag'].map((s) => [s + '.html', 'the buttons of the frame, read aloud: a Mac has its own, their board is awaited', {
+    en: ['Minimize to tray'], ru: ['Свернуть в трей'], zh: ['最小化到托盘'], fa: ['کوچک کردن به سینی سیستم'], tr: ['Tepsiye küçült'],
+  }]),
 ];
 
 const read = (file) => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
