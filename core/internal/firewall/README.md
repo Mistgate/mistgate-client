@@ -20,6 +20,13 @@ them yet; `mistgate-clientd uninstall` calls `Remove`. `Apply`, `Remove` and `Cl
   reference is in `/Library/Mistgate/pf.json` (root only), so that it is given back and does not pile up.
 - PF is shared. We touch our anchor and our reference, never the main rules, others' anchors or states. A connection others'
   rules made a state for before ours were set goes on past them; the stock rules of macOS make none.
+- The service's TCP has no states in PF. A state made in the middle of a connection lets nothing in until the service sends
+  something, and with two packets out before the server's next one PF may take the server's numbers for wrong ones and reset
+  the connection. So what comes back is let in by the group of the socket it is for, never a bare SYN, and it is the system
+  that checks the numbers. ICMP "too big" is let in for every program: PF cannot tell whose packet it is about, the system
+  drops one that fits no connection. Other ICMP errors about the service's TCP stay out.
+- The service's UDP has states, for a socket hears anybody. A server that speaks first after the rules is heard once the
+  service has sent something.
 - The local proxy that a person opened is let in from the home network by its ports and the service's group (`ProxyPorts`),
   with the rest of the local network closed.
 

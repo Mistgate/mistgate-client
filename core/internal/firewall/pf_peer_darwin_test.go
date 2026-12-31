@@ -1,0 +1,679 @@
+package firewall
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// peer is the other side of a utun of our own: every packet that comes to the Mac over it, and every number in it, is the
+// test's. To the rules it is any other interface.
+type peer struct {
+	t    *testing.T
+	file *os.File
+	got  chan packet
+	port uint16 // the last one given out
+}
+
+// side is an address of the peer and the Mac's on the same net.
+type side struct{ peer, mac netip.Addr }
+
+var (
+	far4  = side{netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.1")}
+	far6  = side{netip.MustParseAddr("2001:db8:4d::2"), netip.MustParseAddr("2001:db8:4d::1")}
+	home4 = side{netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.1")}
+	home6 = side{netip.MustParseAddr("fd77::2"), netip.MustParseAddr("fd77::1")}
+	far   = []side{far4, far6}
+	home  = []side{home4, home6}
+)
+
+const (
+	fin = 1
+	syn = 2
+	rst = 4
+	ack = 16
+)
+
+type packet struct {
+	from, to         netip.Addr
+	proto            byte
+	fromPort, toPort uint16
+	seq, ack         uint32
+	flags            byte
+	data             []byte
+	whole            []byte // with the IP header
+}
+
+func (p packet) String() string {
+	return fmt.Sprintf("%v:%d > %v:%d proto %d flags %#x seq %d ack %d, %d bytes", p.from, p.fromPort, p.to, p.toPort, p.proto, p.flags, p.seq, p.ack, len(p.data))
+}
+
+func newPeer(t *testing.T) *peer {
+	t.Helper()
+	const control, nameOption = 2, 2 // SYSPROTO_CONTROL, UTUN_OPT_IFNAME
+	fd, err := unix.Socket(unix.AF_SYSTEM, unix.SOCK_DGRAM, control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unix.CloseOnExec(fd)
+	info := &unix.CtlInfo{}
+	copy(info.Name[:], "com.apple.net.utun_control")
+	err = unix.IoctlCtlInfo(fd, info)
+	if err == nil {
+		err = unix.Connect(fd, &unix.SockaddrCtl{ID: info.Id})
+	}
+	if err == nil {
+		err = unix.SetNonblock(fd, true)
+	}
+	name, nameErr := unix.GetsockoptString(fd, control, nameOption)
+	if err = errors.Join(err, nameErr); err != nil {
+		t.Fatal(err)
+	}
+	p := &peer{t: t, file: os.NewFile(uintptr(fd), name), got: make(chan packet, 4096), port: 40000}
+	t.Cleanup(func() { p.file.Close() })
+	for _, args := range [][]string{
+		{"inet", far4.mac.String(), far4.peer.String(), "netmask", "255.255.255.255", "mtu", "1500", "up"},
+		{"inet", home4.mac.String(), home4.peer.String(), "netmask", "255.255.255.255", "alias"},
+		{"inet6", far6.mac.String(), "prefixlen", "64"},
+		{"inet6", home6.mac.String(), "prefixlen", "64"},
+	} {
+		if out, err := exec.Command("/sbin/ifconfig", append([]string{name}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("ifconfig %v: %v: %s", args, err, out)
+		}
+	}
+	go p.read()
+	for _, s := range []side{far4, far6, home4, home6} { // an IPv6 address is not ready at once
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			l, err := net.Listen("tcp", netip.AddrPortFrom(s.mac, 0).String())
+			if err == nil {
+				l.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal(err)
+			}
+		}
+	}
+	return p
+}
+
+func (p *peer) read() {
+	buf := make([]byte, 65536)
+	for {
+		n, err := p.file.Read(buf)
+		if err != nil {
+			close(p.got)
+			return
+		}
+		if n < 4 {
+			continue
+		}
+		b := bytes.Clone(buf[4:n]) // the address family goes first
+		var k packet
+		var body []byte
+		switch {
+		case len(b) >= 20 && b[0]>>4 == 4:
+			k.from, k.to = netip.AddrFrom4([4]byte(b[12:16])), netip.AddrFrom4([4]byte(b[16:20]))
+			k.proto, body = b[9], b[int(b[0]&15)*4:]
+		case len(b) >= 40 && b[0]>>4 == 6:
+			k.from, k.to = netip.AddrFrom16([16]byte(b[8:24])), netip.AddrFrom16([16]byte(b[24:40]))
+			k.proto, body = b[6], b[40:]
+		}
+		k.whole = b
+		if len(body) < 8 {
+			continue
+		}
+		switch k.proto {
+		case unix.IPPROTO_TCP:
+			k.seq, k.ack, k.flags = binary.BigEndian.Uint32(body[4:]), binary.BigEndian.Uint32(body[8:]), body[13]
+			k.data = body[int(body[12]>>4)*4:]
+			fallthrough
+		case unix.IPPROTO_UDP:
+			k.fromPort, k.toPort = binary.BigEndian.Uint16(body), binary.BigEndian.Uint16(body[2:])
+			if k.proto == unix.IPPROTO_UDP {
+				k.data = body[8:]
+			}
+		default:
+			k.data = body
+		}
+		p.got <- k
+	}
+}
+
+// next is the first packet of the Mac that fits; those before it are thrown away.
+func (p *peer) next(wait time.Duration, fits func(packet) bool) (packet, bool) {
+	end := time.After(wait)
+	for {
+		select {
+		case k, ok := <-p.got:
+			if !ok {
+				p.t.Fatal("the interface is gone")
+			}
+			if fits(k) {
+				return k, true
+			}
+		case <-end:
+			return packet{}, false
+		}
+	}
+}
+
+func (p *peer) newPort() uint16 { p.port++; return p.port }
+
+func ones(sum uint32, b []byte) uint32 {
+	for i := 0; i+1 < len(b); i += 2 {
+		sum += uint32(b[i])<<8 | uint32(b[i+1])
+	}
+	if len(b)%2 == 1 {
+		sum += uint32(b[len(b)-1]) << 8
+	}
+	for sum > 0xffff {
+		sum = sum>>16 + sum&0xffff
+	}
+	return sum
+}
+
+// put sends body to the Mac with an IP header before it; its checksum goes to body[at:].
+func (p *peer) put(s side, proto byte, body []byte, at int) {
+	p.t.Helper()
+	sum := uint32(0)
+	if proto != unix.IPPROTO_ICMP {
+		sum = ones(ones(uint32(proto)+uint32(len(body)), s.peer.AsSlice()), s.mac.AsSlice())
+	}
+	binary.BigEndian.PutUint16(body[at:], 0)
+	binary.BigEndian.PutUint16(body[at:], ^uint16(ones(sum, body)))
+	frame := []byte{0, 0, 0, unix.AF_INET6}
+	if s.mac.Is4() {
+		frame[3] = unix.AF_INET
+		h := append([]byte{0x45, 0, 0, 0, 0, 0, 0, 0, 64, proto, 0, 0}, append(s.peer.AsSlice(), s.mac.AsSlice()...)...)
+		binary.BigEndian.PutUint16(h[2:], uint16(20+len(body)))
+		binary.BigEndian.PutUint16(h[10:], ^uint16(ones(0, h)))
+		frame = append(frame, h...)
+	} else {
+		h := []byte{0x60, 0, 0, 0, byte(len(body) >> 8), byte(len(body)), proto, 64}
+		frame = append(append(append(frame, h...), s.peer.AsSlice()...), s.mac.AsSlice()...)
+	}
+	if _, err := p.file.Write(append(frame, body...)); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *peer) tcp(s side, from, to uint16, flags byte, seq, acked uint32, data []byte) {
+	p.t.Helper()
+	var options []byte
+	if flags&syn != 0 {
+		options = []byte{2, 4, 1400 >> 8, 1400 & 255, 1, 3, 3, 7} // the segment's size, the window's scale
+	}
+	b := make([]byte, 20, 20+len(options)+len(data))
+	binary.BigEndian.PutUint16(b, from)
+	binary.BigEndian.PutUint16(b[2:], to)
+	binary.BigEndian.PutUint32(b[4:], seq)
+	binary.BigEndian.PutUint32(b[8:], acked)
+	b[12], b[13] = byte(20+len(options))/4<<4, flags
+	binary.BigEndian.PutUint16(b[14:], 0xffff)
+	p.put(s, unix.IPPROTO_TCP, append(append(b, options...), data...), 16)
+}
+
+func (p *peer) udp(s side, from, to uint16, data string) {
+	p.t.Helper()
+	b := binary.BigEndian.AppendUint16(nil, from)
+	b = binary.BigEndian.AppendUint16(b, to)
+	b = binary.BigEndian.AppendUint16(b, uint16(8+len(data)))
+	p.put(s, unix.IPPROTO_UDP, append(append(b, 0, 0), data...), 6)
+}
+
+// icmp: rest is the four bytes after the checksum.
+func (p *peer) icmp(s side, kind, code byte, rest uint32, data []byte) {
+	p.t.Helper()
+	proto := byte(unix.IPPROTO_ICMP)
+	if s.mac.Is6() {
+		proto = unix.IPPROTO_ICMPV6
+	}
+	p.put(s, proto, append(binary.BigEndian.AppendUint32([]byte{kind, code, 0, 0}, rest), data...), 2)
+}
+
+// asGroup: PF asks for the group a socket was made with.
+func asGroup(t *testing.T, gid uint32, do func()) {
+	t.Helper()
+	if err := syscall.Setegid(int(gid)); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := syscall.Setegid(0); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	do()
+}
+
+// talk is a connection between a program of the Mac and the peer.
+type talk struct {
+	*peer
+	side
+	conn        net.Conn
+	mine, macs  uint16 // ports
+	seq, expect uint32 // the peer's next number and the Mac's
+}
+
+// dial opens a connection of a program of this group; first is the peer's first number after the handshake.
+func (p *peer) dial(s side, gid, first uint32) (*talk, error) {
+	p.t.Helper()
+	k := &talk{peer: p, side: s, mine: p.newPort(), seq: first}
+	var err error
+	asGroup(p.t, gid, func() {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			k.conn, err = net.DialTimeout("tcp", netip.AddrPortFrom(s.peer, k.mine).String(), 2*time.Second)
+		}()
+		if hello, ok := p.next(2*time.Second, func(g packet) bool { return g.toPort == k.mine && g.flags&^0xc0 == syn }); ok {
+			k.macs, k.expect = hello.fromPort, hello.seq+1
+			p.tcp(s, k.mine, k.macs, syn|ack, first-1, k.expect, nil)
+		}
+		<-done
+	})
+	if err == nil {
+		p.t.Cleanup(func() { k.conn.Close() })
+		_, _ = k.next(time.Second, func(g packet) bool { return k.of(g) && g.flags == ack })
+	}
+	return k, err
+}
+
+func (k *talk) of(g packet) bool {
+	return g.proto == unix.IPPROTO_TCP && g.toPort == k.mine && g.fromPort == k.macs
+}
+
+func (k *talk) send(flags byte, data string) {
+	k.t.Helper()
+	k.tcp(k.side, k.mine, k.macs, flags, k.seq, k.expect, []byte(data))
+	k.seq += uint32(len(data))
+}
+
+// hears: what the peer sends reaches the program.
+func (k *talk) hears(when string) {
+	k.t.Helper()
+	word := "from the peer " + when
+	k.send(ack, word)
+	_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	b := make([]byte, len(word))
+	if _, err := io.ReadFull(k.conn, b); err != nil || string(b) != word {
+		k.t.Errorf("%v, %s: the program does not get what the peer sends: %q, %v", k.peerAddr(), when, b, err)
+	}
+}
+
+func (k *talk) peerAddr() netip.Addr { return k.side.peer }
+
+// says: what the program sends reaches the peer, who does not confirm it yet.
+func (k *talk) says(when string) {
+	k.t.Helper()
+	word := "from the program " + when
+	if _, err := io.WriteString(k.conn, word); err != nil {
+		k.t.Errorf("%v, %s: %v", k.peerAddr(), when, err)
+		return
+	}
+	g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && (g.flags&rst != 0 || g.seq == k.expect && len(g.data) > 0) })
+	if !ok || string(g.data) != word {
+		k.t.Errorf("%v, %s: the peer does not get what the program sends: %v", k.peerAddr(), when, g)
+		return
+	}
+	k.expect += uint32(len(word))
+}
+
+func mustApply(t *testing.T, g *PFGuard, c PFConfig) {
+	t.Helper()
+	if err := g.Apply(c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withPeer: PF is on before the rules, held by somebody else, so that it had its chance to make states.
+func withPeer(t *testing.T) (uint32, *peer, *PFGuard) {
+	gid := livePF(t, "run")
+	others := newPFGuard(execPFRunner{}, &memStore{})
+	if err := others.enable(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = others.giveBack() })
+	p := newPeer(t)
+	g := newPFGuard(execPFRunner{}, &memStore{})
+	t.Cleanup(func() { _ = g.Remove() })
+	return gid, p, g
+}
+
+// The rules come while the service only waits, and the server is the first to speak. Then they come and go in the middle.
+func TestPFLiveServerSpeaksFirst(t *testing.T) {
+	gid, p, g := withPeer(t)
+	hold := PFConfig{GID: gid}
+	for _, s := range far {
+		k, err := p.dial(s, gid, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dead, err := p.dial(s, gid, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustApply(t, g, hold)
+		k.hears("after the rules")
+		k.says("after the rules")
+		mustApply(t, g, PFConfig{GID: gid, Tunnel: "utun77", DNS: addrs("10.0.0.1")})
+		k.hears("after other rules")
+		k.says("after other rules")
+		if err := g.Remove(); err != nil {
+			t.Fatal(err)
+		}
+		k.hears("without rules")
+		k.says("without rules")
+		mustApply(t, g, hold)
+		k.hears("after rules once more")
+		k.says("after rules once more")
+		if fresh, err := p.dial(s, gid, 1000); err != nil {
+			t.Errorf("%v: the service gets no new connection: %v", s.peer, err)
+		} else {
+			fresh.hears("on a new connection")
+		}
+
+		k.send(fin|ack, "")
+		_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, err := k.conn.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("%v: the server's end does not come through: %v", s.peer, err)
+		}
+		dead.tcp(s, dead.mine, dead.macs, rst, dead.seq, 0, nil) // as a server that was restarted answers
+		_ = dead.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, err := dead.conn.Read(make([]byte, 1)); !errors.Is(err, syscall.ECONNRESET) {
+			t.Errorf("%v: the server's refusal does not come through: %v", s.peer, err)
+		}
+		states := pfctlOut(t, "", "-s", "states")
+		for _, c := range []*talk{k, dead} {
+			if strings.Contains(states, strconv.Itoa(int(c.macs))) {
+				t.Errorf("%v: PF has a state for a connection of the service:\n%s", s.peer, states)
+			}
+		}
+		if err := g.Remove(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Two packets of the service before the server's next one, with a number in the upper half: a state that PF made in the
+// middle of the connection took that number for a wrong one, and PF reset the connection.
+func TestPFLiveServiceSpeaksTwice(t *testing.T) {
+	gid, p, g := withPeer(t)
+	for _, s := range far {
+		k, err := p.dial(s, gid, 1<<31+1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustApply(t, g, PFConfig{GID: gid})
+		k.says("once")
+		k.says("twice")
+		k.send(ack, "the answer")
+		if back, ok := k.next(time.Second, func(g packet) bool { return k.of(g) && g.flags&rst != 0 }); ok {
+			t.Errorf("%v: a reset goes to the server: %v", s.peer, back)
+		}
+		k.seq -= uint32(len("the answer"))
+		k.send(ack, "the answer")
+		_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		b := make([]byte, 10)
+		if _, err := io.ReadFull(k.conn, b); err != nil {
+			t.Errorf("%v: no answer: %v", s.peer, err)
+		}
+		if err := g.Remove(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+var pfPackets = regexp.MustCompile(`Packets: (\d+)`)
+
+// letIn counts the TCP packets that rules of ours let in.
+func letIn(t *testing.T) (n int) {
+	t.Helper()
+	lines := strings.Split(pfctlOut(t, "", "-v", "-a", PFAnchor, "-s", "rules"), "\n")
+	seen := 0
+	for i, l := range lines[:len(lines)-1] {
+		if !strings.HasPrefix(l, "pass in") || !strings.Contains(l, "proto tcp") {
+			continue
+		}
+		m := pfPackets.FindStringSubmatch(lines[i+1])
+		if m == nil {
+			t.Fatalf("no count after %q: %q", l, lines[i+1])
+		}
+		c, _ := strconv.Atoi(m[1])
+		n, seen = n+c, seen+1
+	}
+	if seen == 0 {
+		t.Fatal("no rule lets TCP in")
+	}
+	return n
+}
+
+// Whatever a stranger sends, to a port where nobody listens, to another program or to the service itself, is dropped without
+// an answer. A connection of another program is closed both ways, old or new.
+func TestPFLiveStrangers(t *testing.T) {
+	gid, p, g := withPeer(t)
+	listen := func(gid uint32, address string) uint16 {
+		var l net.Listener
+		var err error
+		asGroup(t, gid, func() { l, err = net.Listen("tcp", address) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		return uint16(l.Addr().(*net.TCPAddr).Port)
+	}
+	l, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := uint16(l.Addr().(*net.TCPAddr).Port)
+	l.Close()
+	proxy := listen(gid, ":0")
+	ports := map[uint16]string{closed: "a closed port", listen(0, ":0"): "another program", proxy: "the proxy", listen(gid, "127.0.0.1:0"): "the service on this Mac alone"}
+	knock := func(sides []side, wait time.Duration) (answers []string) {
+		before := p.port
+		for _, s := range sides {
+			for port := range ports {
+				for _, flags := range []byte{syn, ack, rst, fin, 0, syn | ack, fin | ack, rst | ack} {
+					p.tcp(s, p.newPort(), port, flags, 5000, 5000, nil)
+				}
+			}
+		}
+		for {
+			a, ok := p.next(wait, func(k packet) bool {
+				return k.proto == unix.IPPROTO_TCP && ports[k.fromPort] != "" && k.toPort > before
+			})
+			if !ok {
+				return answers
+			}
+			answers = append(answers, fmt.Sprintf("%s: %v", ports[a.fromPort], a))
+		}
+	}
+	for _, s := range far { // one by one: the system refuses only so many in a second
+		for port, name := range ports {
+			answered := false
+			for try := 0; try < 20 && !answered; try++ {
+				from := p.newPort()
+				p.tcp(s, from, port, syn, 5000, 0, nil)
+				var a packet
+				if a, answered = p.next(200*time.Millisecond, func(k packet) bool { return k.toPort == from }); a.flags&syn != 0 {
+					p.tcp(s, from, port, rst, 5001, 0, nil) // or it goes on answering
+				}
+			}
+			if !answered {
+				t.Fatalf("without rules %s does not answer %v, this proves nothing", name, s.peer)
+			}
+		}
+	}
+	old := map[side]*talk{}
+	for _, s := range far {
+		if old[s], err = p.dial(s, 0, 1000); err != nil {
+			t.Fatal(err)
+		}
+		old[s].hears("before the rules")
+	}
+
+	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy)}, DNS: addrs("10.0.0.1")})
+	if answers := knock(far, time.Second); len(answers) > 0 {
+		t.Errorf("a stranger is answered:\n%s", strings.Join(answers, "\n"))
+	}
+	for _, s := range far {
+		k := old[s]
+		k.send(ack, "from the peer")
+		_ = k.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		if n, err := k.conn.Read(make([]byte, 100)); n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%v: an old connection of another program: %d bytes come in, %v", s.peer, n, err)
+		}
+		// Only what leaves the Mac counts. Over IPv6 the system tells a program that PF closes out nonsense: a write takes
+		// more bytes than it was given, a connection that nobody answered is there. Go's own Write panics at the first.
+		raw, err := k.conn.(*net.TCPConn).SyscallConn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = raw.Write(func(fd uintptr) bool { _, _ = unix.Write(int(fd), []byte("from the program")); return true })
+		port, tried := p.newPort(), make(chan struct{})
+		go func() {
+			defer close(tried)
+			if c, err := net.DialTimeout("tcp", netip.AddrPortFrom(s.peer, port).String(), 500*time.Millisecond); err == nil {
+				c.Close()
+			}
+		}()
+		if out, ok := p.next(600*time.Millisecond, func(g packet) bool { return k.of(g) || g.toPort == port }); ok {
+			t.Errorf("%v: another program goes out: %v", s.peer, out)
+		}
+		<-tried
+	}
+	if n := letIn(t); n != 0 {
+		t.Errorf("%d packets of strangers were let in", n)
+	}
+
+	// the home network reaches the proxy, and nothing else
+	for _, a := range knock(home, 500*time.Millisecond) {
+		if !strings.HasPrefix(a, "the proxy") {
+			t.Errorf("the home network is answered by %s", a)
+		}
+	}
+	if letIn(t) == 0 {
+		t.Error("nothing was counted")
+	}
+	for _, s := range home {
+		from := p.newPort()
+		p.tcp(s, from, proxy, syn, 5000, 0, nil)
+		if a, ok := p.next(time.Second, func(k packet) bool { return k.toPort == from }); !ok || a.flags&^0xc0 != syn|ack {
+			t.Errorf("%v: the proxy is not reached: %v", s.peer, a)
+		}
+	}
+}
+
+func TestPFLiveServiceDatagrams(t *testing.T) {
+	gid, p, g := withPeer(t)
+	open := func(gid uint32) (c *net.UDPConn, port uint16) {
+		var err error
+		asGroup(t, gid, func() { c, err = net.ListenUDP("udp", nil) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c, uint16(c.LocalAddr().(*net.UDPAddr).Port)
+	}
+	hears := func(c *net.UDPConn) string {
+		b := make([]byte, 100)
+		_ = c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		n, _, _ := c.ReadFromUDPAddrPort(b)
+		return string(b[:n])
+	}
+	service, servicePort := open(gid)
+	other, otherPort := open(0)
+	mustApply(t, g, PFConfig{GID: gid})
+	for _, s := range far {
+		server := p.newPort()
+		of := func(k packet) bool { return k.proto == unix.IPPROTO_UDP && k.toPort == server }
+		p.udp(s, server, servicePort, "too early")
+		if got := hears(service); got != "" {
+			t.Errorf("%v: the service hears %q from one it did not speak to", s.peer, got)
+		}
+		_, _ = service.WriteToUDPAddrPort([]byte("question"), netip.AddrPortFrom(s.peer, server))
+		if k, ok := p.next(time.Second, of); !ok || string(k.data) != "question" {
+			t.Errorf("%v: a datagram of the service does not go out", s.peer)
+		}
+		p.udp(s, p.newPort(), servicePort, "stranger")
+		p.udp(s, server, servicePort, "answer")
+		if got := hears(service); got != "answer" {
+			t.Errorf("%v: the service hears %q", s.peer, got)
+		}
+		_, _ = other.WriteToUDPAddrPort([]byte("question"), netip.AddrPortFrom(s.peer, server))
+		if k, ok := p.next(500*time.Millisecond, of); ok {
+			t.Errorf("%v: a datagram of another program goes out: %v", s.peer, k)
+		}
+		p.udp(s, server, otherPort, "answer")
+		if got := hears(other); got != "" {
+			t.Errorf("%v: another program hears %q", s.peer, got)
+		}
+	}
+}
+
+// A router on the way says that a packet was too big for it: smaller ones follow at once. Other messages stay out.
+func TestPFLiveTooBig(t *testing.T) {
+	gid, p, g := withPeer(t)
+	echoed := func(s side) bool {
+		ask, answer := byte(8), byte(0)
+		if s.mac.Is6() {
+			ask, answer = 128, 129
+		}
+		p.icmp(s, ask, 0, 7<<16|1, []byte("anybody?"))
+		_, ok := p.next(500*time.Millisecond, func(k packet) bool {
+			return (k.proto == unix.IPPROTO_ICMP || k.proto == unix.IPPROTO_ICMPV6) && len(k.data) > 0 && k.data[0] == answer && k.to == s.peer
+		})
+		return ok
+	}
+	for _, s := range far {
+		if !echoed(s) {
+			t.Errorf("%v: no echo without rules: this proves nothing", s.peer)
+		}
+	}
+	for _, s := range far {
+		k, err := p.dial(s, gid, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustApply(t, g, PFConfig{GID: gid})
+		if echoed(s) {
+			t.Errorf("%v: a stranger's echo is answered", s.peer)
+		}
+		if _, err := k.conn.Write(make([]byte, 1380)); err != nil {
+			t.Fatal(err)
+		}
+		big, ok := p.next(time.Second, func(g packet) bool { return k.of(g) && len(g.data) > 1300 })
+		if !ok {
+			t.Fatalf("%v: no big packet", s.peer)
+		}
+		const size = 1280
+		if s.mac.Is4() {
+			p.icmp(s, 3, 4, size, big.whole[:48])
+		} else {
+			p.icmp(s, 2, 0, size, big.whole[:1000])
+		}
+		small, ok := p.next(3*time.Second, func(g packet) bool { return k.of(g) && g.seq == k.expect && len(g.data) > 0 && len(g.whole) <= size })
+		if !ok || len(small.whole) < 1000 { // what the system tries by itself after a while is not so exact
+			t.Errorf("%v: no smaller packets follow: %v", s.peer, small)
+		}
+		t.Logf("%v: %d bytes, then %d", s.peer, len(big.whole), len(small.whole))
+		if err := g.Remove(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
