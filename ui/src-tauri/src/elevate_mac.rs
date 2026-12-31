@@ -59,6 +59,43 @@ extern "C" {
     fn fread(to: *mut c_void, size: usize, count: usize, from: *mut c_void) -> usize;
     fn fclose(file: *mut c_void) -> c_int;
     fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+    fn sysctlbyname(name: *const c_char, old: *mut c_void, old_length: *mut usize, new: *const c_void, new_length: usize) -> c_int;
+    fn _NSGetEnviron() -> *mut *mut *mut c_char;
+}
+
+/// All that the window keeps of the environment it was started with. The system's own programs that work as root for it
+/// read theirs from here before env clears it for perl, and it is a matter of whoever started the window: with
+/// MallocStackLogging, for one, root writes a file. A list of what is good, as nobody knows all that is not.
+const KEPT: [&str; 7] = ["HOME", "USER", "LOGNAME", "TMPDIR", "__CF_USER_TEXT_ENCODING", "XPC_FLAGS", "XPC_SERVICE_NAME"];
+
+/// The first thing in main, before there is another thread: the environment is not safe to change later.
+pub fn keep_own_environment() {
+    let kept = KEPT.map(|name| (name, std::env::var_os(name)));
+    // emptied whole: an entry without a name or a value is one that remove_var does not know
+    unsafe { **_NSGetEnviron() = std::ptr::null_mut() };
+    for (name, value) in kept {
+        if let Some(value) = value {
+            std::env::set_var(name, value);
+        }
+    }
+}
+
+fn environment_is_own() -> bool {
+    std::env::vars_os().all(|(name, _)| KEPT.iter().any(|kept| name == *kept))
+}
+
+/// The systems on which it was seen that the right goes to root through a pipe: macOS 15 and 26, by the first number of
+/// their kernel. Through a file any program of the account could take it, so on any other system nobody is asked.
+const SEEN: [&str; 2] = ["24", "25"];
+
+fn seen(kernel: &str) -> bool {
+    kernel.split_once('.').is_some_and(|(first, _)| SEEN.contains(&first))
+}
+
+fn kernel() -> Option<String> {
+    let (mut said, mut length) = ([0u8; 64], 64);
+    let failed = unsafe { sysctlbyname(c"kern.osrelease".as_ptr(), said.as_mut_ptr().cast(), &mut length, std::ptr::null(), 0) };
+    (failed == 0).then(|| CStr::from_bytes_until_nul(&said).ok()?.to_str().ok().map(String::from))?
 }
 
 /// Who signs the app and which service belongs to it, as named to the build.
@@ -181,8 +218,7 @@ fn at_the_screen(console: &str, account: u32) -> bool {
     account != 0 && std::fs::symlink_metadata(console).is_ok_and(|is| is.uid() == account)
 }
 
-/// What root starts first. The tool gets the environment of this process, which is a matter of whoever started the window:
-/// env leaves nothing of it to perl.
+/// What root starts first. The tool gets the environment of this process: env leaves nothing of it to perl.
 const TOOL: &str = "/usr/bin/env";
 
 /// The arguments of TOOL. No shell sees them, and all of them are fixed when the app is built, but for the number of the
@@ -194,6 +230,9 @@ fn root_arguments(folder: &str, service: &str, requirement: &str, words: &str) -
 
 /// Looked for when it is needed: an app on a system without it still opens, and asks nobody.
 fn execute() -> Option<Execute> {
+    if !kernel().is_some_and(|kernel| seen(&kernel)) || !environment_is_own() {
+        return None;
+    }
     function(c"AuthorizationExecuteWithPrivileges").map(|found| unsafe { std::mem::transmute::<*mut c_void, Execute>(found) })
 }
 
@@ -299,6 +338,7 @@ mod tests {
     fn this_build_asks_nobody() {
         assert_eq!(built_with(), None);
         for work in [Work::Install, Work::AllowMe, Work::Remove, Work::RemoveWithData] {
+            assert_eq!(work.told(), None); // the words are not approved yet
             assert_eq!(run(work), Outcome::NotAsked);
         }
         // not in its place and not signed by the team: the names alone are not enough
@@ -342,6 +382,17 @@ mod tests {
         assert!(function(c"AuthorizationExecuteWithPrivileges").is_some());
         assert!(function(c"AuthorizationExecuteWithNothing").is_none());
         assert_eq!(as_root(None, &[], "told", 0), Outcome::NotAsked);
+    }
+
+    #[test]
+    fn nobody_is_asked_on_a_system_that_was_not_looked_at() {
+        for kernel in ["24.0.0", "24.6.0", "25.5.0"] {
+            assert!(seen(kernel), "{kernel}");
+        }
+        for kernel in ["", "2", "24", "25", "22.6.0", "23.6.0", "26.0.0", "240.0.0", "2.5.0", " 25.0.0"] {
+            assert!(!seen(kernel), "{kernel}");
+        }
+        assert!(kernel().unwrap().split('.').all(|part| part.parse::<u32>().is_ok()));
     }
 
     /// Without the flag nobody is shown anything, and without a person nothing is given.
@@ -406,6 +457,12 @@ mod tests {
     #[test]
     #[ignore = "for .github/macos-elevate.sh"]
     fn root_through_the_system() {
-        println!("the answer: {:?}", as_root(execute(), &given(), "told", 0));
+        let given = given();
+        assert!(!environment_is_own());
+        assert!(execute().is_none(), "the environment is that of whoever started it");
+        let home = std::env::var_os("HOME").unwrap();
+        keep_own_environment(); // no other test runs beside this one
+        assert_eq!(std::env::var_os("HOME").unwrap(), home);
+        println!("the answer: {:?}", as_root(execute(), &given, "told", 0));
     }
 }

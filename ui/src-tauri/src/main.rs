@@ -599,6 +599,8 @@ fn main() {
 
 #[cfg(not(feature = "setup"))]
 fn main() {
+    #[cfg(target_os = "macos")]
+    elevate_mac::keep_own_environment();
     // The engine of the window reads its environment before it starts. With these variables any program of this
     // user could open a debugging port into the window and call the service through it, or point the window at
     // another browser program or another profile. They are dropped, unless an administrator left a file

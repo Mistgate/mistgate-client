@@ -74,6 +74,7 @@ put good; expect 12 "the right program"
 [[ $(sudo stat -f '%u %Lp' "$folder") == "0 755" ]] || die "the folder: $(sudo stat -f '%u %Lp' "$folder")"
 # the signature
 put evil; expect 71 "another program, signed by this machine"
+cc -arch arm64 -arch x86_64 -o "$app" "$box/good.c"; codesign --force -s - -i net.mistgate.clientd "$app"; expect 71 "for two kinds of processors"
 put good; codesign --remove-signature "$app"; expect 71 "no signature"
 put good; perl -0pi -e 's/words=%d/wordz=%d/' "$app"; expect 71 "changed after it was signed"
 rm -f "$app"; cp /bin/ls "$app"; expect 71 "a program of Apple's"
@@ -146,8 +147,12 @@ grep -q '^test result: ok. 1 passed' "$box/log" || die "the test of a developer'
 # the whole way through the system: the rule for the right of an administrator lets everybody for as long as this takes
 through() { # <answer> <what> <words>
   sudo rm -f "$ran"
-  env "${hostile[@]}" MISTGATE_ROOT_WORK="$folder|$app|$wanted|$3" "$window_test" --ignored --exact --nocapture elevate_mac::tests::root_through_the_system >"$box/log" 2>&1 || die "$2: $(cat "$box/log")"
+  env "${hostile[@]}" MallocStackLogging=1 MISTGATE_ROOT_WORK="$folder|$app|$wanted|$3" "$window_test" --ignored --exact --nocapture elevate_mac::tests::root_through_the_system >"$box/log" 2>&1 || die "$2: $(cat "$box/log")"
   grep -qF "the answer: $1" "$box/log" || die "$2, through the system: want $1: $(cat "$box/log")"
+  # the variables work, but only as far as the window
+  grep -q ') MallocStackLogging: recording' "$box/log" || die "$2: the variable does nothing: $(cat "$box/log")"
+  ! grep -E '(security_authtrampoline|env|perl)\([0-9]+|dyld.*/(security_authtrampoline|env|perl)$' "$box/log" || die "$2: a variable of the window reached root"
+  [[ -z $(sudo find /private/tmp /private/var/tmp -user root -name 'stack-logs*') ]] || die "$2: root wrote a file for a variable of the window"
 }
 wanted="identifier \"net.mistgate.clientd\" and cdhash H\"$(hash_of "$box/good")\""
 put good; through NotAsked "nobody can be asked" install

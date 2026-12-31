@@ -11,6 +11,8 @@
 # the system starts this with the rights of root, but still as the account that asked
 ($(, $)) = (0, "0 0");
 ($<, $>) = (0, 0);
+# a key pressed in the terminal that the window was started from does not stop this in the middle
+setpgrp 0, 0;
 # what is started from here has no part in the answer
 open my $answer, ">&", *STDOUT or exit 1;
 open STDIN, "<", "/dev/null" or exit 1;
