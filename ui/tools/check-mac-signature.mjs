@@ -27,7 +27,7 @@ function isProgram(file) {
   const from = openSync(file, 'r');
   try { readSync(from, head, 0, 4, 0); } finally { closeSync(from); }
   // Mach-O of 64 and 32 bits in either order, and the file for several kinds of processors
-  return ['cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe', 'cafebabf'].includes(head.toString('hex'));
+  return ['cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe', 'cafebabf', 'bebafeca', 'bfbafeca'].includes(head.toString('hex'));
 }
 
 const files = (dir) => readdirSync(dir).flatMap((name) => {

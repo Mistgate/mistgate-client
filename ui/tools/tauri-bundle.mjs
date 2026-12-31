@@ -21,6 +21,10 @@ if (!windows && process.platform !== 'darwin') {
   throw new Error(`tauri bundle: ${process.platform} is not a target (Windows x64 and macOS arm64 are)`);
 }
 const env = { ...rustEnv(), MISTGATE_BUNDLE_CHECKS: '1' }; // what src-tauri/build.rs wants to see for a build with a team
+const team = !windows && (env.MISTGATE_MAC_TEAM_ID !== undefined || env.MISTGATE_MAC_SERVICE_CDHASH !== undefined);
+// these put the app under another name or in another folder, and an earlier one would be looked at in its place
+const elsewhere = ['MG_TAURI_CONFIG', 'CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_TARGET'].filter((name) => env[name] !== undefined);
+if (team && elsewhere.length) throw new Error(`a build with a team does not go with ${elsewhere.join(', ')}`);
 const local = join(homedir(), '.mistgate', 'client-updater.key');
 if (windows && !env.TAURI_SIGNING_PRIVATE_KEY && existsSync(local)) env.TAURI_SIGNING_PRIVATE_KEY = local;
 const signed = windows && !!env.TAURI_SIGNING_PRIVATE_KEY;
@@ -41,7 +45,7 @@ execFileSync('pnpm', args, { cwd: ui, stdio: 'inherit', shell: true, env }); // 
 if (!windows) {
   // a local .app: the window and the daemon in it, nothing to install and nothing to update
   console.log('macOS: the .app is built without installer or update signing');
-  if (env.MISTGATE_MAC_TEAM_ID !== undefined || env.MISTGATE_MAC_SERVICE_CDHASH !== undefined) {
+  if (team) {
     const found = problems(join(tauri, 'target', 'release', 'bundle', 'macos', 'Mistgate.app'), env.MISTGATE_MAC_TEAM_ID, env.MISTGATE_MAC_SERVICE_CDHASH);
     if (found.length) throw new Error(`a build with a team, and not to be given to people:\n${found.join('\n')}`);
   }

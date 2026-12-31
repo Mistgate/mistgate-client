@@ -72,4 +72,9 @@ said=$(check ABCDE12345 "") && die "an empty hash passed"
 echo more > "$app/Contents/Resources/more"
 said=$(check ABCDE12345 "$hash") && die "a changed app passed"
 [[ $said == *"its signature is not whole"* ]] || die "a changed app: $said"
+# nor does a build that would put the app where nobody looks at it
+for name in MG_TAURI_CONFIG CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_TARGET; do
+  said=$(env MISTGATE_MAC_TEAM_ID=ABCDE12345 "$name={}" node tools/tauri-bundle.mjs 2>&1) && die "a build with a team and $name"
+  [[ $said == *"a build with a team does not go with $name"* ]] || die "$name: $said"
+done
 echo "the check of a signed build: ok"
