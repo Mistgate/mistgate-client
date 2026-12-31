@@ -26,7 +26,7 @@ globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, 
 // the service and the app's own commands: `answer` says what each gives, `calls` keeps what was asked, `events` who listens
 let answer = {}, calls = [];
 const events = {}, handlers = [];
-globalThis.window = { addEventListener: none, removeEventListener: none, __TAURI_INTERNALS__: {
+globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, __TAURI_INTERNALS__: {
   transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
     if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
