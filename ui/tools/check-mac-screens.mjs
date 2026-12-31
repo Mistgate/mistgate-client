@@ -241,8 +241,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     icons[name] = rgba.join();
   }
   assert.equal(new Set(Object.values(icons)).size, 6, 'each state has a shape of its own');
-  const alpha = (bytes) => [...bytes].filter((v, i) => i % 4 === 3).map((v) => v > 127).join(); // the edges may be smoothed otherwise by another browser
-  assert.equal(alpha(readFileSync(new URL('../src-tauri/icons/menu-bar-off.rgba', import.meta.url))), alpha(icons.off.split(',')), 'the icon the shell starts with');
+  // the shell's first icon is a picture of the same shape; another browser may smooth an edge a little otherwise
+  const first = readFileSync(new URL('../src-tauri/icons/menu-bar-off.rgba', import.meta.url)), off = icons.off.split(',').map(Number);
+  assert.deepEqual([first.length, off.filter((v, i) => Math.abs(v - first[i]) > 24).length], [off.length, 0], 'the icon the shell starts with');
 
   // ---- a subscription without servers: what a Mac works with. One that is over, or none at all, says its own words as before
   const NONE = {
