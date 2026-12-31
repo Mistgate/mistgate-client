@@ -691,7 +691,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, #[cfg(target_os = "macos")] app_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link, #[cfg(target_os = "macos")] app_menu])
         .build(tauri::generate_context!())
         .expect("the window could not start")
         .run(|_app, _event| {
