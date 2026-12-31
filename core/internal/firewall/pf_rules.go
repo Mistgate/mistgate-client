@@ -20,8 +20,10 @@ type PFConfig struct {
 	GID           uint32 // the daemon's group: launchd GroupName makes it the egid, which PF's `group` matches
 	DoNotRestrict bool   // DNS-only mode: only the DNS rules, everything else passes
 	AllowLAN      bool
-	ProxyPorts    []int        // the local proxy's, while the person has opened it to the home network; no others get in
-	DNS           []netip.Addr // the only resolvers DNS may reach, and only through the tunnel
+	// The local proxy's, while the person has opened it to the home network; no others get in. They are here before the
+	// proxy listens and until it does not: a stranger's ACK to a socket of the service that listens is answered otherwise.
+	ProxyPorts []int
+	DNS        []netip.Addr // the only resolvers DNS may reach, and only through the tunnel
 }
 
 var utunName = regexp.MustCompile(`^utun[0-9]+$`)
@@ -68,8 +70,20 @@ func PFRules(c PFConfig) (string, error) {
 	line("pass quick on lo0 all no state")
 	// The daemon dials the VPN servers, direct flows and resolvers itself. Its rules sit above the DNS block, so
 	// its own direct DNS questions pass, as permitWireGuardService does on Windows.
-	line("pass out quick proto tcp all group %d flags any keep state", c.GID)
+	//
+	// Its TCP has no states, only UDP does. A state that PF makes in the middle of a connection lets nothing in until this
+	// side sends, and may take the server's numbers for wrong ones and reset it.
+	line("pass out quick proto tcp all group %d no state", c.GID)
 	line("pass out quick proto udp all group %d keep state", c.GID)
+	// What comes back is let in by the socket it is for. Never a bare SYN: nobody opens a connection to the service here.
+	answers := func() {
+		line("pass in quick proto tcp all group %d flags A/A no state", c.GID)
+		line("pass in quick proto tcp all group %d flags R/SAR no state", c.GID) // a server that knows of no connection any more
+		// large uploads stop without these. They are let in for every program: PF does not look at whose packet was too big,
+		// the system does what it does without a firewall
+		line("pass in quick inet proto icmp all icmp-type unreach code needfrag no state")
+		line("pass in quick inet6 proto icmp6 all icmp6-type toobig no state")
+	}
 
 	// DNS goes only to the nominated servers through the tunnel. These rules stay above the LAN ones, so a
 	// router on the local network cannot get DNS. DNS-only mode with no servers has nothing to enforce.
@@ -81,13 +95,15 @@ func PFRules(c PFConfig) (string, error) {
 				if a.Is6() {
 					family = "inet6"
 				}
-				line("pass out quick on %s %s proto tcp to %s port 53 flags any keep state", c.Tunnel, family, a)
+				// a state from the first packet on, or none: a question that was under way is cut
+				line("pass out quick on %s %s proto tcp to %s port 53 flags S/SA keep state", c.Tunnel, family, a)
 				line("pass out quick on %s %s proto udp to %s port 53 keep state", c.Tunnel, family, a)
 			}
 		}
 		line("block return out quick proto { tcp, udp } to any port 53")
 	}
 	if c.DoNotRestrict {
+		answers() // past what others' rules close
 		return b.String(), nil
 	}
 
@@ -104,16 +120,16 @@ func PFRules(c PFConfig) (string, error) {
 	if c.AllowLAN { // a machine that this Mac shares its network with asks for an address before it has one
 		line("pass in quick inet proto udp from 0.0.0.0 port 68 to 255.255.255.255 port 67 no state")
 	}
+	ports := strings.Trim(strings.Join(strings.Fields(fmt.Sprint(c.ProxyPorts)), ", "), "[]")
 	for _, p := range pfLANPrefixes {
 		family := "inet"
 		if p.Addr().Is6() {
 			family = "inet6"
 		}
 		// As on Windows, the proxy a person has opened is reached with the rest of the local network closed. `group` is that
-		// of the listening socket: another program on the port does not get in. The answers go out by the state.
+		// of the listening socket: another program on the port does not get in. The answers go out as all of the service's do.
 		if len(c.ProxyPorts) > 0 && !p.Addr().IsMulticast() && p.Bits() < 32 {
-			ports := strings.Trim(strings.Join(strings.Fields(fmt.Sprint(c.ProxyPorts)), ", "), "[]")
-			line("pass in quick %s proto tcp from %s to any port { %s } group %d flags any keep state", family, p, ports, c.GID)
+			line("pass in quick %s proto tcp from %s to any port { %s } group %d no state", family, p, ports, c.GID)
 		}
 		if c.AllowLAN {
 			// stateless: ICMP, TCP and UDP all pass, whether or not the flow began before the anchor loaded. PF drops packets
@@ -122,6 +138,12 @@ func PFRules(c PFConfig) (string, error) {
 			line("pass in quick %s from %s no state allow-opts", family, p)
 		}
 	}
+	// From elsewhere but the tunnel the proxy does not even say that it is there: an ACK to a listening socket is answered. The service has no
+	// other socket that listens on more than loopback; one that comes needs its port here.
+	if ports != "" {
+		line("block drop in quick proto tcp to any port { %s }", ports)
+	}
+	answers()
 	// `return` answers at once instead of leaving apps to time out; inbound is dropped silently
 	line(pfBlockOut)
 	line("block drop in quick all")

@@ -20,11 +20,11 @@ func TestPFRulesHoldWithTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state
+pass out quick proto tcp all group 4999 no state
 pass out quick proto udp all group 4999 keep state
-pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags any keep state
+pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags S/SA keep state
 pass out quick on utun5 inet proto udp to 10.0.0.1 port 53 keep state
-pass out quick on utun5 inet6 proto tcp to fd00::1 port 53 flags any keep state
+pass out quick on utun5 inet6 proto tcp to fd00::1 port 53 flags S/SA keep state
 pass out quick on utun5 inet6 proto udp to fd00::1 port 53 keep state
 block return out quick proto { tcp, udp } to any port 53
 pass quick on utun5 all no state
@@ -52,6 +52,10 @@ pass out quick inet6 to fe80::/10 no state allow-opts
 pass in quick inet6 from fe80::/10 no state allow-opts
 pass out quick inet6 to ff02::/16 no state allow-opts
 pass in quick inet6 from ff02::/16 no state allow-opts
+pass in quick proto tcp all group 4999 flags A/A no state
+pass in quick proto tcp all group 4999 flags R/SAR no state
+pass in quick inet proto icmp all icmp-type unreach code needfrag no state
+pass in quick inet6 proto icmp6 all icmp6-type toobig no state
 block return out quick all
 block drop in quick all
 `
@@ -66,7 +70,7 @@ func TestPFRulesHoldBeforeTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state
+pass out quick proto tcp all group 4999 no state
 pass out quick proto udp all group 4999 keep state
 block return out quick proto { tcp, udp } to any port 53
 pass out quick inet proto udp from any port 68 to 255.255.255.255 port 67 no state
@@ -74,6 +78,10 @@ pass in quick inet proto udp from any port 67 to any port 68 no state
 pass out quick inet6 proto udp from fe80::/10 port 546 to { ff02::1:2, ff05::1:3 } port 547 no state
 pass in quick inet6 proto udp from fe80::/10 port 547 to fe80::/10 port 546 no state
 pass quick inet6 proto icmp6 all icmp6-type { routersol, routeradv, neighbrsol, neighbradv, redir } no state
+pass in quick proto tcp all group 4999 flags A/A no state
+pass in quick proto tcp all group 4999 flags R/SAR no state
+pass in quick inet proto icmp all icmp-type unreach code needfrag no state
+pass in quick inet6 proto icmp6 all icmp6-type toobig no state
 block return out quick all
 block drop in quick all
 `
@@ -88,11 +96,15 @@ func TestPFRulesDNSOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `pass quick on lo0 all no state
-pass out quick proto tcp all group 4999 flags any keep state
+pass out quick proto tcp all group 4999 no state
 pass out quick proto udp all group 4999 keep state
-pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags any keep state
+pass out quick on utun5 inet proto tcp to 10.0.0.1 port 53 flags S/SA keep state
 pass out quick on utun5 inet proto udp to 10.0.0.1 port 53 keep state
 block return out quick proto { tcp, udp } to any port 53
+pass in quick proto tcp all group 4999 flags A/A no state
+pass in quick proto tcp all group 4999 flags R/SAR no state
+pass in quick inet proto icmp all icmp-type unreach code needfrag no state
+pass in quick inet6 proto icmp6 all icmp6-type toobig no state
 `
 	if got != want {
 		t.Errorf("rules differ:\n%s", got)
@@ -116,18 +128,20 @@ func TestPFRulesProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const proxy = `pass in quick inet proto tcp from 10.0.0.0/8 to any port { 1080, 8118 } group 4999 flags any keep state
-pass in quick inet proto tcp from 172.16.0.0/12 to any port { 1080, 8118 } group 4999 flags any keep state
-pass in quick inet proto tcp from 192.168.0.0/16 to any port { 1080, 8118 } group 4999 flags any keep state
-pass in quick inet proto tcp from 169.254.0.0/16 to any port { 1080, 8118 } group 4999 flags any keep state
-pass in quick inet6 proto tcp from fc00::/7 to any port { 1080, 8118 } group 4999 flags any keep state
-pass in quick inet6 proto tcp from fe80::/10 to any port { 1080, 8118 } group 4999 flags any keep state
+	const proxy = `pass in quick inet proto tcp from 10.0.0.0/8 to any port { 1080, 8118 } group 4999 no state
+pass in quick inet proto tcp from 172.16.0.0/12 to any port { 1080, 8118 } group 4999 no state
+pass in quick inet proto tcp from 192.168.0.0/16 to any port { 1080, 8118 } group 4999 no state
+pass in quick inet proto tcp from 169.254.0.0/16 to any port { 1080, 8118 } group 4999 no state
+pass in quick inet6 proto tcp from fc00::/7 to any port { 1080, 8118 } group 4999 no state
+pass in quick inet6 proto tcp from fe80::/10 to any port { 1080, 8118 } group 4999 no state
+block drop in quick proto tcp to any port { 1080, 8118 }
 `
-	if want := strings.Replace(without, "block return out quick all", proxy+"block return out quick all", 1); got != want {
+	const answers = "pass in quick proto tcp all group 4999 flags A/A no state"
+	if want := strings.Replace(without, answers, proxy+answers, 1); got != want {
 		t.Errorf("rules differ:\n%s", got)
 	}
 	base.DoNotRestrict = true // nothing is closed on the way in
-	if got, err := PFRules(base); err != nil || strings.Contains(got, "pass in") {
+	if got, err := PFRules(base); err != nil || strings.Contains(got, "1080") {
 		t.Errorf("DNS-only: %v\n%s", err, got)
 	}
 }
