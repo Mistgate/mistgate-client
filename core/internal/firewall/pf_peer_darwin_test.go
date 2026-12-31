@@ -268,6 +268,7 @@ type talk struct {
 	conn        net.Conn
 	mine, macs  uint16 // ports
 	seq, expect uint32 // the peer's next number and the Mac's
+	last        packet // of the handshake
 }
 
 // dial opens a connection of a program of this group; first is the peer's first number after the handshake.
@@ -289,7 +290,7 @@ func (p *peer) dial(s side, gid, first uint32) (*talk, error) {
 	})
 	if err == nil {
 		p.t.Cleanup(func() { k.conn.Close() })
-		_, _ = k.next(time.Second, func(g packet) bool { return k.of(g) && g.flags == ack })
+		k.last, _ = k.next(time.Second, func(g packet) bool { return k.of(g) && g.flags == ack })
 	}
 	return k, err
 }
@@ -466,13 +467,13 @@ func TestPFLiveServiceSpeaksTwice(t *testing.T) {
 
 var pfPackets = regexp.MustCompile(`Packets: (\d+)`)
 
-// letIn counts the TCP packets that rules of ours let in.
-func letIn(t *testing.T) (n int) {
+// letIn counts the packets of a protocol that rules of ours let in. ICMP of both kinds is "icmp".
+func letIn(t *testing.T, proto string) (n int) {
 	t.Helper()
 	lines := strings.Split(pfctlOut(t, "", "-v", "-a", PFAnchor, "-s", "rules"), "\n")
 	seen := 0
 	for i, l := range lines[:len(lines)-1] {
-		if !strings.HasPrefix(l, "pass in") || !strings.Contains(l, "proto tcp") {
+		if !strings.HasPrefix(l, "pass in") || !strings.Contains(l, proto) {
 			continue
 		}
 		m := pfPackets.FindStringSubmatch(lines[i+1])
@@ -483,7 +484,7 @@ func letIn(t *testing.T) (n int) {
 		n, seen = n+c, seen+1
 	}
 	if seen == 0 {
-		t.Fatal("no rule lets TCP in")
+		t.Fatalf("no rule lets %s in", proto)
 	}
 	return n
 }
@@ -550,12 +551,20 @@ func TestPFLiveStrangers(t *testing.T) {
 		}
 		old[s].hears("before the rules")
 	}
+	own := map[side]*talk{} // a stranger on the port of a connection of the service is a stranger still
+	for _, s := range far {
+		var err error
+		if own[s], err = p.dial(s, gid, 1000); err != nil {
+			t.Fatal(err)
+		}
+		ports[own[s].macs] = "a connection of the service"
+	}
 
 	mustApply(t, g, PFConfig{GID: gid}) // the proxy is not opened to anybody
 	for _, s := range slices.Concat(far, home) {
 		p.tcp(s, p.newPort(), proxy, syn, 5000, 0, nil)
 	}
-	if a, ok := p.next(300*time.Millisecond, func(k packet) bool { return k.fromPort == proxy }); ok || letIn(t) != 0 {
+	if a, ok := p.next(300*time.Millisecond, func(k packet) bool { return k.fromPort == proxy }); ok || letIn(t, "tcp") != 0 {
 		t.Errorf("a socket of the service takes a new connection: %v", a)
 	}
 	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy)}, DNS: addrs("10.0.0.1")})
@@ -588,8 +597,12 @@ func TestPFLiveStrangers(t *testing.T) {
 		}
 		<-tried
 	}
-	if n := letIn(t); n != 0 {
+	if n := letIn(t, "tcp"); n != 0 {
 		t.Errorf("%d packets of strangers were let in", n)
+	}
+	for _, s := range far {
+		own[s].hears("after the strangers")
+		own[s].says("after the strangers")
 	}
 
 	// the home network reaches the proxy, and nothing else
@@ -598,7 +611,7 @@ func TestPFLiveStrangers(t *testing.T) {
 			t.Errorf("the home network is answered by %s", a)
 		}
 	}
-	if letIn(t) == 0 {
+	if letIn(t, "tcp") == 0 {
 		t.Error("nothing was counted")
 	}
 	for _, s := range home {
@@ -702,6 +715,13 @@ func TestPFLiveTooBig(t *testing.T) {
 		if echoed(s) {
 			t.Errorf("%v: a stranger's echo is answered", s.peer)
 		}
+		for _, m := range map[bool][][2]byte{true: {{3, 1}, {3, 3}, {5, 1}, {11, 0}}, false: {{1, 0}, {1, 4}, {3, 0}, {4, 0}}}[s.mac.Is4()] {
+			p.icmp(s, m[0], m[1], 0, k.last.whole[:min(len(k.last.whole), 48)])
+		}
+		time.Sleep(100 * time.Millisecond)
+		if n := letIn(t, "icmp"); n != 0 {
+			t.Errorf("%v: %d messages that say nothing of a size were let in", s.peer, n)
+		}
 		if _, err := k.conn.Write(make([]byte, 1380)); err != nil {
 			t.Fatal(err)
 		}
@@ -719,9 +739,45 @@ func TestPFLiveTooBig(t *testing.T) {
 		if !ok || len(small.whole) < 1000 { // what the system tries by itself after a while is not so exact
 			t.Errorf("%v: no smaller packets follow: %v", s.peer, small)
 		}
+		if letIn(t, "icmp") != 1 {
+			t.Errorf("%v: nothing was counted", s.peer)
+		}
 		t.Logf("%v: %d bytes, then %d", s.peer, len(big.whole), len(small.whole))
 		if err := g.Remove(); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// Other programs ask the resolver of the tunnel, and nobody else. A state of PF begins with the connection or not at all.
+func TestPFLiveTunnelDNS(t *testing.T) {
+	gid, p, g := withPeer(t)
+	ask := func(s side) (*talk, error) {
+		p.port = 52 // the next one is 53
+		return p.dial(s, 0, 1000)
+	}
+	old, err := ask(far4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, g, PFConfig{GID: gid, DoNotRestrict: true, Tunnel: p.file.Name(), DNS: []netip.Addr{far4.peer, far6.peer}})
+	_ = old.conn.SetDeadline(time.Now().Add(time.Second))
+	_, _ = io.WriteString(old.conn, "question")
+	if k, ok := p.next(300*time.Millisecond, old.of); ok {
+		t.Errorf("a connection from before the rules goes on: %v", k)
+	}
+	for _, s := range far {
+		k, err := ask(s)
+		if err != nil {
+			t.Errorf("%v: the resolver is not reached: %v", s.peer, err)
+			continue
+		}
+		k.says("to the resolver")
+		k.hears("from the resolver")
+	}
+	for _, s := range home {
+		if k, _ := ask(s); k.macs != 0 {
+			t.Errorf("%v: a foreign resolver is asked", s.peer)
 		}
 	}
 }

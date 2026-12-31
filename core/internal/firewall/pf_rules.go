@@ -20,8 +20,10 @@ type PFConfig struct {
 	GID           uint32 // the daemon's group: launchd GroupName makes it the egid, which PF's `group` matches
 	DoNotRestrict bool   // DNS-only mode: only the DNS rules, everything else passes
 	AllowLAN      bool
-	ProxyPorts    []int        // the local proxy's, while the person has opened it to the home network; no others get in
-	DNS           []netip.Addr // the only resolvers DNS may reach, and only through the tunnel
+	// The local proxy's, while the person has opened it to the home network; no others get in. They are here before the
+	// proxy listens and until it does not: a stranger's ACK to a socket of the service that listens is answered otherwise.
+	ProxyPorts []int
+	DNS        []netip.Addr // the only resolvers DNS may reach, and only through the tunnel
 }
 
 var utunName = regexp.MustCompile(`^utun[0-9]+$`)
@@ -78,7 +80,7 @@ func PFRules(c PFConfig) (string, error) {
 		line("pass in quick proto tcp all group %d flags A/A no state", c.GID)
 		line("pass in quick proto tcp all group %d flags R/SAR no state", c.GID) // a server that knows of no connection any more
 		// large uploads stop without these. They are let in for every program: PF does not look at whose packet was too big,
-		// the system does
+		// the system does what it does without a firewall
 		line("pass in quick inet proto icmp all icmp-type unreach code needfrag no state")
 		line("pass in quick inet6 proto icmp6 all icmp6-type toobig no state")
 	}

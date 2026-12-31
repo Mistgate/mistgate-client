@@ -23,8 +23,9 @@ them yet; `mistgate-clientd uninstall` calls `Remove`. `Apply`, `Remove` and `Cl
 - The service's TCP has no states in PF. A state made in the middle of a connection lets nothing in until the service sends
   something, and with two packets out before the server's next one PF may take the server's numbers for wrong ones and reset
   the connection. So what comes back is let in by the group of the socket it is for, never a bare SYN, and it is the system
-  that checks the numbers. ICMP "too big" is let in for every program: PF cannot tell whose packet it is about, the system
-  drops one that fits no connection. Other ICMP errors about the service's TCP stay out.
+  that checks the numbers. ICMP "too big" is let in for every program: PF cannot tell whose packet it is about, and
+  leaves that to the system. Other ICMP errors about the service's TCP stay out, and a server that goes on
+  sending to a connection the service has forgotten is not refused, it gives up by itself.
 - The service's UDP has states, for a socket hears anybody. A server that speaks first after the rules is heard once the
   service has sent something.
 - The local proxy that a person opened is let in from the home network by its ports and the service's group (`ProxyPorts`),

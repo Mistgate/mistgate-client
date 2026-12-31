@@ -51,7 +51,7 @@ while dscl . -list /Groups PrimaryGroupID | awk '{print $NF}' | grep -qx "$gid";
 
 arm 150
 sudo env MISTGATE_PF_LIVE=run MISTGATE_PF_GID="$gid" /tmp/mistgate-ci/pf.test -test.v -test.run '^TestPFLive' | tee /tmp/mistgate-ci/pf.log
-[[ $(grep -c -- '^--- PASS: TestPFLive' /tmp/mistgate-ci/pf.log) == 9 ]] || die "not all of the tests ran"
+[[ $(grep -c -- '^--- PASS: TestPFLive' /tmp/mistgate-ci/pf.log) == 10 ]] || die "not all of the tests ran"
 
 echo "a removal of the service opens what a dead one left closed, and leaves the rest of PF alone"
 sudo mkdir -p /Library/Mistgate
