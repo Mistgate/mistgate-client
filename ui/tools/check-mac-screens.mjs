@@ -33,6 +33,10 @@ const SAID = {
   en: ['Not in Mistgate for Mac yet. If VPN drops, apps go online without it', 'New versions come out on Mistgate’s GitHub page', 'On Mac, update by hand: Mistgate doesn’t check for new versions itself', 'Open the download page'],
   ru: ['В Mistgate для Mac этого пока нет. Если VPN оборвётся, приложения выйдут в сеть без него', 'Новые версии выходят на странице Mistgate в GitHub', 'На Mac обновляйте вручную: Mistgate сам не проверяет новые версии', 'Открыть страницу загрузки'],
 };
+// the other three languages have lines of their own
+const own = new Set();
+const isOwn = (lang, i, line) => { assert.ok(line.trim() && line !== SAID.en[i] && line !== SAID.ru[i], `${lang}: “${line}” is not in its language`); own.add(line); };
+const OFF = { en: 'off', ru: 'выключен', zh: '已关闭', fa: 'خاموش', tr: 'kapalı' };
 
 // what draws "Active now" is not in the build either: with no button it would ask for nothing, and nobody would see that it is there
 const built = new URL('../../dist-mac/assets/', import.meta.url);
@@ -49,7 +53,7 @@ const service = () => {
   const list = () => ({ collections: [], sites: [], apps: [] }), rules = { direct: list(), vpn: list(), block: list() }, routes = () => ({ mode: settings.route_mode, region: 'none', effective: 'none', available: false, entries: 0, updated_unix: now, rules, suggest: { direct: [], vpn: [] } });
   const result = { at_unix: now, sub: 'u1', network: { kind: 'wifi' }, vpn: true, servers: servers.map((x) => ({ id: x.id, name: x.name, protocol: x.protocol, verdict: 'ok', reason: '', rtt_ms: 40 })), route: { verdict: 'unknown' }, udp: { verdict: 'ok' }, nat: { verdict: 'open' }, foreign: { verdict: 'ok', total: 10, open: 10 }, dns: { verdict: 'unknown', checked: 0, replaced: 0 }, freeze: { verdict: 'ok', targets: [] } };
   const rpc = {
-    status: () => status, 'settings.get': () => settings, 'subs.list': () => ({ subs }), 'routes.get': routes, 'routes.set': routes, 'routes.lists': () => ({ lists: [], unique: 0, duplicates: 0 }),
+    status: () => status, 'settings.get': () => { if (was.deaf) throw { code: 'timeout' }; return settings; }, 'subs.list': () => ({ subs }), 'routes.get': routes, 'routes.set': routes, 'routes.lists': () => ({ lists: [], unique: 0, duplicates: 0 }),
     'settings.set': (p) => { if ((p.kill_switch ?? 'off') !== 'off') throw { code: 'bad_params' }; return Object.assign(settings, p); }, // as on a Mac
     connect: () => status, 'servers.ping': () => ({ rtt: { s1: 38, s2: 52 } }), 'diag.get': () => ({ state: 'done', step: 0, pct: 0, error: '', result }), 'log.get': () => ({ entries: [] }), 'history.get': () => ({ kept: 'disk', since_unix: now, moves: [] }),
     'proxy.get': () => ({ on: true, lan: false, local_login: false, host: '192.0.2.10', socks_port: 1080, http_port: 8080, user: 'mistgate', password: 'sample', socks_error: '', http_error: '', clients: 0 }),
@@ -92,6 +96,7 @@ const tools = () => {
     diag: { diagnostics: () => go('Diag', '.ck'), log: () => press('.utabs button', 1) },
     settings: Object.fromEntries(['conn', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].map((sec, i) => [sec, async () => { if (!i) await go('Settings', '.sx-ni'); await press('.sx-ni', i); await until(sec, () => $$('.sx-ni')[i].getAttribute('aria-current') === 'page' && $('.sx-pg')); }])),
     tabs: () => $$('.utabs button').length,
+    tile: () => $('.stats3 .g-lock').closest('.st3').querySelector('.tx > span').textContent,
     // the row of the kill switch: its line, and whatever of its group may be pressed
     ks: () => { const card = $('.sx-pg .g-lock').closest('.sx-card'); return { rows: card.children.length, line: card.querySelector('.tx > span').textContent, controls: card.querySelectorAll('button, a, input, select, [role]').length }; },
     upd: () => { const pg = $('.sx-pg'), b = pg.querySelectorAll('button, a, input, select'); return { line: pg.querySelector('.sx-h p').textContent, title: pg.querySelector('.up-top b').textContent, text: pg.querySelector('.up-top .tx > span').textContent, button: b[0].textContent, controls: b.length, cards: pg.children.length }; },
@@ -132,13 +137,13 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       if (step === 'conn') {
         const { line, ...ks } = await evaluate(at('ks()'));
         if (ks.controls || ks.rows !== 1) wrong.push(`${lang}: the kill switch has ${ks.rows} rows and ${ks.controls} controls`);
-        if (SAID[lang]) assert.equal(line, SAID[lang][0]);
+        if (SAID[lang]) assert.equal(line, SAID[lang][0]); else isOwn(lang, 0, line);
       }
       if (step === 'upd') {
         const { line, title, text, button, ...upd } = await evaluate(at('upd()'));
         assert.deepEqual(upd, { controls: 1, cards: 2 }, `${lang}: Updates has its line, one card and one button`);
         assert.match(title, /^Mistgate \d+\.\d+\.\d+$/);
-        if (SAID[lang]) assert.deepEqual([line, text, button], SAID[lang].slice(1));
+        if (SAID[lang]) assert.deepEqual([line, text, button], SAID[lang].slice(1)); else [line, text, button].forEach((x, i) => isOwn(lang, i + 1, x));
         const [x, y, w, h] = await evaluate(at(`box('.up-act a')`));
         for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: x + w / 2, y: y + h / 2, button: 'left', clickCount: 1 });
         await evaluate(at('rest(100)'));
@@ -170,6 +175,16 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await evaluate(at(`until('the panel', () => document.querySelectorAll('.fy-r').length > 2)`));
     await look('the panel with the bypass kept');
     await quiet('the panel with the bypass kept');
+  }
+
+  assert.equal(own.size, 12, 'three languages, four lines each');
+
+  // ---- the service did not tell its settings: the scheme of "Everything" does not say that a kill switch is on
+  for (lang of LANGS) {
+    await start('', { was: { deaf: true, settings: { route_mode: 'all' } } });
+    await evaluate(at('home()'));
+    await evaluate(at(`go('Routes', '.sch')`));
+    assert.equal(await evaluate(at('tile()')), OFF[lang], `${lang}: the kill switch on Routes`);
   }
 
   // ---- the title bar without the tabs: as high as it was, its buttons at their side, and all the rest of it drags the window

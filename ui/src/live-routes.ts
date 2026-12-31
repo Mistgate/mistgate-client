@@ -100,7 +100,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
 
     mounted() {
       this.off.push(listen<Routes>('mg://routes', (e) => { if (!this.pending) this.applyRoutes(e.payload); if (this.state?.upd === 'busy') this.updated('done'); }));
-      // the kill switch tile says the design's "on": only true when the setting is not off
+      // the kill switch tile says the design's "on": only true when the setting is not off (a Mac has none, asked or not)
       const ks = (s: { kill_switch: string }) => this.setState({ ksOff: s.kill_switch === 'off' });
       this.off.push(listen<{ kill_switch: string }>('mg://settings', (e) => ks(e.payload)));
       rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
@@ -313,7 +313,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const v = super.renderVals();
       const r = this.routes;
       if (v.schCls && !this.open) v.schCls += ' shut'; // no line for "goes direct" while the network is closed, or may be
-      if (this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
+      if (MAC || this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
       // the server in use instead of the design's sample (off, the design words it itself)
       if (this.server) Object.assign(v, { srvName: hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
       v.setExc = () => this.save({ route_mode: 'smart' });
