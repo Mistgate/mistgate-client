@@ -11,6 +11,7 @@ import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { asks, disconnectVPN } from './asks';
 import { startHotkey } from './live-hotkey';
+import { MAC_ICON, macIcon } from './mac-icon';
 import { MAC } from './platform';
 import { hotkeyAnswer, hotkeyOff, hotkeyPressed, hotkeySends } from './live-notify';
 import { connectVPN, pref } from './live-settings';
@@ -57,7 +58,7 @@ async function glyph(state: string, size: number) {
   // empty gate of "off", since nothing is protected, in the pause's own colour: it is not simply off.
   const light = matchMedia('(prefers-color-scheme: light)').matches;
   const ink = ({ on: ['#7dd3a0', '#178a4c'], error: ['#ff7a7a', '#c62f2f'], ks: ['#febc2e', '#a86a00'], pz: ['#b8acf2', '#6a57c2'] }[state] ?? ['#ffffff', '#1b1b22'])[light ? 1 : 0];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>.f,.d{fill:${ink};stroke:none}.dash{stroke-dasharray:2.6 3.4}</style>${(GLYPHS as Record<string, string>)[state] ?? GLYPHS.off}</svg>`;
+  const svg = MAC ? macIcon(state) : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>.f,.d{fill:${ink};stroke:none}.dash{stroke-dasharray:2.6 3.4}</style>${(GLYPHS as Record<string, string>)[state] ?? GLYPHS.off}</svg>`;
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   await img.decode();
@@ -95,7 +96,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
-    void glyph(state, 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
+    void glyph(state, MAC ? MAC_ICON : 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: MAC ? MAC_ICON : 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
   void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
   const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => newest() && show(null, downOf(e))); };

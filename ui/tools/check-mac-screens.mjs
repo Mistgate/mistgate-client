@@ -211,6 +211,25 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
+  // ---- the menu bar icon: one colour, for macOS paints it, and a shape for each state; the first one is in the shell itself
+  await start();
+  await evaluate(at('home()'));
+  const icon = (more) => evaluate(`(async () => {
+    shell.length = 0;
+    tell('mg://status', ${JSON.stringify({ server: '', server_id: '', protocol: '', error: '', step: '', since_unix: 1, ...more })});
+    const a = await t.until('the icon', () => shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1]);
+    return [a.size, a.rgba];
+  })()`);
+  const pause = { state: 'on', until_unix: Math.floor(Date.now() / 1000) + 900, open: true }, icons = {};
+  for (const [name, more] of Object.entries({ on: { state: 'connected' }, off: { state: 'off' }, ing: { state: 'connecting' }, error: { state: 'error', error: 'no_server_answers' }, pz: { state: 'paused', pause }, ks: { state: 'blocked', error: 'kill_switch' } })) {
+    const [size, rgba] = await icon(more);
+    assert.deepEqual([size, rgba.length, rgba.some((v, i) => i % 4 < 3 && v)], [36, 36 * 36 * 4, false], `the icon “${name}” is of one colour`);
+    icons[name] = rgba.join();
+  }
+  assert.equal(new Set(Object.values(icons)).size, 6, 'each state has a shape of its own');
+  const alpha = (bytes) => [...bytes].filter((v, i) => i % 4 === 3).map((v) => v > 127).join(); // the edges may be smoothed otherwise by another browser
+  assert.equal(alpha(readFileSync(new URL('../src-tauri/icons/menu-bar-off.rgba', import.meta.url))), alpha(icons.off.split(',')), 'the icon the shell starts with');
+
   // ---- a subscription without servers: what a Mac works with. One that is over, or none at all, says its own words as before
   const NONE = {
     en: 'No servers for Mac in this subscription', ru: 'В подписке нет серверов для Mac', zh: '此订阅中没有适用于 Mac 的服务器',
