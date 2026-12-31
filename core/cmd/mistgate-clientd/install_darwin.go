@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,9 +82,12 @@ func install(args []string) error {
 		return list
 	}
 	if !newer {
-		if err := putService(self, args); err != nil {
-			return err
-		}
+		err = putService(self, args)
+	} else if _, missing := os.Lstat(jobFile); errors.Is(missing, fs.ErrNotExist) { // the later one's install was cut off
+		err = putJob(args)
+	}
+	if err != nil {
+		return err
 	}
 	if err := startJob(); err != nil { // before the list: its code says that the service has started
 		return err
@@ -97,14 +101,18 @@ func putService(self string, args []string) error {
 		return err
 	}
 	defer program.Close()
-	job, err := jobOf(programFile, args)
-	if err != nil {
-		return err
-	}
 	if err := ensureGroup(); err != nil {
 		return fmt.Errorf("the service's group: %w", err)
 	}
 	if err := putFile(programFile, program, 0755); err != nil {
+		return err
+	}
+	return putJob(args)
+}
+
+func putJob(args []string) error {
+	job, err := jobOf(programFile, args)
+	if err != nil {
 		return err
 	}
 	return putFile(jobFile, bytes.NewReader(job), 0644)
