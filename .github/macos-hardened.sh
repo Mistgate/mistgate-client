@@ -1,0 +1,65 @@
+#!/bin/bash
+# ui/tools/check-mac-signature.mjs against programs signed on this machine: which of them let a stranger's library in, and
+# that a build with a team does not get past the check. For a machine of CI.
+set -euo pipefail
+cd "$(dirname "$0")/../ui"
+box=$(mktemp -d)
+trap 'rm -rf "$box"' EXIT
+die() { echo "FAILED: $*"; exit 1; }
+echo 'int main(void) { return 0; }' > "$box/main.c"
+printf '#include <stdio.h>\n__attribute__((constructor)) static void in(void) { puts("a stranger is in"); }\n' > "$box/lib.c"
+cc -o "$box/plain" "$box/main.c"
+cc -dynamiclib -o "$box/lib.dylib" "$box/lib.c"
+
+weak() { node --input-type=module -e "import { weaknesses } from './tools/check-mac-signature.mjs'; console.log(weaknesses(process.argv[1]).join('; '))" "$1"; }
+enters() { [[ $(DYLD_INSERT_LIBRARIES="$box/lib.dylib" "$1" 2>/dev/null || true) == *"a stranger is in"* ]]; }
+# sign <name> <options of codesign>: a fresh program with this signature
+sign() { cp "$box/plain" "$box/$1"; codesign --force -s - "${@:2}" "$box/$1"; }
+entitled() {
+  local file="$box/entitlements.plist"
+  { echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'; for name in "$@"; do echo "<key>$name</key><true/>"; done; echo '</dict></plist>'; } > "$file"
+  sign entitled --options runtime --entitlements "$file"
+}
+
+sign hard --options runtime
+[[ -z $(weak "$box/hard") ]] || die "a hardened program: $(weak "$box/hard")"
+! enters "$box/hard" || die "a library gets into a hardened program"
+sign soft
+[[ $(weak "$box/soft") == "no hardened runtime" ]] || die "without the runtime: $(weak "$box/soft")"
+enters "$box/soft" || die "a library does not get in even without the runtime: this shows nothing"
+cs=com.apple.security.cs
+for name in $cs.allow-dyld-environment-variables $cs.disable-library-validation $cs.allow-unsigned-executable-memory $cs.disable-executable-page-protection $cs.debugger com.apple.security.get-task-allow; do
+  entitled "$name"
+  [[ $(weak "$box/entitled") == "the entitlement $name" ]] || die "$name: $(weak "$box/entitled")"
+done
+entitled $cs.allow-dyld-environment-variables $cs.disable-library-validation
+enters "$box/entitled" || die "a library does not get in with both entitlements: this shows nothing"
+cp "$box/plain" "$box/none"; codesign --remove-signature "$box/none"
+[[ $(weak "$box/none") == "no signature that can be read" ]] || die "no signature: $(weak "$box/none")"
+cc -arch arm64 -arch x86_64 -o "$box/two" "$box/main.c"; codesign --force -s - --options runtime "$box/two"
+[[ $(weak "$box/two") == *"not for one kind of processor"* ]] || die "two kinds of processors: $(weak "$box/two")"
+
+# a whole app: everything in it is looked at, and without Apple's signature of the team it never passes
+app=$box/Mistgate.app
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+cat > "$app/Contents/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>mistgate</string><key>CFBundleIdentifier</key><string>net.mistgate.client</string></dict></plist>
+P
+cp "$box/plain" "$app/Contents/MacOS/mistgate"; cp "$box/plain" "$app/Contents/Resources/mistgate-clientd"; cp "$box/lib.dylib" "$app/Contents/Frameworks/other.dylib"
+codesign --force -s - --options runtime -i net.mistgate.clientd "$app/Contents/Resources/mistgate-clientd"
+codesign --force -s - "$app/Contents/Frameworks/other.dylib"
+codesign --force -s - --options runtime "$app"
+hash=$(codesign -dvvv "$app/Contents/Resources/mistgate-clientd" 2>&1 | sed -n 's/^CDHash=//p')
+check() { MISTGATE_MAC_TEAM_ID=$1 MISTGATE_MAC_SERVICE_CDHASH=$2 node tools/check-mac-signature.mjs "$app" 2>&1; }
+said=$(check ABCDE12345 "$hash") && die "an app without the team's signature passed"
+want="not to be given to people: the app: not signed by the team
+not to be given to people: the service: not the one the window was built for
+not to be given to people: Contents/Frameworks/other.dylib: no hardened runtime"
+[[ $said == "$want" ]] || die "the app: $said"
+said=$(check "" "$hash") && die "an empty team passed"
+said=$(check ABCDE12345 "") && die "an empty hash passed"
+# another file in the signed app
+echo more > "$app/Contents/Resources/more"
+said=$(check ABCDE12345 "$hash") && die "a changed app passed"
+[[ $said == *"its signature is not whole"* ]] || die "a changed app: $said"
+echo "the check of a signed build: ok"

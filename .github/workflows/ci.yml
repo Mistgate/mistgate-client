@@ -96,6 +96,12 @@ jobs:
           test -x "$(cat /tmp/window-test)"
       - name: the service under launchd
         run: ../.github/macos-service.sh "$GITHUB_WORKSPACE/ui/src-tauri/$(cat /tmp/window-test)"
+      - name: a build with a team has to be hardened
+        run: |
+          ../.github/macos-hardened.sh
+          cd ../ui/src-tauri
+          ! MISTGATE_MAC_TEAM_ID=ABCDE12345 cargo check --locked 2>/tmp/refused
+          grep -q 'goes through `pnpm bundle`' /tmp/refused
 
   window:
     name: window (TypeScript, Rust)
