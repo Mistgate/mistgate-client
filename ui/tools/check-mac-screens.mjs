@@ -211,6 +211,17 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
+  // ---- macOS is told the theme of the window at the start and when it is changed: its buttons are drawn by it
+  lang = 'en';
+  await start();
+  await evaluate(at('home()'));
+  await evaluate(at('settings.conn()'));
+  await evaluate(at('settings.look()'));
+  const themes = `shell.filter(([cmd]) => cmd === 'app_look').map(([, a]) => a.light)`;
+  assert.deepEqual(await evaluate(themes), [false], 'the theme at the start');
+  for (const word of ['Light', 'Dark']) { await evaluate(`[...document.querySelectorAll('.sx-pg [role=radio]')].find((e) => e.textContent === '${word}').click()`); await evaluate(at('rest(80)')); }
+  assert.deepEqual(await evaluate(themes), [false, true, false], 'the theme after its buttons');
+
   // ---- a file of a PC whose kill switch is "Always": it is not asked for and not asked about, the rest is in place
   lang = 'en';
   await start('', { was: { file: JSON.stringify({ mistgate: 'settings', version: 1, mode: { route_mode: 'all', route_region: 'none', kill_switch: 'always' } }) } });
