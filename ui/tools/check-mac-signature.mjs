@@ -1,14 +1,16 @@
 // A Mac build that was given a team (MISTGATE_MAC_TEAM_ID) asks people for an administrator's rights. A library that
 // somebody puts into such a window through DYLD_INSERT_LIBRARIES works before our first line does and could use that
-// question for a program of its own. Only the hardened runtime keeps it out, so a build with a team that lacks it, or
-// has an entitlement, is no build: tauri-bundle.mjs runs this on the app and fails with it.
+// question for a program of its own. The hardened runtime keeps it out, but not on a Mac with System Integrity Protection
+// switched off; library validation, when the signature names it too, does so there as well. So a build with a team that
+// lacks one of them (codesign --options runtime,library), or has an entitlement, is no build: tauri-bundle.mjs runs this
+// on the app and fails with it.
 // Run: node tools/check-mac-signature.mjs <Mistgate.app>, with MISTGATE_MAC_TEAM_ID and MISTGATE_MAC_SERVICE_CDHASH.
 import { spawnSync } from 'node:child_process';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const RUNTIME = 0x10000; // CS_RUNTIME
+const RUNTIME = 0x10000, LIBRARIES = 0x2000; // CS_RUNTIME, CS_REQUIRE_LV
 // The entitlements a program of ours may have. None is needed. Those that open the hardened runtime
 // (com.apple.security.cs.*, get-task-allow) must never be here.
 const ENTITLEMENTS = [];
@@ -41,10 +43,12 @@ export function weaknesses(file) {
   const found = [];
   const kinds = spawnSync('/usr/bin/lipo', ['-archs', file], { encoding: 'utf8' });
   if (kinds.status !== 0 || kinds.stdout.trim().split(/\s+/).length !== 1) found.push('not for one kind of processor');
-  if (!(parseInt(flags[0][1], 16) & RUNTIME)) found.push('no hardened runtime');
-  const has = codesign('-d', '--entitlements', '-', '--xml', file);
-  const names = [...has.stdout.matchAll(/<key>([^<]*)<\/key>/g)].map((key) => key[1]);
-  if (!has.ok || (has.stdout.trim() && !names.length && !/<dict\s*\/>|<dict>\s*<\/dict>/.test(has.stdout))) found.push('entitlements that cannot be read');
+  const has = parseInt(flags[0][1], 16);
+  if (!(has & RUNTIME)) found.push('no hardened runtime');
+  if (!(has & LIBRARIES)) found.push('no library validation');
+  const given = codesign('-d', '--entitlements', '-', '--xml', file);
+  const names = [...given.stdout.matchAll(/<key>([^<]*)<\/key>/g)].map((key) => key[1]);
+  if (!given.ok || (given.stdout.trim() && !names.length && !/<dict\s*\/>|<dict>\s*<\/dict>/.test(given.stdout))) found.push('entitlements that cannot be read');
   for (const name of names) if (!ENTITLEMENTS.includes(name)) found.push(`the entitlement ${name}`);
   return found;
 }
