@@ -97,7 +97,7 @@ func (p *fakePanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasSuffix(r.URL.Path, "/client/enrol"):
 		var req map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req) != 5 || req["platform"] != "windows" || req["model"] != "" {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req) != 5 || req["platform"] != platform || req["model"] != "" {
 			p.t.Errorf("enrol body = %v, %v", req, err)
 		}
 		for _, key := range []string{"hwid", "platform", "model", "os_version", "device_key"} {

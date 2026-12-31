@@ -1107,7 +1107,7 @@ func (s *Store) loadURL(ctx context.Context, rawURL, id string) (storedSubscript
 	}
 	request.Header.Set("User-Agent", plainUserAgent())
 	request.Header.Set("x-hwid", hwid)
-	request.Header.Set("x-device-os", "Windows")
+	request.Header.Set("x-device-os", systemName)
 	request.Header.Set("X-Mistgate-Caps", capsHeader)
 	client := *s.client
 	client.Timeout = 15 * time.Second
