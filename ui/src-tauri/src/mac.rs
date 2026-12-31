@@ -1,6 +1,6 @@
 //! What the window asks of macOS itself: an address opened, the clipboard read, a file chosen. And the app's place in
 //! macOS: its menu at the top of the screen, its icon in the Dock, and the links macOS hands over.
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -8,7 +8,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardTypeString, NSSavePanel, NSWindow, NSWorkspace};
 use objc2_foundation::{NSArray, NSString, NSURL};
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, Wry};
+use tauri::{ActivationPolicy, AppHandle, LogicalPosition, Manager, Rect, RunEvent, WebviewWindow, Wry};
 
 /// The page a Mac itself opens to see whether a network asks to sign in: such a network answers with its own page.
 pub const SIGN_IN: &str = "http://captive.apple.com/hotspot-detect.html";
@@ -145,6 +145,52 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+/// The menu bar icon until the window has drawn the first one: the shape "off" of src/mac-icon.ts, 36 by 36.
+pub const ICON_OFF: &[u8] = include_bytes!("../icons/menu-bar-off.rgba");
+
+// where the quick panel hangs, in points: the icon's centre, the end of the menu bar, the left and the right of that screen
+static PANEL: Mutex<Option<[f64; 4]>> = Mutex::new(None);
+
+/// The icon was pressed: the panel goes under it, on the screen of that menu bar. The rectangle is in pixels of that screen,
+/// and screens differ in density, so the screen is found by the pointer, which is on the icon.
+pub fn panel_under(app: &AppHandle, icon: Rect) {
+    let place = || {
+        let density = app.primary_monitor().ok()??.scale_factor(); // the pointer is told in pixels of the main screen
+        let pointer = app.cursor_position().ok()?.to_logical::<f64>(density);
+        let screens: Vec<Screen> = app.available_monitors().ok()?.iter().map(|m| {
+            let density = m.scale_factor();
+            let (at, size) = (m.position().to_logical::<f64>(density), m.size().to_logical::<f64>(density));
+            Screen { density, left: at.x, top: at.y, right: at.x + size.width, bottom: at.y + size.height }
+        }).collect();
+        let (at, size) = (icon.position.to_physical::<f64>(1.0), icon.size.to_physical::<f64>(1.0)); // pixels already
+        under((pointer.x, pointer.y), [at.x, at.y, size.width, size.height], &screens)
+    };
+    if let Some(place) = place() {
+        *PANEL.lock().unwrap() = Some(place);
+    }
+}
+
+// one screen, in points; of two that touch, the line between them is of the second alone
+struct Screen { density: f64, left: f64, top: f64, right: f64, bottom: f64 }
+
+fn under((x, y): (f64, f64), icon: [f64; 4], screens: &[Screen]) -> Option<[f64; 4]> {
+    let screen = screens.iter().find(|s| (s.left..s.right).contains(&x) && (s.top..s.bottom).contains(&y))?;
+    let [left, top, width, height] = icon.map(|px| px / screen.density);
+    Some([left + width / 2.0, top + height, screen.left, screen.right])
+}
+
+/// False: the icon was not pressed yet.
+pub fn place_panel(window: &WebviewWindow) -> bool {
+    let Some([centre, top, left, right]) = *PANEL.lock().unwrap() else { return false };
+    let _ = window.set_position(LogicalPosition::new(panel_left(centre, left, right), top));
+    true
+}
+
+/// The window has 8 points of air at each side of the panel: at the edge of the screen the panel is 8 from it.
+fn panel_left(centre: f64, left: f64, right: f64) -> f64 {
+    (centre - crate::TRAY_WIDTH / 2.0).min(right - crate::TRAY_WIDTH).max(left)
+}
+
 /// The icon in the Dock is there while the main window is: after that Mistgate lives in the menu bar.
 /// Not by set_dock_visibility: that one passes over a "hide" within a second of a "show", and takes from every window
 /// for good that "Hide Mistgate" hides it.
@@ -187,6 +233,24 @@ mod tests {
             board.setString_forType(&NSString::from_str(&"я".repeat(long)), unsafe { NSPasteboardTypeString });
             assert_eq!(text_of(&board).chars().count(), taken);
         }
+    }
+
+    #[test]
+    fn the_panel_is_under_the_icon_and_on_its_screen() {
+        let half = crate::TRAY_WIDTH / 2.0;
+        assert_eq!(panel_left(1000.0, 0.0, 1512.0), 1000.0 - half);
+        assert_eq!(panel_left(1500.0, 0.0, 1512.0), 1512.0 - crate::TRAY_WIDTH, "at the right edge");
+        assert_eq!(panel_left(-1900.0, -1920.0, 0.0), -1920.0, "on a screen at the left of the main one");
+        assert_eq!(ICON_OFF.len(), 36 * 36 * 4);
+
+        // the main screen of the usual density, a dense one under it, and the pointer at the very top of that
+        let screens = [
+            Screen { density: 1.0, left: 0.0, top: 0.0, right: 1920.0, bottom: 1080.0 },
+            Screen { density: 2.0, left: 200.0, top: 1080.0, right: 1712.0, bottom: 2062.0 },
+        ];
+        assert_eq!(under((1010.0, 1080.0), [2000.0, 2160.0, 40.0, 74.0], &screens), Some([1010.0, 1117.0, 200.0, 1712.0]));
+        assert_eq!(under((1010.0, 0.0), [1000.0, 0.0, 20.0, 24.0], &screens), Some([1010.0, 24.0, 0.0, 1920.0]));
+        assert_eq!(under((5000.0, 0.0), [1000.0, 0.0, 20.0, 24.0], &screens), None);
     }
 
     #[test]

@@ -49,6 +49,10 @@ fn show_main_window(app: &AppHandle, screen: Option<String>) {
 
 fn place_tray(app: &AppHandle, shell: &Shell) {
     let Some(window) = app.get_webview_window("tray") else { return };
+    #[cfg(target_os = "macos")]
+    if mac::place_panel(&window) {
+        return;
+    }
     let (centre, top) = *shell.anchor.lock().unwrap();
     let size = window.outer_size().unwrap_or(PhysicalSize::new(372, 560));
     let (mut x, y) = (centre - size.width as f64 / 2.0, top - size.height as f64 - 8.0);
@@ -67,7 +71,12 @@ fn place_tray(app: &AppHandle, shell: &Shell) {
 fn tray_state(app: AppHandle, rgba: Vec<u8>, size: u32, tooltip: String) {
     let Some(tray) = app.tray_by_id("main") else { return };
     if rgba.len() == (size as usize) * (size as usize) * 4 && size > 0 {
-        let _ = tray.set_icon(Some(Image::new_owned(rgba, size, size)));
+        let icon = Some(Image::new_owned(rgba, size, size));
+        #[cfg(not(target_os = "macos"))]
+        let _ = tray.set_icon(icon);
+        // one colour, and macOS picks it: the menu bar may be light or dark whatever the theme is
+        #[cfg(target_os = "macos")]
+        let _ = tray.set_icon_with_as_template(icon, true);
     }
     let _ = tray.set_tooltip(Some(tooltip));
 }
@@ -663,10 +672,17 @@ fn main() {
                     let position: PhysicalPosition<f64> = rect.position.to_physical(scale);
                     let size: PhysicalSize<f64> = rect.size.to_physical(scale);
                     *shell.anchor.lock().unwrap() = (position.x + size.width / 2.0, position.y);
+                    #[cfg(target_os = "macos")]
+                    mac::panel_under(app, rect);
                     place_tray(app, &shell);
                     let _ = window.show();
                     let _ = window.set_focus();
                 });
+            #[cfg(target_os = "macos")]
+            {
+                tray = tray.icon(Image::new(mac::ICON_OFF, 36, 36)).icon_as_template(true);
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }

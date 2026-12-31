@@ -211,6 +211,35 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
+  // ---- the quick panel hangs from the top of its window, which begins under the menu bar
+  await start('?screen=Tray');
+  await evaluate(at(`until('the panel', () => document.querySelector('.ty-fly')?.offsetHeight > 200)`));
+  const [panelLeft, panelTop, panelWidth] = await evaluate(at(`box('.ty-fly')`));
+  assert.deepEqual([panelTop, panelLeft, await evaluate('innerWidth') - panelLeft - panelWidth], [4, 8, 8], 'the place of the quick panel');
+
+  // ---- the menu bar icon: one colour, for macOS paints it, and a shape for each state; the first one is in the shell itself
+  await start();
+  await evaluate(at('home()'));
+  const icon = (more) => evaluate(`(async () => {
+    shell.length = 0;
+    tell('mg://status', ${JSON.stringify({ server: '', server_id: '', protocol: '', error: '', step: '', since_unix: 1, ...more })});
+    const a = await t.until('the icon', () => shell.filter(([cmd]) => cmd === 'tray_state').at(-1)?.[1]);
+    return [a.size, a.rgba];
+  })()`);
+  const pause = { state: 'on', until_unix: Math.floor(Date.now() / 1000) + 900, open: true }, icons = {};
+  for (const [name, more] of Object.entries({ on: { state: 'connected' }, off: { state: 'off' }, ing: { state: 'connecting' }, error: { state: 'error', error: 'no_server_answers' }, pz: { state: 'paused', pause }, ks: { state: 'blocked', error: 'kill_switch' } })) {
+    const [size, rgba] = await icon(more);
+    assert.deepEqual([size, rgba.length, rgba.some((v, i) => i % 4 < 3 && v)], [36, 36 * 36 * 4, false], `the icon “${name}” is of one colour`);
+    icons[name] = rgba.join();
+  }
+  assert.equal(new Set(Object.values(icons)).size, 6, 'each state has a shape of its own');
+  // the shell's first icon is a picture of the same shape. A browser without a video card smooths the edges otherwise, by up to 69
+  // of 255: so much is let through at an edge, and nothing where all around is empty or all of it is filled
+  const alpha = (bytes) => [...bytes].filter((v, i) => i % 4 === 3), near = [-37, -36, -35, -1, 0, 1, 35, 36, 37];
+  const first = alpha(readFileSync(new URL('../src-tauri/icons/menu-bar-off.rgba', import.meta.url))), off = alpha(icons.off.split(',').map(Number));
+  const even = (a, i) => near.every((d) => !a[i + d]) || near.every((d) => a[i + d] === 255);
+  assert.deepEqual([first.length, off.filter((v, i) => Math.abs(v - first[i]) > (even(first, i) || even(off, i) ? 4 : 90)).length], [off.length, 0], 'the icon the shell starts with');
+
   // ---- a subscription without servers: what a Mac works with. One that is over, or none at all, says its own words as before
   const NONE = {
     en: 'No servers for Mac in this subscription', ru: 'В подписке нет серверов для Mac', zh: '此订阅中没有适用于 Mac 的服务器',

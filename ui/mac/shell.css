@@ -23,3 +23,6 @@
 .mc-pr .mono { width: 32px; height: 32px; }
 .mc-pr .mono.tt { background: var(--tone-tt-bg); color: var(--tone-tt); }
 .t-light .mc-pr .mono.tt { background: #fbe6de; color: #a5482a; }
+
+/* ---- the quick panel hangs under the menu bar, 4 below it: its window begins where the bar ends */
+html.shell-tray .ty-fly { top: 4px; bottom: auto; border-radius: 14px; }
