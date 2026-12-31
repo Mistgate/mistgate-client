@@ -12,3 +12,14 @@
 /* Farsi has its rail at the right, and the system's buttons stay at the left: the title bar leaves them their place */
 .shell [dir=rtl].mg.app .rail, .shell [dir=rtl] .mg.app .rail { padding-top: 16px; }
 .shell [dir=rtl].mg.app .tb, .shell [dir=rtl] .mg.app .tb { padding-inline-end: 80px; }
+
+/* ---- a subscription without servers for a Mac */
+.shell .m-nos .ttl { max-width: 340px; font-size: 24px; text-wrap: balance; }
+.shell .m-nos .sub-t { max-width: 392px; font-size: 14px; text-wrap: pretty; }
+.mc-ns { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 12px 24px 48px; }
+.mc-ns p { margin: 0; font-size: 13px; color: var(--muted); text-align: center; }
+.mc-pr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mc-pr > span { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: var(--surface-2); font-size: 13.5px; font-weight: 600; }
+.mc-pr .mono { width: 32px; height: 32px; }
+.mc-pr .mono.tt { background: var(--tone-tt-bg); color: var(--tone-tt); }
+.t-light .mc-pr .mono.tt { background: #fbe6de; color: #a5482a; }

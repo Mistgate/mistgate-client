@@ -3,27 +3,32 @@
 // A piece is from the first text up to the second, which stays. Cut first; words.ts then changes what is left.
 import { DOWNLOAD } from '../src/links.ts';
 
-type Words = { ks: string; upd: string; byHand: string; page: string };
+type Words = { ks: string; upd: string; byHand: string; page: string; ns: string };
 const WORDS: Record<string, Words> = {
   en: {
     ks: 'Not in Mistgate for Mac yet. If VPN drops, apps go online without it',
     upd: 'New versions come out on Mistgate’s GitHub page', byHand: 'On Mac, update by hand: Mistgate doesn’t check for new versions itself', page: 'Open the download page',
+    ns: 'What Mistgate on Mac works with',
   },
   ru: {
     ks: 'В Mistgate для Mac этого пока нет. Если VPN оборвётся, приложения выйдут в сеть без него',
     upd: 'Новые версии выходят на странице Mistgate в GitHub', byHand: 'На Mac обновляйте вручную: Mistgate сам не проверяет новые версии', page: 'Открыть страницу загрузки',
+    ns: 'С чем работает Mistgate на Mac',
   },
   zh: {
     ks: 'Mac 版 Mistgate 暂无此功能。如果 VPN 断开，应用会不经 VPN 联网',
     upd: '新版本发布在 Mistgate 的 GitHub 页面', byHand: '在 Mac 上请手动更新：Mistgate 不会自行检查新版本', page: '打开下载页面',
+    ns: 'Mac 版 Mistgate 支持的协议',
   },
   fa: {
     ks: 'هنوز در Mistgate برای Mac نیست. اگر VPN قطع شود، برنامه‌ها بدون آن آنلاین می‌شوند',
     upd: 'نسخه‌های جدید در صفحه Mistgate در GitHub منتشر می‌شوند', byHand: 'در Mac دستی به‌روزرسانی کنید: Mistgate خودش نسخه‌های جدید را بررسی نمی‌کند', page: 'باز کردن صفحه دانلود',
+    ns: 'پروتکل‌هایی که Mistgate در Mac با آن‌ها کار می‌کند',
   },
   tr: {
     ks: 'Mac için Mistgate’te henüz yok. VPN koparsa uygulamalar VPN’siz çevrimiçi olur',
     upd: 'Yeni sürümler Mistgate’in GitHub sayfasında yayımlanır', byHand: 'Mac’te elle güncelleyin: Mistgate yeni sürümleri kendisi denetlemez', page: 'İndirme sayfasını aç',
+    ns: 'Mac’te Mistgate’in çalıştığı protokoller',
   },
 };
 
@@ -37,6 +42,9 @@ export const CUTS: Record<string, Cut[]> = {
   'Diag.html': [CAP],
   'Main.html': [
     TABS, CAP,
+    // a subscription without servers: what a Mac works with, in place of "They may be updating it"
+    ['<sc-if value="{{noSrvList}}"', '<sc-if value="{{hasSrv}}"',
+      (w, was) => `${was.replace('{{noSrvList}}', '{{noSrvElse}}')}<sc-if value="{{noSrvMac}}" hint-placeholder-val="{{false}}"><div class="mc-ns rise"><p>${w.ns}</p><div class="mc-pr"><span><i class="mono sky"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></i>Hysteria2</span><span><i class="mono mint"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1"/><path d="m16 6 3 3"/><path d="m13.8 8.2 2 2"/></svg></i>AmneziaWG</span><span><i class="mono lav"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg></i>VLESS</span><span><i class="mono tt"><span class="gl g-lock" aria-hidden="true"></span></i>TrustTunnel</span></div></div></sc-if>\n      `],
     ['<span class="wlh-auto">', '\n      </div>\n      </sc-if>'], // the same switch as the one in Settings, on the card of the channel for allowlists
   ],
   'Routes.html': [
