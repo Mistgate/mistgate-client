@@ -138,7 +138,7 @@ func PFRules(c PFConfig) (string, error) {
 			line("pass in quick %s from %s no state allow-opts", family, p)
 		}
 	}
-	// From elsewhere the proxy does not even say that it is there: an ACK to a listening socket is answered. The service has no
+	// From elsewhere but the tunnel the proxy does not even say that it is there: an ACK to a listening socket is answered. The service has no
 	// other socket that listens on more than loopback; one that comes needs its port here.
 	if ports != "" {
 		line("block drop in quick proto tcp to any port { %s }", ports)

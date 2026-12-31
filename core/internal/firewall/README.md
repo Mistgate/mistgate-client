@@ -24,10 +24,15 @@ them yet; `mistgate-clientd uninstall` calls `Remove`. `Apply`, `Remove` and `Cl
   something, and with two packets out before the server's next one PF may take the server's numbers for wrong ones and reset
   the connection. So what comes back is let in by the group of the socket it is for, never a bare SYN, and it is the system
   that checks the numbers. ICMP "too big" is let in for every program: PF cannot tell whose packet it is about, and
-  leaves that to the system. Other ICMP errors about the service's TCP stay out, and a server that goes on
+  leaves that to the system. While the network is closed, other ICMP errors about the service's TCP stay out, and a server that goes on
   sending to a connection the service has forgotten is not refused, it gives up by itself.
 - The service's UDP has states, for a socket hears anybody. A server that speaks first after the rules is heard once the
   service has sent something.
+- A datagram that comes to the service in pieces is dropped: PF looks at the pieces before the system puts them together, and
+  a piece has no port to find a state by. To be settled before the engine calls these rules.
+- Connections that macOS keeps past the kernel's own stack (Network.framework, programs of the system) and that were open
+  before PF was first turned on are not stopped at once. The system gives this way up when it sees rules of ours; new
+  connections are closed. To be settled before the engine calls these rules.
 - The local proxy that a person opened is let in from the home network by its ports and the service's group (`ProxyPorts`),
   with the rest of the local network closed.
 

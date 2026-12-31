@@ -28,18 +28,32 @@ type peer struct {
 	file *os.File
 	got  chan packet
 	port uint16 // the last one given out
+	cut  int    // what goes to the Mac goes in pieces of so many bytes, if not 0: a multiple of 8
+
+	pieces uint16 // the number of the last packet that went so
 }
 
 // side is an address of the peer and the Mac's on the same net.
-type side struct{ peer, mac netip.Addr }
+type side struct {
+	peer, mac netip.Addr
+	through6  bool // a program of the Mac speaks IPv4 over an IPv6 socket
+}
+
+func (s side) String() string {
+	if s.through6 {
+		return s.peer.String() + " over an IPv6 socket"
+	}
+	return s.peer.String()
+}
 
 var (
-	far4  = side{netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.1")}
-	far6  = side{netip.MustParseAddr("2001:db8:4d::2"), netip.MustParseAddr("2001:db8:4d::1")}
-	home4 = side{netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.1")}
-	home6 = side{netip.MustParseAddr("fd77::2"), netip.MustParseAddr("fd77::1")}
+	far4  = side{netip.MustParseAddr("198.51.100.2"), netip.MustParseAddr("198.51.100.1"), false}
+	far6  = side{netip.MustParseAddr("2001:db8:4d::2"), netip.MustParseAddr("2001:db8:4d::1"), false}
+	home4 = side{netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("10.77.0.1"), false}
+	home6 = side{netip.MustParseAddr("fd77::2"), netip.MustParseAddr("fd77::1"), false}
 	far   = []side{far4, far6}
 	home  = []side{home4, home6}
+	ways  = []side{far4, far6, {far4.peer, far4.mac, true}} // of a connection that the Mac opens
 )
 
 const (
@@ -197,14 +211,44 @@ func (p *peer) put(s side, proto byte, body []byte, at int) {
 	}
 	binary.BigEndian.PutUint16(body[at:], 0)
 	binary.BigEndian.PutUint16(body[at:], ^uint16(ones(sum, body)))
+	if p.cut == 0 || len(body) <= p.cut {
+		p.ip(s, proto, body, 0, false)
+		return
+	}
+	p.pieces++
+	for at := 0; at < len(body); at += p.cut {
+		end := min(at+p.cut, len(body))
+		p.ip(s, proto, body[at:end], at, end < len(body))
+	}
+}
+
+// ip sends one packet, or the piece of one that begins at this byte.
+func (p *peer) ip(s side, proto byte, body []byte, at int, more bool) {
+	p.t.Helper()
 	frame := []byte{0, 0, 0, unix.AF_INET6}
 	if s.mac.Is4() {
 		frame[3] = unix.AF_INET
 		h := append([]byte{0x45, 0, 0, 0, 0, 0, 0, 0, 64, proto, 0, 0}, append(s.peer.AsSlice(), s.mac.AsSlice()...)...)
 		binary.BigEndian.PutUint16(h[2:], uint16(20+len(body)))
+		if place := uint16(at / 8); more || at > 0 {
+			if more {
+				place |= 0x2000
+			}
+			binary.BigEndian.PutUint16(h[4:], p.pieces)
+			binary.BigEndian.PutUint16(h[6:], place)
+		}
 		binary.BigEndian.PutUint16(h[10:], ^uint16(ones(0, h)))
 		frame = append(frame, h...)
 	} else {
+		if more || at > 0 {
+			place := uint16(at)
+			if more {
+				place |= 1
+			}
+			h := binary.BigEndian.AppendUint16([]byte{proto, 0}, place)
+			body = append(binary.BigEndian.AppendUint32(h, uint32(p.pieces)), body...)
+			proto = unix.IPPROTO_FRAGMENT
+		}
 		h := []byte{0x60, 0, 0, 0, byte(len(body) >> 8), byte(len(body)), proto, 64}
 		frame = append(append(append(frame, h...), s.peer.AsSlice()...), s.mac.AsSlice()...)
 	}
@@ -271,6 +315,30 @@ type talk struct {
 	last        packet // of the handshake
 }
 
+// dialThrough6: Go itself takes an IPv4 socket for an IPv4 address.
+func dialThrough6(to netip.AddrPort) (net.Conn, error) {
+	fd, err := unix.Socket(unix.AF_INET6, unix.SOCK_STREAM, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), "through6")
+	defer file.Close()
+	if err := errors.Join(unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_V6ONLY, 0), unix.SetNonblock(fd, true)); err != nil {
+		return nil, err
+	}
+	if err := unix.Connect(fd, &unix.SockaddrInet6{Port: int(to.Port()), Addr: to.Addr().As16()}); err != nil && err != unix.EINPROGRESS {
+		return nil, err
+	}
+	ready := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
+	if n, err := unix.Poll(ready, 2000); err != nil || n == 0 {
+		return nil, errors.Join(err, os.ErrDeadlineExceeded)
+	}
+	if code, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ERROR); err != nil || code != 0 {
+		return nil, errors.Join(err, syscall.Errno(code))
+	}
+	return net.FileConn(file)
+}
+
 // dial opens a connection of a program of this group; first is the peer's first number after the handshake.
 func (p *peer) dial(s side, gid, first uint32) (*talk, error) {
 	p.t.Helper()
@@ -280,7 +348,11 @@ func (p *peer) dial(s side, gid, first uint32) (*talk, error) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			k.conn, err = net.DialTimeout("tcp", netip.AddrPortFrom(s.peer, k.mine).String(), 2*time.Second)
+			if s.through6 {
+				k.conn, err = dialThrough6(netip.AddrPortFrom(s.peer, k.mine))
+			} else {
+				k.conn, err = net.DialTimeout("tcp", netip.AddrPortFrom(s.peer, k.mine).String(), 2*time.Second)
+			}
 		}()
 		if hello, ok := p.next(2*time.Second, func(g packet) bool { return g.toPort == k.mine && g.flags&^0xc0 == syn }); ok {
 			k.macs, k.expect = hello.fromPort, hello.seq+1
@@ -305,7 +377,7 @@ func (k *talk) send(flags byte, data string) {
 	k.seq += uint32(len(data))
 }
 
-// hears: what the peer sends reaches the program.
+// hears: what the peer sends reaches the program. A failure ends the test: the machine is not to stay closed for long.
 func (k *talk) hears(when string) {
 	k.t.Helper()
 	word := "from the peer " + when
@@ -313,24 +385,22 @@ func (k *talk) hears(when string) {
 	_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	b := make([]byte, len(word))
 	if _, err := io.ReadFull(k.conn, b); err != nil || string(b) != word {
-		k.t.Errorf("%v, %s: the program does not get what the peer sends: %q, %v", k.peerAddr(), when, b, err)
+		k.t.Fatalf("%v, %s: the program does not get what the peer sends: %q, %v", k.peerAddr(), when, b, err)
 	}
 }
 
-func (k *talk) peerAddr() netip.Addr { return k.side.peer }
+func (k *talk) peerAddr() side { return k.side }
 
 // says: what the program sends reaches the peer, who does not confirm it yet.
 func (k *talk) says(when string) {
 	k.t.Helper()
 	word := "from the program " + when
 	if _, err := io.WriteString(k.conn, word); err != nil {
-		k.t.Errorf("%v, %s: %v", k.peerAddr(), when, err)
-		return
+		k.t.Fatalf("%v, %s: %v", k.peerAddr(), when, err)
 	}
 	g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && (g.flags&rst != 0 || g.seq == k.expect && len(g.data) > 0) })
 	if !ok || string(g.data) != word {
-		k.t.Errorf("%v, %s: the peer does not get what the program sends: %v", k.peerAddr(), when, g)
-		return
+		k.t.Fatalf("%v, %s: the peer does not get what the program sends: %v", k.peerAddr(), when, g)
 	}
 	k.expect += uint32(len(word))
 }
@@ -377,7 +447,7 @@ func withPeer(t *testing.T) (uint32, *peer, *PFGuard) {
 func TestPFLiveServerSpeaksFirst(t *testing.T) {
 	gid, p, g := withPeer(t)
 	hold := PFConfig{GID: gid}
-	for _, s := range far {
+	for _, s := range ways {
 		k, err := p.dial(s, gid, 1000)
 		if err != nil {
 			t.Fatal(err)
@@ -401,7 +471,7 @@ func TestPFLiveServerSpeaksFirst(t *testing.T) {
 		k.hears("after rules once more")
 		k.says("after rules once more")
 		if fresh, err := p.dial(s, gid, 1000); err != nil {
-			t.Errorf("%v: the service gets no new connection: %v", s.peer, err)
+			t.Errorf("%v: the service gets no new connection: %v", s, err)
 		} else {
 			fresh.hears("on a new connection")
 			fresh.conn.Close()
@@ -410,24 +480,24 @@ func TestPFLiveServerSpeaksFirst(t *testing.T) {
 
 		_ = k.conn.(*net.TCPConn).CloseWrite()
 		if g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && g.flags&fin != 0 }); !ok || g.seq != k.expect {
-			t.Errorf("%v: the service's end does not go out: %v", s.peer, g)
+			t.Errorf("%v: the service's end does not go out: %v", s, g)
 		}
 		k.expect++
 		k.hears("after the service's end")
 		k.send(fin|ack, "")
 		_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if _, err := k.conn.Read(make([]byte, 1)); err != io.EOF {
-			t.Errorf("%v: the server's end does not come through: %v", s.peer, err)
+			t.Errorf("%v: the server's end does not come through: %v", s, err)
 		}
 		dead.tcp(s, dead.mine, dead.macs, rst, dead.seq, 0, nil) // as a server that was restarted answers
 		_ = dead.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if _, err := dead.conn.Read(make([]byte, 1)); !errors.Is(err, syscall.ECONNRESET) {
-			t.Errorf("%v: the server's refusal does not come through: %v", s.peer, err)
+			t.Errorf("%v: the server's refusal does not come through: %v", s, err)
 		}
 		states := pfctlOut(t, "", "-s", "states")
 		for _, c := range []*talk{k, dead} {
 			if strings.Contains(states, strconv.Itoa(int(c.macs))) {
-				t.Errorf("%v: PF has a state for a connection of the service:\n%s", s.peer, states)
+				t.Errorf("%v: PF has a state for a connection of the service:\n%s", s, states)
 			}
 		}
 		if err := g.Remove(); err != nil {
@@ -440,7 +510,7 @@ func TestPFLiveServerSpeaksFirst(t *testing.T) {
 // middle of the connection took that number for a wrong one, and PF reset the connection.
 func TestPFLiveServiceSpeaksTwice(t *testing.T) {
 	gid, p, g := withPeer(t)
-	for _, s := range far {
+	for _, s := range ways {
 		k, err := p.dial(s, gid, 1<<31+1<<20)
 		if err != nil {
 			t.Fatal(err)
@@ -450,14 +520,14 @@ func TestPFLiveServiceSpeaksTwice(t *testing.T) {
 		k.says("twice")
 		k.send(ack, "the answer")
 		if back, ok := k.next(time.Second, func(g packet) bool { return k.of(g) && g.flags&rst != 0 }); ok {
-			t.Errorf("%v: a reset goes to the server: %v", s.peer, back)
+			t.Errorf("%v: a reset goes to the server: %v", s, back)
 		}
 		k.seq -= uint32(len("the answer"))
 		k.send(ack, "the answer")
 		_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		b := make([]byte, 10)
 		if _, err := io.ReadFull(k.conn, b); err != nil {
-			t.Errorf("%v: no answer: %v", s.peer, err)
+			t.Errorf("%v: no answer: %v", s, err)
 		}
 		if err := g.Remove(); err != nil {
 			t.Fatal(err)
@@ -503,6 +573,10 @@ func TestPFLiveStrangers(t *testing.T) {
 		t.Cleanup(func() { l.Close() })
 		return l
 	}
+	if family, err := familyOf(listen(gid, ":0")); err != nil || family != unix.AF_INET6 {
+		t.Fatalf("the proxy does not listen for IPv4 on an IPv6 socket, as the service's does: %d, %v", family, err)
+	}
+	data := make([]byte, 1300)
 	portOf := func(l net.Listener) uint16 { return uint16(l.Addr().(*net.TCPAddr).Port) }
 	nobody, proxyListens := listen(0, ":0"), listen(gid, ":0")
 	closed, proxy := portOf(nobody), portOf(proxyListens)
@@ -513,7 +587,7 @@ func TestPFLiveStrangers(t *testing.T) {
 		for _, s := range sides {
 			for port := range ports {
 				for _, flags := range []byte{syn, ack, rst, fin, 0, syn | ack, fin | ack, rst | ack} {
-					p.tcp(s, p.newPort(), port, flags, 5000, 5000, nil)
+					p.tcp(s, p.newPort(), port, flags, 5000, 5000, data)
 				}
 			}
 		}
@@ -527,24 +601,27 @@ func TestPFLiveStrangers(t *testing.T) {
 			answers = append(answers, fmt.Sprintf("%s: %v", ports[a.fromPort], a))
 		}
 	}
+	const pieces = 1200
 	for _, s := range far { // one by one: the system refuses only so many in a second
 		for port, name := range ports {
-			answered := false
-			for try := 0; try < 20 && !answered; try++ {
-				from := p.newPort()
-				p.tcp(s, from, port, syn, 5000, 0, nil)
-				var a packet
-				if a, answered = p.next(200*time.Millisecond, func(k packet) bool { return k.toPort == from }); a.flags&syn != 0 {
-					p.tcp(s, from, port, rst, 5001, 0, nil) // or it goes on answering
+			for _, p.cut = range []int{pieces, 0} {
+				answered := false
+				for try := 0; try < 20 && !answered; try++ {
+					from := p.newPort()
+					p.tcp(s, from, port, syn, 5000, 0, data)
+					var a packet
+					if a, answered = p.next(200*time.Millisecond, func(k packet) bool { return k.toPort == from }); a.flags&syn != 0 {
+						p.tcp(s, from, port, rst, 5001, 0, nil) // or it goes on answering
+					}
 				}
-			}
-			if !answered {
-				t.Fatalf("without rules %s does not answer %v, this proves nothing", name, s.peer)
+				if !answered {
+					t.Fatalf("without rules %s does not answer %v (pieces of %d), this proves nothing", name, s, p.cut)
+				}
 			}
 		}
 	}
 	old := map[side]*talk{}
-	for _, s := range far {
+	for _, s := range ways {
 		var err error
 		if old[s], err = p.dial(s, 0, 1000); err != nil {
 			t.Fatal(err)
@@ -552,7 +629,7 @@ func TestPFLiveStrangers(t *testing.T) {
 		old[s].hears("before the rules")
 	}
 	own := map[side]*talk{} // a stranger on the port of a connection of the service is a stranger still
-	for _, s := range far {
+	for _, s := range ways {
 		var err error
 		if own[s], err = p.dial(s, gid, 1000); err != nil {
 			t.Fatal(err)
@@ -568,15 +645,17 @@ func TestPFLiveStrangers(t *testing.T) {
 		t.Errorf("a socket of the service takes a new connection: %v", a)
 	}
 	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy)}, DNS: addrs("10.0.0.1")})
-	if answers := knock(far, time.Second); len(answers) > 0 {
-		t.Errorf("a stranger is answered:\n%s", strings.Join(answers, "\n"))
+	for _, p.cut = range []int{pieces, 0} {
+		if answers := knock(far, 700*time.Millisecond); len(answers) > 0 {
+			t.Errorf("a stranger is answered (pieces of %d):\n%s", p.cut, strings.Join(answers, "\n"))
+		}
 	}
-	for _, s := range far {
+	for _, s := range ways {
 		k := old[s]
 		k.send(ack, "from the peer")
 		_ = k.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 		if n, err := k.conn.Read(make([]byte, 100)); n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("%v: an old connection of another program: %d bytes come in, %v", s.peer, n, err)
+			t.Errorf("%v: an old connection of another program: %d bytes come in, %v", s, n, err)
 		}
 		// Only what leaves the Mac counts. Over IPv6 the system tells a program that PF closes out nonsense: a write takes
 		// more bytes than it was given, a connection that nobody answered is there. Go's own Write panics at the first.
@@ -593,14 +672,14 @@ func TestPFLiveStrangers(t *testing.T) {
 			}
 		}()
 		if out, ok := p.next(600*time.Millisecond, func(g packet) bool { return k.of(g) || g.toPort == port }); ok {
-			t.Errorf("%v: another program goes out: %v", s.peer, out)
+			t.Errorf("%v: another program goes out: %v", s, out)
 		}
 		<-tried
 	}
 	if n := letIn(t, "tcp"); n != 0 {
 		t.Errorf("%d packets of strangers were let in", n)
 	}
-	for _, s := range far {
+	for _, s := range ways {
 		own[s].hears("after the strangers")
 		own[s].says("after the strangers")
 	}
@@ -619,7 +698,7 @@ func TestPFLiveStrangers(t *testing.T) {
 		p.tcp(s, from, proxy, syn, 5000, 0, nil)
 		a, ok := p.next(time.Second, func(k packet) bool { return k.toPort == from })
 		if !ok || a.flags&^0xc0 != syn|ack {
-			t.Errorf("%v: the proxy is not reached: %v", s.peer, a)
+			t.Errorf("%v: the proxy is not reached: %v", s, a)
 			continue
 		}
 		k := &talk{peer: p, side: s, mine: from, macs: proxy, seq: 5001, expect: a.seq + 1}
@@ -640,6 +719,22 @@ func TestPFLiveStrangers(t *testing.T) {
 	}
 }
 
+// familyOf is the family of the socket.
+func familyOf(l net.Listener) (family int, err error) {
+	raw, err := l.(*net.TCPListener).SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var name unix.Sockaddr
+	if e := raw.Control(func(fd uintptr) { name, err = unix.Getsockname(int(fd)) }); e != nil || err != nil {
+		return 0, errors.Join(e, err)
+	}
+	if _, ok := name.(*unix.SockaddrInet6); ok {
+		return unix.AF_INET6, nil
+	}
+	return unix.AF_INET, nil
+}
+
 func TestPFLiveServiceDatagrams(t *testing.T) {
 	gid, p, g := withPeer(t)
 	open := func(gid uint32) (c *net.UDPConn, port uint16) {
@@ -652,13 +747,25 @@ func TestPFLiveServiceDatagrams(t *testing.T) {
 		return c, uint16(c.LocalAddr().(*net.UDPAddr).Port)
 	}
 	hears := func(c *net.UDPConn) string {
-		b := make([]byte, 100)
+		b := make([]byte, 4000)
 		_ = c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 		n, _, _ := c.ReadFromUDPAddrPort(b)
 		return string(b[:n])
 	}
 	service, servicePort := open(gid)
 	other, otherPort := open(0)
+	long := strings.Repeat("a long answer ", 200) // three pieces
+	inPieces := func(s side, from, to uint16) {
+		p.cut = 1200
+		p.udp(s, from, to, long)
+		p.cut = 0
+	}
+	for _, s := range far {
+		inPieces(s, p.newPort(), otherPort)
+		if hears(other) != long {
+			t.Fatalf("%v: without rules a datagram in pieces is not heard, this proves nothing", s)
+		}
+	}
 	mustApply(t, g, PFConfig{GID: gid})
 	for _, s := range far {
 		server := p.newPort()
@@ -683,6 +790,10 @@ func TestPFLiveServiceDatagrams(t *testing.T) {
 		p.udp(s, server, otherPort, "answer")
 		if got := hears(other); got != "" {
 			t.Errorf("%v: another program hears %q", s.peer, got)
+		}
+		inPieces(s, server, otherPort)
+		if got := hears(other); got != "" {
+			t.Errorf("%v: another program hears %d bytes in pieces", s, len(got))
 		}
 	}
 }
@@ -739,8 +850,8 @@ func TestPFLiveTooBig(t *testing.T) {
 		if !ok || len(small.whole) < 1000 { // what the system tries by itself after a while is not so exact
 			t.Errorf("%v: no smaller packets follow: %v", s.peer, small)
 		}
-		if letIn(t, "icmp") != 1 {
-			t.Errorf("%v: nothing was counted", s.peer)
+		if n := letIn(t, "icmp"); n != 1 {
+			t.Errorf("%v: %d messages were let in, not the one about the size", s.peer, n)
 		}
 		t.Logf("%v: %d bytes, then %d", s.peer, len(big.whole), len(small.whole))
 		if err := g.Remove(); err != nil {
@@ -756,15 +867,38 @@ func TestPFLiveTunnelDNS(t *testing.T) {
 		p.port = 52 // the next one is 53
 		return p.dial(s, 0, 1000)
 	}
-	old, err := ask(far4)
+	c, err := net.ListenUDP("udp", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer c.Close()
+	question := func(s side) bool { // over UDP
+		_, _ = c.WriteToUDPAddrPort([]byte("question"), netip.AddrPortFrom(s.peer, 53))
+		k, ok := p.next(500*time.Millisecond, func(k packet) bool { return k.proto == unix.IPPROTO_UDP && k.to == s.peer && k.toPort == 53 })
+		return ok && string(k.data) == "question"
+	}
+	for _, s := range slices.Concat(far, home) {
+		if !question(s) {
+			t.Fatalf("%v: no question goes out without rules, this proves nothing", s)
+		}
+	}
+	old := map[side]*talk{}
+	for _, s := range far {
+		if old[s], err = ask(s); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mustApply(t, g, PFConfig{GID: gid, DoNotRestrict: true, Tunnel: p.file.Name(), DNS: []netip.Addr{far4.peer, far6.peer}})
-	_ = old.conn.SetDeadline(time.Now().Add(time.Second))
-	_, _ = io.WriteString(old.conn, "question")
-	if k, ok := p.next(300*time.Millisecond, old.of); ok {
-		t.Errorf("a connection from before the rules goes on: %v", k)
+	for _, s := range far {
+		_ = old[s].conn.SetDeadline(time.Now().Add(time.Second))
+		raw, err := old[s].conn.(*net.TCPConn).SyscallConn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = raw.Write(func(fd uintptr) bool { _, _ = unix.Write(int(fd), []byte("question")); return true })
+		if k, ok := p.next(300*time.Millisecond, old[s].of); ok {
+			t.Errorf("a connection from before the rules goes on: %v", k)
+		}
 	}
 	for _, s := range far {
 		k, err := ask(s)
@@ -778,6 +912,20 @@ func TestPFLiveTunnelDNS(t *testing.T) {
 	for _, s := range home {
 		if k, _ := ask(s); k.macs != 0 {
 			t.Errorf("%v: a foreign resolver is asked", s.peer)
+		}
+		if question(s) {
+			t.Errorf("%v: a foreign resolver is asked over UDP", s)
+		}
+	}
+	for _, s := range far {
+		if !question(s) {
+			t.Errorf("%v: the resolver is not reached over UDP", s)
+		}
+		p.udp(s, 53, uint16(c.LocalAddr().(*net.UDPAddr).Port), "answer")
+		b := make([]byte, 100)
+		_ = c.SetReadDeadline(time.Now().Add(time.Second))
+		if n, _, err := c.ReadFromUDPAddrPort(b); string(b[:n]) != "answer" {
+			t.Errorf("%v: the resolver's answer over UDP does not come through: %q, %v", s, b[:n], err)
 		}
 	}
 }
