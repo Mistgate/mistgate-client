@@ -81,6 +81,9 @@ func install(args []string) error {
 	if list != nil && codeOf(list) != codeListDamaged {
 		return list
 	}
+	if err := ensureGroup(); err != nil {
+		return fmt.Errorf("the service's group: %w", err)
+	}
 	if !newer {
 		err = putService(self, args)
 	} else if _, missing := os.Lstat(jobFile); errors.Is(missing, fs.ErrNotExist) { // the later one's install was cut off
@@ -101,9 +104,6 @@ func putService(self string, args []string) error {
 		return err
 	}
 	defer program.Close()
-	if err := ensureGroup(); err != nil {
-		return fmt.Errorf("the service's group: %w", err)
-	}
 	if err := putFile(programFile, program, 0755); err != nil {
 		return err
 	}

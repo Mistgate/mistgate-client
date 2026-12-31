@@ -73,9 +73,9 @@ sudo "$program" install -fake || die "over a later service: code $?"
 [[ $(sudo shasum "$installed") == "$before" ]] || die "an earlier service took the place of a later one"
 until_true "the later service was not started again" restarted
 first=$(pid)
-sudo rm "$plist" # its own install was cut off before this
+sudo rm "$plist"; sudo dscl . -delete /Groups/_mistgate # its own install or removal was cut off
 sudo "$program" install -fake || die "over a later service that is not whole: code $?"
-[[ $(sudo shasum "$installed") == "$before" && -e $plist ]] || die "a later service was not made whole"
+[[ $(sudo shasum "$installed") == "$before" && -e $plist ]] && dscl . -read /Groups/_mistgate PrimaryGroupID >/dev/null || die "a later service was not made whole"
 until_true "the later service that was not whole does not answer" restarted
 first=$(pid)
 later "exit 1"
