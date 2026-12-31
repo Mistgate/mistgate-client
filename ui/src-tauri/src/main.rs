@@ -36,6 +36,8 @@ struct Shell {
 
 fn show_main_window(app: &AppHandle, screen: Option<String>) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        mac::dock(app, true);
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -76,11 +78,20 @@ struct TrayMenu {
     quit: MenuItem<tauri::Wry>,
 }
 
+/// A label is a few words: anything else is not from the window's own table.
+fn is_label(text: &str) -> bool {
+    !text.is_empty() && text.chars().count() <= 48 && !text.chars().any(|c| c.is_control())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn app_menu(menu: State<'_, mac::AppMenu>, words: Vec<String>) {
+    menu.say(&words);
+}
+
 #[tauri::command]
 fn tray_menu(items: State<'_, TrayMenu>, open: String, quit: String) {
-    // a label is a few words: anything else is not from the window's own table
-    let fits = |text: &str| !text.is_empty() && text.chars().count() <= 48 && !text.chars().any(|c| c.is_control());
-    if fits(&open) && fits(&quit) {
+    if is_label(&open) && is_label(&quit) {
         let _ = items.open.set_text(open);
         let _ = items.quit.set_text(quit);
     }
@@ -619,6 +630,8 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             app.manage(TrayMenu { open: open.clone(), quit: quit.clone() });
+            #[cfg(target_os = "macos")]
+            mac::make_menu(app.handle())?;
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("Mistgate")
                 .menu(&menu)
@@ -658,10 +671,16 @@ fn main() {
             if !offer_link(app.handle(), &args) && !args.iter().any(|a| a == "--minimized") {
                 show_main_window(app.handle(), None);
             }
+            #[cfg(target_os = "macos")]
+            if !app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                mac::dock(app.handle(), false);
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                #[cfg(target_os = "macos")]
+                mac::dock(window.app_handle(), false);
                 if window.state::<Shell>().close_to_tray.load(Ordering::Relaxed) {
                     api.prevent_close();
                     let _ = window.hide();
@@ -677,7 +696,11 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link])
-        .run(tauri::generate_context!())
-        .expect("the window could not start");
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link, #[cfg(target_os = "macos")] app_menu])
+        .build(tauri::generate_context!())
+        .expect("the window could not start")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            mac::on_event(_app, _event);
+        });
 }
