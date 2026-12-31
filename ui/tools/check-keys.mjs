@@ -9,7 +9,7 @@ for (const [layout, key, code] of [
   ['Dvorak', 'k', 'KeyV'], ['Chinese, while a word is typed', 'Process', 'KeyK'],
 ]) assert.ok(press(key, code), layout);
 for (const [what, key, code, more] of [
-  ['Dvorak: T stands in the place of K', 't', 'KeyK'], ['a Turkish letter on another key', 'ş', 'Semicolon'], ['a Russian letter on another key', 'м', 'KeyV'],
+  ['Dvorak: T stands in the place of K', 't', 'KeyK'], ['a Turkish letter on another key', 'ş', 'Semicolon'], ['a letter with a mark in the place of K', 'ł', 'KeyK'], ['a Russian letter on another key', 'м', 'KeyV'],
   ['no Ctrl', 'k', 'KeyK', { ctrlKey: false }], ['Shift', 'K', 'KeyK', { shiftKey: true }], ['AltGr, which types', 'л', 'KeyK', { altKey: true }], ['Win', 'k', 'KeyK', { metaKey: true }],
 ]) assert.ok(!press(key, code, more), what);
 console.log('Ctrl+K: by the letter, or by the place where the layout has no such letter');
