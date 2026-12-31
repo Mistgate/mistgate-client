@@ -276,7 +276,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       await evaluate(at('settings.conn()'));
       await evaluate(at('settings.about()'));
       await evaluate(at(`press('#mv-load')`));
-      const sheet = await evaluate(at(`until('the sheet', () => $('.sheet')).then(() => { const s = $('.sheet.ex-mv'); return s && [[...s.querySelectorAll('.ex-n')].map((e) => e.textContent), s.querySelectorAll('.ex-r').length, s.querySelector('.addb').disabled]; })`));
+      const sheet = await evaluate(at(`until('the sheet', () => document.querySelector('.sheet')).then(() => { const s = document.querySelector('.sheet.ex-mv'); return s && [[...s.querySelectorAll('.ex-n')].map((e) => e.textContent), s.querySelectorAll('.ex-r').length, s.querySelector('.addb').disabled]; })`));
       assert.deepEqual(sheet, lines && [lines, groups, !groups], `${lang}, the file has ${name}`);
     }
   }
