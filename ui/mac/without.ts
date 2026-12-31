@@ -31,19 +31,23 @@ type Cut = [from: string, to: string, put?: (w: Words, was: string) => string];
 const its = (was: string, tag: string) => was.match(new RegExp(`<${tag}>[^<]*</${tag}>`))![0]; // the name stays the translation's own
 
 const TABS: Cut = ['<div class="bp-mode"', '<sc-if ']; // "VPN | Bypass"
+// the window's own buttons: a Mac's are the system's
+const CAP: Cut = ['<div class="cap">', '</header>'];
 export const CUTS: Record<string, Cut[]> = {
+  'Diag.html': [CAP],
   'Main.html': [
-    TABS,
+    TABS, CAP,
     ['<span class="wlh-auto">', '\n      </div>\n      </sc-if>'], // the same switch as the one in Settings, on the card of the channel for allowlists
   ],
   'Routes.html': [
-    TABS,
+    TABS, CAP,
     ['<div class="ex-lbw">', '<div class="chk2">'], // "Active now"
     ['<button class="{{vCls.apps}}"', '<button class="{{vCls.sites}}"'], // the Programs tab and what is under it
     ['<sc-if value="{{isApps}}"', '<sc-if value="{{isSites}}"'],
     ['<sc-if value="{{fl.on}}"', '\n</div>\n  <div '], // the sheet of "Active now"
   ],
   'Settings.html': [
+    CAP,
     ['<div class="sx-row col"><div class="sx-rt"><span class="mono rose"><span class="gl g-lock"', '</div></div><div class="sx-g "><p class="sx-gt">', // the kill switch and what it lets through
       (w, was) => `<div class="sx-row "><span class="mono rose"><span class="gl g-lock" aria-hidden="true"></span></span><span class="tx">${its(was, 'b')}<span>${w.ks}</span></span></div>`],
     ['<sc-if value="{{is.exc}}"', '<sc-if value="{{is.sub}}"'],
