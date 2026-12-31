@@ -84,12 +84,14 @@ fn environment_is_own() -> bool {
     std::env::vars_os().all(|(name, _)| KEPT.iter().any(|kept| name == *kept))
 }
 
-/// The systems on which it was seen that the right goes to root through a pipe: macOS 15 and 26, by the first number of
-/// their kernel. Through a file any program of the account could take it, so on any other system nobody is asked.
-const SEEN: [&str; 2] = ["24", "25"];
+/// The systems that give the right to root through a pipe, by the first number of their kernel: macOS 13, 14, 15 and 26.
+/// It was seen on 15 and 26; for 13 and 14 it was read in Apple's source (trampolineClient.cpp of Security-60420 and
+/// Security-61040), which is the same. Through a file any program of the account could take the right, so on a system that
+/// nobody has looked at, a later one too, nobody is asked. A service that is there already works on.
+const KNOWN: [&str; 4] = ["22", "23", "24", "25"];
 
-fn seen(kernel: &str) -> bool {
-    kernel.split_once('.').is_some_and(|(first, _)| SEEN.contains(&first))
+fn known(kernel: &str) -> bool {
+    kernel.split_once('.').is_some_and(|(first, _)| KNOWN.contains(&first))
 }
 
 fn kernel() -> Option<String> {
@@ -230,7 +232,7 @@ fn root_arguments(folder: &str, service: &str, requirement: &str, words: &str) -
 
 /// Looked for when it is needed: an app on a system without it still opens, and asks nobody.
 fn execute() -> Option<Execute> {
-    if !kernel().is_some_and(|kernel| seen(&kernel)) || !environment_is_own() {
+    if !kernel().is_some_and(|kernel| known(&kernel)) || !environment_is_own() {
         return None;
     }
     function(c"AuthorizationExecuteWithPrivileges").map(|found| unsafe { std::mem::transmute::<*mut c_void, Execute>(found) })
@@ -386,11 +388,11 @@ mod tests {
 
     #[test]
     fn nobody_is_asked_on_a_system_that_was_not_looked_at() {
-        for kernel in ["24.0.0", "24.6.0", "25.5.0"] {
-            assert!(seen(kernel), "{kernel}");
+        for kernel in ["22.1.0", "23.6.0", "24.0.0", "25.5.0"] {
+            assert!(known(kernel), "{kernel}");
         }
-        for kernel in ["", "2", "24", "25", "22.6.0", "23.6.0", "26.0.0", "240.0.0", "2.5.0", " 25.0.0"] {
-            assert!(!seen(kernel), "{kernel}");
+        for kernel in ["", "2", "25", "21.6.0", "26.0.0", "27.0.0", "240.0.0", "2.5.0", " 25.0.0"] {
+            assert!(!known(kernel), "{kernel}");
         }
         assert!(kernel().unwrap().split('.').all(|part| part.parse::<u32>().is_ok()));
     }
