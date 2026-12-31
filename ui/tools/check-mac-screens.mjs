@@ -274,6 +274,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     for (const [name, file, lines, groups] of [
       ['both and a new mode', { mode: { route_mode: 'all', route_region: 'none', kill_switch: 'while' }, apps: program }, [ks, apps], 1],
       ['the kill switch alone', { mode: { ...here, kill_switch: 'always' } }, [ks], 0],
+      ['a kill switch, and a mark that is not a yes', { mode: { ...here, kill_switch: 'while', no_kill_switch: 'false' } }, [ks], 0],
       ['programs alone', { mode: { ...here, kill_switch: 'off' }, apps: program }, [apps], 0],
       ['nothing', { mode: { ...here, kill_switch: 'off' }, apps: { direct: [], vpn: [] } }, null, 0],
     ]) {

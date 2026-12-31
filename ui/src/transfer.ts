@@ -99,7 +99,7 @@ export function read(text: string, mac = false): Read {
 // What a file, read already, has and a Mac does not take: the kill switch when it is on, and the rules for programs
 export const leftOut = (text: string) => {
   const { mode, apps } = JSON.parse(text.replace(/^\uFEFF/, ''));
-  return { kill: !!mode && !mode.no_kill_switch && mode.kill_switch !== 'off', apps: !!apps && apps.direct.length + apps.vpn.length > 0 };
+  return { kill: !!mode && mode.no_kill_switch !== true && mode.kill_switch !== 'off', apps: !!apps && apps.direct.length + apps.vpn.length > 0 };
 };
 
 // the order of a list is no difference, nor is the case of a letter, but for the link of a list
