@@ -2,6 +2,8 @@ import { globSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { unknownHandlers } from './src/attrs.ts';
+import { macVariant } from './mac/variant.ts';
+import { SWAPS } from './mac/words.ts';
 
 // Templates are in the screens' files and in strings of the code.
 const handlers = {
@@ -12,8 +14,29 @@ const handlers = {
   },
 };
 
+// The Mac's build: Tauri names the system it builds for; MISTGATE_MAC=1 makes the same window anywhere, to look at it.
+const mac = process.env.MISTGATE_MAC === '1' || process.env.TAURI_ENV_PLATFORM === 'darwin';
+const swapped = new Set<string>();
+const macWords = {
+  name: 'mac-words',
+  enforce: 'pre' as const,
+  load(id: string) {
+    const file = id.replaceAll('\\', '/').match(/\/ui\/src\/([^?]+)(\?raw)?$/);
+    if (!file || !(file[1] in SWAPS)) return;
+    swapped.add(file[1]);
+    const text = macVariant(file[1], readFileSync(id.replace(/\?raw$/, ''), 'utf8'));
+    return file[2] ? `export default ${JSON.stringify(text)}` : text;
+  },
+  // a file that did not come by here has the words for Windows in it
+  generateBundle() {
+    const lost = Object.keys(SWAPS).filter((file) => !swapped.has(file));
+    if (lost.length) throw new Error('mac/words.ts did not reach these files:\n' + lost.join('\n'));
+  },
+};
+
 export default defineConfig({
-  plugins: [handlers, react()],
+  plugins: [...(mac ? [macWords] : []), handlers, react()],
+  define: { __MAC__: String(mac) },
   clearScreen: false,
   server: { host: '127.0.0.1', port: 5183, strictPort: true },
   build: {
