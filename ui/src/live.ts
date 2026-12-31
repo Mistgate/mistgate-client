@@ -890,9 +890,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const s: Status | null = this.live, servers = this.sub()?.servers ?? [];
       const id = s && s.server !== 'auto' ? s.server : '';
       const nodes = nodesOf(servers), hit = ['error', 'blocked'].includes(s?.state ?? '') && nodes.find((n) => n.entries.some((e) => e.s.id === id));
-      // Auto names nobody: the server a press would connect to, as in the bar. No list: no name (the design's is a sample)
+      // Auto names nobody: the server a press would connect to, as in the bar. No list: "Server" (the design's name is a sample)
       const { country = '', flag = '' } = v.cur.isWl ? v.cur : hit ? { country: hit.name, flag: hit.flag } : nodes.length ? v.cur : {};
-      v.fl = { ...v.fl, ...(v.fl.named ? { svT: country } : {}), flag, sv: flag ? v.fl.sv : v.fl.sv + ' many', bar: v.fl.bar && !!country };
+      v.fl = { ...v.fl, ...(v.fl.named ? { svT: country || words().server } : {}), flag, sv: flag ? v.fl.sv : v.fl.sv + ' many', bar: v.fl.bar && !!country };
     }
 
     // the channel a press on the card connects to: the one in use, the one chosen, the one chosen last time, the first
