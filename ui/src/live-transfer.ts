@@ -3,7 +3,6 @@
 // would change, how many rules they have, the DNS address and the kill switch. It is not logged and not kept.
 import { invoke, mask } from './live-hide';
 import { once } from './live-portal';
-import { MAC } from './platform';
 import { GROUPS, KILL, changes, count, fileOf, killMove, partsOf, put, read, silent, weaker, type Done, type Group, type Parts } from './transfer';
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
@@ -158,8 +157,7 @@ export function withTransfer(Base: any): any {
         }
         keep({ ...NOTHING, was: before.was, groups: before.groups, out: 'going' });
         // each is kept as it is about to be sent, and no more when it is refused: when the page goes away in the middle, the others are the person's
-        // a Mac has no kill switch to be asked about: its service refuses the mode of such a file, and that is said
-        out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, MAC, (g, is) => {
+        out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, false, (g, is) => {
           if (is === 'sent') keep({ was: { ...only(now, [g]), ...kept.was }, groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) });
           else if (is === 'refused' && !before.groups.includes(g)) keep(without(g));
         });
