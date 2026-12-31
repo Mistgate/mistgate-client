@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 
+const SERVER = { en: 'Server', ru: 'Сервер', zh: '服务器', fa: 'سرور', tr: 'Sunucu' }; // on the path while no server is known by name
+
 // what Vite does for the app's sources: imports without an extension, JSON, styles, and the flags it collects (nothing
 // is drawn here: dc.tsx, which draws, gives only the names)
 registerHooks({
@@ -24,7 +26,7 @@ globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, 
 // the service and the app's own commands: `answer` says what each gives, `calls` keeps what was asked, `events` who listens
 let answer = {}, calls = [];
 const events = {}, handlers = [];
-globalThis.window = { addEventListener: none, removeEventListener: none, __TAURI_INTERNALS__: {
+globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, __TAURI_INTERNALS__: {
   transformCallback: (f) => handlers.push(f) - 1,
   invoke: async (cmd, a) => {
     if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
@@ -134,13 +136,13 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     const [cs, v] = card(h);
     assert.deepEqual([cs, v.fl.svT], [want, 'Erewhon'], `${lang}: the channel, ${code}`);
   }
-  // under the server's tile: the one that failed, also after another was chosen. No list yet: no name at all
+  // under the server's tile: the one that failed, also after another was chosen. No list yet: "Server"
   const h = home(); h.apply(status('error', 'auth_rejected', { server: 's2' })); h.state.sel = 's1';
   assert.equal(card(h)[1].fl.svT, 'Utopia', `${lang}: the path names a server that did not fail`);
   const empty = Object.assign(new Home(), { live: status('error', 'auth_rejected', { server: 's2' }), state: { phase: 'off', cs: 'key' } }).renderVals();
-  assert.deepEqual([empty.fl.svT, empty.fl.flag, empty.fl.bar], ['', '', false], `${lang}: a sample server on the path`);
+  assert.deepEqual([empty.fl.svT, empty.fl.flag, empty.fl.bar], [SERVER[lang], '', false], `${lang}: a sample server on the path`);
   const only = home([{ ...withWl, servers: withWl.servers.slice(2) }]); only.apply(status('error', 'tunnel_failed'));
-  assert.deepEqual([card(only)[1].fl.svT, card(only)[1].fl.bar], ['', false], `${lang}: only a channel for allowlists, a sample server on the path`);
+  assert.deepEqual([card(only)[1].fl.svT, card(only)[1].fl.bar], [SERVER[lang], false], `${lang}: only a channel for allowlists, a sample server on the path`);
   assert.ok(read('Main.html').includes(`<a class="cta" href="${DOWNLOAD}"`), `${lang}: "Download" leads elsewhere`);
   if (lang !== 'en') assert.doesNotMatch(read('Main.html'), /aria-label="(Server|Protocol) \{\{/, `${lang}: an English label for a screen reader`);
 }

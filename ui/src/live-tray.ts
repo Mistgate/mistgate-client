@@ -10,6 +10,7 @@ import { coverServer, goalOf, nodesOf, routeWords, sufOf, wlName, wlOf, type Ser
 import { endPause, paused, pauseEnded, pauseLost, pauseOf, toMidnight, withPause, type Pause } from './live-pause';
 import { netOpen, once, openNet, openPage, order, portalCard, secondsLeft, stripOf, ticker, type Portal } from './live-portal';
 import { asks, disconnectVPN } from './asks';
+import { answered, onService, serviceSaid } from './fix-service';
 import { startHotkey } from './live-hotkey';
 import { MAC_ICON, macIcon } from './mac-icon';
 import { MAC } from './platform';
@@ -77,19 +78,25 @@ function tooltip(Tray: typeof DCLogic, state: string, server: string, why: strin
   return sample && server ? String(v.tipTxt).replace(sample, flagOf(server).text) : String(v.tipTxt);
 }
 
+const STARTS = 5000; // ms: Mistgate and its service may start together, and the first question comes before the shell has reached it
+
 export function startTrayIcon(Tray: typeof DCLogic) {
   const [open, quit] = words().trayMenu;
   void invoke('tray_menu', { open, quit }).catch(() => {});
   let settled = asks(), pressing = false; // the last ask, by asks.ts, whose attempt is over; a press of the hotkey is not answered yet
   let last = '', seq = 0, night: ReturnType<typeof setTimeout> | undefined;
+  let met = false, wait: ReturnType<typeof setTimeout> | undefined; // the service was there since the start, or did not come in time
+  const meet = () => { met = true; clearTimeout(wait); wait = undefined; };
   const said = order(), lists = order();
   let subs: Sub[] = [], now: [Status | null, boolean] | null = null;
   const show = (s: Status | null, down = false) => {
+    if (down && !met) { wait ??= setTimeout(() => { meet(); show(null, true); }, STARTS); return; } // nothing is known yet: the icon stays the shell's
+    if (!down) meet();
     now = [s, down];
     clearTimeout(night);
     if (s) { hearClock(s); if (over(s)) settled = asks(); }
     if (paused(s)) night = setTimeout(() => show(s), toMidnight()); // "until tomorrow" is said until midnight
-    const state = pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
+    const state = down || pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = !MAC && s?.route === 'bypass' ? words().bypass : s?.server && hidden() ? coverServer(s.server, s.server_id) : s?.server ?? '';
     const why = down ? 'svc' : portalCard(s) || reason(s, subs), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
@@ -98,9 +105,20 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
     void glyph(state, MAC ? MAC_ICON : 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: MAC ? MAC_ICON : 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
-  void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
-  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => newest() && show(null, downOf(e))); };
-  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
+  void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); serviceSaid('', hear); });
+  let more: ReturnType<typeof setTimeout> | undefined;
+  const lost = (code: string) => {
+    clearTimeout(more);
+    if (code === 'timeout') { meet(); more = setTimeout(ask, STARTS); } // it is there and silent: nothing tells when it answers again
+    show(null, true);
+  };
+  const hear = (code: string) => { if (!code) return ask(); said.heard(); lost(code); }; // what Home's question found
+  const ask = () => { const newest = said.ask(), since = answered(); void rpc<Status>('status').then((s) => { if (newest()) { show(s); serviceSaid('', hear); } }, (e) => {
+    if (!newest()) return;
+    if (!downOf(e)) show(null); else if (serviceSaid(e.code, hear, since)) lost(e.code); else ask();
+  }); };
+  onService(hear);
+  void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
   // what a reason may hang on besides the status: the servers of the subscription, the protocol, and which subscription is chosen
   const again = () => { if (now) show(...now); }, took = (list?: Sub[]) => { subs = list ?? []; again(); };

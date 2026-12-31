@@ -3,7 +3,7 @@
 // phase, the step, the timer, the traffic, the subscriptions and their servers come from the service (docs/ipc.md).
 // Where the design computes a text itself (titles, hints, button labels) its text is kept and only the data changes.
 import type { DCLogic } from './dc';
-import { fixService, fixStep, onFixStep, serviceUp } from './fix-service';
+import { answered, fixService, fixStep, onFixStep, onService, serviceSaid, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
@@ -358,6 +358,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         // a subscription link from a mistgate:// link: put into the form like a pasted one, never fetched or added by itself
         listen('mg://add', () => this.takeLink()),
         Promise.resolve(watchProtocol(() => this.forceUpdate())),
+        Promise.resolve(onService(this.hear)),
         listen<{ whitelist_auto?: boolean }>('mg://settings', (e) => this.setState({ wlAuto: !!e.payload.whitelist_auto })),
       ];
       onFixStep(() => this.forceUpdate());
@@ -536,17 +537,20 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     lists = order(); // an answer that an event or a later question has overtaken is of before
     askSubs() { const newest = this.lists.ask(); rpc<{ subs: Sub[] }>('subs.list').then((r) => { if (newest() && !this.gone) this.applySubs(r.subs); /* applied, it chooses for the tray too */ }, () => {}); }
     lost = damage(() => { if (!this.gone) this.forceUpdate(); });
+    hear = (code: string) => { if (code) this.setState({ cs: 'svc', wave: false }); else this.sync(); }; // what the icon's question found
     ask(method: string, params?: object) {
       const own = method === 'connect';
       this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
     take(answer: Promise<Status>, look = true, own = false) {
-      const newest = this.seq.ask(), was = this.live;
+      const newest = this.seq.ask(), was = this.live, since = answered();
       // an event has overtaken the answer: what it said is drawn again, now as of our own connect
-      answer.then((s) => { serviceUp(); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
+      answer.then((s) => { serviceUp(); serviceSaid('', this.hear); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
-        if (downOf(err)) { if (newest()) this.setState({ cs: 'svc', wave: false }); }
-        else if (look) this.ask('status'); // a refused call sends no event: show what is true
+        if (downOf(err)) {
+          if (!newest()) return;
+          if (serviceSaid(err.code, this.hear, since)) this.setState({ cs: 'svc', wave: false }); else this.ask('status');
+        } else if (look) this.ask('status'); // a refused call sends no event: show what is true
       });
     }
     mine = false; // the person's own connect runs: it is shown, though the network asks to sign in all the same
@@ -890,9 +894,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       const s: Status | null = this.live, servers = this.sub()?.servers ?? [];
       const id = s && s.server !== 'auto' ? s.server : '';
       const nodes = nodesOf(servers), hit = ['error', 'blocked'].includes(s?.state ?? '') && nodes.find((n) => n.entries.some((e) => e.s.id === id));
-      // Auto names nobody: the server a press would connect to, as in the bar. No list: no name (the design's is a sample)
+      // Auto names nobody: the server a press would connect to, as in the bar. No list: "Server" (the design's name is a sample)
       const { country = '', flag = '' } = v.cur.isWl ? v.cur : hit ? { country: hit.name, flag: hit.flag } : nodes.length ? v.cur : {};
-      v.fl = { ...v.fl, ...(v.fl.named ? { svT: country } : {}), flag, sv: flag ? v.fl.sv : v.fl.sv + ' many', bar: v.fl.bar && !!country };
+      v.fl = { ...v.fl, ...(v.fl.named ? { svT: country || words().server } : {}), flag, sv: flag ? v.fl.sv : v.fl.sv + ' many', bar: v.fl.bar && !!country };
     }
 
     // the channel a press on the card connects to: the one in use, the one chosen, the one chosen last time, the first
