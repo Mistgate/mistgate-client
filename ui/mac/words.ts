@@ -70,6 +70,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
   'screens/en/Settings.logic.js': [
+    ['\'Mode and kill switch\'', '\'Mode\''],
     ['This PC', 'This Mac', 4],
     ['this PC', 'this Mac', 7],
   ],
@@ -111,6 +112,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
   'screens/ru/Settings.logic.js': [
+    ['\'Режим и kill switch\'', '\'Режим\''],
     ['Этот ПК', 'Этот Mac', 3],
     ['Этого ПК нет в списке', 'Этого Mac нет в списке'],
     ['с этого ПК ничего', 'с этого Mac ничего'],
@@ -156,6 +158,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
   'screens/zh/Settings.logic.js': [
+    ['\'模式和 Kill Switch\'', '\'模式\''],
     ['恢复之前这台电脑不会', '恢复之前这台 Mac 不会'],
     ['这台电脑不在列表中', '这台 Mac 不在列表中'],
     ['此电脑已被移除', '这台 Mac 已被移除'],
@@ -205,6 +208,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
   'screens/tr/Settings.logic.js': [
+    ['\'Mod ve kill switch\'', '\'Mod\''],
     ['bu bilgisayardan hiçbir şey', 'bu Mac’ten hiçbir şey'],
     ['Bu bilgisayar listede yok', 'Bu Mac listede yok'],
     ['Bu bilgisayar kaldırıldı', 'Bu Mac kaldırıldı', 2],
@@ -252,6 +256,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['Ctrl + Shift + H', '⌘⇧H'],
   ],
   'screens/fa/Settings.logic.js': [
+    ['\'حالت و کلید قطع اضطراری\'', '\'حالت\''],
     ['چیزی از این رایانه خارج', 'چیزی از این Mac خارج'],
     ['این رایانه در فهرست نیست', 'این Mac در فهرست نیست'],
     ['این رایانه حذف شده', 'این Mac حذف شده', 2],

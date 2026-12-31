@@ -28,14 +28,14 @@ const gone = Object.fromEntries(LANGS.map((lang) => [lang, Object.entries(GONE).
   assert.ok(found, `${lang}/${file}: ${what} is not found any more, and this check looks for its words`);
   return found.slice(1).map((word) => [word.trim(), what]);
 })]));
-// the words the owner took: the row of the kill switch, the line of Updates, its card and button
+// the words, en and ru as the owner took them: the row of the kill switch, the line of Updates, its card and button
 const SAID = {
   en: ['Not in Mistgate for Mac yet. If VPN drops, apps go online without it', 'New versions come out on Mistgate’s GitHub page', 'On Mac, update by hand: Mistgate doesn’t check for new versions itself', 'Open the download page'],
   ru: ['В Mistgate для Mac этого пока нет. Если VPN оборвётся, приложения выйдут в сеть без него', 'Новые версии выходят на странице Mistgate в GitHub', 'На Mac обновляйте вручную: Mistgate сам не проверяет новые версии', 'Открыть страницу загрузки'],
+  zh: ['Mac 版 Mistgate 暂无此功能。如果 VPN 断开，应用会不经 VPN 联网', '新版本发布在 Mistgate 的 GitHub 页面', '在 Mac 上请手动更新：Mistgate 不会自行检查新版本', '打开下载页面'],
+  fa: ['هنوز در Mistgate برای Mac نیست. اگر VPN قطع شود، برنامه‌ها بدون آن آنلاین می‌شوند', 'نسخه‌های جدید در صفحه Mistgate در GitHub منتشر می‌شوند', 'در Mac دستی به‌روزرسانی کنید: Mistgate خودش نسخه‌های جدید را بررسی نمی‌کند', 'باز کردن صفحه دانلود'],
+  tr: ['Mac için Mistgate’te henüz yok. VPN koparsa uygulamalar VPN’siz çevrimiçi olur', 'Yeni sürümler Mistgate’in GitHub sayfasında yayımlanır', 'Mac’te elle güncelleyin: Mistgate yeni sürümleri kendisi denetlemez', 'İndirme sayfasını aç'],
 };
-// the other three languages have lines of their own
-const own = new Set();
-const isOwn = (lang, i, line) => { assert.ok(line.trim() && line !== SAID.en[i] && line !== SAID.ru[i], `${lang}: “${line}” is not in its language`); own.add(line); };
 const OFF = { en: 'off', ru: 'выключен', zh: '已关闭', fa: 'خاموش', tr: 'kapalı' };
 
 // what draws "Active now" is not in the build either: with no button it would ask for nothing, and nobody would see that it is there
@@ -96,7 +96,7 @@ const tools = () => {
     diag: { diagnostics: () => go('Diag', '.ck'), log: () => press('.utabs button', 1) },
     settings: Object.fromEntries(['conn', 'sub', 'priv', 'look', 'notif', 'upd', 'proxy', 'about'].map((sec, i) => [sec, async () => { if (!i) await go('Settings', '.sx-ni'); await press('.sx-ni', i); await until(sec, () => $$('.sx-ni')[i].getAttribute('aria-current') === 'page' && $('.sx-pg')); }])),
     tabs: () => $$('.utabs button').length,
-    tile: () => $('.stats3 .g-lock').closest('.st3').querySelector('.tx > span').textContent,
+    tile: () => { const lock = $('.stats3 .g-lock'); return [lock.closest('.st3').querySelector('.tx > span').textContent, lock.parentElement.className]; },
     // the row of the kill switch: its line, and whatever of its group may be pressed
     ks: () => { const card = $('.sx-pg .g-lock').closest('.sx-card'); return { rows: card.children.length, line: card.querySelector('.tx > span').textContent, controls: card.querySelectorAll('button, a, input, select, [role]').length }; },
     upd: () => { const pg = $('.sx-pg'), b = pg.querySelectorAll('button, a, input, select'); return { line: pg.querySelector('.sx-h p').textContent, title: pg.querySelector('.up-top b').textContent, text: pg.querySelector('.up-top .tx > span').textContent, button: b[0].textContent, controls: b.length, cards: pg.children.length }; },
@@ -137,13 +137,13 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       if (step === 'conn') {
         const { line, ...ks } = await evaluate(at('ks()'));
         if (ks.controls || ks.rows !== 1) wrong.push(`${lang}: the kill switch has ${ks.rows} rows and ${ks.controls} controls`);
-        if (SAID[lang]) assert.equal(line, SAID[lang][0]); else isOwn(lang, 0, line);
+        assert.equal(line, SAID[lang][0]);
       }
       if (step === 'upd') {
         const { line, title, text, button, ...upd } = await evaluate(at('upd()'));
         assert.deepEqual(upd, { controls: 1, cards: 2 }, `${lang}: Updates has its line, one card and one button`);
         assert.match(title, /^Mistgate \d+\.\d+\.\d+$/);
-        if (SAID[lang]) assert.deepEqual([line, text, button], SAID[lang].slice(1)); else [line, text, button].forEach((x, i) => isOwn(lang, i + 1, x));
+        assert.deepEqual([line, text, button], SAID[lang].slice(1));
         const [x, y, w, h] = await evaluate(at(`box('.up-act a')`));
         for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: x + w / 2, y: y + h / 2, button: 'left', clickCount: 1 });
         await evaluate(at('rest(100)'));
@@ -177,14 +177,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await quiet('the panel with the bypass kept');
   }
 
-  assert.equal(own.size, 12, 'three languages, four lines each');
-
   // ---- the service did not tell its settings: the scheme of "Everything" does not say that a kill switch is on
   for (lang of LANGS) {
     await start('', { was: { deaf: true, settings: { route_mode: 'all' } } });
     await evaluate(at('home()'));
     await evaluate(at(`go('Routes', '.sch')`));
-    assert.equal(await evaluate(at('tile()')), OFF[lang], `${lang}: the kill switch on Routes`);
+    assert.deepEqual(await evaluate(at('tile()')), [OFF[lang], 'mono neu'], `${lang}: the kill switch on Routes`);
   }
 
   // ---- the title bar without the tabs: as high as it was, its buttons at their side, and all the rest of it drags the window
