@@ -2,6 +2,7 @@ package subs
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -101,6 +102,42 @@ func TestRootTakesOnlyAWayThatIsClosedToOthers(t *testing.T) {
 	for _, path := range refused {
 		if err := onlyRootsWay(path); err == nil {
 			t.Errorf("%s was taken for a place where only root can make a name", path)
+		}
+	}
+}
+
+func TestAnAccessListThatLetsWriteIsRefused(t *testing.T) {
+	const first = "drwxr-xr-x+ 3 0  0  96 Dec 31 12:00 /Library/Mistgate\n"
+	for list, want := range map[string]bool{
+		"":                                 true,
+		" 0: group:everyone deny delete\n": true,
+		" 0: group:everyone deny add_file,delete_child\n":                   true,
+		" 0: user:a b inherited allow list,search,readattr,file_inherit\n":  true,
+		" 0: user:bob allow list,add_file\n":                                false,
+		" 0: group:everyone deny delete\n 1: user:bob allow delete_child\n": false,
+		" 0: user:bob allow write,file_inherit,only_inherit\n":              false,
+		" 0: user:bob inherited allow writesecurity\n":                      false,
+		" 0: user:bob allow chown\n":                                        false,
+		" 0: user:bob allow something_new\n":                                false,
+		" 0: user:x deny y allow add_file\n":                                false, // a name with such words in it
+		"odd\n":                                                             false,
+		" 0: user:bob permit list\n":                                        false,
+	} {
+		if err := onlyReaders(first + list); (err == nil) != want {
+			t.Errorf("%q: %v", list, err)
+		}
+	}
+	// the system's own words
+	path := t.TempDir()
+	for _, step := range []struct {
+		acl  string
+		want bool
+	}{{"everyone deny delete", true}, {"everyone allow list,search,readattr,readextattr,readsecurity", true}, {"everyone allow add_file,file_inherit", false}} {
+		if out, err := exec.Command("/bin/chmod", "+a", step.acl, path).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if err := noWriters(path); (err == nil) != step.want {
+			t.Errorf("%s: %v", step.acl, err)
 		}
 	}
 }

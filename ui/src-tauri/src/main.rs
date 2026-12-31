@@ -6,6 +6,8 @@
 mod bridge;
 #[cfg(windows)]
 mod elevate;
+#[cfg(target_os = "macos")]
+mod elevate_mac;
 #[cfg(windows)]
 mod hotkey;
 #[cfg(target_os = "macos")]

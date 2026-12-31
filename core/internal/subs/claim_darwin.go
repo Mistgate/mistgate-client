@@ -1,10 +1,16 @@
 package subs
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
+	"time"
 )
 
 // ClaimDirectory makes the data directory, for the service's account alone. One that is there must be a real directory of
@@ -42,6 +48,11 @@ func ClaimDirectory(path string) (string, error) {
 	if info.Mode().Perm()&0022 != 0 {
 		return "", errors.New("the data directory was open to other accounts")
 	}
+	if os.Geteuid() == 0 { // nobody else can put another directory in its place meanwhile
+		if err := noWriters(path); err != nil {
+			return "", err
+		}
+	}
 	if info.Mode().Perm() != 0700 {
 		if err := directory.Chmod(0700); err != nil {
 			return "", err
@@ -70,6 +81,9 @@ func onlyRootsWay(path string) error {
 			if owner, ok := info.Sys().(*syscall.Stat_t); !ok || !info.IsDir() || owner.Uid != 0 || info.Mode().Perm()&0022 != 0 {
 				return errors.New("a folder above the data directory is open to other accounts")
 			}
+			if err := noWriters(path); err != nil {
+				return err
+			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -79,6 +93,47 @@ func onlyRootsWay(path string) error {
 		}
 		path = above
 	}
+}
+
+// harmless are the words of an access control list that let nobody change anything.
+var harmless = []string{"list", "search", "read", "execute", "readattr", "readextattr", "readsecurity", "synchronize",
+	"file_inherit", "directory_inherit", "limit_inherit", "only_inherit"}
+
+// noWriters looks at the directory's access control list, which gives rights beside its mode, also to what is made in it
+// later. Go has no call for it, so ls is asked, as a person would.
+func noWriters(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ls := exec.CommandContext(ctx, "/bin/ls", "-lden", path)
+	ls.Env = []string{"LC_ALL=C"}
+	out, err := ls.Output()
+	if err != nil {
+		return fmt.Errorf("the access list of a folder: %w", err)
+	}
+	return onlyReaders(string(out))
+}
+
+// onlyReaders reads the lines after the first: " 0: user:name inherited allow list,add_file". A name may have spaces in it.
+func onlyReaders(listing string) error {
+	lines := strings.Split(strings.TrimRight(listing, "\n"), "\n")
+	for _, line := range lines[1:] {
+		words := strings.Fields(line)
+		if len(words) < 2 {
+			return errors.New("the access list of a folder cannot be read")
+		}
+		switch rights := strings.Split(words[len(words)-1], ","); words[len(words)-2] {
+		case "deny":
+		case "allow":
+			for _, right := range rights {
+				if !slices.Contains(harmless, right) {
+					return errors.New("a folder of the service is open to other accounts by its access list")
+				}
+			}
+		default:
+			return errors.New("the access list of a folder cannot be read")
+		}
+	}
+	return nil
 }
 
 // ClaimDirectoryForAdministrators is ClaimDirectory: root is both the service and the administrator.
