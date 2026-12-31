@@ -105,7 +105,7 @@ func TestInstallIsRootsToDo(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("it would really install")
 	}
-	if in, out := install(nil), uninstall(); !errors.Is(in, errNotRoot) || !errors.Is(out, errNotRoot) {
+	if in, out := install(nil), uninstall(nil); !errors.Is(in, errNotRoot) || !errors.Is(out, errNotRoot) {
 		t.Fatalf("an ordinary account is not refused at once: %v, %v", in, out)
 	}
 }

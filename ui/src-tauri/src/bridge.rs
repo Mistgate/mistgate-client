@@ -493,8 +493,9 @@ fn open_socket(path: &std::path::Path, owner: u32) -> Result<tokio::net::UnixStr
     Ok(socket)
 }
 
-#[cfg(all(unix, any(debug_assertions, test)))]
-fn own_account() -> u32 {
+#[cfg(unix)]
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+pub(crate) fn own_account() -> u32 {
     extern "C" {
         fn geteuid() -> u32;
     }

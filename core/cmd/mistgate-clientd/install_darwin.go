@@ -45,36 +45,85 @@ const jobStopWait = 10 * time.Second
 var errNotRoot = errors.New("root rights required")
 
 // install puts this program in its place, over an earlier one, and has launchd run it with args now and at every start
-// of the Mac.
+// of the Mac. A later service that is there stays and is started again. An empty list of accounts gets the person at the
+// screen before the service starts.
 func install(args []string) error {
+	asked, args, err := forWhom(args)
+	if err != nil {
+		return err
+	}
 	if os.Geteuid() != 0 {
 		return errNotRoot
+	}
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); strings.HasPrefix(arg, "-") && name == "data" {
+			return errors.New("an installed service has its data in " + defaultDataDir()) // where its first account is written, and -erase looks
+		}
 	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	if err := subs.ClaimFolder(filepath.Dir(programFile)); err != nil {
-		return fmt.Errorf("the service's folder could not be secured: %w", err)
+	lock, err := lockInstall()
+	if err != nil {
+		return err
 	}
+	defer lock.Close()
+	if err := sweep(); err != nil {
+		return err
+	}
+	newer, err := newerService()
+	if err != nil {
+		return err
+	}
+	dataDir, err := subs.ClaimDirectoryForAdministrators(defaultDataDir())
+	if err != nil {
+		return err
+	}
+	// with a damaged list the service still has to come: it is told of at the end
+	list := giveToConsole(dataDir, consoleFile, asked, false)
+	if list != nil && codeOf(list) != codeListDamaged {
+		return list
+	}
+	if err := ensureGroup(); err != nil {
+		return fmt.Errorf("the service's group: %w", err)
+	}
+	if !newer {
+		err = putService(self, args)
+	} else if _, missing := os.Lstat(jobFile); errors.Is(missing, fs.ErrNotExist) { // the later one's install was cut off
+		err = putJob(args)
+	}
+	if err != nil {
+		return err
+	}
+	if err := startJob(); err != nil { // before the list: its code says that the service has started
+		return err
+	}
+	return list
+}
+
+func putService(self string, args []string) error {
 	program, err := os.Open(self) // which may be the installed one
 	if err != nil {
 		return err
 	}
 	defer program.Close()
+	if err := putFile(programFile, program, 0755); err != nil {
+		return err
+	}
+	return putJob(args)
+}
+
+func putJob(args []string) error {
 	job, err := jobOf(programFile, args)
 	if err != nil {
 		return err
 	}
-	if err := ensureGroup(); err != nil {
-		return fmt.Errorf("the service's group: %w", err)
-	}
-	if err := putFile(programFile, program, 0755); err != nil {
-		return err
-	}
-	if err := putFile(jobFile, bytes.NewReader(job), 0644); err != nil {
-		return err
-	}
+	return putFile(jobFile, bytes.NewReader(job), 0644)
+}
+
+// startJob has launchd run the service anew.
+func startJob() error {
 	// a job that was switched off stays off through a new start of it
 	if _, err := system("/bin/launchctl", "enable", "system/"+serviceLabel); err != nil {
 		return err
@@ -83,27 +132,18 @@ func install(args []string) error {
 	if err := stopJob(); err != nil {
 		return err
 	}
-	_, err = system("/bin/launchctl", "bootstrap", "system", jobFile)
+	_, err := system("/bin/launchctl", "bootstrap", "system", jobFile)
 	return err
 }
 
-// uninstall works with a service that is dead or was never started, and goes on after a step that failed. The data
+// removeService works with a service that is dead or was never started, and goes on after a step that failed. The data
 // (subscriptions, settings, the list of accounts) stays, as on Windows.
-func uninstall() error {
-	if os.Geteuid() != 0 {
-		return errNotRoot
-	}
+func removeService() error {
 	// the rules of a service that died may still hold the network closed. Only ours go, PF stays as others have it
-	failed := errors.Join(stopJob(), firewall.NewPFGuard().Remove())
-	left := []string{jobFile, programFile, markFile, ipc.SocketPath, ipc.SocketPath + ".lock"}
-	for _, file := range []string{jobFile, programFile} { // of an install that was cut off
-		temps, _ := filepath.Glob(filepath.Join(filepath.Dir(file), tempFiles))
-		left = append(left, temps...)
-	}
-	for _, path := range left {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			failed = errors.Join(failed, err)
-		}
+	stopped := errors.Join(stopJob(), serviceGone(serviceLockFile), serviceGone(ipc.SocketPath+".lock"))
+	failed := errors.Join(stopped, firewall.NewPFGuard().Remove(), removeFiles([]string{jobFile, programFile, markFile}), sweep())
+	if stopped == nil { // while one runs, its lock is what the next removal knows it by
+		failed = errors.Join(failed, removeFiles([]string{ipc.SocketPath, ipc.SocketPath + ".lock"}))
 	}
 	record, there, err := readGroup()
 	failed = errors.Join(failed, err)

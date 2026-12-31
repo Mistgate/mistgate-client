@@ -96,6 +96,9 @@ jobs:
           test -x "$(cat /tmp/window-test)"
       - name: the service under launchd
         run: ../.github/macos-service.sh "$GITHUB_WORKSPACE/ui/src-tauri/$(cat /tmp/window-test)"
+      - name: what root runs for the window
+        timeout-minutes: 6
+        run: ../.github/macos-elevate.sh "$GITHUB_WORKSPACE/ui/src-tauri/$(cat /tmp/window-test)"
       - name: a build with a team has to be hardened
         run: |
           ../.github/macos-hardened.sh

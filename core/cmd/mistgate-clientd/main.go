@@ -32,11 +32,12 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/session"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
 	"github.com/mistgate/mistgate-client/core/internal/subs"
+	"github.com/mistgate/mistgate-client/core/internal/version"
 )
 
 func main() {
 	usage := func() {
-		fmt.Fprintln(os.Stderr, "usage: mistgate-clientd run [-fake] [-data <dir>] [-verify host:port] | allow <"+accountWord+"> | install [run flags] | uninstall")
+		fmt.Fprintln(os.Stderr, "usage: mistgate-clientd run [-fake] [-data <dir>] [-verify host:port] | allow <"+accountWord+"> | install [run flags] | uninstall | version")
 		os.Exit(2)
 	}
 	if len(os.Args) < 2 {
@@ -58,12 +59,21 @@ func main() {
 		if os.Args[1] == "install" {
 			err = install(os.Args[2:])
 		} else {
-			err = uninstall()
+			err = uninstall(os.Args[2:])
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(codeOf(err))
 		}
+		return
+	case "allow-console":
+		if err := allowConsole(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(codeOf(err))
+		}
+		return
+	case "version":
+		fmt.Println(version.Service)
 		return
 	case "run":
 	default:
@@ -91,6 +101,21 @@ func main() {
 	if err := start(ctx, nil); err != nil {
 		os.Exit(1)
 	}
+}
+
+// codeError is an error that ends the program with a code of its own.
+type codeError struct {
+	error
+	code int
+}
+
+func (e codeError) Unwrap() error { return e.error }
+
+func codeOf(err error) int {
+	if coded, ok := errors.AsType[codeError](err); ok {
+		return coded.code
+	}
+	return 1
 }
 
 func shouldConnectAtStart(configured settings.Settings) bool {
