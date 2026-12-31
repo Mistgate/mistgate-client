@@ -4,10 +4,13 @@
 // tools/check-mac-words.mjs looks for what is left.
 export type Swap = [find: string, put: string, times?: number];
 
-// The words about a subscription without servers stand in every language beside a list of what a Mac works with (without.ts).
+// A subscription without servers has a state of its own on a Mac, "nomac": its words, and a list of what a Mac works with
+// (without.ts). A device that was removed or blocked has no servers either, but for another reason: its words are the old ones.
 const NO_SERVERS: Swap[] = [
-  ["blkCls: stg ? 's-blk' : ''", "blkCls: stg ? (blk === 'nosrv' ? 's-blk m-nos' : 's-blk') : ''"],
-  ['noSrvList: NODES.length === 0', "noSrvMac: blk === 'nosrv', noSrvElse: NODES.length === 0 && blk !== 'nosrv'"],
+  ["(NODES.length === 0 ? 'nosrv' : '')", "(NODES.length === 0 ? (((u) => u?.removed || ['device_removed', 'device_blocked'].includes(u?.error))(this.sub?.()) ? 'nosrv' : 'nomac') : '')"],
+  ["isNoSrv: ['nosrv', ", "isNoSrv: ['nosrv', 'nomac', "],
+  ["blkCls: stg ? 's-blk' : ''", "blkCls: stg ? (blk === 'nomac' ? 's-blk m-nos' : 's-blk') : ''"],
+  ['noSrvList: NODES.length === 0', "noSrvMac: blk === 'nomac', noSrvElse: blk !== 'nomac', noSrvList: NODES.length === 0"],
 ];
 
 export const SWAPS: Record<string, Swap[]> = {
@@ -61,7 +64,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['<kbd>Ctrl K</kbd>', '<kbd>⌘K</kbd>'],
   ],
   'screens/en/Main.logic.js': [
-    ["nosrv: ['No servers yet', 'Your subscription has no servers right now'", "nosrv: ['No servers for Mac in this subscription', 'Mistgate on Mac works with Hysteria2, AmneziaWG, VLESS and TrustTunnel. Ask the VPN owner whether the subscription has them'"], ...NO_SERVERS,
+    ["nosrv: ['No servers yet', 'Your subscription has no servers right now'", "nomac: ['No servers for Mac in this subscription', 'Mistgate on Mac works with Hysteria2, AmneziaWG, VLESS and TrustTunnel. Ask the VPN owner whether the subscription has them', ''], nosrv: ['No servers yet', 'Your subscription has no servers right now'"], ...NO_SERVERS,
     ['This PC', 'This Mac', 2],
     ['this PC', 'this Mac', 7],
     ['Your PC’s clock', 'Your Mac’s clock', 2],
@@ -106,7 +109,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['<kbd>Ctrl K</kbd>', '<kbd>⌘K</kbd>'],
   ],
   'screens/ru/Main.logic.js': [
-    ["nosrv: ['Серверов пока нет', 'Сейчас в вашей подписке нет серверов'", "nosrv: ['В подписке нет серверов для Mac', 'Mistgate на Mac работает с Hysteria2, AmneziaWG, VLESS и TrustTunnel. Спросите владельца VPN, есть ли они в подписке'"], ...NO_SERVERS,
+    ["nosrv: ['Серверов пока нет', 'Сейчас в вашей подписке нет серверов'", "nomac: ['В подписке нет серверов для Mac', 'Mistgate на Mac работает с Hysteria2, AmneziaWG, VLESS и TrustTunnel. Спросите владельца VPN, есть ли они в подписке', ''], nosrv: ['Серверов пока нет', 'Сейчас в вашей подписке нет серверов'"], ...NO_SERVERS,
     ['Этот ПК', 'Этот Mac', 2],
     ['Подключить этот ПК', 'Подключить этот Mac'],
     ['на этом ПК', 'на этом Mac', 2],
@@ -151,7 +154,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['<kbd>Ctrl K</kbd>', '<kbd>⌘K</kbd>'],
   ],
   'screens/zh/Main.logic.js': [
-    ["nosrv: ['暂无服务器', '您的订阅目前没有服务器'", "nosrv: ['此订阅中没有适用于 Mac 的服务器', 'Mac 版 Mistgate 支持 Hysteria2、AmneziaWG、VLESS 和 TrustTunnel。请向 VPN 所有者确认订阅中是否包含它们'"], ...NO_SERVERS,
+    ["nosrv: ['暂无服务器', '您的订阅目前没有服务器'", "nomac: ['此订阅中没有适用于 Mac 的服务器', 'Mac 版 Mistgate 支持 Hysteria2、AmneziaWG、VLESS 和 TrustTunnel。请向 VPN 所有者确认订阅中是否包含它们', ''], nosrv: ['暂无服务器', '您的订阅目前没有服务器'"], ...NO_SERVERS,
     ['在此电脑上退出', '在这台 Mac 上退出'],
     ['因此这台电脑没有', '因此这台 Mac 没有'],
     ['这台电脑已被移除', '这台 Mac 已被移除'],
@@ -202,7 +205,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['<kbd>Ctrl K</kbd>', '<kbd>⌘K</kbd>'],
   ],
   'screens/tr/Main.logic.js': [
-    ["nosrv: ['Henüz sunucu yok', 'Aboneliğinizde şu anda sunucu yok'", "nosrv: ['Bu abonelikte Mac için sunucu yok', 'Mac’te Mistgate; Hysteria2, AmneziaWG, VLESS ve TrustTunnel ile çalışır. Abonelikte bunların olup olmadığını VPN sahibine sorun'"], ...NO_SERVERS,
+    ["nosrv: ['Henüz sunucu yok', 'Aboneliğinizde şu anda sunucu yok'", "nomac: ['Bu abonelikte Mac için sunucu yok', 'Mac’te Mistgate; Hysteria2, AmneziaWG, VLESS ve TrustTunnel ile çalışır. Abonelikte bunların olup olmadığını VPN sahibine sorun', ''], nosrv: ['Henüz sunucu yok', 'Aboneliğinizde şu anda sunucu yok'"], ...NO_SERVERS,
     ['Bu bilgisayarda çıkış yap', 'Bu Mac’te çıkış yap'],
     ['bu bilgisayardan hiçbir şey', 'bu Mac’ten hiçbir şey'],
     ['Bu bilgisayar kaldırıldı', 'Bu Mac kaldırıldı'],
@@ -251,7 +254,7 @@ export const SWAPS: Record<string, Swap[]> = {
     ['<kbd>Ctrl K</kbd>', '<kbd dir="ltr">⌘K</kbd>'],
   ],
   'screens/fa/Main.logic.js': [
-    ["nosrv: ['هنوز سروری نیست', 'اشتراک شما اکنون سروری ندارد'", "nosrv: ['در این اشتراک سروری برای Mac نیست', 'برنامه Mistgate در Mac با Hysteria2، AmneziaWG، VLESS و TrustTunnel کار می‌کند. از صاحب VPN بپرسید آیا در اشتراک هستند'"], ...NO_SERVERS,
+    ["nosrv: ['هنوز سروری نیست', 'اشتراک شما اکنون سروری ندارد'", "nomac: ['در این اشتراک سروری برای Mac نیست', 'برنامه Mistgate در Mac با Hysteria2، AmneziaWG، VLESS و TrustTunnel کار می‌کند. از صاحب VPN بپرسید آیا در اشتراک هستند', ''], nosrv: ['هنوز سروری نیست', 'اشتراک شما اکنون سروری ندارد'"], ...NO_SERVERS,
     ['خروج از این رایانه', 'خروج از این Mac'],
     ['چیزی از این رایانه خارج', 'چیزی از این Mac خارج'],
     ['این رایانه حذف شده', 'این Mac حذف شده'],
