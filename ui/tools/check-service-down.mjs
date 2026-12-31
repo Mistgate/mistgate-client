@@ -30,6 +30,7 @@ const service = () => {
       if (window.mode !== 'up') throw { code: window.mode };
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
+      if (a.method === 'status') window.told = (window.told ?? 0) + 1;
       return structuredClone(answer);
     },
   };
@@ -82,7 +83,7 @@ async function check(system, pages) {
       await evaluate(`lose = null; hold = 'connect'; document.querySelector('button.pw').click()`);
       await until('the press is not sent', '!!lose');
       if (left) { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: 'Settings' }))`); await until('Home is not left', `!document.querySelector('button.pw')`); }
-      await evaluate(`dispatchEvent(new Event('mg-portal'))`); await rest(300);
+      await evaluate(`told = 0; dispatchEvent(new Event('mg-portal'))`); await until('the icon has no answer', 'told > 0');
       await evaluate('icons.length = 0; lose()'); await rest(500);
       assert.equal(await evaluate(`icons.some((i) => i.rgba === ${JSON.stringify(failed)}) || ${card}`), false, `${system}: a press given up late says that the service does not answer, though it does${left ? ', Home is left' : ''}`);
     }
