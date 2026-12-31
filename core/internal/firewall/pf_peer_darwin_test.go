@@ -391,6 +391,20 @@ func (k *talk) hears(when string) {
 
 func (k *talk) peerAddr() side { return k.side }
 
+// tries: the program writes to a connection that PF closes. Only what leaves the Mac counts. Over IPv6 the system tells such a
+// program nonsense: a write takes more bytes than it was given, a connection that nobody answered is there. Go's own Write
+// panics at the first.
+func (k *talk) tries(data string) {
+	k.t.Helper()
+	raw, err := k.conn.(*net.TCPConn).SyscallConn()
+	if err == nil {
+		err = raw.Write(func(fd uintptr) bool { _, _ = unix.Write(int(fd), []byte(data)); return true })
+	}
+	if err != nil {
+		k.t.Fatalf("%v: nothing was written, this proves nothing: %v", k.peerAddr(), err)
+	}
+}
+
 // says: what the program sends reaches the peer, who does not confirm it yet.
 func (k *talk) says(when string) {
 	k.t.Helper()
@@ -667,13 +681,7 @@ func TestPFLiveStrangers(t *testing.T) {
 		if n, err := k.conn.Read(make([]byte, 100)); n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Errorf("%v: an old connection of another program: %d bytes come in, %v", s, n, err)
 		}
-		// Only what leaves the Mac counts. Over IPv6 the system tells a program that PF closes out nonsense: a write takes
-		// more bytes than it was given, a connection that nobody answered is there. Go's own Write panics at the first.
-		raw, err := k.conn.(*net.TCPConn).SyscallConn()
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = raw.Write(func(fd uintptr) bool { _, _ = unix.Write(int(fd), []byte("from the program")); return true })
+		k.tries("from the program")
 		port, tried := p.newPort(), make(chan struct{})
 		go func() {
 			defer close(tried)
@@ -900,15 +908,13 @@ func TestPFLiveTunnelDNS(t *testing.T) {
 		if old[s], err = ask(s); err != nil {
 			t.Fatal(err)
 		}
+		old[s].says("before the rules") // what is written does go out
+		old[s].send(ack, "")
 	}
 	mustApply(t, g, PFConfig{GID: gid, DoNotRestrict: true, Tunnel: p.file.Name(), DNS: []netip.Addr{far4.peer, far6.peer}})
 	for _, s := range far {
 		_ = old[s].conn.SetDeadline(time.Now().Add(time.Second))
-		raw, err := old[s].conn.(*net.TCPConn).SyscallConn()
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = raw.Write(func(fd uintptr) bool { _, _ = unix.Write(int(fd), []byte("question")); return true })
+		old[s].tries("question")
 		if k, ok := p.next(300*time.Millisecond, old[s].of); ok {
 			t.Errorf("a connection from before the rules goes on: %v", k)
 		}

@@ -95,7 +95,7 @@ func PFRules(c PFConfig) (string, error) {
 				if a.Is6() {
 					family = "inet6"
 				}
-				// a state from the first packet on, or none: a question that was under way is asked again
+				// a state from the first packet on, or none: a question that was under way is cut
 				line("pass out quick on %s %s proto tcp to %s port 53 flags S/SA keep state", c.Tunnel, family, a)
 				line("pass out quick on %s %s proto udp to %s port 53 keep state", c.Tunnel, family, a)
 			}
