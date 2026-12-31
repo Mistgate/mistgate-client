@@ -10,4 +10,7 @@ const WORDS: Record<string, string[]> = {
   fa: ['تنظیمات…', 'پنهان کردن Mistgate', 'پنهان کردن بقیه', 'نمایش همه', 'خروج از Mistgate', 'ویرایش', 'واگرد', 'ازنو', 'برش', 'کپی', 'چسباندن', 'انتخاب همه', 'پنجره', 'کوچک کردن', 'بستن'],
 };
 
+// The theme is the window's own: macOS is told of it, or it draws its buttons on our dark window as on a light one
+export const sayLook = () => void invoke('app_look', { light: localStorage.getItem('theme') === 'light' }).catch(() => {});
+
 export const sayMenu = () => void invoke('app_menu', { words: WORDS[document.documentElement.lang] ?? WORDS.en }).catch(() => {});
