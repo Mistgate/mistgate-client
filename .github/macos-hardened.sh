@@ -6,13 +6,17 @@ cd "$(dirname "$0")/../ui"
 box=$(mktemp -d)
 trap 'rm -rf "$box"' EXIT
 die() { echo "FAILED: $*"; exit 1; }
-echo '__attribute__((used)) static const char words[] = "words before"; int main(void) { return 0; }' > "$box/main.c"
+printf '#include <stdio.h>\nint main(void) { puts("words before"); return 0; }\n' > "$box/main.c"
 printf '#include <stdio.h>\n__attribute__((constructor)) static void in(void) { puts("a stranger is in"); }\n' > "$box/lib.c"
 cc -o "$box/plain" "$box/main.c"
 cc -dynamiclib -o "$box/lib.dylib" "$box/lib.c"
 
 weak() { node --input-type=module -e "import { weaknesses } from './tools/check-mac-signature.mjs'; console.log(weaknesses(process.argv[1]).join('; '))" "$1"; }
-enters() { [[ $(DYLD_INSERT_LIBRARIES="$box/lib.dylib" "$1" 2>/dev/null || true) == *"a stranger is in"* ]]; }
+# enters <program>: the library gets in; the program has to have run either way
+enters() {
+  local said; said=$(DYLD_INSERT_LIBRARIES="$box/lib.dylib" "$1" 2>&1) || die "$1 did not run: $said"
+  case $said in "words before") return 1;; "a stranger is in"$'\n'"words before") return 0;; *) die "$1 said: $said";; esac
+}
 # sign <name> <options of codesign>: a fresh program with this signature
 sign() { cp "$box/plain" "$box/$1"; codesign --force -s - "${@:2}" "$box/$1"; }
 entitled() {
@@ -74,7 +78,8 @@ said=$(check ABCDE12345 "$hash") && die "a changed app passed"
 [[ $said == *"its signature is not whole"* ]] || die "a changed app: $said"
 # run through a link it looks just the same
 ln -s "$PWD/tools" "$box/tools"
-MISTGATE_MAC_TEAM_ID=ABCDE12345 MISTGATE_MAC_SERVICE_CDHASH=$hash node "$box/tools/check-mac-signature.mjs" "$app" >/dev/null 2>&1 && die "through a link nothing is looked at"
+MISTGATE_MAC_TEAM_ID=ABCDE12345 MISTGATE_MAC_SERVICE_CDHASH=$hash node "$box/tools/check-mac-signature.mjs" "$app" >"$box/said" 2>&1 && die "through a link nothing is looked at"
+grep -q "its signature is not whole" "$box/said" || die "through a link: $(cat "$box/said")"
 
 # the whole build, with a `pnpm` that builds nothing: an earlier app is not looked at in place of the new one, and only a
 # build with a team that is looked at gets the word that src-tauri/build.rs waits for
