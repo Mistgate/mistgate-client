@@ -129,6 +129,7 @@ func TestAnAccessListThatLetsWriteIsRefused(t *testing.T) {
 	}
 	// the system's own words
 	path := t.TempDir()
+	defer exec.Command("/bin/chmod", "-N", path).Run() // or the test's own folder cannot be taken away
 	for _, step := range []struct {
 		acl  string
 		want bool
