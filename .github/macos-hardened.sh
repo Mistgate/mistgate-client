@@ -75,7 +75,7 @@ said=$(check ABCDE12345 "") && die "an empty hash passed"
 # another file in the signed app
 echo more > "$app/Contents/Resources/more"
 said=$(check ABCDE12345 "$hash") && die "a changed app passed"
-[[ $said == *"its signature is not whole"* ]] || die "a changed app: $said"
+[[ $said == *"the app: its signature is not whole"* ]] || die "a changed app: $said"
 # run through a link it looks just the same
 ln -s "$PWD/tools" "$box/tools"
 MISTGATE_MAC_TEAM_ID=ABCDE12345 MISTGATE_MAC_SERVICE_CDHASH=$hash node "$box/tools/check-mac-signature.mjs" "$app" >"$box/said" 2>&1 && die "through a link nothing is looked at"
