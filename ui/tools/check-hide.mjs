@@ -369,7 +369,7 @@ none(LANGS.flatMap((l) => {
 none(LANGS.flatMap((l) => readdirSync(new URL(`screens/${l}/`, src)).map((f) => `screens/${l}/${f}`)).concat(readdirSync(src).filter((f) => /\.tsx?$/.test(f))).filter((f) => /[Лл]ичное|موارد شخصی/.test(text(f))), 'an older name of the mode');
 
 const began = Date.now();
-const CODES = { KeyH: 72, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35, KeyA: 65, KeyC: 67, KeyV: 86, KeyX: 88, KeyZ: 90, Insert: 45, Delete: 46 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
+const CODES = { KeyH: 72, KeyK: 75, KeyP: 80, Tab: 9, Enter: 13, ArrowLeft: 37, End: 35, KeyA: 65, KeyC: 67, KeyV: 86, KeyX: 88, KeyZ: 90, Insert: 45, Delete: 46 }, HIDE = ['KeyH', 'Р', 10]; // 10: Ctrl and Shift; the letter is the one of a Russian layout
 const Q = JSON.stringify;
 const OVER = `list(subs.map((u) => ({ ...u, error: 'inactive', expire_unix: ENDED }))), now({ ...st, state: 'off', server: '', server_id: '' })`; // the subscription has ended
 const ASK = `t.until('the request', () => t.$('.ak-m .addb')).then(() => t.press('.ak-m .addb')).then(() => t.until('its window', () => t.$('.sheet.aw')))`; // support asks for diagnostics
@@ -458,6 +458,12 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
   await key(...HIDE);
   is(!await isOn(), 'the same key does not put it off');
   for (const [what, ...k] of [['held down', ...HIDE, { autoRepeat: true }], ['with Alt', 'KeyH', 'Р', 11], ['without Shift', 'KeyH', 'р', 2], ['another key with that letter', 'KeyP', 'H', 10]]) { await key(...k); is(!await isOn(), `the key works also ${what}`); }
+  // the search has a key of its own on this screen (check-keys.mjs has the layouts)
+  const searching = () => evaluate(`document.activeElement === document.querySelector('.servers input[type=search]')`);
+  await until('the search', `!!document.querySelector('.servers input[type=search]')`);
+  is(!await searching(), 'the cursor is in the search before the key');
+  await key('KeyK', 'л', 2);
+  is(await searching(), 'Ctrl+K in a Russian layout does not take the cursor to the search');
   // the row that waits for a hotkey does not take them and says why; the mode stays as it was
   for (const on of [false, true]) {
     await load(settings, on);
