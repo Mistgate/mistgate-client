@@ -74,7 +74,10 @@ put good; expect 12 "the right program"
 [[ $(sudo stat -f '%u %Lp' "$folder") == "0 755" ]] || die "the folder: $(sudo stat -f '%u %Lp' "$folder")"
 # the signature
 put evil; expect 71 "another program, signed by this machine"
-cc -arch arm64 -arch x86_64 -o "$app" "$box/good.c"; codesign --force -s - -i net.mistgate.clientd "$app"; expect 71 "for two kinds of processors"
+# for two kinds of processors: each has a hash of its own, so the one that is named fits only a half of the program
+rm -f "$app"; cc -arch arm64 -arch x86_64 -o "$app" "$box/good.c"; codesign --force -s - -i net.mistgate.clientd "$app"
+prepare "$folder" "$app" "identifier \"net.mistgate.clientd\" and cdhash H\"$(hash_of "$app")\"" "install more"; expect 71 "for two kinds of processors"
+prepare "$folder" "$app" "$wanted" "install more"
 put good; codesign --remove-signature "$app"; expect 71 "no signature"
 put good; perl -0pi -e 's/words=%d/wordz=%d/' "$app"; expect 71 "changed after it was signed"
 rm -f "$app"; cp /bin/ls "$app"; expect 71 "a program of Apple's"

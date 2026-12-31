@@ -77,7 +77,7 @@ at home or on the same PC is a real case.
 The service has the same protocol on a unix socket; the engine is not there yet. The installed service is root's, started by
 launchd.
 
-- `mistgate-clientd install [run flags]` (root) copies the program to `/Library/Mistgate/mistgate-clientd`, where only root
+- `mistgate-clientd install [run flags, but not -data]` (root) copies the program to `/Library/Mistgate/mistgate-clientd`, where only root
   may write, makes the group `_mistgate` and the job `net.mistgate.clientd` (`/Library/LaunchDaemons`), and starts it; over
   a service that is there it is an update. The service never runs from the app's own folder: whoever may replace the app
   would get root with it. launchd starts the service again after a crash or an error, not after a stop. A later version that
@@ -101,7 +101,9 @@ launchd.
 - The window has the code for asking an administrator (`ui/src-tauri/src/elevate_mac.rs`), and does not use it yet. It
   asks only when the build was given a team (`MISTGATE_MAC_TEAM_ID`) and the code hash of its service
   (`MISTGATE_MAC_SERVICE_CDHASH`), the app runs from `/Applications` with the "Developer ID Application" signature of
-  that team, its service has that signature and that hash, and the person has the screen. At any doubt nobody is asked,
+  that team, its service has that signature and that hash, the person has the screen, and the system is macOS 13, 14, 15
+  or 26: a later one has to be looked at first. The window drops the environment it was started with, but for seven names,
+  and asks nobody if it finds another one there later. At any doubt nobody is asked,
   and nobody is as long as the request has no words of its own for each work. This look is there so that a build without
   a signature asks for no password; it does not protect from a hostile program of the same account, which can show such
   a request itself. The boundary is what root does. The request goes through the system's Authorization Services, once
