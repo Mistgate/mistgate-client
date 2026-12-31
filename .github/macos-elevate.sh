@@ -106,13 +106,13 @@ for _ in $(seq 60); do [[ $(printf '{"id":1,"method":"status"}\n' | nc -U -w 3 /
 sudo cmp "$box/clientd" /Library/Mistgate/mistgate-clientd || die "another program was installed"
 sudo launchctl print system/net.mistgate.clientd >/dev/null || die "the service was not started"
 sudo /bin/sh -c "$(line /Library/Mistgate "$box/clientd" "$wanted" "uninstall -erase")" || die "the service was not removed: code $?"
-[[ $(sudo ls -A /Library/Mistgate) == install.lock ]] || die "something was left"
+[[ $(sudo ls -A /Library/Mistgate | xargs) == "install.lock service.lock" ]] || die "something was left"
 trap - EXIT
 
 # a program of a developer whom Apple knows, for the requirement of a signed build
 signed=""
 for file in "$(command -v node || true)" "$(command -v gh || true)" "$(command -v go || true)" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" /Applications/Firefox.app/Contents/MacOS/firefox /Applications/Xcode*.app/Contents/MacOS/Xcode; do
-  [[ -f $file ]] || continue
+  [[ -f $file && $(lipo -archs "$file" 2>/dev/null | wc -w) -eq 1 ]] || continue # each kind of processor has a hash of its own
   about=$(codesign -dvvv "$file" 2>&1 || true)
   [[ $about == *"Authority=Developer ID Application"* ]] || { echo "not a developer's: $file"; continue; }
   signed="$file|$(sed -n 's/^TeamIdentifier=//p' <<<"$about")|$(sed -n 's/^Identifier=//p' <<<"$about")|$(sed -n 's/^CDHash=//p' <<<"$about")"

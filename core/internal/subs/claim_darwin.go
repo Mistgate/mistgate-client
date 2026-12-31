@@ -79,10 +79,10 @@ func onlyRootsWay(path string) error {
 		info, err := os.Lstat(path)
 		if err == nil {
 			if owner, ok := info.Sys().(*syscall.Stat_t); !ok || !info.IsDir() || owner.Uid != 0 || info.Mode().Perm()&0022 != 0 {
-				return errors.New("a folder above the data directory is open to other accounts")
+				return fmt.Errorf("%s is not a folder that only root may write to", path)
 			}
 			if err := noWriters(path); err != nil {
-				return err
+				return fmt.Errorf("%s: %w", path, err)
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -126,7 +126,7 @@ func onlyReaders(listing string) error {
 		case "allow":
 			for _, right := range rights {
 				if !slices.Contains(harmless, right) {
-					return errors.New("a folder of the service is open to other accounts by its access list")
+					return errors.New("its access list lets others write (see ls -lde, chmod -N)")
 				}
 			}
 		default:

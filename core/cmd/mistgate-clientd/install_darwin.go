@@ -50,6 +50,11 @@ func install(args []string) error {
 	if os.Geteuid() != 0 {
 		return errNotRoot
 	}
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); strings.HasPrefix(arg, "-") && name == "data" {
+			return errors.New("an installed service has its data in " + defaultDataDir()) // where its first account is written, and -erase looks
+		}
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -80,7 +85,10 @@ func install(args []string) error {
 			return err
 		}
 	}
-	return errors.Join(startJob(), list)
+	if err := startJob(); err != nil { // before the list: its code says that the service has started
+		return err
+	}
+	return list
 }
 
 func putService(self string, args []string) error {
@@ -120,7 +128,7 @@ func startJob() error {
 // (subscriptions, settings, the list of accounts) stays, as on Windows.
 func removeService() error {
 	// the rules of a service that died may still hold the network closed. Only ours go, PF stays as others have it
-	stopped := errors.Join(stopJob(), serviceGone(ipc.SocketPath+".lock"))
+	stopped := errors.Join(stopJob(), serviceGone(serviceLockFile), serviceGone(ipc.SocketPath+".lock"))
 	failed := errors.Join(stopped, firewall.NewPFGuard().Remove(), removeFiles([]string{jobFile, programFile, markFile}), sweep())
 	if stopped == nil { // while one runs, its lock is what the next removal knows it by
 		failed = errors.Join(failed, removeFiles([]string{ipc.SocketPath, ipc.SocketPath + ".lock"}))

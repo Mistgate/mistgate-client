@@ -24,7 +24,7 @@ import (
 
 // What the window learns from the exit code; 1 is any other failure. ui/src-tauri/src/elevate_mac.pl has 70 to 73.
 const (
-	codeListDamaged    = 10 // the work is done, but the list of accounts serves nobody but root
+	codeListDamaged    = 10 // the list of accounts serves nobody but root: the service is there all the same, and nobody was added
 	codeNobodyThere    = 11 // no person has the screen: nobody to give the service to
 	codeNotAllRemoved  = 12 // with -erase: the data is whole
 	codeDataLeft       = 13 // the service is gone, its data is not, or not all of it
@@ -32,8 +32,11 @@ const (
 )
 
 const (
-	lockFile    = "/Library/Mistgate/install.lock"
-	consoleFile = "/dev/console"
+	lockFile = "/Library/Mistgate/install.lock"
+	// held by a service of root's for as long as its process lives: the lock of the socket goes earlier, while the tunnel is
+	// still brought down and the data written
+	serviceLockFile = "/Library/Mistgate/service.lock"
+	consoleFile     = "/dev/console"
 	// the copies that elevate_mac.pl makes and takes away itself, unless it was killed
 	copiedPrograms = ".mistgate-new.*"
 )
@@ -62,7 +65,7 @@ func takeLock(path string, wait time.Duration) (*os.File, error) {
 		}
 		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) || time.Now().After(end) {
 			_ = lock.Close()
-			return nil, fmt.Errorf("another install or removal is at work: %w", err)
+			return nil, fmt.Errorf("%s is held by another: %w", filepath.Base(path), err)
 		}
 	}
 }
@@ -194,18 +197,27 @@ func newerInstalled(path, own string) (bool, error) {
 
 func newerService() (bool, error) { return newerInstalled(programFile, version.Service) }
 
-// serviceGone asks past launchd: a service that runs holds the lock of its socket, whoever has started it.
-func serviceGone(socketLock string) error {
-	lock, err := os.OpenFile(socketLock, os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
+// held keeps locks until the process ends: a file that nothing points to is closed, and its lock goes.
+var held []*os.File
+
+// holdService is the service's word that it runs, for as long as it does.
+func holdService() error {
+	if err := subs.ClaimFolder(filepath.Dir(serviceLockFile)); err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	lock, err := takeLock(serviceLockFile, 5*time.Second)
+	held = append(held, lock)
+	return err
+}
+
+// serviceGone asks past launchd: a service that runs holds this lock, whoever has started it. From here on none can start
+// until this process ends.
+func serviceGone(path string) error {
+	lock, err := takeLock(path, 0)
+	if err != nil {
 		return fmt.Errorf("a service still runs: %w", err)
 	}
+	held = append(held, lock)
 	return nil
 }
 

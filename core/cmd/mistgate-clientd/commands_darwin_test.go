@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -183,10 +184,18 @@ func TestDataGoesOnlyAfterTheService(t *testing.T) {
 }
 
 func TestAServiceThatHoldsItsLockRuns(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mistgate.sock.lock")
+	path := filepath.Join(t.TempDir(), "service.lock")
+	letGo := func() {
+		for _, lock := range held {
+			lock.Close()
+		}
+		held = nil
+	}
+	defer letGo()
 	if err := serviceGone(path); err != nil {
 		t.Fatalf("no lock at all: %v", err)
 	}
+	letGo()
 	lock, err := takeLock(path, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +206,10 @@ func TestAServiceThatHoldsItsLockRuns(t *testing.T) {
 	lock.Close()
 	if err := serviceGone(path); err != nil {
 		t.Fatalf("a lock that nobody holds: %v", err)
+	}
+	runtime.GC()
+	if _, err := takeLock(path, 0); err == nil {
+		t.Fatal("a service could start while its data is erased")
 	}
 }
 

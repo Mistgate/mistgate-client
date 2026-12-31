@@ -147,9 +147,10 @@ sudo "$program" run -fake >/dev/null 2>&1 &
 until_true "the service run by hand does not answer" answers
 for _ in 1 2; do # the second time as well
   code=0; sudo "$program" uninstall -erase || code=$?
-  [[ $code == 12 ]] && sudo test -e "$data/users" || die "the data of a service that runs: code $code"
+  [[ $code == 12 && -e $socket ]] && sudo test -e "$data/users" || die "the data of a service that runs: code $code"
 done
 sudo pkill -f "$program run"; wait || true
+! sudo "$program" install -fake -data=/tmp/other 2>/dev/null || die "an installed service was given another data directory"
 sudo touch "$data/held"; sudo chflags schg "$data/held"
 code=0; sudo "$program" uninstall -erase || code=$?
 [[ $code == 13 ]] && sudo test -e "$data/held" || die "data that cannot be erased: code $code"

@@ -57,7 +57,8 @@ fn signed_by(team: &str, name: &str) -> String {
     )
 }
 
-/// This very service, not only one of the team: an older one with a known hole has the same signature.
+/// This very service, not only one of the team: an older one with a known hole has the same signature. A program for two
+/// kinds of processors has a hash for each and would never meet this: the app is built for one.
 fn service_requirement(pins: &Pins) -> String {
     format!("{} and cdhash H\"{}\"", signed_by(&pins.team, SERVICE_NAME), pins.cdhash)
 }
@@ -124,7 +125,7 @@ pub fn run(work: Work) -> Outcome {
 fn may_ask(pins: &Pins) -> bool {
     std::env::current_exe().is_ok_and(|exe| exe == Path::new(APP))
         && at_the_screen("/dev/console", crate::bridge::own_account())
-        // the running app itself, whatever lies in its place now
+        // the running app itself: one that was replaced on the disk meanwhile is refused too, until it is started again
         && meets(&format!("+{}", std::process::id()), &signed_by(&pins.team, APP_NAME))
         // root looks at its own copy again; this saves the person a question that ends in a failure
         && meets(SERVICE, &service_requirement(pins))

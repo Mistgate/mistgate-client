@@ -87,13 +87,14 @@ launchd.
 - `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start, and with it the
   service's own packet filter rules and its hold on the filter, those of others are left alone. The data stays.
   With `-erase` the data goes too, but only after everything else is gone and no service runs, by launchd's word and by the
-  lock of the socket; otherwise it is whole. No link in it is followed.
+  lock `service.lock`, which a service of root's holds from its start to its end; otherwise it is whole. No link in it is followed.
   A group `_mistgate` that has members, or a number outside 400–499, is not used and not removed; one whose number others
   have too is not used.
 
 - `mistgate-clientd allow-console` (root) adds the person who has the screen to the list and starts the service again.
 - These commands wait for each other on `/Library/Mistgate/install.lock`, which stays. One that was cut off is finished by the
-  same command again. Exit codes: 0 done, 10 done, but the list of accounts is damaged, 11 nobody has the screen, 12 not
+  same command again. Exit codes: 0 done, 10 the list of accounts is
+  damaged (`install` has installed and started the service, `allow-console` has added nobody), 11 nobody has the screen, 12 not
   all was removed (the data is whole), 13 the data was not erased, 14 the version of the installed service cannot be told,
   1 any other failure.
 - The window has the code for asking an administrator (`ui/src-tauri/src/elevate_mac.rs`), and does not use it yet. It asks
