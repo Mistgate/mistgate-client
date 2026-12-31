@@ -343,9 +343,11 @@ func (k *talk) ends(when string) {
 		return
 	}
 	k.expect++
-	k.send(fin|ack, "")
-	if g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && g.ack == k.seq+1 }); !ok || g.flags&rst != 0 {
-		k.t.Errorf("%v, %s: the peer's end is not confirmed: %v", k.peerAddr(), when, g)
+	for _, try := range []string{"the peer's end", "the same once more, as if the answer were lost"} {
+		k.send(fin|ack, "")
+		if g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && g.ack == k.seq+1 }); !ok || g.flags&rst != 0 {
+			k.t.Errorf("%v, %s: %s is not confirmed: %v", k.peerAddr(), when, try, g)
+		}
 	}
 }
 

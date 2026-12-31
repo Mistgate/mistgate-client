@@ -69,7 +69,7 @@ func PFRules(c PFConfig) (string, error) {
 	// The daemon dials the VPN servers, direct flows and resolvers itself. Its rules sit above the DNS block, so
 	// its own direct DNS questions pass, as permitWireGuardService does on Windows.
 	//
-	// TCP has no states here, only UDP does. A state that PF makes in the middle of a connection lets nothing in until this
+	// Its TCP has no states, only UDP does. A state that PF makes in the middle of a connection lets nothing in until this
 	// side sends, and may take the server's numbers for wrong ones and reset it.
 	line("pass out quick proto tcp all group %d no state", c.GID)
 	line("pass out quick proto udp all group %d keep state", c.GID)
@@ -93,8 +93,8 @@ func PFRules(c PFConfig) (string, error) {
 				if a.Is6() {
 					family = "inet6"
 				}
-				line("pass out quick on %s %s proto tcp to %s port 53 no state", c.Tunnel, family, a)
-				line("pass in quick on %s %s proto tcp from %s port 53 flags A/A no state", c.Tunnel, family, a)
+				// a state from the first packet on, or none: a question that was under way is asked again
+				line("pass out quick on %s %s proto tcp to %s port 53 flags S/SA keep state", c.Tunnel, family, a)
 				line("pass out quick on %s %s proto udp to %s port 53 keep state", c.Tunnel, family, a)
 			}
 		}
