@@ -160,7 +160,7 @@ export function withTransfer(Base: any): any {
         // each is kept as it is about to be sent, and no more when it is refused: when the page goes away in the middle, the others are the person's
         out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, false, (g, is) => {
           if (is === 'sent') keep({ was: wasOf(now, file, g, kept.was), groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) });
-          else if (is === 'refused' && !before.groups.includes(g)) keep(without(g));
+          else if (is === 'refused') keep(before.groups.includes(g) ? { was: { ...kept.was, [g]: before.was[g] } } : without(g));
         });
       } catch (e) { out.down = silent(e); /* the settings could not be read: nothing was changed */ }
       going = false;
