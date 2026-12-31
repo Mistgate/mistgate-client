@@ -563,25 +563,34 @@ func letIn(t *testing.T, proto string) (n int) {
 // an answer. A connection of another program is closed both ways, old or new.
 func TestPFLiveStrangers(t *testing.T) {
 	gid, p, g := withPeer(t)
-	listen := func(gid uint32, address string) net.Listener {
+	listen := func(gid uint32, network, address string) net.Listener {
 		var l net.Listener
 		var err error
-		asGroup(t, gid, func() { l, err = net.Listen("tcp", address) })
+		asGroup(t, gid, func() { l, err = net.Listen(network, address) })
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { l.Close() })
 		return l
 	}
-	if family, err := familyOf(listen(gid, ":0")); err != nil || family != unix.AF_INET6 {
-		t.Fatalf("the proxy does not listen for IPv4 on an IPv6 socket, as the service's does: %d, %v", family, err)
-	}
 	data := make([]byte, 1300)
 	portOf := func(l net.Listener) uint16 { return uint16(l.Addr().(*net.TCPAddr).Port) }
-	nobody, proxyListens := listen(0, ":0"), listen(gid, ":0")
-	closed, proxy := portOf(nobody), portOf(proxyListens)
+	nobody := listen(0, "tcp", ":0")
+	closed := portOf(nobody)
 	nobody.Close()
-	ports := map[uint16]string{closed: "a closed port", portOf(listen(0, ":0")): "another program", proxy: "the proxy", portOf(listen(gid, "127.0.0.1:0")): "the service on this Mac alone"}
+	// as the service opens it, and one socket for IPv4 and IPv6
+	proxies := []net.Listener{listen(gid, "tcp4", "0.0.0.0:0"), listen(gid, "tcp", ":0")}
+	for i, want := range []int{unix.AF_INET, unix.AF_INET6} {
+		if family, err := familyOf(proxies[i]); err != nil || family != want {
+			t.Fatalf("proxy %d: a socket of family %d, %v", i, family, err)
+		}
+	}
+	proxy, both := portOf(proxies[0]), portOf(proxies[1])
+	ports := map[uint16]string{
+		closed: "a closed port", portOf(listen(0, "tcp", ":0")): "another program",
+		portOf(listen(gid, "tcp4", "127.0.0.1:0")): "the service on this Mac alone",
+		proxy: "the proxy", both: "the proxy for IPv4 and IPv6",
+	}
 	knock := func(sides []side, wait time.Duration) (answers []string) {
 		before := p.port
 		for _, s := range sides {
@@ -640,11 +649,12 @@ func TestPFLiveStrangers(t *testing.T) {
 	mustApply(t, g, PFConfig{GID: gid}) // the proxy is not opened to anybody
 	for _, s := range slices.Concat(far, home) {
 		p.tcp(s, p.newPort(), proxy, syn, 5000, 0, nil)
+		p.tcp(s, p.newPort(), both, syn, 5000, 0, nil)
 	}
-	if a, ok := p.next(300*time.Millisecond, func(k packet) bool { return k.fromPort == proxy }); ok || letIn(t, "tcp") != 0 {
+	if a, ok := p.next(300*time.Millisecond, func(k packet) bool { return k.fromPort == proxy || k.fromPort == both }); ok || letIn(t, "tcp") != 0 {
 		t.Errorf("a socket of the service takes a new connection: %v", a)
 	}
-	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy)}, DNS: addrs("10.0.0.1")})
+	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy), int(both)}, DNS: addrs("10.0.0.1")})
 	for _, p.cut = range []int{pieces, 0} {
 		if answers := knock(far, 700*time.Millisecond); len(answers) > 0 {
 			t.Errorf("a stranger is answered (pieces of %d):\n%s", p.cut, strings.Join(answers, "\n"))
@@ -693,19 +703,22 @@ func TestPFLiveStrangers(t *testing.T) {
 	if letIn(t, "tcp") == 0 {
 		t.Error("nothing was counted")
 	}
-	for _, s := range home {
-		from := p.newPort()
-		p.tcp(s, from, proxy, syn, 5000, 0, nil)
+	for _, way := range []struct {
+		side
+		to net.Listener
+	}{{home4, proxies[0]}, {home4, proxies[1]}, {home6, proxies[1]}} {
+		s, port, from := way.side, portOf(way.to), p.newPort()
+		p.tcp(s, from, port, syn, 5000, 0, nil)
 		a, ok := p.next(time.Second, func(k packet) bool { return k.toPort == from })
 		if !ok || a.flags&^0xc0 != syn|ack {
-			t.Errorf("%v: the proxy is not reached: %v", s, a)
+			t.Errorf("%v: %s is not reached: %v", s, ports[port], a)
 			continue
 		}
-		k := &talk{peer: p, side: s, mine: from, macs: proxy, seq: 5001, expect: a.seq + 1}
+		k := &talk{peer: p, side: s, mine: from, macs: port, seq: 5001, expect: a.seq + 1}
 		k.send(ack, "")
-		_ = proxyListens.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+		_ = way.to.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
 		for k.conn == nil {
-			c, err := proxyListens.Accept()
+			c, err := way.to.Accept()
 			if err != nil {
 				t.Fatal(err)
 			}
