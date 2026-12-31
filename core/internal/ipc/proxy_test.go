@@ -26,9 +26,16 @@ import (
 func freePort(t *testing.T) int {
 	t.Helper()
 	for range 100 {
-		port := 10000 + rand.IntN(22000)
-		if ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+		port, free := 10000+rand.IntN(22000), true
+		for _, host := range []string{"0.0.0.0", "127.0.0.1"} { // on Windows either can be had when the other is taken
+			ln, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
+			if err != nil {
+				free = false
+				break
+			}
 			_ = ln.Close()
+		}
+		if free {
 			return port
 		}
 	}
