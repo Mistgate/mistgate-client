@@ -22,6 +22,9 @@ const LEFT = [
     fa: ['aria-label="اعلان‌های ویندوز"', '<b>اعلان‌های ویندوز</b>'],
     tr: ['aria-label="Windows bildirimleri"', '<b>Windows bildirimleri</b>'],
   }],
+  ['Settings.html', 'the rules for programs of a Windows file: what they are is the reason they stay there', {
+    en: ['they are for Windows'], ru: ['они для Windows'], zh: ['它们只适用于 Windows'], fa: ['آن‌ها برای Windows هستند'], tr: ['bunlar Windows içindir'],
+  }],
   ['Settings.html', 'the design\'s sample of a system, hidden in the app (shell.css)', all('Windows 11 24H2')],
   ['Settings.logic.js', 'the design\'s sample of somebody\'s devices', {
     en: ['Windows 11 · online now', 'Living room PC', 'Windows 10 · 5 days ago'],
