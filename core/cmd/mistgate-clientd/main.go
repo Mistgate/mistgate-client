@@ -67,10 +67,7 @@ func main() {
 		}
 		return
 	case "allow-console":
-		if len(os.Args) != 2 {
-			usage()
-		}
-		if err := allowConsole(); err != nil {
+		if err := allowConsole(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(codeOf(err))
 		}

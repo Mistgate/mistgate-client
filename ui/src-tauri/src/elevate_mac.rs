@@ -17,10 +17,11 @@ const SERVICE_NAME: &str = "net.mistgate.clientd";
 const AS_ROOT: &str = include_str!("elevate_mac.pl");
 const USER_CANCELED: i32 = -128;
 
-/// The text is an argument, not a part of the script: there is nothing to escape. The answer is a number alone.
+/// The command and the words for the person are arguments, not a part of the script: there is nothing to escape. The answer
+/// is a number alone.
 const ASK: &str = "on run a
 try
-do shell script (item 1 of a) with administrator privileges
+do shell script (item 1 of a) with prompt (item 2 of a) with administrator privileges
 return \"0\"
 on error m number n
 return n as text
@@ -85,13 +86,21 @@ pub enum Work {
 }
 
 impl Work {
-    fn words(self) -> &'static str {
+    /// The account goes along as a number: the screen may be another person's by the time the password is typed.
+    fn words(self, account: u32) -> String {
         match self {
-            Work::Install => "install",
-            Work::AllowMe => "allow-console",
-            Work::Remove => "uninstall",
-            Work::RemoveWithData => "uninstall -erase",
+            Work::Install => format!("install -for {account}"),
+            Work::AllowMe => format!("allow-console -for {account}"),
+            Work::Remove => "uninstall".into(),
+            Work::RemoveWithData => "uninstall -erase".into(),
         }
+    }
+
+    /// What the system's request tells the person, each work in words of its own: with the same request for all of them
+    /// somebody who drives the window could have the data erased by a person who believes it is an update. There are no
+    /// words yet, and nobody is asked without them.
+    fn told(self) -> Option<&'static str> {
+        None
     }
 }
 
@@ -114,18 +123,21 @@ pub fn run(work: Work) -> Outcome {
     if BUSY.swap(true, Ordering::SeqCst) {
         return Outcome::NotAsked;
     }
-    let outcome = match built_with().filter(may_ask) {
-        Some(pins) => ask(ASK, &root_command(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), work.words())),
-        None => Outcome::NotAsked,
+    let account = crate::bridge::own_account();
+    let outcome = match (built_with().filter(|pins| may_ask(pins, account)), work.told()) {
+        (Some(pins), Some(told)) => ask(ASK, &root_command(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), &work.words(account)), told),
+        _ => Outcome::NotAsked,
     };
     BUSY.store(false, Ordering::SeqCst);
     outcome
 }
 
-fn may_ask(pins: &Pins) -> bool {
+/// So that a build of ours without a signature asks nobody for a password. It is NOT a protection: a hostile program of the
+/// same account can put the genuine app back in its place for this look, or show the system's request itself. The boundary
+/// is root's: it looks at the signature and the hash of its own copy and runs nothing else (elevate_mac.pl).
+fn may_ask(pins: &Pins, account: u32) -> bool {
     std::env::current_exe().is_ok_and(|exe| exe == Path::new(APP))
-        && at_the_screen("/dev/console", crate::bridge::own_account())
-        // the app in its place, whole. A program that only says it is this window has no need of this function
+        && at_the_screen("/dev/console", account)
         && meets(APP, &signed_by(&pins.team, APP_NAME))
         // root looks at its own copy again; this saves the person a question that ends in a failure
         && meets(SERVICE, &exactly(pins, SERVICE_NAME))
@@ -136,14 +148,14 @@ fn at_the_screen(console: &str, account: u32) -> bool {
     account != 0 && std::fs::symlink_metadata(console).is_ok_and(|is| is.uid() == account)
 }
 
-/// The one line for root's shell. All of it is fixed when the app is built.
+/// The one line for root's shell. All of it is fixed when the app is built, but for the number of the account.
 fn root_command(folder: &str, service: &str, requirement: &str, words: &str) -> String {
     debug_assert!(![AS_ROOT, folder, service, requirement].iter().any(|part| part.contains('\'')));
     format!("/usr/bin/env -i /usr/bin/perl -e '{AS_ROOT}' -- '{folder}' '{service}' '{requirement}' {words}")
 }
 
-fn ask(script: &str, command: &str) -> Outcome {
-    let said = Command::new("/usr/bin/osascript").args(["-e", script, command]).env_clear().current_dir("/").stdin(Stdio::null()).stderr(Stdio::null()).output();
+fn ask(script: &str, command: &str, told: &str) -> Outcome {
+    let said = Command::new("/usr/bin/osascript").args(["-e", script, command, told]).env_clear().current_dir("/").stdin(Stdio::null()).stderr(Stdio::null()).output();
     match said {
         Ok(said) if said.status.success() => outcome_of(&said.stdout),
         _ => Outcome::Unknown,
@@ -189,7 +201,12 @@ mod tests {
             assert_eq!(run(work), Outcome::NotAsked);
         }
         // not in its place and not signed by the team: the names alone are not enough
-        assert!(!may_ask(&pins(Some("ABCDE12345"), Some(HASH)).unwrap()));
+        assert!(!may_ask(&pins(Some("ABCDE12345"), Some(HASH)).unwrap(), crate::bridge::own_account()));
+    }
+
+    #[test]
+    fn root_is_told_who_asks() {
+        assert_eq!([Work::Install, Work::AllowMe, Work::Remove, Work::RemoveWithData].map(|work| work.words(501)), ["install -for 501", "allow-console -for 501", "uninstall", "uninstall -erase"]);
     }
 
     #[test]
@@ -218,13 +235,16 @@ mod tests {
         let plain = ASK.replace(" with administrator privileges", "");
         assert_ne!(plain, ASK);
         for (command, want) in [("true", Outcome::Done), ("exit 12", Outcome::Failed(12)), ("echo -128; exit 71", Outcome::Failed(71)), ("echo 0; exit 1", Outcome::Failed(1))] {
-            assert_eq!(ask(&plain, command), want, "{command}");
+            assert_eq!(ask(&plain, command, "told"), want, "{command}");
         }
-        let canceled = plain.replace("do shell script (item 1 of a)", "error number -128");
-        assert_eq!(ask(&canceled, ""), Outcome::Declined);
-        assert_eq!(ask("no script", ""), Outcome::Unknown);
+        let shown = "do shell script (item 1 of a) with prompt (item 2 of a)";
+        let canceled = plain.replace(shown, "error number -128");
+        assert_eq!(ask(&canceled, "", "told"), Outcome::Declined);
+        assert_eq!(ask("no script", "", "told"), Outcome::Unknown);
+        let checked = plain.replace(shown, "if (item 2 of a) is not \"told\" then error number 5");
+        assert_eq!((ask(&checked, "", "told"), ask(&checked, "", "other")), (Outcome::Done, Outcome::Failed(5)), "the words for the person");
         // the script itself, as the shell hands it over: an account that is not root gets no further than the folder
-        assert_eq!(ask(&plain, &root_command("/private/tmp/mistgate-none", SERVICE, "never", "install")), Outcome::Failed(70));
+        assert_eq!(ask(&plain, &root_command("/private/tmp/mistgate-none", SERVICE, "never", &Work::Install.words(501)), "told"), Outcome::Failed(70));
     }
 
     #[test]

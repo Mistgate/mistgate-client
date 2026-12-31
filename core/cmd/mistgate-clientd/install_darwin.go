@@ -48,6 +48,10 @@ var errNotRoot = errors.New("root rights required")
 // of the Mac. A later service that is there stays and is started again. An empty list of accounts gets the person at the
 // screen before the service starts.
 func install(args []string) error {
+	asked, args, err := forWhom(args)
+	if err != nil {
+		return err
+	}
 	if os.Geteuid() != 0 {
 		return errNotRoot
 	}
@@ -77,7 +81,7 @@ func install(args []string) error {
 		return err
 	}
 	// with a damaged list the service still has to come: it is told of at the end
-	list := giveToConsole(dataDir, consoleFile, false)
+	list := giveToConsole(dataDir, consoleFile, asked, false)
 	if list != nil && codeOf(list) != codeListDamaged {
 		return list
 	}

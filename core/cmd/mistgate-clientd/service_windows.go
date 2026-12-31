@@ -315,7 +315,7 @@ func startable(config mgr.Config) mgr.Config {
 	return withServiceDependencies(config)
 }
 
-func allowConsole() error { return errors.New("for macOS only") }
+func allowConsole([]string) error { return errors.New("for macOS only") }
 
 func uninstall([]string) error {
 	manager, err := mgr.Connect()

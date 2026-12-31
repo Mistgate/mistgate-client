@@ -25,7 +25,7 @@ import (
 // What the window learns from the exit code; 1 is any other failure. ui/src-tauri/src/elevate_mac.pl has 70 to 73.
 const (
 	codeListDamaged    = 10 // the list of accounts serves nobody but root: the service is there all the same, and nobody was added
-	codeNobodyThere    = 11 // no person has the screen: nobody to give the service to
+	codeNobodyThere    = 11 // no person has the screen, or not the one who asked: nobody to give the service to
 	codeNotAllRemoved  = 12 // with -erase: the data is whole
 	codeDataLeft       = 13 // the service is gone, its data is not, or not all of it
 	codeVersionUnknown = 14 // a service is there, and which one cannot be told
@@ -93,8 +93,23 @@ func removeFiles(paths []string) (failed error) {
 	return failed
 }
 
-// consoleUser is the person who has the screen. At the login window it is root's.
-func consoleUser(console string) (uint32, error) {
+// forWhom takes "-for <uid>" off the beginning: the account that the window asks for. Without it, in a terminal, it is 0,
+// and whoever has the screen is meant.
+func forWhom(args []string) (uint32, []string, error) {
+	if len(args) == 0 || args[0] != "-for" {
+		return 0, args, nil
+	}
+	if len(args) > 1 {
+		if uid, ok := users.ParseUID(args[1]); ok {
+			return uid, args[2:], nil
+		}
+	}
+	return 0, nil, errors.New("-for needs the number of a person's account")
+}
+
+// consoleUser is the person who has the screen. At the login window it is root's. The screen may have gone to another
+// person since asked typed the password: that one gets nothing.
+func consoleUser(console string, asked uint32) (uint32, error) {
 	var stat syscall.Stat_t
 	if err := syscall.Lstat(console, &stat); err != nil {
 		return 0, codeError{err, codeNobodyThere}
@@ -102,12 +117,15 @@ func consoleUser(console string) (uint32, error) {
 	if !users.ValidUID(stat.Uid) {
 		return 0, codeError{errors.New("no person has the screen"), codeNobodyThere}
 	}
+	if asked != 0 && stat.Uid != asked {
+		return 0, codeError{errors.New("another person has the screen now"), codeNobodyThere}
+	}
 	return stat.Uid, nil
 }
 
 // giveToConsole writes the person at the screen into the list: into an empty one, so that no other account of the Mac can
 // be the first, or into any with add. Who that is, is asked under the list's lock, right before the write.
-func giveToConsole(dataDir, console string, add bool) error {
+func giveToConsole(dataDir, console string, asked uint32, add bool) error {
 	if _, err := users.ReadUIDs(dataDir); err != nil {
 		return codeError{fmt.Errorf("the list of accounts: %w", err), codeListDamaged}
 	}
@@ -116,7 +134,7 @@ func giveToConsole(dataDir, console string, add bool) error {
 		if len(uids) > 0 && !add {
 			return uids
 		}
-		uid, err := consoleUser(console)
+		uid, err := consoleUser(console, asked)
 		if nobody = err; err != nil || slices.Contains(uids, uid) {
 			return uids
 		}
@@ -126,7 +144,14 @@ func giveToConsole(dataDir, console string, add bool) error {
 }
 
 // allowConsole lets the person at the screen use the service, which reads its list when it starts.
-func allowConsole() error {
+func allowConsole(args []string) error {
+	asked, rest, err := forWhom(args)
+	if err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return errors.New("usage: mistgate-clientd allow-console [-for <uid>]")
+	}
 	if os.Geteuid() != 0 {
 		return errNotRoot
 	}
@@ -139,7 +164,7 @@ func allowConsole() error {
 	if err != nil {
 		return err
 	}
-	if err := giveToConsole(dataDir, consoleFile, true); err != nil {
+	if err := giveToConsole(dataDir, consoleFile, asked, true); err != nil {
 		return err
 	}
 	return startJob()

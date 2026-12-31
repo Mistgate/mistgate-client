@@ -83,7 +83,7 @@ launchd.
   would get root with it. launchd starts the service again after a crash or an error, not after a stop. A later version that
   is there is not replaced, only started again; when its version cannot be told (`mistgate-clientd version`), nothing is
   written over it. A service from before that command counts as an earlier one. An empty list of accounts gets the person who
-  has the screen before the service starts.
+  has the screen before the service starts; with `-for <uid>` first, only when that is this account.
 - `mistgate-clientd uninstall` (root) takes all of that away, also when the service is dead or cannot start, and with it the
   service's own packet filter rules and its hold on the filter, those of others are left alone. The data stays.
   With `-erase` the data goes too, but only after everything else is gone and no service runs, by launchd's word and by the
@@ -91,18 +91,22 @@ launchd.
   A group `_mistgate` that has members, or a number outside 400–499, is not used and not removed; one whose number others
   have too is not used.
 
-- `mistgate-clientd allow-console` (root) adds the person who has the screen to the list and starts the service again.
+- `mistgate-clientd allow-console [-for <uid>]` (root) adds the person who has the screen to the list and starts the service
+  again.
 - These commands wait for each other on `/Library/Mistgate/install.lock`, which stays. One that was cut off is finished by the
   same command again. Exit codes: 0 done, 10 the list of accounts is
-  damaged (`install` has installed and started the service, `allow-console` has added nobody), 11 nobody has the screen, 12 not
+  damaged (`install` has installed and started the service, `allow-console` has added nobody), 11 nobody has the screen, or another than
+  the account of `-for`, 12 not
   all was removed (the data is whole), 13 the data was not erased, 14 the version of the installed service cannot be told,
   1 any other failure.
 - The window has the code for asking an administrator (`ui/src-tauri/src/elevate_mac.rs`), and does not use it yet. It asks
   only when the build was given a team (`MISTGATE_MAC_TEAM_ID`) and the code hash of its service
   (`MISTGATE_MAC_SERVICE_CDHASH`), the app runs from `/Applications` with the "Developer ID Application" signature of that
-  team, its service has that signature and that hash, and the person has the screen. At any doubt nobody is asked. Root then
+  team, its service has that signature and that hash, and the person has the screen. At any doubt nobody is asked, and nobody is as long as the request has no words of its own
+  for each work. This look is there so that a build without a signature asks for no password; it does not protect from a
+  hostile program of the same account, which can show such a request itself. The boundary is what root does. Root then
   runs `elevate_mac.pl`: it copies the service from the app into `/Library/Mistgate`, looks at the signature of the copy and
-  runs that copy, with one of four fixed commands. In a build without a signature the service is installed in a terminal.
+  runs that copy, with one of four fixed commands and the number of the account that asked. In a build without a signature the service is installed in a terminal.
 
 - Socket `/Library/Mistgate/mistgate.sock`, in a folder where only root can make a name, mode 0666: who may talk to the service is decided by the caller's account, not by the
   file. A service that is not root (development) listens on `mistgate-client.sock` in the account's own temporary folder

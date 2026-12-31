@@ -101,34 +101,51 @@ func TestTheFirstAccountIsThePersonAtTheScreen(t *testing.T) {
 		return uids
 	}
 	for _, console := range []string{nobody, filepath.Join(dir, "none")} {
-		if err := giveToConsole(dir, console, false); codeOf(err) != codeNobodyThere || len(list()) != 0 {
+		if err := giveToConsole(dir, console, 0, false); codeOf(err) != codeNobodyThere || len(list()) != 0 {
 			t.Fatalf("%s: %v, the list is %v", console, err, list())
 		}
 	}
 	write(t, screen, "", 0600)
-	if err := giveToConsole(dir, screen, false); err != nil || !slices.Equal(list(), []uint32{me}) {
+	if err := giveToConsole(dir, screen, 0, false); err != nil || !slices.Equal(list(), []uint32{me}) {
 		t.Fatalf("%v, the list is %v", err, list())
 	}
 
 	// a list with an account in it stays, whoever has the screen, until the person asks to be added
 	write(t, filepath.Join(dir, "users"), "4242\n", 0600)
 	for _, console := range []string{nobody, screen} {
-		if err := giveToConsole(dir, console, false); err != nil || !slices.Equal(list(), []uint32{4242}) {
+		if err := giveToConsole(dir, console, 0, false); err != nil || !slices.Equal(list(), []uint32{4242}) {
 			t.Fatalf("%s: %v, the list is %v", console, err, list())
 		}
 	}
-	if err := giveToConsole(dir, nobody, true); codeOf(err) != codeNobodyThere {
+	if err := giveToConsole(dir, nobody, 0, true); codeOf(err) != codeNobodyThere {
 		t.Fatalf("nobody was added: %v", err)
 	}
 	for range 2 {
-		if err := giveToConsole(dir, screen, true); err != nil || !slices.Equal(list(), []uint32{4242, me}) {
+		if err := giveToConsole(dir, screen, 0, true); err != nil || !slices.Equal(list(), []uint32{4242, me}) {
 			t.Fatalf("%v, the list is %v", err, list())
+		}
+	}
+
+	// the screen went to another person after the one who asked typed the password
+	for before, add := range map[string]bool{"": false, "4242\n": true} {
+		write(t, filepath.Join(dir, "users"), before, 0600)
+		if before == "" {
+			if err := os.Remove(filepath.Join(dir, "users")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		was := list()
+		if err := giveToConsole(dir, screen, me+1, add); codeOf(err) != codeNobodyThere || !slices.Equal(list(), was) {
+			t.Fatalf("another person got the service: %v, the list is %v", err, list())
+		}
+		if err := giveToConsole(dir, screen, me, add); err != nil || !slices.Equal(list(), append(was, me)) {
+			t.Fatalf("the one who asked did not: %v, the list is %v", err, list())
 		}
 	}
 
 	write(t, filepath.Join(dir, "users"), "damaged\n", 0600)
 	for _, add := range []bool{false, true} {
-		if err := giveToConsole(dir, screen, add); codeOf(err) != codeListDamaged {
+		if err := giveToConsole(dir, screen, 0, add); codeOf(err) != codeListDamaged {
 			t.Fatalf("a damaged list: %v", err)
 		}
 	}
@@ -222,6 +239,27 @@ func TestTheCodeIsOurOwnOnly(t *testing.T) {
 	} {
 		if got := codeOf(err); got != want {
 			t.Errorf("%v: %d, want %d", err, got, want)
+		}
+	}
+}
+
+func TestWhomTheServiceIsFor(t *testing.T) {
+	for _, c := range []struct {
+		args, rest []string
+		uid        uint32
+	}{
+		{nil, nil, 0},
+		{[]string{"-fake"}, []string{"-fake"}, 0},
+		{[]string{"-for", "501"}, []string{}, 501},
+		{[]string{"-for", "501", "-fake"}, []string{"-fake"}, 501},
+	} {
+		if uid, rest, err := forWhom(c.args); err != nil || uid != c.uid || !slices.Equal(rest, c.rest) {
+			t.Errorf("%q: %d, %q, %v", c.args, uid, rest, err)
+		}
+	}
+	for _, args := range [][]string{{"-for"}, {"-for", ""}, {"-for", "0"}, {"-for", "499"}, {"-for", "+501"}, {"-for", "501;id"}} {
+		if _, _, err := forWhom(args); err == nil {
+			t.Errorf("%q was taken", args)
 		}
 	}
 }

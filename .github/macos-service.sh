@@ -150,7 +150,8 @@ code=0; sudo "$program" uninstall erase 2>/dev/null || code=$?
 [[ $code != 0 && $(kept) == "$before_all" ]] || die "a word that is not known was taken: code $code"
 sudo "$program" run -fake >/dev/null 2>&1 &
 until_true "the service run by hand does not answer" answers
-! sudo lockf -s -k -t 0 /Library/Mistgate/service.lock true || die "a service that runs does not hold its lock"
+code=0; sudo lockf -s -k -t 0 /Library/Mistgate/service.lock true || code=$? # 75: another has it
+[[ $code == 75 ]] || die "a service that runs does not hold its lock: code $code"
 for _ in 1 2; do # the second time as well
   code=0; sudo "$program" uninstall -erase || code=$?
   [[ $code == 12 && -e $socket ]] && sudo test -e "$data/users" || die "the data of a service that runs: code $code"
@@ -169,15 +170,20 @@ sudo "$program" uninstall -erase || die "erasing what is not there is an error"
 
 # an empty list gets the person at the screen before the service starts; with nobody there it does not start
 person=$(stat -f %u /dev/console)
-code=0; sudo "$program" install -fake || code=$?
+code=0; sudo "$program" install -for 4242 -fake || code=$? # who asked has left the screen to another
+[[ $code == 11 && ! -e $installed && ! -e $plist ]] && ! sudo test -e "$data/users" || die "another person got the service: code $code"
+code=0; sudo "$program" install -for "$person" -fake || code=$?
 if (( person >= 500 )); then
   [[ $code == 0 && $(sudo cat "$data/users") == "$person" ]] || die "the first account: code $code"
 else
+  [[ $code == 1 && ! -e $installed && ! -e $plist ]] || die "root is no person: code $code"
+  code=0; sudo "$program" install -fake || code=$?
   [[ $code == 11 && ! -e $installed && ! -e $plist ]] || die "nobody is at the screen: code $code"
   echo "nobody is at the screen of this machine"
   sudo "$program" allow "$me"; sudo "$program" install -fake
 fi
 until_true "the service of the first account does not answer" sudo test -S "$socket"
+grep -q -- "-fake" "$plist" && ! grep -q -- "-for" "$plist" || die "the account went to the service as a flag"
 # a damaged list: the service comes, and the code says so
 echo damaged | sudo tee "$data/users" >/dev/null
 for work in "install -fake" allow-console; do
