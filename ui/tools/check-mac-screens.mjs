@@ -241,9 +241,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     icons[name] = rgba.join();
   }
   assert.equal(new Set(Object.values(icons)).size, 6, 'each state has a shape of its own');
-  // the shell's first icon is a picture of the same shape; another browser may smooth an edge a little otherwise, but what is empty is empty
-  const first = readFileSync(new URL('../src-tauri/icons/menu-bar-off.rgba', import.meta.url)), off = icons.off.split(',').map(Number);
-  assert.deepEqual([first.length, off.filter((v, i) => Math.abs(v - first[i]) > (v && first[i] ? 24 : 4)).length], [off.length, 0], 'the icon the shell starts with');
+  // the shell's first icon is a picture of the same shape. A browser without a video card smooths the edges otherwise, by up to 69
+  // of 255: so much is let through at an edge, and nothing where all around is empty
+  const alpha = (bytes) => [...bytes].filter((v, i) => i % 4 === 3), near = [-37, -36, -35, -1, 0, 1, 35, 36, 37];
+  const first = alpha(readFileSync(new URL('../src-tauri/icons/menu-bar-off.rgba', import.meta.url))), off = alpha(icons.off.split(',').map(Number));
+  const empty = (a, i) => near.every((d) => !a[i + d]);
+  assert.deepEqual([first.length, off.filter((v, i) => Math.abs(v - first[i]) > (empty(first, i) || empty(off, i) ? 4 : 90)).length], [off.length, 0], 'the icon the shell starts with');
 
   // ---- a subscription without servers: what a Mac works with. One that is over, or none at all, says its own words as before
   const NONE = {
