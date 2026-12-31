@@ -3,7 +3,8 @@
 // would change, how many rules they have, the DNS address and the kill switch. It is not logged and not kept.
 import { invoke, mask } from './live-hide';
 import { once } from './live-portal';
-import { GROUPS, KILL, changes, count, fileOf, killMove, partsOf, put, read, silent, weaker, type Done, type Group, type Parts } from './transfer';
+import { MAC } from './platform';
+import { GROUPS, KILL, changes, count, fileOf, killMove, partsOf, put, read, silent, wasOf, weaker, type Done, type Group, type Parts } from './transfer';
 
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
@@ -117,7 +118,7 @@ export function withTransfer(Base: any): any {
     mvSave = async () => {
       const mine = this.mvPress();
       if (!mine) return;
-      try { await invoke('save_settings_file', { text: fileOf(await this.mvRead()) }); } catch (e) { if (mine === this.mvAsk) this.mvErr = silent(e) ? 'down' : 'file'; }
+      try { await invoke('save_settings_file', { text: fileOf(await this.mvRead(), MAC) }); } catch (e) { if (mine === this.mvAsk) this.mvErr = silent(e) ? 'down' : 'file'; }
       this.mvBusy = false;
       this.mvDraw();
     };
@@ -127,7 +128,7 @@ export function withTransfer(Base: any): any {
       try {
         const text = await invoke<string | null>('open_settings_file');
         if (text === null || mine !== this.mvAsk) return;
-        const file = read(text);
+        const file = read(text, MAC);
         if (file.is !== 'ok') { this.mvWin = file.is; return; }
         const now = await this.mvRead(), groups = changes(now, file.parts);
         const gone = groups.includes('apps') ? await invoke<number>('missing_programs', { paths: [...file.parts.apps!.direct, ...file.parts.apps!.vpn] }).catch(() => 0) : 0;
@@ -158,7 +159,7 @@ export function withTransfer(Base: any): any {
         keep({ ...NOTHING, was: before.was, groups: before.groups, out: 'going' });
         // each is kept as it is about to be sent, and no more when it is refused: when the page goes away in the middle, the others are the person's
         out = await put(file, groups, now.mode.kill_switch, rpc, (x) => { look = x; }, false, (g, is) => {
-          if (is === 'sent') keep({ was: { ...only(now, [g]), ...kept.was }, groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) });
+          if (is === 'sent') keep({ was: wasOf(now, file, g, kept.was), groups: GROUPS.filter((x) => x === g || kept.groups.includes(x)) });
           else if (is === 'refused' && !before.groups.includes(g)) keep(without(g));
         });
       } catch (e) { out.down = silent(e); /* the settings could not be read: nothing was changed */ }
