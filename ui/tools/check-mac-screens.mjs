@@ -184,14 +184,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
-  // ---- a file of a PC whose kill switch is "Always": there is no such question here, the service says no and the window tells it
+  // ---- a file of a PC whose kill switch is "Always": it is not asked for and not asked about, the rest is in place
   lang = 'en';
   await start('', { was: { file: JSON.stringify({ mistgate: 'settings', version: 1, mode: { route_mode: 'all', route_region: 'none', kill_switch: 'always' } }) } });
   await evaluate(at('home()'));
   await evaluate(at('always()'));
-  assert.deepEqual(await evaluate(`calls.filter(([m]) => m === 'settings.set')`), [['settings.set', { route_mode: 'all', route_region: 'none', kill_switch: 'always' }]]);
+  assert.deepEqual(await evaluate(`calls.filter(([m]) => m === 'settings.set')`), [['settings.set', { route_mode: 'all', route_region: 'none' }]]);
   const { inert, ...kept } = await evaluate(at('kept()'));
-  assert.deepEqual([kept, inert > 0], [{ sheet: true, scrim: true }, true], 'what was not done is said in a window that is seen');
+  assert.deepEqual([kept, inert > 0], [{ sheet: false, scrim: false }, false], 'no window is left, seen or not');
   await quiet('the file of settings');
   assert.deepEqual([...new Set(wrong)], [], 'what Mistgate for Mac does not have');
 }, `(${service})(); (${tools})();`, '../../dist-mac');
