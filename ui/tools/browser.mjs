@@ -7,10 +7,9 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const dist = fileURLToPath(new URL('../dist', import.meta.url));
-
-// work({ open, evaluate, send }): open(query) loads the page anew; send is the browser's own protocol (real keys and clicks); before is a script that runs ahead of the page's own
-export async function inBrowser({ width, height }, work, before = '') {
+// work({ open, evaluate, send }): open(query) loads the page anew; send is the browser's own protocol (real keys and clicks); before is a script that runs ahead of the page's own; pages: the folder of the built pages, from here
+export async function inBrowser({ width, height }, work, before = '', pages = '../dist') {
+  const dist = fileURLToPath(new URL(pages, import.meta.url));
   const browser = [process.env.MG_BROWSER, ...['ProgramFiles', 'ProgramFiles(x86)'].flatMap((v) => [
     join(process.env[v] ?? '', 'Google/Chrome/Application/chrome.exe'), join(process.env[v] ?? '', 'Microsoft/Edge/Application/msedge.exe')])].find((f) => f && existsSync(f));
   assert.ok(browser, 'no Chrome or Edge on this machine');
@@ -35,8 +34,8 @@ export async function inBrowser({ width, height }, work, before = '') {
       void gone.then(() => no(new Error('the browser ended: ' + said)));
       setTimeout(() => no(new Error('the browser did not start in 60 s: ' + said)), 60_000).unref();
     });
-    const pages = await (await fetch(`http://${new URL(root).host}/json/list`)).json();
-    const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl);
+    const tabs = await (await fetch(`http://${new URL(root).host}/json/list`)).json();
+    const ws = new WebSocket(tabs.find((p) => p.type === 'page').webSocketDebuggerUrl);
     await new Promise((yes, no) => { ws.onopen = yes; ws.onerror = () => no(new Error('no connection to the page')); });
     let id = 0;
     const waits = new Map();

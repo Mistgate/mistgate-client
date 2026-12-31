@@ -1,11 +1,12 @@
 // What this checks: the window on a Mac does not speak of Windows. The texts of the Mac's variant (mac/words.ts) have no PC, Windows,
 // Ctrl or tray on Home, Settings, Routes, Diagnostics, in the quick panel and in the live words, in five languages, but for the list
-// below. A line of that list that is no longer in the text is an error too. And a variant changes words only: it has the same
-// holes and classes in the same order as the text for Windows.
+// below. A line of that list that is no longer in the text is an error too. And words.ts changes words only: what without.ts has left
+// keeps its holes and classes in their order. What it cuts out is whole: every tag that is opened is still closed.
 // Run: node --experimental-strip-types tools/check-mac-words.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { macVariant } from '../mac/variant.ts';
+import { CUTS, cutOut, cutsOf } from '../mac/without.ts';
 import { SWAPS } from '../mac/words.ts';
 
 const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'], SCREENS = ['Main', 'Settings', 'Routes', 'Diag', 'Tray'];
@@ -14,13 +15,6 @@ const all = (...x) => Object.fromEntries(LANGS.map((lang) => [lang, x]));
 
 // What stays, by the file of a screen: why, and the texts in each language
 const LEFT = [
-  ['Settings.html', 'the start of the window with the system: a Mac gets a row of its own', {
-    en: ['aria-label="Start with Windows"', '<b>Start with Windows</b>', 'Startup is turned off for Mistgate in Windows', 'Open Windows settings'],
-    ru: ['aria-label="Запускать вместе с Windows"', '<b>Запускать вместе с Windows</b>', 'Автозапуск Mistgate отключён в Windows', 'Открыть настройки Windows'],
-    zh: ['aria-label="随 Windows 启动"', '<b>随 Windows 启动</b>', '已在 Windows 中关闭 Mistgate 的自动启动', '打开 Windows 设置'],
-    fa: ['aria-label="اجرا همراه با ویندوز"', '<b>اجرا همراه با ویندوز</b>', 'اجرای خودکار Mistgate در ویندوز خاموش است', 'باز کردن تنظیمات ویندوز'],
-    tr: ['aria-label="Windows ile başlat"', '<b>Windows ile başlat</b>', 'otomatik başlatılması Windows’ta kapalı', 'Windows ayarlarını aç'],
-  }],
   ['Settings.html', 'notifications: their page on a Mac waits for its board', {
     en: ['aria-label="Windows notifications"', '<b>Windows notifications</b>'],
     ru: ['aria-label="Уведомления Windows"', '<b>Уведомления Windows</b>'],
@@ -28,18 +22,7 @@ const LEFT = [
     fa: ['aria-label="اعلان‌های ویندوز"', '<b>اعلان‌های ویندوز</b>'],
     tr: ['aria-label="Windows bildirimleri"', '<b>Windows bildirimleri</b>'],
   }],
-  ['Settings.html', 'what is new in an update: the design\'s sample, and a Mac has no updater', {
-    en: ['Kill switch keeps working after Windows updates'],
-    ru: ['Kill switch продолжает работать после обновлений Windows'],
-    zh: ['Windows 更新后 Kill Switch 继续生效'],
-    fa: ['پس از به‌روزرسانی ویندوز هم کار می‌کند'],
-    tr: ['Kill switch, Windows güncellemelerinden sonra da çalışır'],
-  }],
-  ['Settings.html', 'the question of the kill switch, which a Mac does not have', {
-    en: ['While Windows is starting'], ru: ['Пока Windows загружается'], zh: ['Windows 启动期间'], fa: ['هنگام شروع ویندوز'], tr: ['Windows açılırken'],
-  }],
   ['Settings.html', 'the design\'s sample of a system, hidden in the app (shell.css)', all('Windows 11 24H2')],
-  ['Settings.html', 'other computers at home: there are no words for a Mac yet', { en: ['Other PCs at home'] }],
   ['Settings.logic.js', 'the design\'s sample of somebody\'s devices', {
     en: ['Windows 11 · online now', 'Living room PC', 'Windows 10 · 5 days ago'],
     ru: ['Windows 11 · сейчас в сети', 'ПК в гостиной', 'Windows 10 · 5 дней назад'],
@@ -65,11 +48,25 @@ const LEFT = [
 const read = (file) => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
 const spoken = (file, text) => (file.endsWith('.html') ? text : text.replace(/(^|\s)\/\/ .*$/gm, '')); // a comment is not read by a person
 const marks = (text) => text.match(/class="[^"]*"|\{\{[^}]*\}\}|\$\{[^}]*\}|\{\w+\}|%s/g) ?? [];
+// the first tag that is not closed, or closes nothing
+const open = (text) => {
+  const stack = [];
+  for (const [tag, end, name, alone] of text.matchAll(/<(\/?)([a-z][\w-]*)(?:"[^"]*"|[^">])*?(\/?)>/g)) {
+    if (alone || ['img', 'input', 'br'].includes(name)) continue;
+    if (!end) stack.push(name); else if (stack.pop() !== name) return tag;
+  }
+  return stack.pop();
+};
 const wrong = [];
 
 for (const file of Object.keys(SWAPS)) {
-  const text = read(file), was = marks(text), now = marks(macVariant(file, text)), i = was.findIndex((x, j) => x !== now[j]);
+  const text = read(file), was = marks(cutOut(file, text)), now = marks(macVariant(file, text)), i = was.findIndex((x, j) => x !== now[j]);
   if (i >= 0 || was.length !== now.length) wrong.push(`${file}: ${now[i] ?? 'more or fewer marks'} in place of ${was[i]}`);
+}
+for (const lang of LANGS) for (const name of Object.keys(CUTS)) {
+  const file = `screens/${lang}/${name}`, tag = open(cutOut(file, read(file)));
+  assert.ok(cutsOf(file).length, file);
+  if (tag) wrong.push(`${file}: mac/without.ts leaves ${tag} without its pair`);
 }
 for (const file of ['live-i18n.ts', ...LANGS.flatMap((lang) => SCREENS.flatMap((s) => [`screens/${lang}/${s}.html`, `screens/${lang}/${s}.logic.js`]))]) {
   const [, lang, name] = file.split('/');
@@ -84,4 +81,4 @@ for (const file of ['live-i18n.ts', ...LANGS.flatMap((lang) => SCREENS.flatMap((
   for (const line of text.split('\n')) for (const { index } of line.matchAll(new RegExp(WINDOWS, 'gu'))) wrong.push(`${file}: …${line.slice(Math.max(0, index - 40), index + 40).trim()}…`);
 }
 assert.deepEqual(wrong, [], 'the Mac\'s window has words of Windows: a line for mac/words.ts, or for the list here with the reason');
-console.log(`the Mac's words: ${Object.values(SWAPS).flat().length} changes, ${LEFT.length} reasons to leave a text as it is`);
+console.log(`the Mac's words: ${Object.values(SWAPS).flat().length} changes, ${Object.values(CUTS).flat().length} pieces cut out, ${LEFT.length} reasons to leave a text as it is`);

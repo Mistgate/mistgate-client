@@ -2,3 +2,4 @@ core/.gocache/
 ui/src-tauri/bin/
 ui/src-tauri/target/
 ui/src-tauri/gen/
+dist-mac/

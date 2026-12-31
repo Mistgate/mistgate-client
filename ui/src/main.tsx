@@ -41,12 +41,12 @@ if (inApp || shell !== undefined) document.documentElement.classList.add('shell'
 const inTray = label === 'tray';
 if (inTray) document.documentElement.classList.add('shell-tray');
 if (inApp && !inTray) void import('./shell').then((m) => m.attachWindow());
-// the main window looks for a new version a little after the start, then four times a day; quietly
-if (inApp && !inTray && !inSetup) void import('./updates').then(({ updates }) => { setTimeout(() => void updates.check(true), 15000); setInterval(() => void updates.check(true), 6 * 3600 * 1000); });
+// the main window looks for a new version a little after the start, then four times a day; quietly. A Mac has no updater
+if (!MAC && inApp && !inTray && !inSetup) void import('./updates').then(({ updates }) => { setTimeout(() => void updates.check(true), 15000); setInterval(() => void updates.check(true), 6 * 3600 * 1000); });
 if (MAC && inApp && !inTray) sayMenu();
 if (inApp && !inSetup) startHide(); // before anything is drawn: the mode may be on already, in a page loaded anew
 // In the app window Home talks to the service; in a browser it stays the design's mock.
-const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), import('./live-bypass'), import('./live-moves'), import('./live-speed')]) : null;
+const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), MAC ? null : import('./live-bypass'), import('./live-moves'), import('./live-speed')]) : null;
 
 // A window nobody looks at draws nothing: its animations stop while it is hidden or out of focus.
 // (The quick panel is only on screen while it has the focus: it never rests. Nor does the setup window: its steps
@@ -76,10 +76,12 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
     screens.Main = home.liveHome(screens.Main);
     screens.Settings = rest.liveSettings(screens.Settings);
     screens.Routes = routes.liveRoutes(screens.Routes);
-    screens.Bypass = bypass.liveBypass(screens.Bypass);
-    screens.RoutesBypass = bypass.liveRoutesBypass(screens.RoutesBypass);
+    if (!MAC) {
+      screens.Bypass = bypass!.liveBypass(screens.Bypass);
+      screens.RoutesBypass = bypass!.liveRoutesBypass(screens.RoutesBypass);
+    }
     screens.Diag = speed.liveSpeed(moves.liveMoves(diag.liveDiag(screens.Diag)));
-    for (const name of ['Main', 'Settings', 'Routes', 'Bypass', 'RoutesBypass', 'Diag']) screens[name] = withHide(screens[name]);
+    for (const name of MAC ? ['Main', 'Settings', 'Routes', 'Diag'] : ['Main', 'Settings', 'Routes', 'Bypass', 'RoutesBypass', 'Diag']) screens[name] = withHide(screens[name]);
   }
   function App() {
     const [screen, setScreen] = React.useState(back ?? first);
