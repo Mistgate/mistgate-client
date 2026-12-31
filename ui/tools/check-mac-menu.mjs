@@ -1,0 +1,18 @@
+// What this checks: the words of the Mac's menu go to the shell as a bare list, and each lands on the item of its number.
+// So every language has a word for each item, no longer than the shell takes, and the English list is the shell's own.
+// Run: node --experimental-strip-types tools/check-mac-menu.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+const shell = JSON.parse(`[${read('../src-tauri/src/mac.rs').match(/const WORDS: \[&str; \d+\] = \[([\s\S]*?)\];/)[1].trim().replace(/,$/, '')}]`);
+const table = read('../src/mac-menu.ts').match(/const WORDS[^=]*= (\{[\s\S]*?\n\});/)[1];
+const { default: words } = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent('export default ' + table));
+assert.deepEqual(Object.keys(words).sort(), ['en', 'fa', 'ru', 'tr', 'zh']);
+assert.deepEqual(words.en, shell, 'the window and the shell do not have the same items in the same order');
+for (const [lang, list] of Object.entries(words)) {
+  assert.equal(list.length, shell.length, lang + ': not a word for each item');
+  for (const w of list) assert.ok(w && [...w].length <= 48, `${lang}: "${w}" does not fit`);
+  assert.equal(new Set(list).size, list.length, lang + ': two items have the same word');
+}
+console.log('the menu of a Mac:', shell.length, 'items in', Object.keys(words).length, 'languages');
