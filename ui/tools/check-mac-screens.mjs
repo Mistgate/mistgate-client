@@ -211,6 +211,29 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
+  // ---- a subscription without servers: what a Mac works with. One that is over, or none at all, says its own words as before
+  const NONE = {
+    en: 'No servers for Mac in this subscription', ru: 'В подписке нет серверов для Mac', zh: '此订阅中没有适用于 Mac 的服务器',
+    fa: 'در این اشتراک سروری برای Mac نیست', tr: 'Bu abonelikte Mac için sunucu yok',
+  };
+  for (lang of LANGS) {
+    await start();
+    await evaluate(at('home()'));
+    const show = (more) => evaluate(`(async () => {
+      const { subs } = await __TAURI_INTERNALS__.invoke('rpc', { method: 'subs.list' });
+      tell('mg://status', { state: 'off', server: '', server_id: '', protocol: '', error: '', step: '' });
+      tell('mg://subs', { subs: subs.map((s) => ({ ...s, servers: [], ...${JSON.stringify(more)} })) });
+      await t.rest(400);
+      return [document.querySelector('.stage .ttl').textContent, [...document.querySelectorAll('.mc-pr > span')].map((e) => e.textContent), document.querySelectorAll('.srv-e').length];
+    })()`);
+    assert.deepEqual(await show({}), [NONE[lang], ['Hysteria2', 'AmneziaWG', 'VLESS', 'TrustTunnel'], 0], `${lang}: no servers`);
+    // without servers for a reason of its own, which the card beside it names
+    for (const why of [{ expire_unix: 1 }, { removed: true, error: 'device_removed' }, { removed: true, error: 'offline' }, { error: 'device_blocked' }, ...['disabled', 'limited', 'expired', 'app_disabled'].map((stopped) => ({ stopped }))]) {
+      const [title, works, empty] = await show(why);
+      assert.deepEqual([title === NONE[lang], works, empty], [false, [], 1], `${lang}: ${JSON.stringify(why)}`);
+    }
+  }
+
   // ---- macOS is told the theme of the window at the start and when it is changed: its buttons are drawn by it
   lang = 'en';
   await start();
