@@ -94,7 +94,7 @@ func PFRules(c PFConfig) (string, error) {
 					family = "inet6"
 				}
 				line("pass out quick on %s %s proto tcp to %s port 53 no state", c.Tunnel, family, a)
-				line("pass in quick on %s %s proto tcp from %s port 53 no state", c.Tunnel, family, a)
+				line("pass in quick on %s %s proto tcp from %s port 53 flags A/A no state", c.Tunnel, family, a)
 				line("pass out quick on %s %s proto udp to %s port 53 keep state", c.Tunnel, family, a)
 			}
 		}
@@ -136,7 +136,9 @@ func PFRules(c PFConfig) (string, error) {
 			line("pass in quick %s from %s no state allow-opts", family, p)
 		}
 	}
-	if ports != "" { // from elsewhere the proxy does not even say that it is there
+	// From elsewhere the proxy does not even say that it is there: an ACK to a listening socket is answered. The service has no
+	// other socket that listens on more than loopback; one that comes needs its port here.
+	if ports != "" {
 		line("block drop in quick proto tcp to any port { %s }", ports)
 	}
 	answers()

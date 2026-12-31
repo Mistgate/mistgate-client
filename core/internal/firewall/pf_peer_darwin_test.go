@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -333,6 +334,21 @@ func (k *talk) says(when string) {
 	k.expect += uint32(len(word))
 }
 
+// ends: the service has closed the connection whole. Its end goes out, and the peer's is confirmed.
+func (k *talk) ends(when string) {
+	k.t.Helper()
+	g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && g.flags&(fin|rst) != 0 })
+	if !ok || g.flags&rst != 0 || g.seq != k.expect {
+		k.t.Errorf("%v, %s: no end: %v", k.peerAddr(), when, g)
+		return
+	}
+	k.expect++
+	k.send(fin|ack, "")
+	if g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && g.ack == k.seq+1 }); !ok || g.flags&rst != 0 {
+		k.t.Errorf("%v, %s: the peer's end is not confirmed: %v", k.peerAddr(), when, g)
+	}
+}
+
 func mustApply(t *testing.T, g *PFGuard, c PFConfig) {
 	t.Helper()
 	if err := g.Apply(c); err != nil {
@@ -385,8 +401,16 @@ func TestPFLiveServerSpeaksFirst(t *testing.T) {
 			t.Errorf("%v: the service gets no new connection: %v", s.peer, err)
 		} else {
 			fresh.hears("on a new connection")
+			fresh.conn.Close()
+			fresh.ends("the service closes")
 		}
 
+		_ = k.conn.(*net.TCPConn).CloseWrite()
+		if g, ok := k.next(3*time.Second, func(g packet) bool { return k.of(g) && g.flags&fin != 0 }); !ok || g.seq != k.expect {
+			t.Errorf("%v: the service's end does not go out: %v", s.peer, g)
+		}
+		k.expect++
+		k.hears("after the service's end")
 		k.send(fin|ack, "")
 		_ = k.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if _, err := k.conn.Read(make([]byte, 1)); err != io.EOF {
@@ -466,7 +490,7 @@ func letIn(t *testing.T) (n int) {
 // an answer. A connection of another program is closed both ways, old or new.
 func TestPFLiveStrangers(t *testing.T) {
 	gid, p, g := withPeer(t)
-	listen := func(gid uint32, address string) uint16 {
+	listen := func(gid uint32, address string) net.Listener {
 		var l net.Listener
 		var err error
 		asGroup(t, gid, func() { l, err = net.Listen("tcp", address) })
@@ -474,16 +498,13 @@ func TestPFLiveStrangers(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { l.Close() })
-		return uint16(l.Addr().(*net.TCPAddr).Port)
+		return l
 	}
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := uint16(l.Addr().(*net.TCPAddr).Port)
-	l.Close()
-	proxy := listen(gid, ":0")
-	ports := map[uint16]string{closed: "a closed port", listen(0, ":0"): "another program", proxy: "the proxy", listen(gid, "127.0.0.1:0"): "the service on this Mac alone"}
+	portOf := func(l net.Listener) uint16 { return uint16(l.Addr().(*net.TCPAddr).Port) }
+	nobody, proxyListens := listen(0, ":0"), listen(gid, ":0")
+	closed, proxy := portOf(nobody), portOf(proxyListens)
+	nobody.Close()
+	ports := map[uint16]string{closed: "a closed port", portOf(listen(0, ":0")): "another program", proxy: "the proxy", portOf(listen(gid, "127.0.0.1:0")): "the service on this Mac alone"}
 	knock := func(sides []side, wait time.Duration) (answers []string) {
 		before := p.port
 		for _, s := range sides {
@@ -521,12 +542,20 @@ func TestPFLiveStrangers(t *testing.T) {
 	}
 	old := map[side]*talk{}
 	for _, s := range far {
+		var err error
 		if old[s], err = p.dial(s, 0, 1000); err != nil {
 			t.Fatal(err)
 		}
 		old[s].hears("before the rules")
 	}
 
+	mustApply(t, g, PFConfig{GID: gid}) // the proxy is not opened to anybody
+	for _, s := range slices.Concat(far, home) {
+		p.tcp(s, p.newPort(), proxy, syn, 5000, 0, nil)
+	}
+	if a, ok := p.next(300*time.Millisecond, func(k packet) bool { return k.fromPort == proxy }); ok || letIn(t) != 0 {
+		t.Errorf("a socket of the service takes a new connection: %v", a)
+	}
 	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy)}, DNS: addrs("10.0.0.1")})
 	if answers := knock(far, time.Second); len(answers) > 0 {
 		t.Errorf("a stranger is answered:\n%s", strings.Join(answers, "\n"))
@@ -573,9 +602,26 @@ func TestPFLiveStrangers(t *testing.T) {
 	for _, s := range home {
 		from := p.newPort()
 		p.tcp(s, from, proxy, syn, 5000, 0, nil)
-		if a, ok := p.next(time.Second, func(k packet) bool { return k.toPort == from }); !ok || a.flags&^0xc0 != syn|ack {
+		a, ok := p.next(time.Second, func(k packet) bool { return k.toPort == from })
+		if !ok || a.flags&^0xc0 != syn|ack {
 			t.Errorf("%v: the proxy is not reached: %v", s.peer, a)
+			continue
 		}
+		k := &talk{peer: p, side: s, mine: from, macs: proxy, seq: 5001, expect: a.seq + 1}
+		k.send(ack, "")
+		_ = proxyListens.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+		for k.conn == nil {
+			c, err := proxyListens.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.RemoteAddr().(*net.TCPAddr).Port == int(from) {
+				k.conn = c
+			}
+			defer c.Close()
+		}
+		k.hears("to the proxy")
+		k.says("from the proxy")
 	}
 }
 
