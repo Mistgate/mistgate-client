@@ -13,7 +13,7 @@ pub const SIGN_IN: &str = "http://captive.apple.com/hotspot-detect.html";
 /// "Date & Time" of System Settings.
 pub const TIME_SETTINGS: &str = "x-apple.systempreferences:com.apple.Date-Time-Settings.extension";
 
-const CLIPBOARD_MOST: usize = 1 << 20; // characters: a subscription is never this long
+const CLIPBOARD_MOST: usize = 1 << 20; // in UTF-16 units: a subscription is never this long
 
 /// An address opened by the program the Mac has for it. False: nothing took it.
 pub fn open(address: &str) -> bool {
@@ -25,8 +25,8 @@ pub fn clipboard_text() -> String {
 }
 
 fn text_of(board: &NSPasteboard) -> String {
-    let text = board.stringForType(unsafe { NSPasteboardTypeString });
-    text.map(|t| t.to_string().chars().take(CLIPBOARD_MOST).collect()).unwrap_or_default()
+    // one that is longer is no link: it is left where it is, not copied
+    board.stringForType(unsafe { NSPasteboardTypeString }).filter(|t| t.length() <= CLIPBOARD_MOST).map(|t| t.to_string()).unwrap_or_default()
 }
 
 /// The system's own panel for one file with this extension, on the main window; empty when it was closed. With a name it
@@ -73,13 +73,15 @@ mod tests {
             assert!(board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString }));
             assert_eq!(text_of(&board), text);
         }
-        board.clearContents();
-        board.setString_forType(&NSString::from_str(&"я".repeat(CLIPBOARD_MOST + 5)), unsafe { NSPasteboardTypeString });
-        assert_eq!(text_of(&board).chars().count(), CLIPBOARD_MOST);
+        for (long, taken) in [(CLIPBOARD_MOST, CLIPBOARD_MOST), (CLIPBOARD_MOST + 1, 0)] {
+            board.clearContents();
+            board.setString_forType(&NSString::from_str(&"я".repeat(long)), unsafe { NSPasteboardTypeString });
+            assert_eq!(text_of(&board).chars().count(), taken);
+        }
     }
 
-    // Nothing is opened here. The page of the settings is a part of macOS with a name of its own: were it renamed, the
-    // button would open System Settings on some other page, without a word.
+    // Nothing is opened here: that there is a program for each address, and a part of System Settings by the name in it.
+    // Were that renamed, the button would open System Settings on some other page, without a word.
     #[test]
     fn macos_has_what_the_addresses_name() {
         let taker = |address: &str| NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&NSURL::URLWithString(&NSString::from_str(address)).unwrap());
