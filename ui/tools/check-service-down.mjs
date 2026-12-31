@@ -16,6 +16,8 @@ const service = () => {
   window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   window.now = (more) => { window.st = { ...window.st, ...more }; window.tell('mg://status', window.st); };
   window.turn = (mode) => { window.mode = mode; window.tell('mg://service', { up: mode !== 'service_down' }); };
+  // it comes 2 s after Mistgate has started, by the page's own clock, and does not answer yet
+  if (window.mode === 'late') { window.mode = 'service_down'; setTimeout(() => window.turn('slow'), 2000); }
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: (f) => handlers.push(f) - 1,
@@ -59,14 +61,13 @@ async function check(system, pages) {
     await becomes('the service is back, and the icon is still the one of a failure', off);
     await evaluate(`turn('timeout')`);
     await becomes('the service does not answer, and the icon is not the one of a failure', failed);
+    await evaluate(`mode = 'up'`); // the connection was there all the time: no event says that it answers
+    await becomes('the service answers again, and the icon is still the one of a failure', off);
 
     // Mistgate has started before its service: no icon is drawn, and none of a failure when the service then comes and is slow to answer
-    await start('service_down');
-    await rest(2000);
-    assert.equal(await evaluate('icons.length'), 0, `${system}: an icon is drawn while nothing has answered yet`);
-    await evaluate(`turn('slow')`);
-    await rest(4500);
-    assert.equal(await evaluate('icons.length'), 0, `${system}: a failure is shown though the service came in time`);
+    await start('late');
+    await until('the time goes', 'performance.now() > 7500');
+    assert.equal(await evaluate('icons.length'), 0, `${system}: an icon is drawn while nothing has answered yet, or though the service came in time`);
     await evaluate(`turn('up')`);
     await becomes('the service has answered, and the icon is not its state', off);
 

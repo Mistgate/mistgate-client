@@ -105,7 +105,11 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     void glyph(state, MAC ? MAC_ICON : 32).then((rgba) => n === seq && invoke('tray_state', { rgba, size: MAC ? MAC_ICON : 32, tooltip: tooltip(Tray, face(s), state === 'on' ? server : '', why, net, pz) }));
   };
   void listen<Status>('mg://status', (e) => { said.heard(); show(e.payload); });
-  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => newest() && show(null, downOf(e))); };
+  const ask = () => { const newest = said.ask(); void rpc<Status>('status').then((s) => newest() && show(s), (e) => {
+    if (!newest()) return;
+    show(null, downOf(e));
+    if (e?.code === 'timeout') setTimeout(ask, STARTS); // it is there and silent: nothing tells when it answers again
+  }); };
   void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
   window.addEventListener('mg-portal', ask); // put aside on Home
   // what a reason may hang on besides the status: the servers of the subscription, the protocol, and which subscription is chosen
