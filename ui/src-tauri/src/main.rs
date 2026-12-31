@@ -89,6 +89,12 @@ fn app_menu(menu: State<'_, mac::AppMenu>, words: Vec<String>) {
     menu.say(&words);
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn app_look(app: AppHandle, light: bool) {
+    app.set_theme(Some(if light { tauri::Theme::Light } else { tauri::Theme::Dark }));
+}
+
 #[tauri::command]
 fn tray_menu(items: State<'_, TrayMenu>, open: String, quit: String) {
     if is_label(&open) && is_label(&quit) {
@@ -696,7 +702,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link, #[cfg(target_os = "macos")] app_menu])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link, #[cfg(target_os = "macos")] app_menu, #[cfg(target_os = "macos")] app_look])
         .build(tauri::generate_context!())
         .expect("the window could not start")
         .run(|_app, _event| {
