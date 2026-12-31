@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../ui"
 box=$(mktemp -d)
 trap 'rm -rf "$box"' EXIT
 die() { echo "FAILED: $*"; exit 1; }
-echo 'int main(void) { return 0; }' > "$box/main.c"
+echo '__attribute__((used)) static const char words[] = "words before"; int main(void) { return 0; }' > "$box/main.c"
 printf '#include <stdio.h>\n__attribute__((constructor)) static void in(void) { puts("a stranger is in"); }\n' > "$box/lib.c"
 cc -o "$box/plain" "$box/main.c"
 cc -dynamiclib -o "$box/lib.dylib" "$box/lib.c"
@@ -40,6 +40,8 @@ for name in $cs.allow-dyld-environment-variables $cs.disable-library-validation 
 done
 cp "$box/plain" "$box/none"; codesign --remove-signature "$box/none"
 [[ $(weak "$box/none") == "no signature that can be read" ]] || die "no signature: $(weak "$box/none")"
+sign broken --options runtime,library; perl -0pi -e 's/words before/words behind/' "$box/broken"
+[[ $(weak "$box/broken") == "its signature is not whole" ]] || die "changed after it was signed: $(weak "$box/broken")"
 cc -arch arm64 -arch x86_64 -o "$box/two" "$box/main.c"; codesign --force -s - --options runtime,library "$box/two"
 [[ $(weak "$box/two") == *"not for one kind of processor"* ]] || die "two kinds of processors: $(weak "$box/two")"
 
@@ -58,9 +60,12 @@ check() { MISTGATE_MAC_TEAM_ID=$1 MISTGATE_MAC_SERVICE_CDHASH=$2 node tools/chec
 said=$(check ABCDE12345 "$hash") && die "an app without the team's signature passed"
 want="not to be given to people: the app: not signed by the team
 not to be given to people: the service: not the one the window was built for
+not to be given to people: Contents/Frameworks/other.dylib: not signed by the team
 not to be given to people: Contents/Frameworks/other.dylib: no hardened runtime
-not to be given to people: Contents/Frameworks/other.dylib: no library validation"
-[[ $said == "$want" ]] || die "the app: $said"
+not to be given to people: Contents/Frameworks/other.dylib: no library validation
+not to be given to people: Contents/MacOS/mistgate: not signed by the team
+not to be given to people: Contents/Resources/mistgate-clientd: not signed by the team"
+[[ $(sort <<<"$said") == "$(sort <<<"$want")" ]] || die "the app: $said"
 said=$(check "" "$hash") && die "an empty team passed"
 said=$(check ABCDE12345 "") && die "an empty hash passed"
 # another file in the signed app

@@ -41,6 +41,7 @@ export function weaknesses(file) {
   const flags = [...about.stderr.matchAll(/^CodeDirectory .*\bflags=0x([0-9a-f]+)/gm)];
   if (!about.ok || flags.length !== 1) return ['no signature that can be read'];
   const found = [];
+  if (!codesign('--verify', '--strict', file).ok) found.push('its signature is not whole');
   const kinds = spawnSync('/usr/bin/lipo', ['-archs', file], { encoding: 'utf8' });
   if (kinds.status !== 0 || kinds.stdout.trim().split(/\s+/).length !== 1) found.push('not for one kind of processor');
   const has = parseInt(flags[0][1], 16);
@@ -59,15 +60,20 @@ export function problems(app, team, cdhash) {
   if (!/^[0-9a-f]{40}$/.test(cdhash ?? '')) return ['MISTGATE_MAC_SERVICE_CDHASH is not a code hash'];
   const found = [];
   // the same as the window and root ask (ui/src-tauri/src/elevate_mac.rs)
-  const signed = (name) => `identifier "${name}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists `
+  const byTeam = 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists '
     + `and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "${team}"`;
+  const signed = (name) => `identifier "${name}" and ${byTeam}`;
   const meets = (path, requirement) => codesign('--verify', '--strict', `-R=${requirement}`, path).ok;
   if (!codesign('--verify', '--strict', '--deep', app).ok) found.push('the app: its signature is not whole');
   if (!meets(app, signed('net.mistgate.client'))) found.push('the app: not signed by the team');
   if (!meets(join(app, SERVICE), `${signed('net.mistgate.clientd')} and cdhash H"${cdhash}"`)) found.push('the service: not the one the window was built for');
   const programs = files(app).filter(isProgram);
   for (const wanted of [APP, SERVICE]) if (!programs.includes(join(app, wanted))) found.push(`${wanted}: not there`);
-  for (const file of programs) found.push(...weaknesses(file).map((what) => `${relative(app, file)}: ${what}`));
+  for (const file of programs) {
+    const wrong = weaknesses(file);
+    if (!meets(file, byTeam)) wrong.unshift('not signed by the team');
+    found.push(...wrong.map((what) => `${relative(app, file)}: ${what}`));
+  }
   return found;
 }
 
