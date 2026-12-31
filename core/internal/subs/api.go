@@ -47,7 +47,7 @@ var (
 	apiUserAgent         = userAgentOf(systemName)
 )
 
-// systemOf: a build for any other system says Windows, as all of them did. The router's program sets its own.
+// systemOf: a build for any other system says Windows, as all of them did.
 func systemOf(goos string) (platform, name string) {
 	if goos == "darwin" {
 		return "macos", "macOS"

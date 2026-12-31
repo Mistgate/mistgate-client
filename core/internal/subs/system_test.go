@@ -32,7 +32,7 @@ func TestWhatThePanelIsToldOfTheSystem(t *testing.T) {
 	for goos, said := range map[string]struct{ platform, name string }{
 		"windows": {"windows", "Windows"},
 		"darwin":  {"macos", "macOS"},
-		"linux":   {"windows", "Windows"}, // the router names itself; until it does, it is what it was
+		"linux":   {"windows", "Windows"}, // no service is made for it: it says what it said
 	} {
 		t.Run(goos, func(t *testing.T) {
 			if goos == runtime.GOOS && (platform != said.platform || systemName != said.name || apiUserAgent != userAgentOf(said.name)) {
