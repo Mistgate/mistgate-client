@@ -32,8 +32,8 @@ var nextPort atomic.Int32
 func init() { nextPort.Store(rand.Int32N(22000)) }
 
 // somePort is a port for a test to try. Not one from the system (":0"): it gives them out one after another, so that the one
-// above, where FreePort looks next, goes to whoever asks at that moment, in any other process. These are below the system's
-// own, and ten apart: what FreePort finds above one of them is not the next one here.
+// above, where FreePort looks next, goes to whoever asks at that moment, in any other process. These are below what the
+// system gives out unless it is set otherwise, and ten apart: what FreePort finds above one of them is not the next one here.
 func somePort() int { return 10000 + int(nextPort.Add(10)%22000) }
 
 // hold is another program's listener.
@@ -41,6 +41,12 @@ func hold(t *testing.T, host string) (net.Listener, int) {
 	t.Helper()
 	for range 100 {
 		port := somePort()
+		// Windows gives the loopback's port though another program has it on every address, where the proxy then finds it taken
+		all, err := net.Listen("tcp4", net.JoinHostPort("0.0.0.0", strconv.Itoa(port)))
+		if err != nil {
+			continue
+		}
+		_ = all.Close()
 		if ln, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port))); err == nil {
 			t.Cleanup(func() { _ = ln.Close() })
 			return ln, port
