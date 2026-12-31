@@ -3,12 +3,14 @@
 // key the build is the same installer, unsigned for updates: anyone can build the app, only the key's holder can
 // publish an update that installed apps accept.
 // The key: TAURI_SIGNING_PRIVATE_KEY (the key itself or a path), else ~/.mistgate/client-updater.key.
-// On macOS this builds the local .app only: no installer, signing, notarization or update artifact.
+// On macOS this builds the local .app only: no installer, signing, notarization or update artifact. A build that is given
+// a team (MISTGATE_MAC_TEAM_ID) must come out signed and hardened, or this fails: see check-mac-signature.mjs.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { problems } from './check-mac-signature.mjs';
 import { rustEnv } from './no-home-paths.mjs';
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +21,12 @@ if (!windows && process.platform !== 'darwin') {
   throw new Error(`tauri bundle: ${process.platform} is not a target (Windows x64 and macOS arm64 are)`);
 }
 const env = rustEnv();
+const team = !windows && (env.MISTGATE_MAC_TEAM_ID !== undefined || env.MISTGATE_MAC_SERVICE_CDHASH !== undefined);
+const app = join(tauri, 'target', 'release', 'bundle', 'macos', 'Mistgate.app');
+if (team) {
+  env.MISTGATE_BUNDLE_CHECKS = '1'; // src-tauri/build.rs builds a window with a team only with this
+  rmSync(app, { recursive: true, force: true }); // an earlier one, which would be looked at if this one went elsewhere
+}
 const local = join(homedir(), '.mistgate', 'client-updater.key');
 if (windows && !env.TAURI_SIGNING_PRIVATE_KEY && existsSync(local)) env.TAURI_SIGNING_PRIVATE_KEY = local;
 const signed = windows && !!env.TAURI_SIGNING_PRIVATE_KEY;
@@ -39,6 +47,10 @@ execFileSync('pnpm', args, { cwd: ui, stdio: 'inherit', shell: true, env }); // 
 if (!windows) {
   // a local .app: the window and the daemon in it, nothing to install and nothing to update
   console.log('macOS: the .app is built without installer or update signing');
+  if (team) {
+    const found = problems(app, env.MISTGATE_MAC_TEAM_ID, env.MISTGATE_MAC_SERVICE_CDHASH);
+    if (found.length) throw new Error(`a build with a team, and not to be given to people:\n${found.join('\n')}`);
+  }
 } else {
   const name = `Mistgate_${version}_x64-setup.exe`;
   const installer = join(tauri, 'target', 'release', 'bundle', 'nsis', name);
