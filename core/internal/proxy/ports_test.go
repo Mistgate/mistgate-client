@@ -3,10 +3,12 @@ package proxy
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,15 +27,27 @@ func freePorts(t *testing.T, n int) []int {
 	return ports
 }
 
+var nextPort atomic.Int32
+
+func init() { nextPort.Store(rand.Int32N(22000)) }
+
+// somePort is a port for a test to try. Not one from the system (":0"): it gives them out one after another, so that the one
+// above, where FreePort looks next, goes to whoever asks at that moment, in any other process. These are below the system's
+// own, and ten apart: what FreePort finds above one of them is not the next one here.
+func somePort() int { return 10000 + int(nextPort.Add(10)%22000) }
+
 // hold is another program's listener.
 func hold(t *testing.T, host string) (net.Listener, int) {
 	t.Helper()
-	ln, err := net.Listen("tcp4", host+":0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := somePort()
+		if ln, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port))); err == nil {
+			t.Cleanup(func() { _ = ln.Close() })
+			return ln, port
+		}
 	}
-	t.Cleanup(func() { _ = ln.Close() })
-	return ln, ln.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port")
+	return nil, 0
 }
 
 func (h *harness) at(socksPort, httpPort int, lan bool) State {
