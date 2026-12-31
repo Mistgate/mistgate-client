@@ -82,8 +82,20 @@ jobs:
       - name: the kill switch's rules in the real packet filter
         timeout-minutes: 6
         run: ../.github/macos-pf.sh
+      # the window's side of the socket; its pages and its screens are the job "window"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ui/src-tauri
+      - name: the window's bridge
+        working-directory: ui/src-tauri
+        run: |
+          mkdir -p ../dist bin && echo '<html></html>' > ../dist/index.html
+          (cd ../../core && go build -o ../ui/src-tauri/bin/mistgate-clientd ./cmd/mistgate-clientd)
+          cargo test --locked
+          cargo test --locked --no-run 2>&1 | sed -n 's/^ *Executable .*(\(.*\))$/\1/p' > /tmp/window-test
+          test -x "$(cat /tmp/window-test)"
       - name: the service under launchd
-        run: ../.github/macos-service.sh
+        run: ../.github/macos-service.sh "$GITHUB_WORKSPACE/ui/src-tauri/$(cat /tmp/window-test)"
 
   window:
     name: window (TypeScript, Rust)

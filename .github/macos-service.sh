@@ -1,9 +1,11 @@
 #!/bin/bash
 # The service on macOS, installed and removed at its real places, as root under launchd, with the fake engine:
 # nothing here touches the network. For a machine of CI only, it leaves the data directory behind.
+# $1: the test program of the window (cargo test in ui/src-tauri), which asks this service as the window does.
 set -euo pipefail
 cd "$(dirname "$0")/../core"
 
+window_test=$1 me=$(id -u)
 program=/tmp/mistgate-ci/mistgate-clientd installed=/Library/Mistgate/mistgate-clientd job=net.mistgate.clientd socket=/Library/Mistgate/mistgate.sock mark=/Library/Mistgate/run.json
 plist=/Library/LaunchDaemons/$job.plist
 die() {
@@ -65,10 +67,18 @@ sudo dscl . -create /Users/_mistgate PrimaryGroupID "$group"
 sudo dscl . -delete /Users/_mistgate
 [[ $(pid) == "$first" ]] && answers || die "a refused install stopped the service"
 
-sudo "$program" allow 501
-sudo "$program" allow 501
-[[ $(sudo cat /Library/Mistgate/data/users) == 501 ]] || die "allow wrote something else"
+sudo "$program" allow "$me"
+sudo "$program" allow "$me"
+[[ $(sudo cat /Library/Mistgate/data/users) == "$me" ]] || die "allow wrote something else"
 ! "$program" allow 502 2>/dev/null || die "an ordinary account changed the list"
+
+# the window's own code, from the window's own place
+[[ ! -e /Applications/Mistgate.app ]] || die "the machine has the app already"
+sudo mkdir -p /Applications/Mistgate.app/Contents/MacOS
+sudo cp "$window_test" /Applications/Mistgate.app/Contents/MacOS/mistgate
+/Applications/Mistgate.app/Contents/MacOS/mistgate --ignored --exact bridge::socket_tests::the_installed_service_answers_the_window | tee /tmp/mistgate-ci/window.log || die "the window did not reach the service"
+grep -q '^test result: ok. 1 passed' /tmp/mistgate-ci/window.log || die "the window's test did not run"
+sudo rm -r /Applications/Mistgate.app
 
 kept() { sudo sh -c 'cd /Library/Mistgate/data && shasum users settings.json subscriptions.bin subscriptions.key'; }
 before=$(kept)
