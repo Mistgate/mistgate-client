@@ -211,6 +211,12 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
+  // ---- the quick panel hangs from the top of its window, which begins under the menu bar
+  await start('?screen=Tray');
+  await evaluate(at(`until('the panel', () => document.querySelector('.ty-fly')?.offsetHeight > 200)`));
+  const [panelLeft, panelTop, panelWidth] = await evaluate(at(`box('.ty-fly')`));
+  assert.deepEqual([panelTop, panelLeft, await evaluate('innerWidth') - panelLeft - panelWidth], [4, 8, 8], 'the place of the quick panel');
+
   // ---- the menu bar icon: one colour, for macOS paints it, and a shape for each state; the first one is in the shell itself
   await start();
   await evaluate(at('home()'));

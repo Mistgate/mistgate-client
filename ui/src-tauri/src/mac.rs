@@ -154,23 +154,29 @@ static PANEL: Mutex<Option<[f64; 4]>> = Mutex::new(None);
 /// The icon was pressed: the panel goes under it, on the screen of that menu bar. The rectangle is in pixels of that screen,
 /// and screens differ in density, so the screen is found by the pointer, which is on the icon.
 pub fn panel_under(app: &AppHandle, icon: Rect) {
-    let screen = || {
+    let place = || {
         let density = app.primary_monitor().ok()??.scale_factor(); // the pointer is told in pixels of the main screen
         let pointer = app.cursor_position().ok()?.to_logical::<f64>(density);
-        app.available_monitors().ok()?.into_iter().find_map(|m| {
+        let screens: Vec<Screen> = app.available_monitors().ok()?.iter().map(|m| {
             let density = m.scale_factor();
             let (at, size) = (m.position().to_logical::<f64>(density), m.size().to_logical::<f64>(density));
-            let on = (at.x..=at.x + size.width).contains(&pointer.x) && (at.y..=at.y + size.height).contains(&pointer.y);
-            on.then(|| (density, at.x, at.x + size.width))
-        })
+            Screen { density, left: at.x, top: at.y, right: at.x + size.width, bottom: at.y + size.height }
+        }).collect();
+        let (at, size) = (icon.position.to_physical::<f64>(1.0), icon.size.to_physical::<f64>(1.0)); // pixels already
+        under((pointer.x, pointer.y), [at.x, at.y, size.width, size.height], &screens)
     };
-    let place = screen().map(|(density, left, right)| {
-        let (at, size) = (icon.position.to_logical::<f64>(density), icon.size.to_logical::<f64>(density));
-        [at.x + size.width / 2.0, at.y + size.height, left, right]
-    });
-    if place.is_some() {
-        *PANEL.lock().unwrap() = place;
+    if let Some(place) = place() {
+        *PANEL.lock().unwrap() = Some(place);
     }
+}
+
+// one screen, in points; of two that touch, the line between them is of the second alone
+struct Screen { density: f64, left: f64, top: f64, right: f64, bottom: f64 }
+
+fn under((x, y): (f64, f64), icon: [f64; 4], screens: &[Screen]) -> Option<[f64; 4]> {
+    let screen = screens.iter().find(|s| (s.left..s.right).contains(&x) && (s.top..s.bottom).contains(&y))?;
+    let [left, top, width, height] = icon.map(|px| px / screen.density);
+    Some([left + width / 2.0, top + height, screen.left, screen.right])
 }
 
 /// False: the icon was not pressed yet.
@@ -236,6 +242,15 @@ mod tests {
         assert_eq!(panel_left(1500.0, 0.0, 1512.0), 1512.0 - crate::TRAY_WIDTH, "at the right edge");
         assert_eq!(panel_left(-1900.0, -1920.0, 0.0), -1920.0, "on a screen at the left of the main one");
         assert_eq!(ICON_OFF.len(), 36 * 36 * 4);
+
+        // the main screen of the usual density, a dense one under it, and the pointer at the very top of that
+        let screens = [
+            Screen { density: 1.0, left: 0.0, top: 0.0, right: 1920.0, bottom: 1080.0 },
+            Screen { density: 2.0, left: 200.0, top: 1080.0, right: 1712.0, bottom: 2062.0 },
+        ];
+        assert_eq!(under((1010.0, 1080.0), [2000.0, 2160.0, 40.0, 74.0], &screens), Some([1010.0, 1117.0, 200.0, 1712.0]));
+        assert_eq!(under((1010.0, 0.0), [1000.0, 0.0, 20.0, 24.0], &screens), Some([1010.0, 24.0, 0.0, 1920.0]));
+        assert_eq!(under((5000.0, 0.0), [1000.0, 0.0, 20.0, 24.0], &screens), None);
     }
 
     #[test]
