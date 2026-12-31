@@ -16,6 +16,7 @@ import { withQr } from './live-qr';
 import { updateOf, withSubMenu } from './live-sub-menu';
 import { disconnectVPN } from './asks';
 import { connectVPN, pref } from './live-settings';
+import { withCtrl } from './keys';
 import { drawProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
 import { announced, stopped, whyBlocked, whyStopped } from './what';
@@ -328,7 +329,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       this.onEnter(e);
       if (e.key === 'Escape') { this.closeSubs(() => document.querySelector<HTMLElement>('.subsel')?.focus()); if (this.adding && this.st().add === 'none') this.addMode(false); }
       // the design's hint on the search field
-      if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); document.querySelector<HTMLInputElement>('.servers input[type=search]')?.focus(); }
+      if (withCtrl(e, 'k')) { e.preventDefault(); document.querySelector<HTMLInputElement>('.servers input[type=search]')?.focus(); }
     };
     // the search field is plain markup in the design: what is typed narrows the list
     onSearch = (e: Event) => {
