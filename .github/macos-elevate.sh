@@ -80,12 +80,13 @@ sudo mv "$folder" "$root/other"; sudo ln -s "$root/other" "$folder"; expect 70 "
 sudo rm "$folder"; sudo mv "$root/other" "$folder"
 
 # the program is changed again and again while root works: what runs is what was looked at
-(while :; do cp "$box/evil" "$box/next"; mv -f "$box/next" "$app"; cp "$box/good" "$box/next"; mv -f "$box/next" "$app"; cat "$box/evil" > "$app"; done) 2>/dev/null &
+(while :; do cp "$box/evil" "$box/next"; mv -f "$box/next" "$app"; cp "$box/good" "$box/next"; mv -f "$box/next" "$app"; sleep 0.05; cat "$box/evil" > "$app"; done) 2>/dev/null &
 changer=$!
 trap 'kill $changer 2>/dev/null || true' EXIT
 sudo rm -f "$ran"
 taken=0 refused=0
-for _ in $(seq 60); do
+for turn in $(seq 400); do
+  (( turn <= 60 || taken < 3 || refused < 3 )) || break
   code=0; sudo /bin/sh -c "$root_line" 2>/dev/null || code=$?
   case $code in 12) taken=$((taken + 1));; 71 | 72) refused=$((refused + 1));; *) die "while it is changed: code $code";; esac
 done

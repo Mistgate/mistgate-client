@@ -150,6 +150,7 @@ code=0; sudo "$program" uninstall erase 2>/dev/null || code=$?
 [[ $code != 0 && $(kept) == "$before_all" ]] || die "a word that is not known was taken: code $code"
 sudo "$program" run -fake >/dev/null 2>&1 &
 until_true "the service run by hand does not answer" answers
+! sudo lockf -s -k -t 0 /Library/Mistgate/service.lock true || die "a service that runs does not hold its lock"
 for _ in 1 2; do # the second time as well
   code=0; sudo "$program" uninstall -erase || code=$?
   [[ $code == 12 && -e $socket ]] && sudo test -e "$data/users" || die "the data of a service that runs: code $code"

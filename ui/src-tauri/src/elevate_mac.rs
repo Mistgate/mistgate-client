@@ -59,14 +59,14 @@ fn signed_by(team: &str, name: &str) -> String {
 
 /// This very service, not only one of the team: an older one with a known hole has the same signature. A program for two
 /// kinds of processors has a hash for each and would never meet this: the app is built for one.
-fn service_requirement(pins: &Pins) -> String {
-    format!("{} and cdhash H\"{}\"", signed_by(&pins.team, SERVICE_NAME), pins.cdhash)
+fn exactly(pins: &Pins, name: &str) -> String {
+    format!("{} and cdhash H\"{}\"", signed_by(&pins.team, name), pins.cdhash)
 }
 
-/// `what` is a file, or "+" and the number of a process.
-fn meets(what: &str, requirement: &str) -> bool {
+/// A file only: of a process that runs codesign says "invalid" even for Apple's own programs, once a requirement is named.
+fn meets(file: &str, requirement: &str) -> bool {
     Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict", &format!("-R={requirement}"), what])
+        .args(["--verify", "--strict", &format!("-R={requirement}"), file])
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -115,7 +115,7 @@ pub fn run(work: Work) -> Outcome {
         return Outcome::NotAsked;
     }
     let outcome = match built_with().filter(may_ask) {
-        Some(pins) => ask(ASK, &root_command(FOLDER, SERVICE, &service_requirement(&pins), work.words())),
+        Some(pins) => ask(ASK, &root_command(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), work.words())),
         None => Outcome::NotAsked,
     };
     BUSY.store(false, Ordering::SeqCst);
@@ -125,10 +125,10 @@ pub fn run(work: Work) -> Outcome {
 fn may_ask(pins: &Pins) -> bool {
     std::env::current_exe().is_ok_and(|exe| exe == Path::new(APP))
         && at_the_screen("/dev/console", crate::bridge::own_account())
-        // the running app itself: one that was replaced on the disk meanwhile is refused too, until it is started again
-        && meets(&format!("+{}", std::process::id()), &signed_by(&pins.team, APP_NAME))
+        // the app in its place, whole. A program that only says it is this window has no need of this function
+        && meets(APP, &signed_by(&pins.team, APP_NAME))
         // root looks at its own copy again; this saves the person a question that ends in a failure
-        && meets(SERVICE, &service_requirement(pins))
+        && meets(SERVICE, &exactly(pins, SERVICE_NAME))
 }
 
 /// Whether the account is the one that has the screen: the service is given to that one.
@@ -243,9 +243,6 @@ mod tests {
         for file in [own.to_str().unwrap(), "/bin/ls"] { // Apple's own
             assert!(!meets(file, &signed_by("ABCDE12345", APP_NAME)), "{file}");
         }
-        let process = format!("+{}", std::process::id());
-        assert!(!meets(&process, &signed_by("ABCDE12345", APP_NAME)));
-        assert!(meets(&process, "! anchor apple"), "a process cannot be looked at");
         assert!(meets("/bin/ls", "anchor apple and identifier \"com.apple.ls\"")); // it does look
         assert!(!meets("/no/such", "anchor apple"));
     }
@@ -258,10 +255,10 @@ mod tests {
         let signed = std::env::var("MISTGATE_SIGNED").unwrap();
         let [file, team, name, cdhash] = signed.split('|').collect::<Vec<_>>().try_into().unwrap();
         assert!(meets(file, &signed_by(team, name)));
-        assert!(meets(file, &format!("{} and cdhash H\"{cdhash}\"", signed_by(team, name))));
+        assert!(meets(file, &exactly(&pins(Some(team), Some(cdhash)).unwrap(), name)));
         assert!(!meets(file, &signed_by("ABCDE12345", name)), "another team");
         assert!(!meets(file, &signed_by(team, SERVICE_NAME)), "another program of the team");
-        assert!(!meets(file, &format!("{} and cdhash H\"{HASH}\"", signed_by(team, name))), "another version of it");
+        assert!(!meets(file, &exactly(&pins(Some(team), Some(HASH)).unwrap(), name)), "another version of it");
     }
 
     /// CI writes down the line for root's shell with its own folder, program and signature.
