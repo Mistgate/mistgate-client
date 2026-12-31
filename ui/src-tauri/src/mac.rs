@@ -1,4 +1,5 @@
-//! What the window asks of macOS itself: an address opened, the clipboard read, a file chosen.
+//! What the window asks of macOS itself: an address opened, the clipboard read, a file chosen. And the app's place in
+//! macOS: its menu at the top of the screen, its icon in the Dock, and the links macOS hands over.
 use std::sync::mpsc;
 
 use block2::RcBlock;
@@ -6,7 +7,8 @@ use objc2::rc::Retained;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardTypeString, NSSavePanel, NSWindow, NSWorkspace};
 use objc2_foundation::{NSArray, NSString, NSURL};
-use tauri::{AppHandle, Manager};
+use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent, Wry};
 
 /// The page a Mac itself opens to see whether a network asks to sign in: such a network answers with its own page.
 pub const SIGN_IN: &str = "http://captive.apple.com/hotspot-detect.html";
@@ -66,6 +68,104 @@ pub fn file_dialog(app: &AppHandle, extension: &str, save_as: &str) -> String {
         panel.beginSheetModalForWindow_completionHandler(&window, &done);
     });
     hear.recv().unwrap_or_default()
+}
+
+/// The items of the menu at the top of the screen that have words of ours, in the order of WORDS.
+pub struct AppMenu(Vec<MenuItemKind<Wry>>);
+
+// until the window says them in its language (src/mac-menu.ts, the same order)
+const WORDS: [&str; 15] = [
+    "Settings…", "Hide Mistgate", "Hide Others", "Show All", "Quit Mistgate", "Edit", "Undo", "Redo", "Cut", "Copy", "Paste", "Select All",
+    "Window", "Minimize", "Close",
+];
+
+/// Without this menu a text field knows no ⌘C and ⌘V: macOS finds them by the items of "Edit". Closing and quitting are
+/// items of our own, for they go the way of the window's own buttons and of the menu bar icon.
+pub fn make_menu(app: &AppHandle) -> tauri::Result<()> {
+    let [settings, hide, others, all, quit, edit, undo, redo, cut, copy, paste, select, window, minimize, close] = WORDS;
+    let own = |id: &str, text: &str, keys: &str| MenuItem::with_id(app, id, text, true, Some(keys));
+    let line = || PredefinedMenuItem::separator(app);
+    let settings = own("mac-settings", settings, "Cmd+,")?;
+    let hide = PredefinedMenuItem::hide(app, Some(hide))?;
+    let others = PredefinedMenuItem::hide_others(app, Some(others))?;
+    let all = PredefinedMenuItem::show_all(app, Some(all))?;
+    let quit = own("mac-quit", quit, "Cmd+Q")?;
+    let first = Submenu::with_items(app, "Mistgate", true, &[&settings, &line()?, &hide, &others, &all, &line()?, &quit])?;
+    let undo = PredefinedMenuItem::undo(app, Some(undo))?;
+    let redo = PredefinedMenuItem::redo(app, Some(redo))?;
+    let cut = PredefinedMenuItem::cut(app, Some(cut))?;
+    let copy = PredefinedMenuItem::copy(app, Some(copy))?;
+    let paste = PredefinedMenuItem::paste(app, Some(paste))?;
+    let select = PredefinedMenuItem::select_all(app, Some(select))?;
+    let edit = Submenu::with_items(app, edit, true, &[&undo, &redo, &line()?, &cut, &copy, &paste, &select])?;
+    let minimize = own("mac-minimize", minimize, "Cmd+M")?;
+    let close = own("mac-close", close, "Cmd+W")?;
+    let window = Submenu::with_items(app, window, true, &[&minimize, &close])?;
+    app.set_menu(Menu::with_items(app, &[&first, &edit, &window])?)?;
+    app.on_menu_event(on_menu);
+    app.manage(AppMenu(vec![
+        MenuItemKind::MenuItem(settings), MenuItemKind::Predefined(hide), MenuItemKind::Predefined(others), MenuItemKind::Predefined(all),
+        MenuItemKind::MenuItem(quit), MenuItemKind::Submenu(edit), MenuItemKind::Predefined(undo), MenuItemKind::Predefined(redo),
+        MenuItemKind::Predefined(cut), MenuItemKind::Predefined(copy), MenuItemKind::Predefined(paste), MenuItemKind::Predefined(select),
+        MenuItemKind::Submenu(window), MenuItemKind::MenuItem(minimize), MenuItemKind::MenuItem(close),
+    ]));
+    Ok(())
+}
+
+impl AppMenu {
+    pub fn say(&self, words: &[String]) {
+        if words.len() != self.0.len() || !words.iter().all(|w| crate::is_label(w)) {
+            return;
+        }
+        for (item, word) in self.0.iter().zip(words) {
+            let _ = match item {
+                MenuItemKind::MenuItem(item) => item.set_text(word),
+                MenuItemKind::Submenu(item) => item.set_text(word),
+                MenuItemKind::Predefined(item) => item.set_text(word),
+                _ => Ok(()),
+            };
+        }
+    }
+}
+
+fn on_menu(app: &AppHandle, event: MenuEvent) {
+    let main = app.get_webview_window("main");
+    match event.id().as_ref() {
+        "mac-settings" => crate::show_main_window(app, Some("Settings".into())),
+        "mac-quit" => crate::quit_app(app),
+        "mac-minimize" => {
+            let _ = main.filter(|w| w.is_visible().unwrap_or(false)).map(|w| w.minimize()); // a closed one is not in the Dock either
+        }
+        // the quick panel, when it is the one in front; the main window goes the way of its own button
+        "mac-close" => {
+            let panel = app.get_webview_window("tray").filter(|w| w.is_visible().unwrap_or(false));
+            let _ = panel.map_or_else(|| main.map(|w| w.close()), |w| Some(w.hide()));
+        }
+        _ => {}
+    }
+}
+
+/// The icon in the Dock is there while the main window is: after that Mistgate lives in the menu bar.
+/// Not by set_dock_visibility: that one passes over a "hide" within a second of a "show", and takes from every window
+/// for good that "Hide Mistgate" hides it.
+pub fn dock(app: &AppHandle, shown: bool) {
+    let _ = app.set_activation_policy(if shown { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
+}
+
+pub fn on_event(app: &AppHandle, event: RunEvent) {
+    match event {
+        // a mistgate:// link: macOS tells the app that runs, or the one it has just started, and gives it no argument
+        RunEvent::Opened { urls } => {
+            // the first good one, as the window asks about one; without any the window comes up, as on Windows
+            if !urls.iter().any(|u| crate::offer_link(app, &[u.to_string()])) {
+                crate::show_main_window(app, None);
+            }
+        }
+        // a click on the icon in the Dock, or Mistgate opened once more: the window, also when the menu bar has no room
+        // for our icon
+        RunEvent::Reopen { .. } => crate::show_main_window(app, None),
+        _ => {}
+    }
 }
 
 #[cfg(test)]

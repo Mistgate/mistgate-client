@@ -12,6 +12,7 @@ import '@fontsource/jetbrains-mono/700.css';
 import './shell.css';
 import { NavContext } from './dc';
 import { DOTS, hidden, listen, onHide, spoken, startHide, withHide } from './live-hide';
+import { sayMenu } from './mac-menu';
 import { MAC } from './platform';
 import { LANGS, loadScreens, type Lang } from './screens';
 
@@ -42,6 +43,7 @@ if (inTray) document.documentElement.classList.add('shell-tray');
 if (inApp && !inTray) void import('./shell').then((m) => m.attachWindow());
 // the main window looks for a new version a little after the start, then four times a day; quietly
 if (inApp && !inTray && !inSetup) void import('./updates').then(({ updates }) => { setTimeout(() => void updates.check(true), 15000); setInterval(() => void updates.check(true), 6 * 3600 * 1000); });
+if (MAC && inApp && !inTray) sayMenu();
 if (inApp && !inSetup) startHide(); // before anything is drawn: the mode may be on already, in a page loaded anew
 // In the app window Home talks to the service; in a browser it stays the design's mock.
 const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), import('./live-bypass'), import('./live-moves'), import('./live-speed')]) : null;
