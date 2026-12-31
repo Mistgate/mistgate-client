@@ -33,8 +33,9 @@ func init() { nextPort.Store(rand.Int32N(22000)) }
 
 // somePort is a port for a test to try. Not one from the system (":0"): it gives them out one after another, so that the one
 // above, where FreePort looks next, goes to whoever asks at that moment, in any other process. These are below what the
-// system gives out unless it is set otherwise, and ten apart: what FreePort finds above one of them is not the next one here.
-func somePort() int { return 10000 + int(nextPort.Add(10)%22000) }
+// system gives out unless it is set otherwise, and at least ten apart: what FreePort finds above one of them is no other one here. One after
+// another they go over the whole range, since Windows may keep a thousand in a row.
+func somePort() int { return 10000 + int(nextPort.Add(7010)%22000) }
 
 // hold is another program's listener.
 func hold(t *testing.T, host string) (net.Listener, int) {
