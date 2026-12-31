@@ -26,13 +26,17 @@ func reservedPort(t *testing.T) int {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = windows.Closesocket(s) }) // the reservation goes with the socket
-	in := [4]byte{2: 1}                              // INET_PORT_RANGE: any port, one of them
 	var out [16]byte                                 // INET_PORT_RESERVATION_INSTANCE, the port first, in network order
 	var n uint32
-	if err := windows.WSAIoctl(s, acquirePortReservation, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &n, nil, 0); err != nil {
-		t.Fatal(err)
+	for range 100 {
+		in := [4]byte{2: 1} // INET_PORT_RANGE: this port, one of them
+		binary.BigEndian.PutUint16(in[:], uint16(somePort()))
+		if err = windows.WSAIoctl(s, acquirePortReservation, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &n, nil, 0); err == nil {
+			return int(binary.BigEndian.Uint16(out[:]))
+		}
 	}
-	return int(binary.BigEndian.Uint16(out[:]))
+	t.Fatal(err)
+	return 0
 }
 
 func TestAPortKeptByWindowsIsNotCalledBusy(t *testing.T) {
