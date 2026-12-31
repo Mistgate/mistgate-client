@@ -423,6 +423,14 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   await evaluate(`window.hold = 'settings.set'`); await page(`press('undoPart')`); assert.deepEqual(await changed(), [sites, apps].map((f) => f(mine('en')))); await home(); await there();
   x = await page('now()'); assert.deepEqual([x.win, x.note.t, x.note.undo], [null, WORDS.en.stuck, WORDS.en.undo]); await page(`press('undo')`); assert.deepEqual((await changed()).map(([m, p]) => [m, Object.keys(p).sort()]), [['settings.set', ['kill_switch', 'route_mode', 'route_region']]], 'only what was not back');
   await start('en', theirs); await page(`press('load')`); await evaluate(`window.hold = 'settings.get'`); await page(`press('main')`); await home(); await there(); assert.equal((await page('now()')).note, null, 'nothing was begun');
+  // a file from a Mac, the page anew, then one from Windows: the kill switch goes back with the second, and not when the second was refused
+  for (const refuse of [[], ['kill_switch']]) {
+    await start('en', '', { settings: { kill_switch: 'while' } }); await put('file', fileOf({ ...mine('en'), mode: { route_mode: 'selected', route_region: 'auto', kill_switch: 'off' } }, true));
+    x = await page(`press('load')`); assert.deepEqual(x.win.rows.map((r) => r.ks), [undefined], 'nothing is said of the kill switch'); await page(`press('main')`); await home(); await there();
+    await put('refuse', refuse); await put('file', fileOf({ ...theirs, mode: { ...theirs.mode, route_mode: 'smart' } })); await page(`press('load')`); await page(`press('main')`); await page(`key('Escape')`);
+    await put('refuse', []); await changed(); x = await page('now()'); await page(`press('${x.win ? 'undoPart' : 'undo'}')`);
+    assert.deepEqual((await changed()).filter(([, p]) => p.route_mode), [mode(mine('en', { kill_switch: 'while' }), !refuse.length)], `the kill switch, ${refuse.length ? 'refused' : 'changed'}`);
+  }
   await quiet('the end');
 }, `(${service})(${JSON.stringify(SETTINGS)}, ${JSON.stringify(RULES)}); (${tools})();`);
 console.log('moving the settings, on the screen: ok');
