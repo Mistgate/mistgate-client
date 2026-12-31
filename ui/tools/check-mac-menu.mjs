@@ -21,5 +21,5 @@ for (const [lang, list] of Object.entries(words)) {
 }
 const windows = (file) => JSON.parse(read(`../src-tauri/${file}`)).app.windows;
 const [main, ...others] = windows('tauri.conf.json');
-assert.deepEqual(windows('tauri.macos.conf.json'), [{ ...main, decorations: true, transparent: false, shadow: true, titleBarStyle: 'Overlay', hiddenTitle: true, trafficLightPosition: { x: 10, y: 20 } }, ...others], 'the windows of a Mac');
+assert.deepEqual(windows('tauri.macos.conf.json'), [{ ...main, decorations: true, transparent: false, shadow: true, backgroundColor: '#0d0d10', titleBarStyle: 'Overlay', hiddenTitle: true, trafficLightPosition: { x: 10, y: 20 } }, ...others], 'the windows of a Mac');
 console.log('the menu of a Mac:', shell.length, 'items in', Object.keys(words).length, 'languages');

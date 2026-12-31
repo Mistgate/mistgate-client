@@ -254,8 +254,11 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
       return [document.querySelector('.stage .ttl').textContent, [...document.querySelectorAll('.mc-pr > span')].map((e) => e.textContent), document.querySelectorAll('.srv-e').length];
     })()`);
     assert.deepEqual(await show({}), [NONE[lang], ['Hysteria2', 'AmneziaWG', 'VLESS', 'TrustTunnel'], 0], `${lang}: no servers`);
-    const [title, works, empty] = await show({ expire_unix: 1 });
-    assert.deepEqual([title === NONE[lang], works, empty], [false, [], 1], `${lang}: the subscription is over`);
+    // without servers for a reason of its own, which the card beside it names
+    for (const why of [{ expire_unix: 1 }, { removed: true, error: 'device_removed' }, { removed: true, error: 'offline' }, { error: 'device_blocked' }, ...['disabled', 'limited', 'expired', 'app_disabled'].map((stopped) => ({ stopped }))]) {
+      const [title, works, empty] = await show(why);
+      assert.deepEqual([title === NONE[lang], works, empty], [false, [], 1], `${lang}: ${JSON.stringify(why)}`);
+    }
   }
 
   // ---- a file of a PC: what is not moved is said, each by its line, also when nothing else in the file differs from what is here
