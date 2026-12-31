@@ -460,6 +460,7 @@ await part('the key and the header', async ({ open, evaluate, send, load, key, i
   for (const [what, ...k] of [['held down', ...HIDE, { autoRepeat: true }], ['with Alt', 'KeyH', 'Р', 11], ['without Shift', 'KeyH', 'р', 2], ['another key with that letter', 'KeyP', 'H', 10]]) { await key(...k); is(!await isOn(), `the key works also ${what}`); }
   // the search has a key of its own on this screen (check-keys.mjs has the layouts)
   const searching = () => evaluate(`document.activeElement === document.querySelector('.servers input[type=search]')`);
+  await until('the search', `!!document.querySelector('.servers input[type=search]')`);
   is(!await searching(), 'the cursor is in the search before the key');
   await key('KeyK', 'л', 2);
   is(await searching(), 'Ctrl+K in a Russian layout does not take the cursor to the search');
