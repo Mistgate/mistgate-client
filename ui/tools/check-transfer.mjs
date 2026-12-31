@@ -3,7 +3,7 @@
 // one by one, with "Always" only after a question. Run: node --experimental-strip-types tools/check-transfer.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GROUPS, LANGS, weaker, changes, count, fileOf, killMove, partsOf, put, read } from '../src/transfer.ts';
+import { GROUPS, LANGS, weaker, changes, count, fileOf, killMove, partsOf, put, read, wasOf } from '../src/transfer.ts';
 
 const settings = (more = {}) => ({
   kill_switch: 'while', route_mode: 'smart', route_region: 'ru', dns: '9.9.9.9,2620:fe::fe', lan: true, protocol: 'awg', proxy: true, proxy_lan: true, proxy_socks_port: 1080,
@@ -53,6 +53,37 @@ for (const cut of ['direct', 'vpn', 'block']) assert.equal(read(edit((x) => { de
 const odd = ok(edit((x) => { x.proxy_lan = true; x.subscription = 'https://x.example/s'; x.mode.lan = true; x.apps.block = ['c:\\a.exe']; x.sites.vpn.apps = ['c:\\a.exe']; x.look.url = 'x'; }));
 assert.deepEqual(odd, now, 'what this version does not know is left out');
 assert.deepEqual(Object.keys(ok(edit((x) => ({ mistgate: x.mistgate, version: 1, dns: x.dns })))), ['dns'], 'a file with one group');
+
+const later = () => ({ ...now, mode: { route_mode: 'all', route_region: 'auto', kill_switch: 'off' } });
+// ---- a Mac: no kill switch and no rules for programs
+const macNow = partsOf(settings({ kill_switch: 'off' }), rules, { theme: 'light', lang: 'ru' }), macText = fileOf(macNow, true);
+const onMac = (t) => { const r = read(t, true); assert.equal(r.is, 'ok'); return r.parts; };
+const { apps: _, ...noApps } = now, bare = { ...noApps, mode: { route_mode: 'smart', route_region: 'ru' } };
+assert.deepEqual(onMac(macText), bare, 'from a Mac to a Mac: the file comes back as it was');
+assert.deepEqual(ok(macText), bare, 'from a Mac to Windows: nothing about the kill switch or the programs');
+assert.deepEqual(onMac(text), bare, 'from Windows to a Mac: the same two are left out');
+assert.deepEqual(changes(now, ok(macText)), [], 'they are no difference on Windows');
+assert.deepEqual(changes(macNow, onMac(text)), [], 'nor on a Mac');
+assert.equal(killMove(now, ok(macText)), null, 'a file from a Mac offers to weaken the kill switch of Windows');
+assert.equal(killMove(macNow, onMac(text)), null);
+assert.equal(JSON.parse(macText).mode.kill_switch, 'off', 'a version from before the Mac would call the file foreign');
+assert.ok(!('apps' in JSON.parse(macText)), 'a version from before the Mac would offer to clear the programs of Windows');
+assert.equal(read(edit((x) => SET.app(x, 'game.exe')), true).is, 'bad', 'a wrong value makes the file foreign on a Mac too');
+assert.equal(read(edit((x) => { x.mode.no_kill_switch = true; x.mode.kill_switch = 'no'; })).is, 'bad');
+assert.deepEqual(onMac(edit((x) => ({ mistgate: x.mistgate, version: 1, apps: x.apps }))), {}, 'only programs in it: a file of ours with nothing for a Mac');
+{
+  const asked = [], call = async (_, params) => { asked.push(params); };
+  const file = ok(edit.call(null, () => { const x = JSON.parse(macText); x.mode.route_mode = 'all'; return x; }));
+  assert.deepEqual(changes(now, file), ['mode']);
+  const here = { ...now, mode: { ...now.mode, kill_switch: 'always' } }, was = wasOf(here, file, 'mode', {});
+  assert.deepEqual(wasOf(now, now, 'mode', was).mode, { route_mode: 'smart', route_region: 'ru', kill_switch: 'while' }, 'a file from Windows after one from a Mac: the kill switch is put back too');
+  assert.deepEqual(wasOf(later(), now, 'mode', now), now, 'what was there before the first file stays');
+  await put(file, ['mode'], 'always', call, () => {});
+  await put(was, ['mode'], 'always', call, () => {}, true);
+  const win = await put(onMac(edit((x) => { x.mode.kill_switch = 'always'; })), ['mode'], 'off', call, () => {});
+  assert.deepEqual(asked, [{ route_mode: 'all', route_region: 'ru' }, { route_mode: 'smart', route_region: 'ru' }, { route_mode: 'smart', route_region: 'ru' }], 'the kill switch is sent neither there nor back');
+  assert.ok(win.done.includes('mode') && !win.ask, 'a Mac asks about "Always", which it does not have');
+}
 
 // ---- what will change
 const other = { ...structuredClone(now), dns: 'auto', mode: { ...now.mode, kill_switch: 'off' } };

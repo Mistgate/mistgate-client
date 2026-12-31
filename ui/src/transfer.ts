@@ -2,6 +2,8 @@
 // foreign data: it may come from anyone. Every value is checked by the service's own rules before anything is shown; one wrong
 // value and the file is no file of ours, a newer one is not read at all, and what this version does not know is left out.
 // Never in the file: subscriptions, keys, the server, the proxy with its password and ports, the home network, the starts.
+// A Mac has no kill switch and no rules for programs yet. Its file says so, and a file that has them gives a Mac the rest: the
+// other settings are put in place, and what one of the two does not have is changed on neither. mac: whether this is one.
 export const GROUPS = ['sites', 'apps', 'dns', 'mode', 'look'] as const;
 export type Group = (typeof GROUPS)[number];
 type Lists = { collections: string[]; sites: string[] };
@@ -10,7 +12,7 @@ export type Parts = {
   sites: { direct: Lists; vpn: Lists; block: Lists };
   apps: { direct: string[]; vpn: string[] };
   dns: string;
-  mode: { route_mode: string; route_region: string; kill_switch: Kill };
+  mode: { route_mode: string; route_region: string; kill_switch?: Kill }; // none: of a computer that has none
   look: { theme: string; lang: string };
 };
 type Selection = { collections?: string[] | null; sites?: string[] | null; apps?: string[] | null };
@@ -32,7 +34,10 @@ export function partsOf(s: Settings, r: Rules, look: { theme: string; lang: stri
     look: { theme: look.theme || 'dark', lang: look.lang },
   };
 }
-export const fileOf = (parts: Parts) => JSON.stringify({ mistgate: 'settings', version: VERSION, ...parts }, null, 2) + '\n';
+// A version from before the Mac reads no file without a kill switch in its mode: a Mac's says "off", and beside it that there is none.
+export const fileOf = ({ apps, ...parts }: Parts, mac = false) => JSON.stringify(mac
+  ? { mistgate: 'settings', version: VERSION, ...parts, mode: { ...parts.mode, no_kill_switch: true } }
+  : { mistgate: 'settings', version: VERSION, sites: parts.sites, apps, dns: parts.dns, mode: parts.mode, look: parts.look }, null, 2) + '\n';
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const bytes = (x: string) => new TextEncoder().encode(x).length;
@@ -62,7 +67,7 @@ const address = (x: string) => {
 const dns = (x: string) => x === 'auto' || x.split(',').length <= 2 && x.split(',').every((a) => address(a.trim()));
 
 export type Read = { is: 'bad' } | { is: 'newer' } | { is: 'ok'; parts: Partial<Parts> };
-export function read(text: string): Read {
+export function read(text: string, mac = false): Read {
   const wrong = () => { throw new Error(); };
   const all = (x: unknown, most: number, ok: (s: string) => boolean): string[] =>
     (Array.isArray(x) && x.length <= most && x.every((s) => typeof s === 'string' && ok(s)) ? [...new Set(x as string[])] : wrong() as never);
@@ -78,21 +83,34 @@ export function read(text: string): Read {
     if ('apps' in f) { const x = of(f.apps); parts.apps = { direct: all(x.direct, 200, program), vpn: all(x.vpn, 200, program) }; }
     if ('dns' in f) parts.dns = one(f.dns, dns);
     if ('mode' in f) {
-      const x = of(f.mode);
+      const x = of(f.mode), kill = one<Kill>(x.kill_switch, (s) => (KILL as string[]).includes(s));
       parts.mode = {
         route_mode: one(x.route_mode, (s) => ['all', 'smart', 'selected'].includes(s)), route_region: one(x.route_region, (s) => /^(auto|none|[a-z]{2})$/.test(s)),
-        kill_switch: one<Kill>(x.kill_switch, (s) => (KILL as string[]).includes(s)),
+        ...(mac || x.no_kill_switch === true ? {} : { kill_switch: kill }),
       };
     }
     if ('look' in f) { const x = of(f.look); parts.look = { theme: one(x.theme, (s) => THEMES.includes(s)), lang: one(x.lang, (s) => LANGS.includes(s)) }; }
-    return Object.keys(parts).length ? { is: 'ok', parts } : { is: 'bad' };
+    if (!Object.keys(parts).length) return { is: 'bad' };
+    if (mac) delete parts.apps; // checked all the same: a file with a wrong value is no file of ours anywhere
+    return { is: 'ok', parts };
   } catch { return { is: 'bad' }; }
 }
 
 // the order of a list is no difference, nor is the case of a letter, but for the link of a list
 const plain = (x: unknown): unknown => (Array.isArray(x) ? [...x].map((s) => (String(s).startsWith('list:') ? s : String(s).toLowerCase())).sort() : isObject(x) ? Object.keys(x).sort().map((k) => [k, plain(x[k])]) : x);
 const same = (a: unknown, b: unknown) => JSON.stringify([plain(a)]) === JSON.stringify([plain(b)]);
-export const changes = (now: Parts, file: Partial<Parts>): Group[] => GROUPS.filter((g) => file[g] !== undefined && !same(now[g], file[g]));
+// what is here, as far as the file can change it: the kill switch is not a part of it when the file has none
+export const inReach = (now: Parts, file: Partial<Parts>): Parts => {
+  if (!file.mode || file.mode.kill_switch) return now;
+  const { kill_switch: _, ...mode } = now.mode;
+  return { ...now, mode };
+};
+// What a group is put back to: as it was before the first of the files. The kill switch comes with the first file that has one.
+export const wasOf = (now: Parts, file: Partial<Parts>, g: Group, was: Partial<Parts>): Partial<Parts> => {
+  const here = inReach(now, file);
+  return { [g]: here[g], ...was, ...(g === 'mode' && was.mode ? { mode: { ...here.mode, ...was.mode } } : {}) };
+};
+export const changes = (now: Parts, file: Partial<Parts>): Group[] => GROUPS.filter((g) => file[g] !== undefined && !same(inReach(now, file)[g], file[g]));
 
 // How many rules a group of the file has: they take the place of those that are here
 export const count = (file: Partial<Parts>, g: Group) => {
@@ -100,8 +118,8 @@ export const count = (file: Partial<Parts>, g: Group) => {
   return g === 'apps' && file.apps ? file.apps.direct.length + file.apps.vpn.length : null;
 };
 // The kill switch that would be changed, for the sheet to say it: from the one that is on to the file's
-export const killMove = (now: Parts, file: Partial<Parts>): [Kill, Kill] | null =>
-  (file.mode && file.mode.kill_switch !== now.mode.kill_switch ? [now.mode.kill_switch, file.mode.kill_switch] : null);
+export const killMove = ({ mode: { kill_switch: now } }: Parts, { mode }: Partial<Parts>): [Kill, Kill] | null =>
+  (now && mode?.kill_switch && mode.kill_switch !== now ? [now, mode.kill_switch] : null);
 
 export const weaker = (move: [Kill, Kill] | null) => !!move && KILL.indexOf(move[1]) < KILL.indexOf(move[0]);
 
@@ -113,7 +131,7 @@ export const silent = (e: any) => e?.code === 'service_down' || e?.code === 'tim
 // Puts the chosen groups in place, each by itself: one that is refused stops no other. "Always" is not switched on here: ask says
 // that the person is to be asked (sure: they have been, or it is their own earlier choice that comes back). step: what becomes of a group, as it does.
 export type Step = 'sent' | 'done' | 'lost' | 'refused';
-export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call: Call, look: (x: Parts['look']) => void, sure = false, step: (g: Group, is: Step) => void = () => {}): Promise<Done> {
+export async function put(file: Partial<Parts>, groups: Group[], now: Kill | undefined, call: Call, look: (x: Parts['look']) => void, sure = false, step: (g: Group, is: Step) => void = () => {}): Promise<Done> {
   const out: Done = { done: [], failed: [], lost: [], down: true, ask: false };
   for (const g of GROUPS) {
     if (!groups.includes(g) || file[g] === undefined) continue;
@@ -126,7 +144,7 @@ export async function put(file: Partial<Parts>, groups: Group[], now: Kill, call
       else if (g === 'mode') {
         const { kill_switch, ...rest } = file.mode!;
         ask = kill_switch === 'always' && now !== 'always' && !sure;
-        await call('settings.set', ask ? rest : { ...rest, kill_switch });
+        await call('settings.set', ask || !kill_switch ? rest : { ...rest, kill_switch });
       } else look(file.look!);
       out.done.push(g);
       out.ask ||= ask;
