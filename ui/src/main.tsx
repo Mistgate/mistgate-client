@@ -27,8 +27,9 @@ const inApp = '__TAURI_INTERNALS__' in window;
 const label = inApp ? (window as any).__TAURI_INTERNALS__.metadata?.currentWindow?.label : '';
 // the setup program is this same page in its own window. It is the first thing a person sees: with no language
 // chosen yet it takes Windows' one, and the app then starts in the same.
+// On a Mac the app itself follows the system until a language is chosen in Settings.
 const inSetup = label === 'setup';
-const wanted = asked ?? stored ?? (inSetup ? navigator.language.slice(0, 2) : '');
+const wanted = asked ?? stored ?? (MAC || inSetup ? navigator.language.slice(0, 2) : '');
 const lang = (LANGS as readonly string[]).includes(wanted) ? (wanted as Lang) : 'en';
 if (asked || (inSetup && !stored)) try { localStorage.setItem('lang', lang); } catch { /* a private window: the choice lasts this start */ }
 // No dir on <html>: the Farsi screens set it on their own root, and their digit conversion walks the first [dir=rtl]
