@@ -73,5 +73,6 @@ sudo pfctl -a "$other" -F all 2>/dev/null
 sudo pfctl -X "$mine" 2>/dev/null
 sudo launchctl bootout "system/$job"
 sudo rm -f "$timer"
+sudo rm /Library/Mistgate/install.lock /Library/Mistgate/service.lock # a removal leaves these two and nothing else
 sudo rmdir /Library/Mistgate # empty: the service's own check comes after this one
 echo "the packet filter on macOS: ok"

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"time"
@@ -67,6 +68,11 @@ func allowAccount(account string) error {
 	if os.Geteuid() != 0 {
 		return errNotRoot
 	}
+	lock, err := lockInstall()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	return allowIn(defaultDataDir(), uid)
 }
 
@@ -89,8 +95,18 @@ func allowIn(dataDir string, uid uint32) error {
 	return nil
 }
 
-// runAsService: launchd runs a service as any program, in the foreground, and stops it with SIGTERM.
-func runAsService(func(context.Context, <-chan time.Duration) error) (bool, error) { return false, nil }
+// runAsService: launchd runs a service as any program, in the foreground, and stops it with SIGTERM. True ends the
+// program here: another service of root's is at work.
+func runAsService(func(context.Context, <-chan time.Duration) error) (bool, error) {
+	if os.Geteuid() != 0 {
+		return false, nil
+	}
+	err := holdService()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	return err != nil, err
+}
 
 // serviceStderrTo: launchd leads the standard error nowhere unless told otherwise, so a caught panic's stack goes to the
 // file. What the runtime says when it dies is there already (debug.SetCrashOutput).
