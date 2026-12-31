@@ -42,6 +42,13 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_Threading"
 ] }
 
+# the same versions the window's library brings
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+
 # not on Windows: a test program with it does not start there
 [target.'cfg(unix)'.dev-dependencies]
 tauri = { version = "2", features = ["test"] }
