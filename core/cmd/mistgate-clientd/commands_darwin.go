@@ -22,7 +22,7 @@ import (
 	"github.com/mistgate/mistgate-client/core/internal/version"
 )
 
-// What the window learns from the exit code; 1 is any other failure. ui/src-tauri/src/elevate_mac.pl has 70 to 73.
+// What the window learns from the exit code; 1 is any other failure. ui/src-tauri/src/elevate_mac.pl has 70 to 74.
 const (
 	codeListDamaged    = 10 // the list of accounts serves nobody but root: the service is there all the same, and nobody was added
 	codeNobodyThere    = 11 // no person has the screen, or not the one who asked: nobody to give the service to

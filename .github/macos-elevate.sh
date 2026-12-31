@@ -1,6 +1,7 @@
 #!/bin/bash
 # What root runs for the window (ui/src-tauri/src/elevate_mac.pl), as the window hands it over, with the signatures of this
-# machine instead of Apple's: nobody is asked for a password, sudo has the rights. For a machine of CI only.
+# machine instead of Apple's: nobody is asked for a password, sudo has the rights, and at the end the system's own rule is
+# changed for a moment, so that the window gets the right without a question. For a machine of CI only.
 # $1: the test program of the window (cargo test in ui/src-tauri).
 set -euo pipefail
 cd "$(dirname "$0")/../core"
@@ -31,17 +32,30 @@ done
 hash_of() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 wanted="identifier \"net.mistgate.clientd\" and cdhash H\"$(hash_of "$box/good")\""
 
-# line <folder> <program> <signature> <words>: the line for root's shell, made by the window's own code
-line() {
-  MISTGATE_ROOT_COMMAND="$1|$2|$3|$4|$box/line" "$window_test" --ignored --exact elevate_mac::tests::print_the_root_command >/dev/null
-  cat "$box/line"
+# prepare <folder> <program> <signature> <words>: what root starts, part by part, made by the window's own code
+prepare() {
+  MISTGATE_ROOT_WORK="$1|$2|$3|$4" MISTGATE_ROOT_TO="$box/parts" "$window_test" --ignored --exact elevate_mac::tests::write_what_root_starts >/dev/null
+  parts=()
+  while IFS= read -r -d '' part; do parts+=("$part"); done < "$box/parts"
 }
-root_line=$(line "$folder" "$app" "$wanted" "install more")
+# as_root [variables]: runs that, and looks at its one line; the code is the one of the line and of the process
+as_root() {
+  local code=0
+  sudo env "$@" "${parts[@]}" >"$box/answer" 2>"$box/said" || code=$?
+  [[ $(cat "$box/answer") =~ ^mistgate\ [0-9]+\ $code$ && $(wc -l < "$box/answer") -eq 1 ]] || die "the answer with the code $code: $(cat "$box/answer")"
+  return $code
+}
+prepare "$folder" "$app" "$wanted" "install more"
+# whoever starts the window sets its environment: a module of his own must not get into root's perl
+mkdir "$box/evil-lib"; echo "package Evil; open my \$f, '>', '$box/evil-ran'; close \$f; 1;" > "$box/evil-lib/Evil.pm"
+hostile=(PERL5OPT=-MEvil PERL5LIB="$box/evil-lib" BASH_ENV="$box/none" DYLD_PRINT_LIBRARIES=1)
+sudo env "${hostile[@]}" /usr/bin/perl -e 1; [[ -e $box/evil-ran ]] || die "the module is not loaded where it should be"
+sudo rm "$box/evil-ran"
 # expect <code> <what>
 expect() {
   local code=0 began=$SECONDS
   sudo rm -f "$ran"
-  sudo /bin/sh -c "$root_line" 2>"$box/said" || code=$?
+  as_root "${hostile[@]}" || code=$?
   [[ $code == "$1" ]] || die "$2: code $code, want $1: $(cat "$box/said")"
   (( SECONDS - began < 20 )) || die "$2: it waited"
   [[ -z $(sudo find "$root" -name '.mistgate-new.*') ]] || die "$2: the copy was left behind"
@@ -53,7 +67,10 @@ expect() {
 }
 put() { rm -rf "$app"; cp "$box/$1" "$app"; }
 
+code=0; "${parts[@]}" >"$box/answer" 2>/dev/null || code=$?
+[[ $code == 74 ]] || die "an account that is not root: code $code"
 put good; expect 12 "the right program"
+[[ ! -e $box/evil-ran ]] || die "a module out of the environment ran as root"
 [[ $(sudo stat -f '%u %Lp' "$folder") == "0 755" ]] || die "the folder: $(sudo stat -f '%u %Lp' "$folder")"
 # the signature
 put evil; expect 71 "another program, signed by this machine"
@@ -87,7 +104,7 @@ sudo rm -f "$ran"
 taken=0 refused=0
 for turn in $(seq 400); do
   (( turn <= 60 || taken < 3 || refused < 3 )) || break
-  code=0; sudo /bin/sh -c "$root_line" 2>/dev/null || code=$?
+  code=0; as_root PATH=/usr/bin || code=$?
   case $code in 12) taken=$((taken + 1));; 71 | 72) refused=$((refused + 1));; *) die "while it is changed: code $code";; esac
 done
 kill $changer; wait $changer 2>/dev/null || true
@@ -102,11 +119,13 @@ codesign --force -s - -i net.mistgate.clientd "$box/clientd"
 wanted="identifier \"net.mistgate.clientd\" and cdhash H\"$(hash_of "$box/clientd")\""
 sudo "$box/clientd" allow "$me"
 trap 'sudo "$box/clientd" uninstall -erase || true' EXIT
-sudo /bin/sh -c "$(line /Library/Mistgate "$box/clientd" "$wanted" "install -fake")" || die "the service was not installed: code $?"
+prepare /Library/Mistgate "$box/clientd" "$wanted" "install -fake"
+as_root PATH=/usr/bin || die "the service was not installed: code $?"
 for _ in $(seq 60); do [[ $(printf '{"id":1,"method":"status"}\n' | nc -U -w 3 /Library/Mistgate/mistgate.sock 2>/dev/null) == *'"state":"off"'* ]] && break; sleep 0.5; done
 sudo cmp "$box/clientd" /Library/Mistgate/mistgate-clientd || die "another program was installed"
 sudo launchctl print system/net.mistgate.clientd >/dev/null || die "the service was not started"
-sudo /bin/sh -c "$(line /Library/Mistgate "$box/clientd" "$wanted" "uninstall -erase")" || die "the service was not removed: code $?"
+prepare /Library/Mistgate "$box/clientd" "$wanted" "uninstall -erase"
+as_root PATH=/usr/bin || die "the service was not removed: code $?"
 [[ $(sudo ls -A /Library/Mistgate | xargs) == "install.lock service.lock" ]] || die "something was left"
 trap - EXIT
 
@@ -123,5 +142,28 @@ done
 echo "a developer's program: $signed"
 MISTGATE_SIGNED=$signed "$window_test" --ignored --exact elevate_mac::tests::a_developers_signature_is_told_from_anothers | tee "$box/log"
 grep -q '^test result: ok. 1 passed' "$box/log" || die "the test of a developer's signature did not run"
+
+# the whole way through the system: the rule for the right of an administrator lets everybody for as long as this takes
+through() { # <answer> <what> <words>
+  sudo rm -f "$ran"
+  env "${hostile[@]}" MISTGATE_ROOT_WORK="$folder|$app|$wanted|$3" "$window_test" --ignored --exact --nocapture elevate_mac::tests::root_through_the_system >"$box/log" 2>&1 || die "$2: $(cat "$box/log")"
+  grep -qF "the answer: $1" "$box/log" || die "$2, through the system: want $1: $(cat "$box/log")"
+}
+wanted="identifier \"net.mistgate.clientd\" and cdhash H\"$(hash_of "$box/good")\""
+put good; through NotAsked "nobody can be asked" install
+! sudo test -e "$ran" || die "it ran without the right"
+rule=system.privilege.admin
+security authorizationdb read $rule > "$box/rule.plist" 2>/dev/null
+trap 'sudo security authorizationdb write $rule < "$box/rule.plist"' EXIT
+sudo security authorizationdb write $rule allow
+through "Failed(12)" "the right program" "install -for $me"
+[[ $(sudo cat "$ran") == "good uid=0 env=0 words=3 install" ]] || die "through the system: $(sudo cat "$ran")" # uid is the real one
+[[ ! -e $box/evil-ran ]] || die "a module out of the environment ran as root"
+put evil; through "Failed(71)" "another program" install
+! sudo test -e "$ran" || die "another program ran, through the system"
+rm -f "$app"; through "Failed(72)" "nothing there" install
+sudo security authorizationdb write $rule < "$box/rule.plist"
+trap - EXIT
+put good; through NotAsked "the rule is back" install
 sudo rm -rf "$root"
 echo "the rights of an administrator: ok"

@@ -2,8 +2,12 @@
 //! the team and the service's own code are named when the app is built, and without them, or at any doubt, nobody is asked.
 //! What root then runs is elevate_mac.pl, which is a part of the window, with one of a few fixed commands.
 //!
+//! The window asks by itself, through the system's Authorization Services. Not through osascript: that one loads additions out
+//! of the account's own folder, and such a one may put its own command in the place of ours.
+//!
 //! Nothing in the window calls it yet.
 #![allow(dead_code)]
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -15,18 +19,47 @@ const FOLDER: &str = "/Library/Mistgate";
 const APP_NAME: &str = "net.mistgate.client";
 const SERVICE_NAME: &str = "net.mistgate.clientd";
 const AS_ROOT: &str = include_str!("elevate_mac.pl");
-const USER_CANCELED: i32 = -128;
 
-/// The command and the words for the person are arguments, not a part of the script: there is nothing to escape. The answer
-/// is a number alone.
-const ASK: &str = "on run a
-try
-do shell script (item 1 of a) with prompt (item 2 of a) with administrator privileges
-return \"0\"
-on error m number n
-return n as text
-end try
-end run";
+type Status = i32;
+type Authorization = *const c_void;
+/// AuthorizationExecuteWithPrivileges: Apple calls it outdated and names nothing else that runs one command as root.
+type Execute = unsafe extern "C" fn(Authorization, *const c_char, u32, *const *const c_char, *mut *mut c_void) -> Status;
+
+/// AuthorizationItem and AuthorizationItemSet of Security/Authorization.h.
+#[repr(C)]
+struct Item {
+    name: *const c_char,
+    length: usize,
+    value: *const c_void,
+    flags: u32,
+}
+#[repr(C)]
+struct Items {
+    count: u32,
+    items: *const Item,
+}
+
+const RIGHT: &CStr = c"system.privilege.admin"; // kAuthorizationRightExecute
+const PROMPT: &CStr = c"prompt"; // kAuthorizationEnvironmentPrompt
+const INTERACTION_ALLOWED: u32 = 1;
+const EXTEND_RIGHTS: u32 = 1 << 1;
+const DESTROY_RIGHTS: u32 = 1 << 3;
+const DENIED: Status = -60005;
+const CANCELED: Status = -60006;
+const NOBODY_TO_ASK: Status = -60007;
+
+#[link(name = "Security", kind = "framework")]
+extern "C" {
+    fn AuthorizationCreate(rights: *const Items, environment: *const Items, flags: u32, made: *mut Authorization) -> Status;
+    fn AuthorizationCopyRights(of: Authorization, rights: *const Items, environment: *const Items, flags: u32, given: *mut *mut Items) -> Status;
+    fn AuthorizationFree(what: Authorization, flags: u32) -> Status;
+}
+extern "C" {
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    fn fread(to: *mut c_void, size: usize, count: usize, from: *mut c_void) -> usize;
+    fn fclose(file: *mut c_void) -> c_int;
+    fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+}
 
 /// Who signs the app and which service belongs to it, as named to the build.
 #[derive(Debug, PartialEq)]
@@ -125,7 +158,7 @@ pub fn run(work: Work) -> Outcome {
     }
     let account = crate::bridge::own_account();
     let outcome = match (built_with().filter(|pins| may_ask(pins, account)), work.told()) {
-        (Some(pins), Some(told)) => ask(ASK, &root_command(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), &work.words(account)), told),
+        (Some(pins), Some(told)) => as_root(execute(), &root_arguments(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), &work.words(account)), told, INTERACTION_ALLOWED),
         _ => Outcome::NotAsked,
     };
     BUSY.store(false, Ordering::SeqCst);
@@ -148,29 +181,97 @@ fn at_the_screen(console: &str, account: u32) -> bool {
     account != 0 && std::fs::symlink_metadata(console).is_ok_and(|is| is.uid() == account)
 }
 
-/// The one line for root's shell. All of it is fixed when the app is built, but for the number of the account.
-fn root_command(folder: &str, service: &str, requirement: &str, words: &str) -> String {
-    debug_assert!(![AS_ROOT, folder, service, requirement].iter().any(|part| part.contains('\'')));
-    format!("/usr/bin/env -i /usr/bin/perl -e '{AS_ROOT}' -- '{folder}' '{service}' '{requirement}' {words}")
+/// What root starts first. The tool gets the environment of this process, which is a matter of whoever started the window:
+/// env leaves nothing of it to perl.
+const TOOL: &str = "/usr/bin/env";
+
+/// The arguments of TOOL. No shell sees them, and all of them are fixed when the app is built, but for the number of the
+/// account; the script is one of them, so there is no file of it that could be changed.
+fn root_arguments(folder: &str, service: &str, requirement: &str, words: &str) -> Vec<String> {
+    let fixed = ["-i", "/usr/bin/perl", "-e", AS_ROOT, "--", folder, service, requirement];
+    fixed.into_iter().chain(words.split(' ')).map(String::from).collect()
 }
 
-fn ask(script: &str, command: &str, told: &str) -> Outcome {
-    let said = Command::new("/usr/bin/osascript").args(["-e", script, command, told]).env_clear().current_dir("/").stdin(Stdio::null()).stderr(Stdio::null()).output();
-    match said {
-        Ok(said) if said.status.success() => outcome_of(&said.stdout),
-        _ => Outcome::Unknown,
+/// Looked for when it is needed: an app on a system without it still opens, and asks nobody.
+fn execute() -> Option<Execute> {
+    function(c"AuthorizationExecuteWithPrivileges").map(|found| unsafe { std::mem::transmute::<*mut c_void, Execute>(found) })
+}
+
+fn function(name: &CStr) -> Option<*mut c_void> {
+    const ANYWHERE: *mut c_void = -2isize as *mut c_void; // RTLD_DEFAULT
+    let found = unsafe { dlsym(ANYWHERE, name.as_ptr()) };
+    (!found.is_null()).then_some(found)
+}
+
+/// One question and one piece of work: the right goes with this, whatever the way out.
+struct Right(Authorization);
+
+impl Drop for Right {
+    fn drop(&mut self) {
+        unsafe { AuthorizationFree(self.0, DESTROY_RIGHTS) };
     }
 }
 
-/// Only the exact "0" is a success.
-fn outcome_of(said: &[u8]) -> Outcome {
-    let said = String::from_utf8_lossy(said);
-    let said = said.strip_suffix('\n').unwrap_or(&said);
-    match said.parse() {
-        Ok(code) if format!("{code}") != said => Outcome::Unknown, // "+0", "00"
-        Ok(0) => Outcome::Done,
-        Ok(USER_CANCELED) => Outcome::Declined,
-        Ok(code @ 1..=255) => Outcome::Failed(code),
+fn as_root(execute: Option<Execute>, arguments: &[String], told: &str, interaction: u32) -> Outcome {
+    let Some(execute) = execute else {
+        return Outcome::NotAsked;
+    };
+    let tool = CString::new(TOOL).unwrap();
+    let Ok(arguments) = arguments.iter().map(|one| CString::new(one.as_str())).collect::<Result<Vec<_>, _>>() else {
+        return Outcome::NotAsked;
+    };
+    let mut pointers: Vec<_> = arguments.iter().map(|one| one.as_ptr()).collect();
+    pointers.push(std::ptr::null());
+
+    let mut made = std::ptr::null();
+    if unsafe { AuthorizationCreate(std::ptr::null(), std::ptr::null(), 0, &mut made) } != 0 {
+        return Outcome::NotAsked;
+    }
+    let right = Right(made);
+    let wanted = Item { name: RIGHT.as_ptr(), length: TOOL.len(), value: tool.as_ptr().cast(), flags: 0 };
+    let shown = Item { name: PROMPT.as_ptr(), length: told.len(), value: told.as_ptr().cast(), flags: 0 };
+    let (wanted, shown) = (Items { count: 1, items: &wanted }, Items { count: 1, items: &shown });
+    match unsafe { AuthorizationCopyRights(right.0, &wanted, &shown, EXTEND_RIGHTS | interaction, std::ptr::null_mut()) } {
+        0 => {}
+        DENIED | CANCELED => return Outcome::Declined,
+        NOBODY_TO_ASK => return Outcome::NotAsked,
+        _ => return Outcome::Unknown,
+    }
+    let mut answer = std::ptr::null_mut();
+    if unsafe { execute(right.0, tool.as_ptr(), 0, pointers.as_ptr(), &mut answer) } != 0 || answer.is_null() {
+        return Outcome::Unknown;
+    }
+    let mut said = [0u8; 64]; // more than the one line can have
+    let length = unsafe { fread(said.as_mut_ptr().cast(), 1, said.len(), answer) }; // to its end
+    unsafe { fclose(answer) };
+    outcome_of(&said[..length], exit_code)
+}
+
+/// The exit code of a process that this one has started and that has ended by itself.
+fn exit_code(pid: i32) -> Option<i32> {
+    let mut status = 0;
+    loop {
+        let ended = unsafe { waitpid(pid, &mut status, 0) };
+        if ended == pid {
+            return (status & 0x7f == 0).then_some(status >> 8 & 0xff);
+        } else if ended != -1 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return None;
+        }
+    }
+}
+
+/// Only the one whole line, and only when the process it names has ended with the same code.
+fn outcome_of(said: &[u8], exit_code: impl Fn(i32) -> Option<i32>) -> Outcome {
+    let numbers = std::str::from_utf8(said).ok().and_then(|said| said.strip_prefix("mistgate ")?.strip_suffix('\n')?.split_once(' '));
+    let Some((Ok(pid), Ok(code))) = numbers.map(|(pid, code)| (pid.parse::<i32>(), code.parse::<i32>())) else {
+        return Outcome::Unknown;
+    };
+    if pid <= 1 || format!("mistgate {pid} {code}\n").as_bytes() != said || exit_code(pid) != Some(code) {
+        return Outcome::Unknown;
+    }
+    match code {
+        0 => Outcome::Done,
+        1..=255 => Outcome::Failed(code),
         _ => Outcome::Unknown,
     }
 }
@@ -211,40 +312,45 @@ mod tests {
 
     #[test]
     fn only_a_known_answer_is_one() {
-        for (said, want) in [
-            ("0\n", Outcome::Done),
-            ("0", Outcome::Done),
-            ("-128\n", Outcome::Declined),
-            ("71\n", Outcome::Failed(71)),
-            ("", Outcome::Unknown),
-            ("\n", Outcome::Unknown),
-            ("+0\n", Outcome::Unknown),
-            ("00\n", Outcome::Unknown),
-            ("0\n0\n", Outcome::Unknown),
-            ("-60007\n", Outcome::Unknown),
-            ("1.0E+3\n", Outcome::Unknown),
-            ("ok\n", Outcome::Unknown),
+        let ended = |pid: i32| (pid == 4242).then_some(0);
+        assert_eq!(outcome_of(b"mistgate 4242 0\n", ended), Outcome::Done);
+        assert_eq!(outcome_of(b"mistgate 4242 71\n", |_| Some(71)), Outcome::Failed(71));
+        for said in [
+            "", "\n", "0\n", "mistgate 4242 0", "mistgate 4242\n", "mistgate 4242 \n", "mistgate  0\n", "mistgate 4242 +0\n", "mistgate 4242 00\n", "mistgate 4242 0 \n",
+            "mistgate 4242 0\n\n", "mistgate 4242 0\nmistgate 4242 0\n", "x\nmistgate 4242 0\n", "mistgate 4242 0\r\n", "Mistgate 4242 0\n", "mistgate 4242 done\n",
+            "mistgate 4243 0\n", "mistgate -1 0\n", "mistgate 0 0\n",
         ] {
-            assert_eq!(outcome_of(said.as_bytes()), want, "{said:?}");
+            assert_eq!(outcome_of(said.as_bytes(), ended), Outcome::Unknown, "{said:?}");
         }
+        assert_eq!(outcome_of(b"mistgate 4242 0\n", |_| Some(1)), Outcome::Unknown, "it has ended with another code");
+        assert_eq!(outcome_of(b"mistgate 4242 0\n", |_| None), Outcome::Unknown, "it was killed");
+        assert_eq!(outcome_of(b"mistgate 4242 256\n", |_| Some(256)), Outcome::Unknown);
+        assert_eq!(outcome_of(b"mistgate -1 0\n", |_| Some(0)), Outcome::Unknown, "-1 is any process");
     }
 
-    /// The same way as for root, without the rights: the code of the command comes back, whatever it is.
     #[test]
-    fn the_code_of_the_command_comes_back() {
-        let plain = ASK.replace(" with administrator privileges", "");
-        assert_ne!(plain, ASK);
-        for (command, want) in [("true", Outcome::Done), ("exit 12", Outcome::Failed(12)), ("echo -128; exit 71", Outcome::Failed(71)), ("echo 0; exit 1", Outcome::Failed(1))] {
-            assert_eq!(ask(&plain, command, "told"), want, "{command}");
+    #[allow(clippy::zombie_processes)] // it is waited for by its number
+    fn the_exit_code_is_that_of_the_process() {
+        let start = |line: &str| Command::new("/bin/sh").args(["-c", line]).spawn().unwrap().id() as i32;
+        assert_eq!(exit_code(start("exit 12")), Some(12));
+        assert_eq!(exit_code(start("kill -9 $$")), None);
+        assert_eq!(exit_code(1), None, "not started from here");
+    }
+
+    #[test]
+    fn a_system_without_the_function_asks_nobody() {
+        assert!(function(c"AuthorizationExecuteWithPrivileges").is_some());
+        assert!(function(c"AuthorizationExecuteWithNothing").is_none());
+        assert_eq!(as_root(None, &[], "told", 0), Outcome::NotAsked);
+    }
+
+    /// Without the flag nobody is shown anything, and without a person nothing is given.
+    #[test]
+    fn nothing_is_run_without_the_right() {
+        extern "C" fn run(_: Authorization, _: *const c_char, _: u32, _: *const *const c_char, _: *mut *mut c_void) -> Status {
+            panic!("it was run");
         }
-        let shown = "do shell script (item 1 of a) with prompt (item 2 of a)";
-        let canceled = plain.replace(shown, "error number -128");
-        assert_eq!(ask(&canceled, "", "told"), Outcome::Declined);
-        assert_eq!(ask("no script", "", "told"), Outcome::Unknown);
-        let checked = plain.replace(shown, "if (item 2 of a) is not \"told\" then error number 5");
-        assert_eq!((ask(&checked, "", "told"), ask(&checked, "", "other")), (Outcome::Done, Outcome::Failed(5)), "the words for the person");
-        // the script itself, as the shell hands it over: an account that is not root gets no further than the folder
-        assert_eq!(ask(&plain, &root_command("/private/tmp/mistgate-none", SERVICE, "never", &Work::Install.words(501)), "told"), Outcome::Failed(70));
+        assert_eq!(as_root(Some(run), &["-i".into()], "told", 0), Outcome::NotAsked);
     }
 
     #[test]
@@ -281,12 +387,25 @@ mod tests {
         assert!(!meets(file, &exactly(&pins(Some(team), Some(HASH)).unwrap(), name)), "another version of it");
     }
 
-    /// CI writes down the line for root's shell with its own folder, program and signature.
+    /// The folder, the program, what its signature has to meet and the words, as CI names them.
+    fn given() -> Vec<String> {
+        let given = std::env::var("MISTGATE_ROOT_WORK").unwrap();
+        let [folder, service, requirement, words] = given.split('|').collect::<Vec<_>>().try_into().unwrap();
+        root_arguments(folder, service, requirement, words)
+    }
+
+    /// CI writes down what root starts, with a NUL after each part.
     #[test]
     #[ignore = "for .github/macos-elevate.sh"]
-    fn print_the_root_command() {
-        let given = std::env::var("MISTGATE_ROOT_COMMAND").unwrap();
-        let [folder, service, requirement, words, to] = given.split('|').collect::<Vec<_>>().try_into().unwrap();
-        std::fs::write(to, root_command(folder, service, requirement, words)).unwrap();
+    fn write_what_root_starts() {
+        let parts: String = std::iter::once(TOOL.to_string()).chain(given()).map(|part| part + "\0").collect();
+        std::fs::write(std::env::var("MISTGATE_ROOT_TO").unwrap(), parts).unwrap();
+    }
+
+    /// The whole way from here to root, on a machine whose rules CI has changed to give the right without a question.
+    #[test]
+    #[ignore = "for .github/macos-elevate.sh"]
+    fn root_through_the_system() {
+        println!("the answer: {:?}", as_root(execute(), &given(), "told", 0));
     }
 }

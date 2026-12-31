@@ -2,11 +2,19 @@
 # folder where only root can write, looks at the signature of that copy, and runs that same copy. A file that is changed
 # in the app after this has opened it changes nothing here.
 # Arguments: the folder, the program in the app, what its signature has to meet, the command for it and its arguments.
-# It loads no module, and has no single quote in it: the window hands it over in single quotes.
-# Exit codes: 70 the folder is not for root alone, 71 the signature, 72 the program is no file that may be copied, 73 the
-# copy could not be made; 1 the copy was killed or did not start; any other is the one of the copy.
-my ($folder, $source, $requirement, @command) = @ARGV;
+# It comes as an argument itself, out of the signed window, and loads no module.
+# Its last word is one line on the standard output, the number of this process and the exit code: the window believes only
+# the two together. Exit codes: 70 the folder is not for root alone, 71 the signature, 72 the program is no file that may
+# be copied, 73 the copy could not be made, 74 this is not root; 1 the copy was killed or did not start; any other is the
+# one of the copy.
 %ENV = (PATH => "/usr/bin:/bin:/usr/sbin:/sbin", LC_ALL => "C");
+# the system starts this with the rights of root, but still as the account that asked
+($(, $)) = (0, "0 0");
+($<, $>) = (0, 0);
+# what is started from here has no part in the answer
+open my $answer, ">&", *STDOUT or exit 1;
+open STDIN, "<", "/dev/null" or exit 1;
+open STDOUT, ">", "/dev/null" or exit 1;
 umask 077;
 chdir "/";
 my $most = 256 * 1024 * 1024;
@@ -16,6 +24,8 @@ sub leave {
   my ($code, $why) = @_;
   unlink $copy if $copy ne "";
   print STDERR "$why\n" if $why ne "";
+  print $answer "mistgate $$ $code\n";
+  close $answer;
   exit $code;
 }
 
@@ -31,7 +41,14 @@ sub for_root_alone {
   return @lines > 0 && !grep { !/ (?:deny \S+|allow $read(?:,$read)*)$/ } @lines[1 .. $#lines];
 }
 
-leave(70, "arguments") if !@command || $folder !~ m{^(/[A-Za-z0-9._-]+)+$} || $folder =~ m{/\.\.?(/|$)};
+leave(74, "this is not root") if $< != 0 || $> != 0 || $( !~ /^0(?: |\z)/ || $) !~ /^0(?: |\z)/;
+
+# what is taken out of an argument is only what has its form: perl itself refuses to work with the rest here
+my ($folder) = ($ARGV[0] || "") =~ m{^((?:/[A-Za-z0-9._-]+)+)\z};
+my $source = $ARGV[1];
+my ($requirement) = ($ARGV[2] || "") =~ /^([\x20-\x7e]+)\z/;
+my @command = map { /^([A-Za-z0-9-]+)\z/ } @ARGV[3 .. $#ARGV];
+leave(70, "arguments") if !$folder || $folder =~ m{/\.\.?(/|\z)} || !$source || !$requirement || !@command || @command != @ARGV - 3;
 my @way = ("/");
 my $path = "";
 for my $name (grep { $_ ne "" } split m{/}, $folder) {
