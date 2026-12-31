@@ -147,7 +147,7 @@ grep -q '^test result: ok. 1 passed' "$box/log" || die "the test of a developer'
 # the whole way through the system: the rule for the right of an administrator lets everybody for as long as this takes
 through() { # <answer> <what> <words>
   sudo rm -f "$ran"
-  env "${hostile[@]}" MallocStackLogging=1 MISTGATE_ROOT_WORK="$folder|$app|$wanted|$3" "$window_test" --ignored --exact --nocapture elevate_mac::tests::root_through_the_system >"$box/log" 2>&1 || die "$2: $(cat "$box/log")"
+  env "${hostile[@]}" MallocDebugReport=stderr MallocScribble=1 MallocStackLogging=1 MISTGATE_ROOT_WORK="$folder|$app|$wanted|$3" "$window_test" --ignored --exact --nocapture elevate_mac::tests::root_through_the_system >"$box/log" 2>&1 || die "$2: $(cat "$box/log")"
   grep -qF "the answer: $1" "$box/log" || die "$2, through the system: want $1: $(cat "$box/log")"
   # the variables work, but only as far as the window
   grep -q ') MallocStackLogging: recording' "$box/log" || die "$2: the variable does nothing: $(cat "$box/log")"
