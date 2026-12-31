@@ -1021,7 +1021,7 @@ spare takes its place: the subscriptions, the installation's number and the devi
 as one more device. A damaged file is kept as `subscriptions.bad` (the spare as `subscriptions-spare.bad`), and the store
 starts empty only when both are missing or damaged; `damaged.get` then says so, unless there was neither, as at the first start (see "Damaged files"). A file that is there
 and cannot be read is not written over: the service does not start. On macOS both files are sealed with one key, so the spare does not help when the key is lost. URLs, server links, profile proxies and AWG configs are stored there; IPC subscription objects contain
-no secrets. URL fetches send `User-Agent: mihomo/1.19.33 Mistgate/0.0.1 (Windows)` with `x-hwid` and `x-device-os` so
+no secrets. URL fetches send `User-Agent: mihomo/1.19.33 Mistgate/0.0.1 (Windows)` (`(macOS)` on a Mac) with `x-hwid` and `x-device-os` so
 panels that recognize Mihomo return their full client profile. A URL body may be the usual plain or base64 link list,
 or a Mihomo YAML profile with a top-level `proxies` list. Only `proxies` is used; groups, rules and DNS are ignored
 because Mistgate applies its own routing. Supported proxies are Hysteria2 and WireGuard with or without

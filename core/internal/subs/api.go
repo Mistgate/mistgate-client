@@ -34,12 +34,28 @@ var dnsTunnelEngine = runtime.GOOS == "windows"
 
 const (
 	baseCapsHeader     = "v=1; hysteria2=2; gecko=1; awg=2.0,3.1; vless=1; trusttunnel=1; mirrors=2"
-	apiUserAgent       = "Mistgate/" + version.Service + " (Windows)"
 	minSyncSeconds     = 600
 	maxSyncSeconds     = 7 * 24 * 3600
 	defaultSyncSeconds = 3600
 	maxRetryAfter      = 24 * 3600
 )
+
+// What the panel is told of the system: platform in enrol, systemName in x-device-os and the User-Agent. Variables only for
+// the tests.
+var (
+	platform, systemName = systemOf(runtime.GOOS)
+	apiUserAgent         = userAgentOf(systemName)
+)
+
+// systemOf: a build for any other system says Windows, as all of them did.
+func systemOf(goos string) (platform, name string) {
+	if goos == "darwin" {
+		return "macos", "macOS"
+	}
+	return "windows", "Windows"
+}
+
+func userAgentOf(system string) string { return "Mistgate/" + version.Service + " (" + system + ")" }
 
 var capsHeader = func() string {
 	caps := baseCapsHeader
@@ -538,7 +554,7 @@ func (s *Store) enrol(ctx context.Context, link, hwid, key, bearer string) (stri
 		Model     string `json:"model"`
 		OSVersion string `json:"os_version"`
 		DeviceKey string `json:"device_key"`
-	}{hwid, "windows", "", "", key})
+	}{hwid, platform, "", "", key})
 	target, err := url.JoinPath(link, "client", "enrol")
 	if err != nil {
 		return "", &Error{Code: "bad_link"}

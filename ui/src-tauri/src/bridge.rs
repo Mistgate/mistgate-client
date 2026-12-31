@@ -936,8 +936,12 @@ mod socket_tests {
                 open_socket(&path, own_account())
             }
         });
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert!(tries.load(Ordering::Relaxed) >= 2, "it does not try again");
+        let again = async {
+            while tries.load(Ordering::Relaxed) < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(SOON, again).await.expect("it does not try again");
         window.heard_nothing();
         assert_eq!(window.bridge.rpc("status".into(), Value::Null).await.unwrap_err().code, "service_down");
 
