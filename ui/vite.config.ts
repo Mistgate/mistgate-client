@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { unknownHandlers } from './src/attrs.ts';
-import { changes, macVariant } from './mac/variant.ts';
+import { ADDED, changes, macVariant } from './mac/variant.ts';
 
 // Templates are in the screens' files and in strings of the code.
 const handlers = {
@@ -23,7 +23,7 @@ const macWords = {
     const file = id.replaceAll('\\', '/').match(/\/ui\/src\/([^?]+)(\?raw)?$/);
     if (!file || !changes(file[1])) return;
     changed.add(file[1]);
-    const text = macVariant(file[1], readFileSync(id.replace(/\?raw$/, ''), 'utf8'));
+    const text = macVariant(file[1], readFileSync(id.replace(/\?raw$/, ''), 'utf8')) + (file[1] in ADDED ? readFileSync(new URL(`mac/${ADDED[file[1]]}`, import.meta.url), 'utf8') : '');
     return file[2] ? `export default ${JSON.stringify(text)}` : text;
   },
   // a file that did not come by here is the one for Windows

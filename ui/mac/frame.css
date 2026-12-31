@@ -1,0 +1,14 @@
+
+/* ---- The window's frame on a Mac: added to shell.css while the Mac's build is made (variant.ts). The buttons at the left are the
+   system's own (tauri.macos.conf.json), and so are the corners, the edge and the shadow: the page fills its square whole. */
+.shell .desk .mg.app { border-radius: 0; }
+/* the buttons stand over the rail: the logo and the sections are 28 lower */
+.shell .mg.app .rail { padding-top: 44px; }
+.shell .mg.app .tb { padding-inline-end: 16px; }
+/* "Personal info hidden" and the notices are at the side where the window's buttons were */
+.shell .tb > .ex-hb { margin-inline: 0; }
+.shell .tb > .nb, .shell .tb > .ex-hb:not(.nb ~ .ex-hb) { margin-inline: auto 0; }
+.shell .tb > .nb ~ .ex-hb { margin-inline-start: 12px; }
+/* Farsi has its rail at the right, and the system's buttons stay at the left: the title bar leaves them their place */
+.shell [dir=rtl].mg.app .rail, .shell [dir=rtl] .mg.app .rail { padding-top: 16px; }
+.shell [dir=rtl].mg.app .tb, .shell [dir=rtl] .mg.app .tb { padding-inline-end: 80px; }

@@ -1,11 +1,13 @@
 // The Mac's variant of the window. The screens are the design's files, drawn for Windows, and nobody edits them by hand:
 // where a Mac says something else, the change is a line in words.ts, and what it does not have is cut out by without.ts.
-// Both are done while the Mac's build is made.
+// Both are done while the Mac's build is made, and frame.css is put at the end of shell.css.
 // A build for Windows does not come here.
 import { cutOut, cutsOf } from './without.ts';
 import { SWAPS } from './words.ts';
 
-export const changes = (file: string) => file in SWAPS || cutsOf(file).length > 0;
+export const ADDED: Record<string, string> = { 'shell.css': 'frame.css' }; // vite.config.ts puts them there
+
+export const changes = (file: string) => file in SWAPS || file in ADDED || cutsOf(file).length > 0;
 
 // A change that finds nothing, or not as many places as it names, stops the build: a text that was reworded for
 // Windows would otherwise stay in its Windows form on a Mac, and nobody would know.

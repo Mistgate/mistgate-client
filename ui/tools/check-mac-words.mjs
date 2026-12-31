@@ -40,9 +40,6 @@ const LEFT = [
   ['Diag.logic.js', 'advice about replaced addresses, which are not looked for on a Mac', {
     en: ['Turn on VPN or DoH in Windows'], ru: ['Включите VPN или DoH в Windows'], zh: ['开启 VPN 或 Windows 中的 DoH'], fa: ['را در ویندوز روشن کنید'], tr: ['VPN’i veya Windows’ta DoH’u açın'],
   }],
-  ...['Main', 'Settings', 'Routes', 'Diag'].map((s) => [s + '.html', 'the buttons of the frame, read aloud: a Mac has its own, their board is awaited', {
-    en: ['Minimize to tray'], ru: ['Свернуть в трей'], zh: ['最小化到托盘'], fa: ['کوچک کردن به سینی سیستم'], tr: ['Tepsiye küçült'],
-  }]),
 ];
 
 const read = (file) => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');

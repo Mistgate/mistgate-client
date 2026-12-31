@@ -3,7 +3,7 @@
 // move to the channel for allowlists, no updater. Not hidden: it is not in the page. The words looked for are read from the screens for
 // Windows. The row of the kill switch and the page of the new versions say what is so, and the button there opens the download page.
 // Nobody asks the service or the shell about any of it, on a timer neither. With the bypass left in the settings, or named as the screen
-// to open, it is Home, and its button switches the VPN on. The title bar without its tabs keeps its place and still drags the window. A
+// to open, it is Home, and its button switches the VPN on. The title bar has neither tabs nor buttons and drags the window; the place of the system's buttons at its left is free. A
 // file of settings with the kill switch at "Always" leaves no question that nobody can see.
 // In a browser, on the Mac's pages (../dist-mac) over a stand-in of the service. Run after `pnpm exec vite build --outDir ../dist-mac
 // --emptyOutDir` with MISTGATE_MAC=1: node tools/check-mac-screens.mjs
@@ -101,6 +101,8 @@ const tools = () => {
     ks: () => { const card = $('.sx-pg .g-lock').closest('.sx-card'); return { rows: card.children.length, line: card.querySelector('.tx > span').textContent, controls: card.querySelectorAll('button, a, input, select, [role]').length }; },
     upd: () => { const pg = $('.sx-pg'), b = pg.querySelectorAll('button, a, input, select'); return { line: pg.querySelector('.sx-h p').textContent, title: pg.querySelector('.up-top b').textContent, text: pg.querySelector('.up-top .tx > span').textContent, button: b[0].textContent, controls: b.length, cards: pg.children.length }; },
     box: (s) => { const r = $(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); },
+    all: (s) => $$(s),
+    under: (x, y, w, h) => $$('button, a, img, input, .ex-hb, .nb, .tbs').filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.left < x + w && r.right > x && r.top < y + h && r.bottom > y; }).map((e) => e.outerHTML.slice(0, 80)),
     kept: () => ({ inert: $$('[inert]').length, sheet: !!$('.sheet'), scrim: !!$('.scrim') }),
     always: async () => { await window.t.settings.conn(); await window.t.settings.about(); await press('#mv-load'); await until('the groups', () => $('.sheet')); await press('.sheet .addb'); await until('the end', () => window.calls.some(([m]) => m === 'settings.set')); await rest(400); },
   };
@@ -185,15 +187,27 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     assert.deepEqual(await evaluate(at('tile()')), [OFF[lang], 'mono neu'], `${lang}: the kill switch on Routes`);
   }
 
-  // ---- the title bar without the tabs: as high as it was, its buttons at their side, and all the rest of it drags the window
-  for (lang of ['en', 'fa']) {
+  // ---- the title bar: no tabs and no buttons, for a Mac draws its own at the left. What is there stands clear of them, also with
+  // "Personal info hidden" on, and all the rest of it drags the window. In Farsi the rail is at the right, in the others under them
+  const LIGHTS = [0, 0, 72, 40];
+  for (lang of LANGS) {
+    const fa = lang === 'fa';
     await start();
+    await evaluate(`sessionStorage.setItem('mg.hide', '1')`);
+    await open('');
     await evaluate(at('home()'));
-    const [left, , width, height] = await evaluate(at(`box('.tb')`)), [cap, , wide] = await evaluate(at(`box('.tb .cap')`));
-    assert.deepEqual([height, lang === 'fa' ? cap : cap + wide], [48, lang === 'fa' ? left : left + width], `${lang}: the title bar`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: left + (lang === 'fa' ? width - 60 : 60), y: 24, button: 'left', clickCount: 1 });
+    for (const [screen, mark] of [['Main', '.subsel'], ['Routes', '.lcard'], ['Diag', '.ck'], ['Settings', '.sx-ni']]) {
+      await evaluate(at(`go('${screen}', '${mark}')`));
+      const [left, top, width, height] = await evaluate(at(`box('.tb')`)), [x, , w] = await evaluate(at(`box('.tb .ex-hb')`));
+      assert.deepEqual([top, height, await evaluate(at(`all('.tb .cap').length`))], [0, 48, 0], `${lang}, ${screen}: the title bar`);
+      assert.equal(fa ? x : left + width - x - w, fa ? 80 : 16, `${lang}, ${screen}: the notice at the side`);
+      assert.equal((await evaluate(at(`box('.rlogo')`)))[1], fa ? 16 : 44, `${lang}, ${screen}: the logo`);
+      assert.deepEqual(await evaluate(at(`under(${LIGHTS})`)), [], `${lang}, ${screen}: under the system's buttons`);
+    }
+    const [left] = await evaluate(at(`box('.tb')`));
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: left + 420, y: 24, button: 'left', clickCount: 1 });
     await evaluate(at('rest(60)'));
-    assert.equal(await evaluate(`shell.filter(([cmd]) => cmd === 'plugin:window|start_dragging').length`), 1, `${lang}: the title bar drags the window where the tabs were`);
+    assert.equal(await evaluate(`shell.filter(([cmd]) => cmd === 'plugin:window|start_dragging').length`), 1, `${lang}: the title bar drags the window`);
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: left + 60, y: 24, button: 'left', clickCount: 1 });
   }
 
