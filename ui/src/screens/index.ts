@@ -1,4 +1,6 @@
 import { register } from '../dc';
+import { MAC } from '../platform';
+import { withService } from './mac';
 
 export const LANGS = ['en', 'ru', 'fa', 'zh', 'tr'] as const;
 export type Lang = (typeof LANGS)[number];
@@ -48,6 +50,7 @@ export async function loadScreens(lang: Lang) {
         return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
       });
     }
+    if (MAC) markup = withService(name, markup);
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;
   })]);
   return Object.fromEntries(loaded);

@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 const PIPE_NAME: &str = r"\\.\pipe\mistgate-client";
 // in a folder where only root can make a name
 #[cfg(unix)]
-const SOCKET_PATH: &str = "/Library/Mistgate/mistgate.sock";
+pub(crate) const SOCKET_PATH: &str = "/Library/Mistgate/mistgate.sock";
 const MAX_LINE_BYTES: usize = 1 << 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MIN_BACKOFF: Duration = Duration::from_millis(200);
@@ -41,6 +41,21 @@ pub struct BridgeState {
 struct Shared {
     up: AtomicBool,
     generation: AtomicU64,
+    #[cfg(target_os = "macos")]
+    attempts: std::sync::Mutex<Attempts>,
+}
+
+/// What the attempts to reach the service of a Mac have shown (mac_service.rs).
+#[cfg(target_os = "macos")]
+#[derive(Clone, Default)]
+pub(crate) struct Attempts {
+    /// one is over, or has succeeded
+    pub any: bool,
+    /// how many in a row have ended with no word from the service: it hangs up on an account that it does not serve
+    pub refused: u32,
+    /// the version it has named last
+    pub version: String,
+    word: bool,
 }
 
 enum Command {
@@ -59,6 +74,16 @@ enum Pending {
 }
 
 impl BridgeState {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn is_up(&self) -> bool {
+        self.shared.up.load(Ordering::Acquire)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn attempts(&self) -> Attempts {
+        self.shared.attempts.lock().unwrap().clone()
+    }
+
     async fn rpc(&self, method: String, params: Value) -> Result<Value, RpcError> {
         if !self.shared.up.load(Ordering::Acquire) {
             return Err(service_down());
@@ -108,11 +133,13 @@ fn timeout_for(method: &str) -> Duration {
     })
 }
 
-pub fn spawn(app: AppHandle) -> BridgeState {
+pub fn spawn<R: Runtime>(app: AppHandle<R>) -> BridgeState {
     let (requests, receiver) = mpsc::channel(128);
     let shared = Arc::new(Shared {
         up: AtomicBool::new(false),
         generation: AtomicU64::new(0),
+        #[cfg(target_os = "macos")]
+        attempts: Default::default(),
     });
     let next_id = Arc::new(AtomicU64::new(1));
 
@@ -223,9 +250,19 @@ async fn run_bridge<R: Runtime, S: AsyncRead + AsyncWrite>(
                     set_service_state(&app, &shared, true);
                     backoff = MIN_BACKOFF;
                 }
+                #[cfg(target_os = "macos")]
+                {
+                    shared.attempts.lock().unwrap().word = false;
+                }
                 let mut pending = HashMap::new();
                 let outcome =
                     run_connected(&app, &mut requests, &shared, &next_id, service, &mut pending, &mut backoff).await;
+                #[cfg(target_os = "macos")]
+                {
+                    let mut attempts = shared.attempts.lock().unwrap();
+                    attempts.any = true;
+                    attempts.refused = if attempts.word { 0 } else { attempts.refused + 1 };
+                }
                 set_service_state(&app, &shared, false);
                 fail_pending(&mut pending, service_down());
                 if requests.is_closed() {
@@ -236,9 +273,16 @@ async fn run_bridge<R: Runtime, S: AsyncRead + AsyncWrite>(
                 }
             }
             Err(reason) => {
+                #[cfg(target_os = "macos")]
+                {
+                    let mut attempts = shared.attempts.lock().unwrap();
+                    (attempts.any, attempts.refused) = (true, 0);
+                }
                 log_bridge(&app, &format!("IPC connection rejected: {reason}"));
             }
         }
+        #[cfg(target_os = "macos")]
+        crate::mac_service::look(&app);
 
         let keep_running = wait_while_down(&mut requests, backoff).await;
         if !keep_running {
@@ -308,6 +352,10 @@ async fn run_connected<R: Runtime>(
                 if count == 0 {
                     return Err("service closed the pipe".into());
                 }
+                #[cfg(target_os = "macos")]
+                {
+                    shared.attempts.lock().unwrap().word = true;
+                }
                 let lines = decoder.feed(&buffer[..count]).map_err(|error| error.message)?;
                 for line in lines {
                     let message: Value = serde_json::from_slice(&line)
@@ -333,6 +381,10 @@ async fn run_connected<R: Runtime>(
                                 || result.get("api").and_then(Value::as_u64) != Some(0)
                             {
                                 return Err("service hello rejected this client or API version".into());
+                            }
+                            #[cfg(target_os = "macos")]
+                            {
+                                shared.attempts.lock().unwrap().version = result["service"].as_str().unwrap_or_default().into();
                             }
                             handshakes_left -= 1;
                         }
@@ -367,6 +419,10 @@ async fn run_connected<R: Runtime>(
                 }
             }
             _ = &mut handshake_timer, if handshakes_left > 0 => {
+                #[cfg(target_os = "macos")]
+                {
+                    shared.attempts.lock().unwrap().word = true; // it is silent, and has not hung up
+                }
                 return Err("service handshake timed out".into());
             }
         }
@@ -431,11 +487,13 @@ fn set_service_state<R: Runtime>(app: &AppHandle<R>, shared: &Shared, up: bool) 
     if shared.up.swap(up, Ordering::AcqRel) != up {
         shared.generation.fetch_add(1, Ordering::AcqRel);
         let _ = app.emit("mg://service", json!({"up": up}));
+        #[cfg(target_os = "macos")]
+        crate::mac_service::look(app);
     }
 }
 
 // ponytail: bridge diagnostics reach the debugger and window event stream, but are not persisted locally.
-fn log_bridge<R: Runtime>(app: &AppHandle<R>, message: &str) {
+pub(crate) fn log_bridge<R: Runtime>(app: &AppHandle<R>, message: &str) {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[cfg(windows)]
@@ -761,7 +819,7 @@ mod socket_tests {
                 });
             }
             let (requests, receiver) = mpsc::channel(8);
-            let shared = Arc::new(Shared { up: AtomicBool::new(false), generation: AtomicU64::new(0) });
+            let shared = Arc::new(Shared { up: AtomicBool::new(false), generation: AtomicU64::new(0), #[cfg(target_os = "macos")] attempts: Default::default() });
             let next_id = Arc::new(AtomicU64::new(1));
             tokio::spawn(run_bridge(app.handle().clone(), receiver, shared.clone(), next_id.clone(), open));
             Window { _app: app, bridge: BridgeState { requests, shared, next_id }, heard }
@@ -842,12 +900,14 @@ mod socket_tests {
         let mut service = accept(&listener).await;
         let hello = asked(&mut service, "hello").await;
         let subscribe = asked(&mut service, "subscribe").await;
-        say(&mut service, json!({"id": hello, "result": {"trusted": true, "api": 0}})).await;
+        say(&mut service, json!({"id": hello, "result": {"trusted": true, "api": 0, "service": "1.2.3"}})).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         window.heard_nothing(); // not up before it has answered both
         assert_eq!(window.bridge.rpc("status".into(), Value::Null).await.unwrap_err().code, "service_down");
         say(&mut service, json!({"id": subscribe, "result": {}})).await;
         window.hears("mg://service", json!({"up": true})).await;
+        #[cfg(target_os = "macos")]
+        assert_eq!((window.bridge.is_up(), window.bridge.attempts().version.as_str()), (true, "1.2.3"));
 
         say(&mut service, json!({"event": "status", "data": {"state": "off"}})).await;
         window.hears("mg://status", json!({"state": "off"})).await;
@@ -900,6 +960,26 @@ mod socket_tests {
         .await;
         window.heard_nothing();
         assert!((1..=3).contains(&calls), "{calls} calls in 1.3 s: the pauses must grow"); // at 0, 0.2 and 0.6 s
+        #[cfg(target_os = "macos")]
+        {
+            let refused = || window.bridge.attempts().refused;
+            let until = |want: u32| async move {
+                let counted = async { while refused() != want { tokio::time::sleep(Duration::from_millis(5)).await } };
+                timeout(SOON, counted).await.unwrap_or_else(|_| panic!("{} refusals are counted, not {want}", refused()));
+            };
+            until(calls).await;
+            // one that says something and then ends has not refused the window
+            let mut service = accept(&listener).await;
+            asked(&mut service, "hello").await;
+            asked(&mut service, "subscribe").await;
+            say(&mut service, json!({"event": "status", "data": {}})).await;
+            drop(service);
+            until(0).await;
+            drop(accept(&listener).await);
+            until(1).await;
+            drop(listener); // and one that is not there has not either
+            until(0).await;
+        }
     }
 
     /// A service that takes no calls: macOS refuses the next one at once (Linux would let it wait), so that the window never hangs

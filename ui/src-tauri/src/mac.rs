@@ -271,14 +271,17 @@ mod tests {
     fn macos_has_what_the_addresses_name() {
         let taker = |address: &str| NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url_of(address).unwrap());
         assert!(taker(TIME_SETTINGS).is_some());
-        assert!(taker(SIGN_IN).is_some());
+        assert!(taker(SIGN_IN).is_some() && taker(crate::mac_service::LOGIN_ITEMS).is_some());
         assert!(taker("mistgate-test-of-no-program:x").is_none());
         assert!(!open("mistgate-test-of-no-program:x"));
         assert_eq!(url_of("https://vpn.example.com/s/abc#Пример").unwrap().absoluteString().unwrap().to_string(), "https://vpn.example.com/s/abc#%D0%9F%D1%80%D0%B8%D0%BC%D0%B5%D1%80");
 
-        let name = TIME_SETTINGS.split_once(':').unwrap().1.as_bytes();
         let pages = std::fs::read_dir("/System/Library/ExtensionKit/Extensions").expect("this macOS keeps the pages of its settings elsewhere");
-        let named = |page: std::fs::DirEntry| std::fs::read(page.path().join("Contents/Info.plist")).is_ok_and(|info| info.windows(name.len()).any(|w| w == name));
-        assert!(pages.flatten().any(named), "System Settings have no such page");
+        let pages: Vec<_> = pages.flatten().collect();
+        let named = |name: &[u8], page: &std::fs::DirEntry| std::fs::read(page.path().join("Contents/Info.plist")).is_ok_and(|info| info.windows(name.len()).any(|w| w == name));
+        for address in [TIME_SETTINGS, crate::mac_service::LOGIN_ITEMS] {
+            let name = address.split_once(':').unwrap().1.as_bytes();
+            assert!(pages.iter().any(|page| named(name, page)), "System Settings have no such page: {address}");
+        }
     }
 }

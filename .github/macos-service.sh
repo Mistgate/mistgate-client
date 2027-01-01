@@ -28,6 +28,16 @@ gone() { ! sudo pgrep -f "$installed" >/dev/null; }
 
 [[ ! -e /Library/Mistgate && ! -e $socket ]] || die "the machine has the service already"
 mkdir -p "$(dirname "$program")"
+# what the window says of the service, by its own code and from its own place. says <reason> [the service takes calls]
+app=/Applications/Mistgate.app
+[[ ! -e $app ]] || die "the machine has the app already"
+sudo mkdir -p $app/Contents/MacOS
+sudo cp "$window_test" $app/Contents/MacOS/mistgate
+says() {
+  env MISTGATE_REASON="$1" ${2:+MISTGATE_LISTENS=1} $app/Contents/MacOS/mistgate --ignored --exact --nocapture mac_service::tests::the_reason_of_the_installed_service >/tmp/mistgate-ci/reason.log 2>&1 \
+    && grep -q '^test result: ok. 1 passed' /tmp/mistgate-ci/reason.log || { cat /tmp/mistgate-ci/reason.log; die "the window does not say \"$1\""; }
+}
+says absent
 go build -o "$program" ./cmd/mistgate-clientd
 trap 'sudo "$program" uninstall || true' EXIT
 sudo mkdir -m 700 /Library/Mistgate # as a strict umask leaves it: people must still reach the socket
@@ -100,12 +110,24 @@ sudo "$program" allow "$me"
 ! "$program" allow 502 2>/dev/null || die "an ordinary account changed the list"
 
 # the window's own code, from the window's own place
-[[ ! -e /Applications/Mistgate.app ]] || die "the machine has the app already"
-sudo mkdir -p /Applications/Mistgate.app/Contents/MacOS
-sudo cp "$window_test" /Applications/Mistgate.app/Contents/MacOS/mistgate
-/Applications/Mistgate.app/Contents/MacOS/mistgate --ignored --exact bridge::socket_tests::the_installed_service_answers_the_window | tee /tmp/mistgate-ci/window.log || die "the window did not reach the service"
+$app/Contents/MacOS/mistgate --ignored --exact bridge::socket_tests::the_installed_service_answers_the_window | tee /tmp/mistgate-ci/window.log || die "the window did not reach the service"
 grep -q '^test result: ok. 1 passed' /tmp/mistgate-ci/window.log || die "the window's test did not run"
-sudo rm -r /Applications/Mistgate.app
+says "" listens
+# let in, and the service is silent: its access is recorded, and it was stopped for that
+sudo launchctl bootout "system/$job"
+until_true "the service does not stop" gone
+says down
+# a list with somebody else: the service takes the call and hangs up
+sudo cp /Library/Mistgate/data/users /tmp/mistgate-ci/users
+echo 4242 | sudo tee /Library/Mistgate/data/users >/dev/null
+sudo launchctl bootstrap system "$plist"
+until_true "the service does not start again" sudo test -S "$socket"
+says account listens
+sudo launchctl bootout "system/$job"
+until_true "the service does not stop" gone
+sudo cat /tmp/mistgate-ci/users | sudo tee /Library/Mistgate/data/users >/dev/null
+sudo launchctl bootstrap system "$plist"
+until_true "the service does not answer again" answers
 
 kept() { sudo sh -c 'cd /Library/Mistgate/data && shasum users settings.json subscriptions.bin subscriptions.key'; }
 before=$(kept) before_all=$before
@@ -116,6 +138,8 @@ for file in "$installed" "$plist" "$socket" "$mark"; do [[ ! -e $file ]] || die 
 ! dscl . -read /Groups/_mistgate >/dev/null 2>&1 || die "the group was left behind"
 [[ $(kept) == "$before" ]] || die "the person's data went with the service"
 sudo "$program" uninstall || die "removing what is not there is an error"
+says absent
+sudo rm -r $app
 
 # an install that was cut off: the next one goes on from there, and a removal leaves nothing
 half() {
