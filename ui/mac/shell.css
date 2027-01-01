@@ -69,7 +69,8 @@ html.shell-tray .ty-fly { top: 4px; bottom: auto; border-radius: 14px; }
 .mc-sa .cta.busy { padding: 0 12px; background: var(--surface-2); color: var(--text); cursor: default; filter: none; }
 .mc-sa .cta.busy .gl { display: block; width: 14px; height: 14px; color: inherit; }
 
-/* ---- the window of its removal (Settings > About) */
+/* ---- its row and the window of its removal (Settings > About) */
+.mc-rm .tx > span { text-wrap: pretty; }
 .mc-rs .cf-t { text-wrap: balance; }
 .mc-rs .cf-p { font-size: 13.5px; line-height: 20px; }
 .mc-rs .cf-a.one { grid-template-columns: 1fr; }
