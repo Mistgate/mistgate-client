@@ -14,7 +14,7 @@ import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { MAC } from './platform';
 import { notifyOn, setNotify, startNotify, type NotifyKey } from './live-notify';
-import { disconnectVPN, noteAsk } from './asks';
+import { asks, disconnectVPN, noteAsk } from './asks';
 import { protocolsOf } from './protocol';
 import { withHotkey } from './live-hotkey';
 import { withQr } from './live-qr';
@@ -117,17 +117,20 @@ export function startShell() {
 // What a press on "connect" does on the VPN's screens. The service takes its mode from the setting, and the setting stays
 // `bypass` after the bypass was switched off, so the VPN's own button puts it back first. A chosen server that the
 // subscription has no more is Auto here too: only Home corrects the kept choice, and it may not be open.
-// may: asked at the last moment, for the person may have cancelled since; false sends nothing.
-export async function connectVPN(params: { server: string; sub: string }, may = () => true) {
+// The last press holds: it is counted at once, so that a start of the bypass that waits sends nothing more, and the mode is read after that.
+// n: the number of this press. may: asked at the last moment, for the person may have cancelled since, or asked for something else; false sends nothing.
+export async function connectVPN(params: { server: string; sub: string }, may = (n: number) => asks() === n) {
+  noteAsk();
+  const n = asks();
   if (params.server !== 'auto') {
     const list = await rpc<{ subs: Sub[] }>('subs.list').then((r) => r.subs, () => [] as Sub[]);
     const servers = list.find((u) => u.id === params.sub)?.servers ?? [];
     if (servers.length && !servers.some((x) => x.id === params.server)) params = { ...params, server: 'auto' };
   }
   const s = await rpc<{ mode?: string }>('settings.get').catch(() => null);
-  if (!may()) return null;
+  if (!may(n)) return null;
   if (s?.mode === 'bypass') await rpc('settings.set', { mode: 'vpn' });
-  if (!may()) return null;
+  if (!may(n)) return null;
   noteAsk();
   return rpc('connect', params);
 }

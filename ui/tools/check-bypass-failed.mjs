@@ -73,15 +73,16 @@ const browser = (work) => inBrowser({ width: 1000, height: 660 }, async ({ open,
 const page = () => browser(async ({ evaluate, until, start, go, still, now, sent }) => {
   const look = `(() => { const q = (x) => document.querySelector('.stage ' + x), b = (x) => { const r = document.querySelector(x)?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height].join(); }, c = q('.blk-b .cta'), t = q('p.ttl'), s = q('p.sub-t');
     return { t: t.textContent, bad: t.classList.contains('bad'), s: s ? s.textContent.trim() : null, b: c ? c.textContent : null, under: !!q('.blk-b .cta-sub')?.checkVisibility({ visibilityProperty: true }), pw: [q('.pw').getAttribute('aria-label'), q('.pw').getAttribute('aria-pressed')].join(),
-      cut: [t, s, c].some((e) => e && e.scrollWidth > e.clientWidth + 1), side: document.querySelector('.stage').nextElementSibling?.innerText ?? '', at: [b('.stage .orb'), b('.stage')].join(' ') }; })()`;
+      cut: [...document.querySelectorAll('.bp-plan b, .bp-plan .s')].some((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width > e.getBoundingClientRect().width + .05; }) || [t, s, c].some((e) => e && e.scrollWidth > e.clientWidth + 1), side: document.querySelector('.stage').nextElementSibling?.innerText ?? '', at: [b('.stage .orb'), b('.stage')].join(' ') }; })()`, title = `document.querySelector('.stage p.ttl').getBoundingClientRect().y`;
   for (const [lang, w] of Object.entries(WORDS)) {
     await start(lang); await go('Bypass', '.stage .pw'); await now({}, lang);
     const off = await evaluate(look);
-    assert.ok(off.b === null && !off.bad, `${lang}: off`);
+    assert.ok(off.b === null && !off.bad && !off.cut, `${lang}: off`);
     const is = (x, why, what) => assert.deepEqual(x, { ...off, t: w.t, bad: true, s: why ? w[why] : '', b: w.again }, what);
+    let y; // the title stands where it is with a reason and without one
     for (const [code, why] of CASES) {
       const what = `the page, ${lang}, ${code || 'no reason'}`;
-      await now(failed(code), what); is(await evaluate(look), why, what);
+      await now(failed(code), what); is(await evaluate(look), why, what); assert.equal(await evaluate(title), y ??= await evaluate(title), `${what}: the title moves`);
       assert.equal(plain(await until(`${what}: the hint`, `S.tip.includes(${JSON.stringify(w.t)}) && S.tip`)), `Mistgate · ${w.t}`, what);
     }
     // the service tries by itself: that is no failure
@@ -100,6 +101,8 @@ const page = () => browser(async ({ evaluate, until, start, go, still, now, sent
       is(await evaluate(look), '', `${lang}: ${method} is refused`);
       await evaluate(`S.refuse = ''; S.sent = []; document.querySelector('.stage .blk-b .cta').click()`); assert.equal((await sent(lang, 1)).at(-1), 'connect {}', `${lang}: again after a refusal`);
     }
+    // refused over a failure: the reason of that one stays
+    await now(failed('offline'), lang); await evaluate(`S.refuse = 'connect'; S.sent = []; document.querySelector('.stage .blk-b .cta').click()`); await sent(lang, 1); await still(lang); is(await evaluate(look), 'offline', `${lang}: refused over a failure`); await evaluate(`S.refuse = ''`);
     await now({}, lang); assert.deepEqual(await evaluate(look), off, `${lang}: switched off, and the failure of before is still told`);
     await now(failed('tunnel_failed'), lang); await go('Main', '.servers'); await still(lang);
     assert.equal(plain(await evaluate(`document.querySelector('.stage .ttl').textContent`)), plain(w.vpn), `${lang}: Home`);

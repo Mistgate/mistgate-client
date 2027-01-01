@@ -142,7 +142,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
       if (bypassFailed(seen) && alive(s)) return hotkeyOver(); // what has come on since is not to be switched off by it
       const does = pressOf(s, asks() > settled);
       if (does === 'off') { if (hotkeySends('off')) hotkeyOff(await disconnectVPN<Status>()); return; }
-      if (does === 'resume') { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
+      if (does === 'resume' && !bypassFailed(seen)) { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
       if (bypassFailed(seen) || bypassFailed(s)) {
         const press = hotkeySends('on', true) && startBypass(s);
         try { const is = press && await press.done; if (is) hotkeyAnswer(is); else hotkeyOver(); } catch {
@@ -152,7 +152,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
         return;
       }
       const { subs } = await rpc<{ subs: Sub[] }>('subs.list');
-      hotkeyAnswer(await connectVPN(target(subs), () => hotkeySends('on')) as Status | null);
+      if (hotkeySends('on')) hotkeyAnswer(await connectVPN(target(subs), (n) => hotkeySends('on', false, n)) as Status | null);
     } catch { settled = asks(); hotkeyAnswer(null); } finally { pressing = false; }
   });
 }

@@ -57,9 +57,9 @@ let press: { from: number; sent: '' | 'on' | 'off'; runs: boolean; bypass: boole
 const ours = () => !!press && asks() <= press.from + (press.sent ? 1 : 0);
 const alive = (s: Status) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
 export const hotkeyPressed = () => { press = { from: asks(), sent: '', runs: false, bypass: false }; };
-// Right before its request goes out. false: somebody else has asked meanwhile, and the press is forgotten
-export function hotkeySends(what: 'on' | 'off', bypass = false) {
-  if (press && asks() === press.from) Object.assign(press, { sent: what, bypass }); else press = null;
+// Right before its request goes out. false: somebody else has asked meanwhile, and the press is forgotten. from: the count so far, when the press itself has added to it
+export function hotkeySends(what: 'on' | 'off', bypass = false, from = press?.from) {
+  if (press && asks() === from) Object.assign(press, { sent: what, bypass, from }); else press = null;
   return !!press;
 }
 export function hotkeyAnswer(s: Status | null) { // null: refused, or not answered in time

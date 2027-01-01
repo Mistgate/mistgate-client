@@ -415,6 +415,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
     r = await open(scene); for (let i = 0; i < presses; i++) await press(r); assert.equal(calls.at(-1), 'diag.run'); await emit('mg://diag', { ...diag(NEW), state: 'running' }); await emit('mg://diag', diag(NEW));
     assert.equal(calls.at(-1), 'connect auto'); isOf(r, { t: W.checking }); await emit('mg://status', { ...GOING, server: 'auto' }); await emit('mg://status', ON()); isOf(r, { t: W.helped, s: 'Amsterdam answers, VPN is on' }); close(r);
     r = await open(scene); for (let i = 0; i < presses; i++) await press(r); await emit('mg://diag', diag({ ...scene.d.result, ...NEW })); assert.equal(calls.at(-1), 'diag.run', 'it is as it was'); isOf(r, { note: W.no }); close(r);
+    r = await open(scene); for (let i = 0; i < presses; i++) await press(r); await emit('mg://status', err('tunnel_failed', { route: 'bypass', since_unix: now })); await emit('mg://diag', diag(NEW)); assert.equal(calls.at(-1), 'diag.run', 'the bypass was asked for since, and it failed: VPN is switched on'); close(r);
     r = await open({ status: OFF, d: diag({ ...scene.d.result, servers: all('no_answer') }) }); for (let i = 0; i < presses; i++) await press(r); assert.equal(calls.at(-1), 'diag.run'); await emit('mg://diag', diag(NEW)); assert.equal(calls.at(-1), 'diag.run', 'VPN was off, and it was switched on'); isOf(r, { t: W.helped }); close(r);
   }
   // no server had answered, and now they do, but VPN has not come on by the button: nothing above "Everything works" says that it did not help

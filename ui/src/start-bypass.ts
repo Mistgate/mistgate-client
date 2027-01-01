@@ -20,7 +20,7 @@ let told: Status | null = null, times = 0, hears: Promise<unknown> | undefined;
 export async function state<T extends Status>(): Promise<T> {
   await (hears ??= listen<Status>('mg://status', (e) => {
     times++; told = e.payload;
-    if (last?.held && last.moded && !last.opened && told.state !== 'blocked') last.opened = moment(told);
+    if (last) opens(last, told);
   }));
   const before = times, s = await rpc<T>('status');
   return times === before ? s : told as T; // another question meanwhile makes no answer old
@@ -28,8 +28,13 @@ export async function state<T extends Status>(): Promise<T> {
 
 // n: its number; held: the kill switch held the network then; moded: it has sent the change of mode, which opens that network;
 // opened: the state that came of it, the first one told since, and no later one
-type Press<T> = { n: number; held: boolean; moded: boolean; opened: string; done: Promise<T | null> };
+export type Press<T> = { n: number; held: boolean; moded: boolean; opened: string; done: Promise<T | null> };
 let last: Press<any> | null = null;
+// Whether this state came of the press itself: the network that was held is open. Whoever hears of it first asks
+export function opens(press: Press<unknown>, s: Status) {
+  if (press.held && press.moded && !press.opened && s.state !== 'blocked') press.opened = moment(s);
+  return press.opened === moment(s);
+}
 
 // seen: the state the person pressed at. null: the same press again, nothing is sent. `done` gives the service's state; null when the
 // press is over, for something else was asked for since, or a VPN has come on that was not on at the press; it throws when the service refuses.
