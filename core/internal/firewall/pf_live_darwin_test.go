@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -257,7 +258,9 @@ func TestPFLiveServiceConnectionGoesOn(t *testing.T) {
 	if err := syscall.Setegid(int(gid)); err != nil { // PF asks for the group a socket was made with
 		t.Fatal(err)
 	}
-	client := http.Client{Timeout: 40 * time.Second}
+	// closed with the answer, which HTTP/2 does not do: PF lets its late packets in, rightly, and another test would count them
+	way := &http.Transport{DisableKeepAlives: true, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}}
+	client := http.Client{Timeout: 40 * time.Second, Transport: way}
 	const size = 40 << 20 // of a file that the machine gets Go from anyway
 	answer, err := client.Get("https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz")
 	if back := syscall.Setegid(0); back != nil {
