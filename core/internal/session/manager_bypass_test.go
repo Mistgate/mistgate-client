@@ -3,7 +3,9 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mistgate/mistgate-client/core/internal/engine"
 	"github.com/mistgate/mistgate-client/core/internal/settings"
@@ -144,5 +146,46 @@ func TestBypassAtStartWaitsForTheNetwork(t *testing.T) {
 	status := waitForManagerStatus(t, manager, func(status Status) bool { return status.Error == "offline" })
 	if status.State != "reconnecting" || status.Route != "" {
 		t.Fatalf("the service tries by itself: %#v", status)
+	}
+}
+
+// firewallFake has a firewall that may refuse its rules for a while.
+type firewallFake struct {
+	*engine.Fake
+	takes atomic.Bool
+}
+
+func (f *firewallFake) Hold() bool       { return f.takes.Load() && f.Fake.Hold() }
+func (*firewallFake) SupportsHold() bool { return true }
+
+// A bypass that did not start, then the VPN's mode with the kill switch "always", and the network is closed only at a later
+// try: what is told is the closed network, and nothing of the bypass.
+func TestBypassFailureIsGoneWhenTheNetworkIsClosed(t *testing.T) {
+	store := testSettings(t, "off")
+	if _, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"bypass"`)}); err != nil {
+		t.Fatal(err)
+	}
+	fake := &firewallFake{Fake: engine.NewFake(engine.FakeConfig{FailStartCode: "offline"})}
+	manager := NewManager(fake, store.Get)
+	defer manager.Close()
+	if _, err := manager.Connect(context.Background(), engine.Target{}); err != nil {
+		t.Fatal(err)
+	}
+	waitForManagerStatus(t, manager, inError)
+	if _, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"vpn"`), "kill_switch": json.RawMessage(`"always"`)}); err != nil {
+		t.Fatal(err)
+	}
+	manager.SettingsChanged()
+	waitForManagerStatus(t, manager, func(status Status) bool { return status.CannotClose })
+	fake.takes.Store(true)
+	var status Status
+	for deadline := time.Now().Add(3 * closeEvery); status.State != "blocked" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		var err error
+		if status, err = manager.Status(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status.State != "blocked" || status.Route != "" || status.Error != "kill_switch" {
+		t.Fatalf("the network is closed: %#v", status)
 	}
 }

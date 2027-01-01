@@ -1801,10 +1801,10 @@ func (m *Manager) closeAgain(state *actorState) {
 		return
 	}
 	slog.Info("the network is closed now")
-	switch state.status.State {
-	case "off":
+	switch {
+	case state.status.State == "off", state.status.State == "error" && state.status.Route == "bypass": // a bypass that did not start is no reason for it
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
-	case "error":
+	case state.status.State == "error":
 		state.status.State = "blocked"
 	}
 	m.notePause(state)
