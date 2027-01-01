@@ -1000,7 +1000,9 @@ With the bypass active, TCP ports 2053, 2083, 2087, 2096 and 8443 are also read 
 `bypass` (`mode` is `bypass`: no server, `server` and `protocol` are empty). Changing `mode` starts a new attempt.
 `route` is `bypass` in `error` too when it was the bypass that did not start; otherwise it is set only while connected. `error`
 then says why, as for a VPN: `offline`, `tunnel_failed` or another code. Once there is a network again, `offline` is taken off such a
-status: it stays `error` with `route` `bypass` and an empty `error`, and the service starts nothing by itself. While the
+status: it stays `error` with `route` `bypass` and an empty `error`, and the service starts nothing by itself. That failure is
+over, and not told any more, once `mode` is `vpn` with the kill switch `always`: the status is then `blocked` with `kill_switch`,
+or `off` with `cannot_close` where the network could not be closed. While the
 service goes on trying by itself the status is `reconnecting`: after its own start, after a bypass that worked, and when `mode`
 became `bypass` while a VPN was on or reconnecting.
 Changing route rules or refreshing a list does not reconnect. An AmneziaWG session reconnects with the network held

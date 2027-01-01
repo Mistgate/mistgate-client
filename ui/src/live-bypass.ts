@@ -91,6 +91,7 @@ function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
 // it is another one once the service has another state to tell, or something else was asked for, here or in the tray
 const stateNow = () => { const s = S.st as (Status & { since_unix?: number }) | null; return [s?.state, s?.since_unix, s?.route, s?.error].join('|'); };
 const moment = () => asks() + '|' + stateNow();
+let trying = false;
 const refused = () => S.refused === moment();
 const failed = () => phase() === 'off' && (refused() || bypassFailed(S.st));
 const running = () => ['on', 'probe', 're'].includes(phase());
@@ -257,9 +258,10 @@ function withStore(Base: any) {
       const m = phase();
       if (m === 'err') return;
       if (m !== 'off') return void disconnectVPN().catch(() => {});
-      const since = answered(), from = asks(), was = stateNow();
-      const same = () => asks() <= from + 1 && stateNow() === was; // nothing newer to tell
-      void connectBypass().catch((e) => { if (!lost(e, since) && same()) { S.refused = moment(); bump(); } }); // no event tells of it: this page does
+      if (trying) return; // a press that has no answer yet: another one is the same
+      trying = true;
+      const since = answered(), from = asks();
+      void connectBypass().catch((e) => { if (!lost(e, since) && asks() <= from + 1) { S.refused = moment(); bump(); } }).finally(() => { trying = false; }); // no event tells of it: this page does
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }
@@ -327,7 +329,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.down = { t, s, home: words().home, go: once(() => this.context('Main')) };
       if (v.isErr) Object.assign(v, { toggle: v.down.go, pressed: 'false', pwLabel: v.down.home });
       if (failed()) { // all else is as when it is off
-        const w = words().bypassOff, why = refused() ? '' : bypassWhy(S.st?.error);
+        const w = words().bypassOff, why = bypassFailed(S.st) ? bypassWhy(S.st?.error) : ''; // a refusal has no reason of its own
         v.down = { t: w.t, s: why ? w[why] : '\u00a0', home: w.again, go: once(() => this.toggle()) }; // the reason's place is kept
         Object.assign(v, { isOff: false, isErr: true, stCls: 'bp-err cs-err' });
       }

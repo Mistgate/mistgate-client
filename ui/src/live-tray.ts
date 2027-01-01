@@ -234,7 +234,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     again() {
       if (this.trying) return;
       this.trying = true;
-      this.take(connectBypass().then((s) => (s as Status | null) ?? rpc<Status>('status')).finally(() => { this.trying = false; }));
+      this.take(connectBypass(() => bypassFailed(this.live)).then((s) => (s as Status | null) ?? rpc<Status>('status')).finally(() => { this.trying = false; }));
     }
     turnOn() { this.mine = true; this.take(endPause<Status>()); }
     take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true

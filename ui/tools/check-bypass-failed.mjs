@@ -113,7 +113,11 @@ const page = () => browser(async ({ evaluate, until, start, go, still, now, sent
   assert.deepEqual(await evaluate('S.sent.splice(0)'), AGAIN.slice(0, 1), 'something else was asked for meanwhile, and the bypass is started all the same');
   await press1('connect'); await now(failed('offline'), 'late'); await evaluate(`S.refuse = 'connect'; S.late()`); await still('late');
   assert.equal((await evaluate(look)).s, WORDS.en.offline, 'a late refusal hides the reason that the service has told since');
-  await now({}, 'late'); await evaluate(`document.querySelector('.stage .pw').click()`); await until('a refusal is not told', `!!document.querySelector('.stage .blk-b .cta')`);
+  await evaluate(`document.querySelector('.stage .pw').click()`); await still('late'); assert.equal((await evaluate(look)).s, WORDS.en.offline, 'a refusal after a failure hides the reason, which the service tells still');
+  await evaluate(`S.refuse = ''`); await now({}, 'late'); await press1('connect'); await evaluate(`document.querySelector('.stage .pw').click()`); await still('late'); await evaluate('S.late()'); await still('late');
+  assert.deepEqual(await evaluate('S.sent'), AGAIN, 'two presses on the page start it twice');
+  await now({ state: 'blocked', error: 'kill_switch', since_unix: 3 }, 'late'); await press1('connect'); await now({}, 'late'); await evaluate(`S.refuse = 'connect'; S.late()`); await until('the mode has opened the network, and the refusal after that is not told', `!!document.querySelector('.stage .blk-b .cta')`);
+  await now({ since_unix: 4 }, 'late'); await evaluate(`document.querySelector('.stage .pw').click()`); await until('a refusal is not told', `!!document.querySelector('.stage .blk-b .cta')`);
   await now({ since_unix: 5 }, 'late'); assert.deepEqual(await evaluate(look), off, 'switched off elsewhere after a refusal, and the page tells of the refusal still');
   // the hotkey: the bypass again; it fails once more, or is refused, and its page opens. After a failure of the VPN, the VPN
   const press = async (first) => { await start('en', '', first, { hotkey: 'Ctrl+Alt+M' }); await until('no hint', 'S.tip'); await evaluate(`S.sent = []; tell('mg://hotkey', null)`); };
@@ -156,6 +160,9 @@ const tray = () => browser(async ({ evaluate, until, start, still, now, sent }) 
   await open1({ bare: '1' }); await evaluate(`S.wait = 'bypass.get'`); await click(0); await until('the services are not asked for', '!!S.late');
   await evaluate(`localStorage.setItem('asks', Number(localStorage.getItem('asks')) + 1); S.late()`); await still('late');
   assert.deepEqual(await evaluate('S.sent'), [], 'something else was asked for meanwhile, and the press still changes what is opened');
+  await open1(); await evaluate(`S.wait = 'bypass.get'`); await click(0); await until('the services are not asked for', '!!S.late');
+  await now({ state: 'connected', server: 'Narnia', server_id: 's1', protocol: 'hysteria2', since_unix: 9 }, 'late'); await evaluate('S.late()'); await still('late');
+  assert.deepEqual(await evaluate('S.sent'), [], 'the VPN has come on meanwhile, and the press of before takes it down');
 });
 
 await Promise.all([page(), tray()]);
