@@ -63,6 +63,7 @@ type Fake struct {
 	holds         atomic.Uint64
 	stops         atomic.Uint64
 	reapplies     atomic.Uint64
+	online        atomic.Bool
 	bypass        fakeBypass
 }
 
@@ -267,6 +268,11 @@ func (f *Fake) Proof(ctx context.Context) string {
 func (f *Fake) ProofCount() uint64 { return f.proofCalls.Load() }
 
 func (f *Fake) Changed() <-chan struct{} { return f.changed }
+
+// Online is what SetOnline said last; before it there is no network.
+func (f *Fake) Online() bool { return f.online.Load() }
+
+func (f *Fake) SetOnline(online bool) { f.online.Store(online) }
 
 func (f *Fake) Next(target Target, after string) (string, bool) {
 	f.mu.RLock()

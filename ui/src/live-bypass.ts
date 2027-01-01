@@ -11,9 +11,10 @@ import { words } from './live-i18n';
 import { answered, onService, serviceDown, serviceSaid } from './fix-service';
 import { once, order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
-import { disconnectVPN, noteAsk } from './asks';
+import { asks, disconnectVPN } from './asks';
+import { moment, startBypass } from './start-bypass';
 import { pillHint, pref } from './live-settings';
-import { downOf } from './why';
+import { bypassFailed, bypassWhy, downOf } from './why';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -31,7 +32,7 @@ type Status = { state: string; error?: string; route?: string; portal?: Portal }
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
 // ---- what the service says: one copy for the window, the screens draw from it
-const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false };
+const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false, refused: null as { press: { n: number; opened: string }; was: string } | null }; // refused: the press that the service did not take
 const watchers = new Set<() => void>();
 const bump = () => watchers.forEach((f) => f());
 // The window is told too, so the icon asks until the service answers again: no event may tell of it. That it has answered anybody
@@ -80,7 +81,7 @@ function start() {
 
 const silent = () => S.down || serviceDown();
 
-// The design's states of the mode. A failed start, no network and the like are `off` until the design has them (D3).
+// The design's states of the mode. A failed start is `off` with words of its own (`failed`).
 function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   const st = S.st?.state;
   if (silent()) return 'err'; // the service's silence, and only that: its words are not the design's (SILENT in screens/index.ts)
@@ -88,23 +89,11 @@ function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   if (st === 'connected' && S.st?.route === 'bypass') return S.b?.check.running ? (S.b.check.first ? 'probe' : 're') : 'on';
   return 'off';
 }
+// A refusal is told of its own press and of the state at that press: another press, here or in the tray, or another state ends it. But
+// the press itself opens a network that the kill switch held, and that state is its own
+const refused = () => !!S.refused && S.refused.press.n === asks() && [S.refused.was, S.refused.press.opened].includes(moment(S.st));
+const failed = () => phase() === 'off' && (refused() || bypassFailed(S.st));
 const running = () => ['on', 'probe', 're'].includes(phase());
-
-// The power button. The first time, the services that have ways are chosen for the person (an empty screen would
-// show nothing to open), and the choice is theirs from then on. The setting `mode` stays `bypass` after switching off,
-// so that the start with Windows brings the bypass up again.
-async function enable() {
-  const routes = S.routes ?? await rpc<Routes>('routes.get');
-  const cat = S.cat ?? (await rpc<BypassState>('bypass.get')).catalog;
-  const have = routes.rules?.bypass?.collections ?? [];
-  if (!have.some((c) => c.startsWith('service:')) && !pref.get('bp.seeded')) {
-    const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
-    if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
-  }
-  noteAsk(); // whatever was asked for before is not to be switched off now
-  if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
-  if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) await rpc('connect', {});
-}
 
 // ---- the design's words, read from its own samples once per screen class
 type P = { n: string; o: string; m: string; chk: boolean; froze: boolean; at: number }; // a part as the design's `data()` has it; whether it is still being checked, whether its download freezes, its place
@@ -243,7 +232,10 @@ function withStore(Base: any) {
     }
     toggle() {
       const m = phase();
-      if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
+      if (m === 'err') return;
+      if (m !== 'off') return void disconnectVPN().catch(() => {});
+      const since = answered(), was = moment(S.st), press = startBypass(S.st);
+      press?.done.catch((e) => { if (!lost(e, since) && press.n === asks()) { S.refused = { press, was }; bump(); } }); // no event tells of it: this page does
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }
@@ -310,6 +302,11 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       const [t, s] = words().silent;
       v.down = { t, s, home: words().home, go: once(() => this.context('Main')) };
       if (v.isErr) Object.assign(v, { toggle: v.down.go, pressed: 'false', pwLabel: v.down.home });
+      if (failed()) { // all else is as when it is off
+        const w = words().bypassOff, why = bypassFailed(S.st) ? bypassWhy(S.st?.error) : ''; // a refusal has no reason of its own
+        v.down = { t: w.t, s: why ? w[why] : '\u00a0', home: w.again, go: once(() => this.toggle()) }; // the reason's place is kept
+        Object.assign(v, { isOff: false, isErr: true, stCls: 'bp-err cs-err' });
+      }
       // "Via VPN" and "Back" are the second stage of the bypass: no action on a row yet
       v.svcs = v.svcs.map((s: any, i: number) => ({
         ...s, when: when(s.when), hasAct: false,

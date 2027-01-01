@@ -6,5 +6,8 @@ const WHY: Record<string, string> = {
 export const whyOf = (code?: string) => WHY[code ?? ''] ?? 'error';
 // the network is held closed (the kill switch): after a refused key it says so
 export const holdOf = (code?: string) => (code === 'auth_rejected' ? 'kskey' : 'ks');
+// The bypass did not start, and it was not the VPN. Why, in the words of `bypassOff`; no reason is made up for another code
+export const bypassFailed = (s?: { state: string; route?: string } | null) => s?.state === 'error' && s.route === 'bypass';
+export const bypassWhy = (code?: string): 'offline' | 'start' | '' => (code === 'offline' ? 'offline' : code === 'tunnel_failed' ? 'start' : '');
 // a call that failed because the service is not there
 export const downOf = (e: any) => e?.code === 'service_down' || e?.code === 'timeout';
