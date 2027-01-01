@@ -1,7 +1,9 @@
 // The one way to start the bypass: for its page, the tray's panel and the hotkey. They live in different webviews, so nothing is
 // taken from what a screen remembers: the number of a press is that of asks.ts, which they share, and the state is asked of the service.
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { asks, noteAsk } from './asks';
+import { order } from './live-portal';
 import { pref } from './live-settings';
 
 type Status = { state: string; since_unix?: number; route?: string; error?: string };
@@ -15,22 +17,36 @@ export const moment = (s?: Status | null) => [s?.state, s?.since_unix, s?.route,
 
 let going = 0; // the press that has no answer yet, by its number
 
+// The state now. What the service tells while it is asked is newer than the answer to that
+const said = order();
+let told: Status | null = null, hears: Promise<unknown> | undefined;
+async function state<T extends Status>(): Promise<T> {
+  await (hears ??= listen<Status>('mg://status', (e) => { said.heard(); told = e.payload; }));
+  const newest = said.ask(), s = await rpc<T>('status');
+  return newest() ? s : told as T;
+}
+
+// n: its number; moded: the service has taken the change of mode from it
+type Press<T> = { n: number; moded: boolean; done: Promise<T | null> };
+
 // seen: the state the person pressed at. null: the same press again, nothing is sent. `done` gives the service's state; null when the
 // press is over, for something else was asked for since, or a VPN has come on that was not on at the press; it throws when the service refuses.
-export function startBypass<T extends Status>(seen: T | null): { n: number; done: Promise<T | null> } | null {
+export function startBypass<T extends Status>(seen: T | null): Press<T> | null {
   if (going && going === asks()) return null;
   noteAsk(); // whatever was asked for before is not to be switched off now
   const n = going = asks();
-  return { n, done: begin<T>(n, runs(seen)).finally(() => { if (going === n) going = 0; }) };
+  const press = { n, moded: false } as Press<T>;
+  press.done = begin(press, runs(seen)).finally(() => { if (going === n) going = 0; });
+  return press;
 }
 
 // The first time, the services that have ways are chosen for the person (an empty screen would show nothing to open), and the
 // choice is theirs from then on. The setting `mode` stays `bypass` after switching off, so that the start with Windows brings
 // the bypass up again. A VPN that was on at the press is taken down by the service itself.
-async function begin<T extends Status>(n: number, ran: boolean): Promise<T | null> {
+async function begin<T extends Status>(press: Press<T>, ran: boolean): Promise<T | null> {
   const [routes, { catalog }, { mode }] = await Promise.all([rpc<Rules>('routes.get'), rpc<State>('bypass.get'), rpc<{ mode?: string }>('settings.get')]);
   let s: T | null = null;
-  const over = async () => { s = await rpc<T>('status'); return asks() !== n || !ran && runs(s); }; // asked before each change
+  const over = async () => { s = await state<T>(); return asks() !== press.n || !ran && runs(s); }; // asked before each change
   if (await over()) return null;
   const have = routes.rules?.bypass?.collections ?? [];
   if (!have.some((c) => c.startsWith('service:')) && !pref.get('bp.seeded')) {
@@ -40,6 +56,7 @@ async function begin<T extends Status>(n: number, ran: boolean): Promise<T | nul
   }
   if (mode !== 'bypass') {
     await rpc('settings.set', { mode: 'bypass' });
+    press.moded = true;
     if (await over()) return null;
   }
   return runs(s) ? s : rpc<T>('connect');

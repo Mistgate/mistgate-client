@@ -25,7 +25,7 @@ Object.assign(globalThis, { requestAnimationFrame: () => 0, matchMedia: () => ({
 // ---- the service, as docs/ipc.md has it: one state, and the mode
 const OFF = { state: 'off', step: '', since_unix: 0, server: '', server_id: '', protocol: '', route: '', error: '' };
 let st = OFF, mode = 'vpn', rules = ['service:yt'], sent = [], opened = [], said = [], clock = 100;
-let hold = '', refuse = false, go = null; // the step whose answer waits, whether it is a refusal, and what lets it go
+let hold = '', pass = 0, refuse = false, go = null; // the step whose answer waits, how many of its kind go by before, whether it is a refusal, and what lets it go
 const tell = (event, payload) => (events[event] ?? []).forEach((f) => f({ payload }));
 const become = (more) => { st = { ...OFF, since_unix: ++clock, ...more }; tell('mg://status', st); };
 const service = {
@@ -45,7 +45,7 @@ globalThis.window = { addEventListener: none, removeEventListener: none, dispatc
     if (cmd !== 'rpc') return null;
     if (['connect', 'disconnect', 'settings.set', 'routes.set'].includes(a.method)) sent.push(a.method);
     // the service does it at once, or refuses; what comes late is its answer, and that tells of the moment it was given
-    const waits = hold === a.method, no = waits && refuse, answer = no ? null : structuredClone(service[a.method]?.(a.params) ?? {});
+    const waits = hold === a.method && !(pass && pass--), no = waits && refuse, answer = no ? null : structuredClone(service[a.method]?.(a.params) ?? {});
     if (waits) { hold = ''; await new Promise((yes) => { go = yes; }); }
     if (no) throw { code: 'engine_failure' };
     return answer;
@@ -87,18 +87,21 @@ const EVENTS = {
   'it is off anew': { does: () => become({}), newer: true },
 };
 const PRESS = { 'the page': () => page.toggle(), 'the panel': () => tray.renderVals().toggle(), 'the hotkey': () => tell('mg://hotkey', null) };
-const STEPS = { 'routes.get': [], 'routes.set': ['routes.set'], 'settings.set': ['settings.set'], connect: ['settings.set', 'connect'] };
+// ---- what waits for its answer: the request, which of its kind, and what has been sent by then. The hotkey asks for the state once more, before all else
+const STEPS = { 'routes.get': ['routes.get', 0, []], 'the state': ['status', 0, []], 'routes.set': ['routes.set', 0, ['routes.set']], 'settings.set': ['settings.set', 0, ['settings.set']],
+  'the state after that': ['status', 1, ['settings.set']], connect: ['connect', 0, ['settings.set', 'connect']] };
 
 let n = 0;
 for (const [where, press] of Object.entries(PRESS)) for (const [at, { st: seen, runs, itself, held, everywhere }] of Object.entries(AT)) for (const from of runs ? ['vpn'] : ['vpn', 'bypass']) {
   if (where !== 'the page' && !everywhere) continue; // there the large button is the VPN's
-  for (const [step, before] of Object.entries(STEPS)) for (const [event, { does, over, newer }] of Object.entries(EVENTS)) for (const refused of [false, true]) {
-    if (from === 'bypass' && step === 'settings.set' || itself && from === 'vpn' && step === 'connect') continue; // it is not sent
+  for (const [step, [method, nth, before]] of Object.entries(STEPS)) for (const [event, { does, over, newer }] of Object.entries(EVENTS)) for (const refused of [false, true]) {
+    if (from === 'bypass' && ['settings.set', 'the state after that'].includes(step) || itself && from === 'vpn' && step === 'connect') continue; // it is not sent
     if (runs && (step === 'connect' || event === 'the same press again')) continue; // it sends none; and the same button switches off what runs by then
-    if ((step === 'connect' || itself && step === 'settings.set') && !refused && event === 'the same press again') continue; // it is starting by then, and the same button stops it
+    const starts = (runs || itself) && step === 'the state after that'; // the service has begun by itself by then
+    if ((starts || (step === 'connect' || itself && step === 'settings.set') && !refused) && event === 'the same press again') continue; // it is starting by then, and the same button stops it
     const what = `${where}, ${at}, the mode is ${from}; at ${step} ${event}${refused ? ', and it is refused' : ''}`;
     mode = from; rules = step === 'routes.set' ? [] : ['service:yt']; delete kept['bp.seeded']; noteAsk(); tell('mg://settings', { mode }); become(seen); await settle();
-    sent = []; opened = []; go = null; hold = step; refuse = refused;
+    sent = []; opened = []; go = null; hold = method; pass = nth + (method === 'status' && where === 'the hotkey' ? 1 : 0); refuse = refused;
     press(); await settle(); assert.ok(go, `${what}: the step is not reached`);
     does(press); await settle(); const then = st; go(); await settle();
 
@@ -106,7 +109,7 @@ for (const [where, press] of Object.entries(PRESS)) for (const [at, { st: seen, 
     const ends = refused || over && !(runs && event === 'a VPN comes on'); // a VPN was on at the press: that it is on is nothing new
     const all = [...(step === 'routes.set' ? ['routes.set'] : []), ...(from === 'vpn' ? ['settings.set'] : []), ...((runs || itself && from === 'vpn') && event !== 'the bypass fails' && event !== 'it is off anew' ? [] : ['connect'])];
     assert.deepEqual(sent, ends ? before.filter((x) => from === 'vpn' || x !== 'settings.set') : all, `${what}: what is sent`);
-    const told = refused && (!newer || held && event === 'it is off anew'), v = page.renderVals(), failure = st.state === 'error' && st.route === 'bypass';
+    const told = refused && !starts && (!newer || held && from === 'vpn' && ['connect', 'the state after that'].includes(step) && event === 'it is off anew'), v = page.renderVals(), failure = st.state === 'error' && st.route === 'bypass';
     assert.equal(!!v.isErr, told || failure, `${what}: the page says ${v.isErr ? 'that it did not start' : 'nothing'}`);
     if (v.isErr) assert.equal(v.down.s.trim(), failure ? W[{ offline: 'offline', tunnel_failed: 'start' }[st.error]] : '', `${what}: the reason`);
     assert.equal(tray.live.state, st.state, `${what}: the panel shows a state that is over`);
