@@ -28,11 +28,20 @@ them yet; `mistgate-clientd uninstall` calls `Remove`. `Apply`, `Remove` and `Cl
   sending to a connection the service has forgotten is not refused, it gives up by itself.
 - The service's UDP has states, for a socket hears anybody. A server that speaks first after the rules is heard once the
   service has sent something.
-- A datagram that comes to the service in pieces is dropped: PF looks at the pieces before the system puts them together, and
+- While the network is closed, a datagram that comes to the service in pieces is dropped: PF looks at the pieces before the system puts them together, and
   a piece has no port to find a state by. To be settled before the engine calls these rules.
-- Connections that macOS keeps past the kernel's own stack (Network.framework, programs of the system) and that were open
-  before PF was first turned on are not stopped at once. The system gives this way up when it sees rules of ours; new
-  connections are closed. To be settled before the engine calls these rules.
+- PF does not see every connection. macOS carries some past the kernel's own stack (Network.framework, programs of the
+  system). Once PF has a rule of ours the system begins no more of them, but those that are open go on, past every rule here,
+  the closing one too. On macOS 26 they fell silent within a second. On macOS 15 part of them does not fall silent by itself:
+  a download of a system update kept sending for as long as the network was closed. So these rules alone do not close the network. Two things go with them, and both are to
+  be there before the engine calls any of this:
+  - `Ahead` puts in a rule that closes nothing, as soon as the kill switch is switched on and well before the network is
+    closed, so that there are fewer such connections left by then. With the kill switch off nothing of ours is in PF. The
+    system does not go back to its way at once when our rules are gone.
+  - `netcfg.RouteLock` takes the routes from those that are still open. That works only after a rule of ours is in PF. In
+    the first second or two some of their packets still leave.
+
+  `LogPast` writes their number to the journal. It only reads, and nothing is decided by it.
 - The local proxy that a person opened is let in from the home network by its ports and the service's group (`ProxyPorts`),
   with the rest of the local network closed.
 

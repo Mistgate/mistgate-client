@@ -539,3 +539,55 @@ func TestWatchStopsOnCancelAndStaysQuietWhenHealthy(t *testing.T) {
 		t.Error("onLost called while healthy")
 	}
 }
+
+// The rule ahead closes nothing, is guarded like the others, and gives way to them.
+func TestAheadClosesNothingAndIsGuarded(t *testing.T) {
+	f := newFakePF()
+	g := newPFGuard(f, &memStore{})
+	if err := g.Ahead(); err != nil {
+		t.Fatal(err)
+	}
+	if f.anchor != pfAhead || !f.enabled {
+		t.Fatalf("in PF: %q, on: %v", f.anchor, f.enabled)
+	}
+	wantCloses(t, g, false, true)
+	f.anchor = ""
+	if err := g.Check(); err != nil || f.anchor != pfAhead {
+		t.Errorf("after somebody emptied the anchor: %v, %q", err, f.anchor)
+	}
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	wantCloses(t, g, true, true)
+	if err := g.Ahead(); err != nil { // the same run opens what it has closed
+		t.Fatal(err)
+	}
+	wantCloses(t, g, false, true)
+	if err := g.Remove(); err != nil || f.anchor != "" || f.enabled || len(f.tokens) != 0 {
+		t.Errorf("left: %v, %q, on: %v, %v", err, f.anchor, f.enabled, f.tokens)
+	}
+}
+
+// What a run that crashed has closed stays closed: its rules do for the system what the rule ahead is for.
+func TestAheadLeavesTheRulesOfACrashedRun(t *testing.T) {
+	_, f := applied(t)
+	was := f.anchor
+	g := newPFGuard(f, &memStore{})
+	if err := g.Ahead(); err != nil || f.anchor != was {
+		t.Errorf("%v, in PF: %q", err, f.anchor)
+	}
+	wantCloses(t, g, true, true)
+	f.failRead = true
+	if err := g.Ahead(); err == nil || f.anchor != was {
+		t.Errorf("an anchor that cannot be read: %v, in PF: %q", err, f.anchor)
+	}
+
+	f.failRead, f.anchor = false, pfAhead // it had closed nothing yet: its rule is guarded again
+	if err := g.Ahead(); err != nil {
+		t.Fatal(err)
+	}
+	f.anchor = ""
+	if err := g.Check(); err != nil || f.anchor != pfAhead {
+		t.Errorf("the rule ahead of a crashed run is not guarded: %v, %q", err, f.anchor)
+	}
+}

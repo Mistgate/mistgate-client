@@ -178,7 +178,25 @@ func (g *PFGuard) Apply(c PFConfig) error {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.apply(rules)
+}
 
+// Ahead puts a rule that closes nothing in the anchor. macOS carries some connections past its own stack, where PF does not
+// see them, and begins no more of them once PF has a rule of ours: so the kill switch has one in place as soon as it is
+// switched on, well before it closes anything. What is open already goes on (see README.md here). Never with the kill switch
+// off. Rules that a run that crashed has left are a rule as well, and may hold the network closed: they stay.
+func (g *PFGuard) Ahead() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.rules == "" {
+		if out, err := g.anchor(); err != nil || out != "" && !strings.Contains(out, pfNowhere) {
+			return err
+		}
+	}
+	return g.apply(pfAhead)
+}
+
+func (g *PFGuard) apply(rules string) error {
 	if _, err := g.pfctl(rules, "-n", "-a", PFAnchor, "-f", "-"); err != nil {
 		return err
 	}

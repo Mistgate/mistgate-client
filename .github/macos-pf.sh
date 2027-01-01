@@ -36,6 +36,14 @@ go test -c -o /tmp/mistgate-ci/pf.test ./internal/firewall
 go build -o /tmp/mistgate-ci/mistgate-clientd ./cmd/mistgate-clientd
 reach || die "no network to begin with"
 
+# a number that no group has
+gid=499
+while dscl . -list /Groups PrimaryGroupID | awk '{print $NF}' | grep -qx "$gid"; do gid=$((gid - 1)); done
+
+echo "the rule ahead closes nothing, and macOS begins no more connections past PF"
+sudo env MISTGATE_PF_LIVE=run MISTGATE_PF_GID="$gid" /tmp/mistgate-ci/pf.test -test.v -test.run '^TestPFAheadLive$' | tee /tmp/mistgate-ci/ahead.log
+grep -q -- '^--- PASS: TestPFAheadLive' /tmp/mistgate-ci/ahead.log || die "the rule ahead"
+
 echo "the timer opens a network that a dead script left closed"
 arm 15
 token=$(sudo pfctl -E 2>&1 | sed -n 's/^Token : //p')
@@ -44,10 +52,6 @@ printf 'block return out quick all\n' | sudo pfctl -a "$anchor" -f - 2>/dev/null
 sleep 20
 reach || die "the timer did not open the network"
 sudo pfctl -X "$token" 2>/dev/null
-
-# a number that no group has
-gid=499
-while dscl . -list /Groups PrimaryGroupID | awk '{print $NF}' | grep -qx "$gid"; do gid=$((gid - 1)); done
 
 arm 150
 sudo env MISTGATE_PF_LIVE=run MISTGATE_PF_GID="$gid" /tmp/mistgate-ci/pf.test -test.v -test.run '^TestPFLive' | tee /tmp/mistgate-ci/pf.log

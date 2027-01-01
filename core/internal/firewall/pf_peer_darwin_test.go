@@ -330,7 +330,11 @@ func dialThrough6(to netip.AddrPort) (net.Conn, error) {
 		return nil, err
 	}
 	ready := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
-	if n, err := unix.Poll(ready, 2000); err != nil || n == 0 {
+	n, err := unix.Poll(ready, 2000)
+	for end := time.Now().Add(2 * time.Second); err == unix.EINTR && time.Now().Before(end); { // a signal to the test is no answer
+		n, err = unix.Poll(ready, 2000)
+	}
+	if err != nil || n == 0 {
 		return nil, errors.Join(err, os.ErrDeadlineExceeded)
 	}
 	if code, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ERROR); err != nil || code != 0 {
