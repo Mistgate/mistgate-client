@@ -57,9 +57,12 @@ const service = () => {
 const shown = () => {
   const box = document.querySelector('.mc-rs') ?? document.querySelector('.mc-fw, .mc-st') ?? document.querySelector('.mc-rm');
   if (!box) return null;
-  const t = (s) => [...box.querySelectorAll(s)].map((e) => e.textContent.trim()).filter(Boolean);
+  // innerText: without what is hidden, its place kept
+  const t = (s) => [...box.querySelectorAll(s)].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean);
   return { kind: box.className.match(/mc-(rs|fw|st|rm)/)[1], lang: box.lang, h: t('h2, .cf-t, .tx > b'), p: t('.fw-tx p, .cf-p, .tx > span'), b: t('button, a[href]'), n: t('.fw-note, .mc-sa small') };
 };
+// where the lower part of the card is: it stays there while macOS asks
+const places = () => JSON.stringify([...document.querySelectorAll('.mc-fw .fw-b, .mc-fw .fw-note, .mc-st, .mc-st .mc-sa, .mc-st .cta')].map((e) => { const r = e.getBoundingClientRect(); return [e.className.split(' ')[0], r.top, r.height]; }));
 const NEW = `document.querySelectorAll('.mc-fw, .mc-st, .mc-rm, .mc-rs').length`, GO = '.mc-fw button.cta, .mc-st button.cta';
 
 await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
@@ -73,7 +76,7 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
   const click = async (css, n = 0) => { await until(`no ${css}`, `!!document.querySelectorAll('${css}')[${n}]`); await evaluate(`document.querySelectorAll('${css}')[${n}].click()`); await rest(40); };
   const acts = (what, want) => evaluate('acts.splice(0)').then((got) => assert.deepEqual(got, want, `${what}: what the shell was asked for`));
   const see = async (what, kind, h, p, b, n = [], lang) => {
-    const want = { kind, ...(lang ? { lang } : {}), h: [h], p: [p].flat(), b, n };
+    const flat = (x) => x.replace(/\s+/g, ' '), want = { kind, ...(lang ? { lang } : {}), h: [h], p: [p].flat().map(flat), b, n };
     let got;
     for (let i = 0; i < 80; i++) { got = await evaluate(`(${shown})()`); if (got && !lang) delete got.lang; if (JSON.stringify(got) === JSON.stringify(want)) break; await rest(25); }
     assert.deepEqual(got, want, what);
@@ -95,23 +98,24 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
 
   for (const [lang, w] of [['ru', ru], ['en', en]]) {
     // ---- Home. The reason; its words; then by the step of the button: what it asks for, and the words of "no rights" and "did not come out"
-    const get = [w.again, w.get], note = [w.note];
+    const get = [w.again, w.get], note = [w.note], drop = w.note + '. ' + w.accountDrop;
     const steps = [
       ['absent', 'fw', w.absent, note, 'install', w.absentDeny, [w.absentFail, w.retry], get],
-      ['old', 'fw', w.old, [], 'remove', w.removeDeny, w.part, [w.again]],
+      ['old', 'fw', w.old, note, 'remove', w.removeDeny, w.kept, [w.again]],
       ['down', 'fw', w.down, note, 'install', [w.down[0], w.downDeny], [w.downFail, w.retry], get],
-      ['account', 'fw', w.account, [w.accountNote], 'allow', null, [w.downFail, w.retry], get],
+      ['account', 'fw', w.account, [drop], 'allow', [w.account[0], w.accountDeny], [w.accountFail, w.retry], [w.again], [w.accountDrop]],
       ['outdated', 'st', w.outdated, note, 'install', w.outdatedDeny, [w.outdatedFail, w.retry], [w.again]],
     ];
-    for (const [reason, kind, [h, p, b], n, act, deny, fail, after] of steps) {
+    for (const [reason, kind, [h, p, b], n, act, deny, fail, after, left = []] of steps) {
       const at = `${lang}, ${reason}`;
       await start(reason, { lang, down: kind === 'fw' });
       await see(at, kind, h, p, [b], n, lang);
-      const wait = () => see(`${at}, macOS asks`, kind, h, p, [w.ask], n);
+      const wait = () => see(`${at}, macOS asks`, kind, h, p, [w.ask], left), stood = await evaluate(`(${places})()`);
       await click(GO); await wait();
+      assert.equal(await evaluate(`(${places})()`), stood, `${at}, macOS asks: the button or what is under it has moved`);
       await click(GO); await acts(`${at}, pressed twice`, [act]); // one request at a time
       await evaluate(`answer('denied')`);
-      if (deny) await see(`${at}, no rights`, kind, ...deny, [w.again]); else await see(`${at}, no rights: it asks again`, kind, h, p, [b], n);
+      await see(`${at}, no rights`, kind, ...deny, [w.again]);
       // the same request again, and it does not come out
       await click(GO); await wait(); await acts(`${at}, after no rights`, [act]);
       await evaluate(`answer('failed')`);
@@ -132,7 +136,8 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await click(GO); await acts(`${lang}, off`, ['settings']);
     await see(`${lang}, off, after the button`, 'fw', ...w.off, [w.settings]);
     await start('macos', { lang, down: true });
-    await see(`${lang}, newer macOS`, 'fw', ...w.macos, []);
+    await see(`${lang}, newer macOS`, 'fw', ...w.macos, [w.get]);
+    assert.ok(await evaluate(`!document.querySelector('${GO}')`), `${lang}, newer macOS: its button is no link`);
     await start('macos-on', { lang });
     await see(`${lang}, newer macOS, it works`, 'st', ...w.macosOn, []);
     assert.ok(await evaluate(`!!document.querySelector('button.pw')`), `${lang}, newer macOS: the service works, and there is nothing to connect with`);
@@ -147,10 +152,21 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     }
 
     // ---- the removal
-    const box = [w.cancel, w.question[2]], ask = (what) => see(what, 'rs', w.question[0], w.question[1], box), OK = '.mc-rs .cf-a button';
+    const box = [w.cancel, w.question[2]], ask = (what, ...hint) => see(what, 'rs', w.question[0], [w.question[1], ...hint], box), OK = '.mc-rs .cf-a button';
     await start('list', { lang, down: true });
-    await see(`${lang}, list`, 'fw', w.list[0], w.list[1], [w.list[2]]);
-    await click(GO); await ask(`${lang}, list: its button leads to the question`); await acts(`${lang}, list`, []);
+    await see(`${lang}, list`, 'fw', w.list[0], w.list[1], [w.list[2]], note);
+    await click(GO); await ask(`${lang}, list: its button leads to the question`, w.eraseHint); await acts(`${lang}, list`, []);
+    assert.equal(await evaluate(`document.querySelector('.mc-rs input').checked`), false, `${lang}, list: erasing is ticked from the start`);
+    await click(OK); await click('.mc-rm .lsb'); await ask(`${lang}, list, cancelled, and asked for from the row`);
+
+    // ---- an old service is removed in part; an account is not let in, and the service was left stopped by that
+    await start('old', { lang, down: true }); await evaluate(`says = 'part'`); await click(GO);
+    await see(`${lang}, old, removed in part`, 'fw', ...w.part, [w.again]);
+    for (const [what, says] of [['its answer', `says = 'down'`], ['its event', `says = 'hang'`]]) {
+      await start('account', { lang, down: true }); await evaluate(says); await click(GO);
+      if (what === 'its event') await evaluate(`reason('down'); answer('failed')`);
+      await see(`${lang}, account, the shell finds the service stopped: ${what}`, 'fw', w.down[0], w.down[1], [w.down[2]], note);
+    }
 
     await start('', { lang });
     assert.equal(await evaluate(NEW), 0, `${lang}: the service works, and Home speaks of it`);
@@ -171,9 +187,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await evaluate(`answer('denied')`); await see(`${lang}, removal, no rights`, 'rs', ...w.removeDeny, [w.cancel, w.again]);
     await click(OK, 1); await see(`${lang}, removing again`, 'rs', w.question[0], w.question[1], [w.ask]);
     await evaluate(`answer('part')`); await see(`${lang}, removed in part`, 'rs', ...w.part, [w.cancel, w.again]);
-    await evaluate(`says = 'none'`); await click(OK, 1); await see(`${lang}, removal, no answer to the command`, 'rs', ...w.part, [w.cancel, w.again]);
+    await click(OK, 1); await evaluate(`answer('failed')`); await see(`${lang}, not removed`, 'rs', ...w.kept, [w.cancel, w.again]);
+    await evaluate(`says = 'none'`); await click(OK, 1); await see(`${lang}, removal, no answer to the command`, 'rs', ...w.kept, [w.cancel, w.again]);
     await evaluate(`says = 'done'`); await click(OK, 1); await see(`${lang}, removed`, 'rs', ...w.removed, [w.quit]);
-    await acts(`${lang}, never ticked`, ['remove', 'remove', 'remove', 'remove']);
+    await acts(`${lang}, never ticked`, ['remove', 'remove', 'remove', 'remove', 'remove']);
     await click(OK); await until(`${lang}, removed: it does not quit`, `called.includes('quit_now')`);
 
     await start('', { lang });
@@ -182,6 +199,18 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await see(`${lang}, the data is left`, 'rs', ...w.data, [w.cancel, w.again]);
     await evaluate(`says = 'done'`); await click(OK, 1); await see(`${lang}, erased`, 'rs', ...w.removed, [w.quit]);
     await acts(`${lang}, ticked`, ['erase', 'erase']);
+  }
+
+  // ---- without a service nobody knows whether there is a subscription, and none can be added: the right side says nothing of it
+  const right = `[...document.querySelectorAll('.servers *')].filter((e) => !e.children.length && e.checkVisibility()).map((e) => e.innerText ?? '').join(' ')`;
+  for (const reason of ['absent', 'old', 'macos', 'place', 'home']) for (const before of [false, true]) {
+    if (before) { // it was there, and its list is remembered
+      await start('', { lang: 'ru' }); await until('no servers', `document.querySelectorAll('.list .r').length > 1`);
+      await evaluate(`gone(true); reason('${reason}')`);
+    } else await start(reason, { lang: 'ru', down: true });
+    await until(`${reason}: no card`, `!!document.querySelector('.mc-fw')`); await rest(150);
+    assert.doesNotMatch(await evaluate(right), /подписк|Серверов|Plan|Герман/i, `${reason}${before ? ', after it worked' : ''}: the right side speaks of subscriptions or servers`);
+    assert.ok(await evaluate(`!!document.querySelector('.servers.dim')`), `${reason}: the right side is not the pale one`);
   }
 
   // ---- the languages that wait for their words

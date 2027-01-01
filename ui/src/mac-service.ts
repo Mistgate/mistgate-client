@@ -4,9 +4,17 @@
 // The shell (Rust) fills it, and does not yet: as long as it has said nothing, whyNow() is null and the window is as it was.
 //   the event  mg://mac-service  { reason }        each time the reason changes; '' when the service is there and works
 //   the command  mac_service  { act: 'state' }  the same { reason }, asked once at the start
-//   the command  mac_service  { act }           a button. It answers when all is over, with one of
-//     'done'; 'denied', the person did not give the rights; 'failed'; 'part' or 'data', the service, or only its data, is
-//     still there after a removal; or a Why, when that is what it has found. No answer, or an unknown one, is 'failed'
+//   the command  mac_service  { act }           a button. It answers when all is over (Outcome of elevate_mac.rs; the codes are
+//   of core/cmd/mistgate-clientd/commands_darwin.go and of elevate_mac.pl), with one of
+//     'done'    Done
+//     'denied'  Declined: the person did not give the rights
+//     'part'    a removal, the code 12: it has begun and a step of it failed. Files of the service are gone, and it may still run
+//     'data'    a removal with the data, the code 13: the service is gone, its data is not
+//     'failed'  any other code (1, 11, 70 to 74), NotAsked and Unknown. Of a removal: it has not begun, the service is there
+//     a Why     what was found instead: 'list' for the code 10, 'old' for 14, and 'down' when 'allow' has failed (the code 1) and the
+//               service does not run. 'allow' stops it and starts it again (startJob of install_darwin.go), and may fail between
+//               the two; mg://service does not tell that from an account that is not let in, so the shell has to look
+//   No answer, or an unknown one, is 'failed'
 import { onService } from './fix-service';
 import { invoke, listen } from './live-hide';
 
@@ -25,15 +33,15 @@ const WHYS = [
 ] as const;
 export type Why = (typeof WHYS)[number];
 export type Act = 'install' | 'allow' | 'remove' | 'erase' | 'settings';
-export type Step = '' | 'ask' | 'deny' | 'fail'; // '' before a press; ask, macOS asks; deny, no rights were given; fail, it did not come out
-export type Removal = '' | 'question' | 'wait' | 'deny' | 'done' | 'part' | 'data';
+export type Step = '' | 'ask' | 'deny' | 'fail' | 'part'; // '' before a press; ask, macOS asks; deny, no rights were given; fail, it did not come out; part, an old service is removed in part
+export type Removal = '' | 'question' | 'wait' | 'deny' | 'fail' | 'done' | 'part' | 'data';
 
 // The button of a reason that asks macOS for the rights. The others have none, or theirs asks for nothing (live-mac-service.ts)
 export const ACTS: Partial<Record<Why, Act>> = { absent: 'install', old: 'remove', down: 'install', account: 'allow', outdated: 'install' };
 const WORKS: Why[] = ['', 'outdated', 'macos-on', 'place', 'home']; // an answer of the service says nothing against these
 export const UP_WAIT = 15_000; // it was installed: how long until it must have answered
 
-let why: Why | null = null, step: Step = '', removal: Removal = '', erase = false;
+let why: Why | null = null, step: Step = '', removal: Removal = '', erase = false, hint = false;
 let busy = false; // one act at a time, of all the buttons
 let waits = false, timer: ReturnType<typeof setTimeout> | undefined; // installed, and not answered yet
 let heard: Why | undefined; // what the shell has said while an act was under way: the service is stopped and started in it
@@ -44,6 +52,7 @@ export const whyNow = () => why;
 export const stepNow = () => step;
 export const removalNow = () => removal;
 export const erases = () => erase;
+export const hinted = () => hint; // the damaged list led to the question: only erasing helps there
 export function onMacService(f: () => void) { watchers.add(f); return () => { watchers.delete(f); }; }
 
 const isWhy = (x: unknown): x is Why => (WHYS as readonly unknown[]).includes(x);
@@ -85,9 +94,10 @@ async function order(act: Act): Promise<string> {
   busy = false;
   return typeof said === 'string' ? said : 'failed';
 }
-// It did not come out: what the shell has said meanwhile is newer than the reason before the press
+// It did not come out: what the shell has said meanwhile is newer than the reason before the press.
+// That it is down says nothing new, but for an account that was to be let in: the service was there then
 function end(at: Step) {
-  if (heard !== undefined && heard !== why && heard !== 'down') set(heard); else set(why, at);
+  if (heard !== undefined && heard !== why && (heard !== 'down' || why === 'account')) set(heard); else set(why, at);
 }
 
 // The button of the card and of the strip, and "Try again" on them
@@ -97,20 +107,24 @@ export async function press() {
   set(why, 'ask');
   const said = await order(act);
   if (isWhy(said)) set(said);
-  else if (said === 'denied') end(why === 'account' ? '' : 'deny'); // there are no words for that one yet: the same card asks again
-  else if (said !== 'done') end('fail');
+  else if (said === 'denied') end('deny');
+  else if (said !== 'done') end(act === 'remove' && said === 'part' ? 'part' : 'fail');
   else if (act === 'remove') set('absent'); // the old one is gone: the way to the new one is free
   else if (heard === '') set('');
   else {
     waits = true;
-    timer = setTimeout(() => { waits = false; end('fail'); }, UP_WAIT);
+    timer = setTimeout(() => {
+      waits = false;
+      if (why === 'account' && heard === undefined) set('down'); // it was let in, and the service is silent
+      else end('fail');
+    }, UP_WAIT);
   }
 }
 // The page of macOS where the person turns the service on again. Nothing here changes by it
 export const openMacSettings = () => void invoke('mac_service', { act: 'settings' satisfies Act }).catch(() => {});
 
 function to(next: Removal) { if (removal !== next) { removal = next; draw(); } }
-export function askRemoval() { if (!busy && !waits) { erase = false; to('question'); } }
+export function askRemoval(fromList = false) { if (!busy && !waits) { erase = false; hint = fromList; to('question'); } }
 export function setErase(on: boolean) { if (removal === 'question') { erase = on; draw(); } }
 export function closeRemoval() { if (removal !== 'wait') to(''); }
 // The question's button, and "Try again" after it: the same as was asked for, with the data only when that was ticked
@@ -121,5 +135,5 @@ export async function remove() {
   if (isWhy(said)) { set(said); to(''); return; }
   if (said === 'done') set('absent');
   else if (heard !== undefined) set(heard);
-  to(said === 'done' ? 'done' : said === 'denied' ? 'deny' : said === 'data' && erase ? 'data' : 'part');
+  to(said === 'done' ? 'done' : said === 'denied' ? 'deny' : said === 'part' ? 'part' : said === 'data' && erase ? 'data' : 'fail');
 }

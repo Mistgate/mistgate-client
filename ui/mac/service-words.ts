@@ -22,7 +22,9 @@ const ru = {
   downFail: 'Служба не запустилась',
   off: ['Служба выключена в настройках macOS', 'Включите Mistgate в «Объектах входа», и VPN снова заработает'],
   account: ['Служба не пускает эту учётную запись', 'Так бывает, когда Mistgate ставили из другой учётной записи этого Mac. Подписки и настройки у вас будут общими', 'Разрешить'],
-  accountNote: 'macOS запросит права администратора. VPN ненадолго прервётся',
+  accountDrop: 'VPN ненадолго прервётся', // after the note, as its second sentence
+  accountDeny: 'Без прав администратора её не пустить',
+  accountFail: 'Доступ не открылся',
   list: ['Список учётных записей повреждён', 'Поможет удаление службы со стиранием данных. Подписку придётся добавить снова', 'Удалить службу'],
   // works
   outdated: ['Обновите службу Mistgate', 'Приложение новее службы. На время обновления VPN отключится, интернет пойдёт без него', 'Обновить службу'],
@@ -34,8 +36,10 @@ const ru = {
   question: ['Удалить службу Mistgate?', 'VPN отключится. Подписки и настройки останутся на\u00a0этом Mac', 'Удалить службу'],
   questionErase: ['VPN отключится. Подписки и настройки сотрутся', 'Удалить и стереть'],
   erase: ['Стереть подписки и настройки', 'У всех, кто пользуется Mistgate на этом Mac. Вернуть их нельзя, место устройства в подписке останется занятым'],
+  eraseHint: 'Чтобы это помогло, отметьте стирание', // only when the damaged list led to the question
   removeDeny: ['Служба не удалена', 'Без прав администратора её не удалить'],
   removed: ['Служба удалена', 'Теперь перетащите Mistgate из «Программ» в Корзину'],
+  kept: ['Служба не удалена', 'Попробуйте ещё раз. Если не поможет, перезагрузите Mac и повторите'],
   part: ['Служба удалена не полностью', 'Попробуйте ещё раз. Если не поможет, перезагрузите Mac и повторите'],
   data: ['Служба удалена, но данные остались', 'Подписки и настройки стереть не удалось'],
 };
@@ -58,7 +62,9 @@ const en: ServiceWords = {
   downFail: 'Service didn’t start',
   off: ['The service is turned off in macOS settings', 'Turn Mistgate on in Login Items, and VPN will work again'],
   account: ['The service doesn’t let this account in', 'This happens when Mistgate was installed from another account on this Mac. You will share subscriptions and settings', 'Allow'],
-  accountNote: 'macOS will ask for administrator rights. VPN will drop for a moment',
+  accountDrop: 'VPN will drop for a moment',
+  accountDeny: 'It can’t be let in without administrator rights',
+  accountFail: 'Access wasn’t given',
   list: ['The list of accounts is damaged', 'Removing the service and erasing its data will help. You will need to add the subscription again', 'Remove the service'],
   outdated: ['Update the Mistgate service', 'The app is newer than the service. VPN turns off while it updates, and the internet goes without it', 'Update the service'],
   outdatedDeny: ['The service wasn’t updated', 'It can’t be updated without administrator rights'],
@@ -68,8 +74,10 @@ const en: ServiceWords = {
   question: ['Remove the Mistgate service?', 'VPN will turn off. Subscriptions and settings stay on this Mac', 'Remove the service'],
   questionErase: ['VPN will turn off. Subscriptions and settings will be erased', 'Remove and erase'],
   erase: ['Erase subscriptions and settings', 'For everyone who uses Mistgate on this Mac. This can’t be undone, and the device still counts in the subscription'],
+  eraseHint: 'For this to help, tick the erasing',
   removeDeny: ['The service wasn’t removed', 'It can’t be removed without administrator rights'],
   removed: ['The service is removed', 'Now drag Mistgate from Applications to the Trash'],
+  kept: ['The service wasn’t removed', 'Try again. If it doesn’t help, restart your Mac and repeat'],
   part: ['The service wasn’t fully removed', 'Try again. If it doesn’t help, restart your Mac and repeat'],
   data: ['The service is removed, but the data is still there', 'Subscriptions and settings couldn’t be erased'],
 };

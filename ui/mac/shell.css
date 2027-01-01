@@ -33,6 +33,7 @@ html.shell-tray .ty-fly { top: 4px; bottom: auto; border-radius: 14px; }
 .mc-fw .fw-tx p { max-width: 368px; text-wrap: pretty; }
 .mc-fw .fw-tx p.mc-x { margin-top: 10px; color: var(--text); font-weight: 500; }
 .mc-fw .fw-note { text-align: center; text-wrap: balance; }
+.mc-no { visibility: hidden; } /* macOS asks already: the line goes, its place stays, and the button under the eye does not move */
 .mc-fw .fw-b:not(.one) { grid-template-columns: 1.25fr 1fr; }
 .mc-pic { display: grid; place-items: center; }
 .mc-tile { position: relative; width: 96px; height: 96px; display: grid; place-items: center; border-radius: 28px; background: color-mix(in oklab, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent); }
@@ -63,15 +64,15 @@ html.shell-tray .ty-fly { top: 4px; bottom: auto; border-radius: 14px; }
 .mc-st .tx span { font-size: 12.5px; line-height: 18px; color: color-mix(in oklab, var(--text) 72%, transparent); text-wrap: pretty; }
 .mc-sa { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
 .mc-sa small { font-size: 11.5px; line-height: 14px; color: color-mix(in oklab, var(--text) 62%, transparent); }
-.mc-sa small:empty { display: none; }
-.mc-sa .cta { width: auto; min-width: 216px; height: 36px; padding: 0 16px; border-radius: 11px; font-size: 13px; white-space: nowrap; }
+.mc-sa .cta { width: auto; min-width: 232px; height: 36px; padding: 0 16px; border-radius: 11px; font-size: 13px; white-space: nowrap; }
 .mc-sa .cta .gl { display: none; }
-.mc-sa .cta.busy { background: var(--surface-2); color: var(--text); cursor: default; filter: none; }
+.mc-sa .cta.busy { padding: 0 12px; background: var(--surface-2); color: var(--text); cursor: default; filter: none; }
 .mc-sa .cta.busy .gl { display: block; width: 14px; height: 14px; color: inherit; }
 
 /* ---- the window of its removal (Settings > About) */
 .mc-rs .cf-t { text-wrap: balance; }
 .mc-rs .cf-p { font-size: 13.5px; line-height: 20px; }
+.mc-rs .mc-hi { color: inherit; font-weight: 500; }
 .mc-rs .cf-a.one { grid-template-columns: 1fr; }
 .mc-rs .cf-a .gl { display: none; }
 .mc-rs .cf-a .busy { cursor: default; }
