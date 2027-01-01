@@ -79,9 +79,9 @@ function cameOn(s: Status) {
   if (!ours()) press = null;
   else if (alive(s) && s.state !== 'connected') press.runs = true;
   else if (press.runs && !alive(s)) failed(s);
-  if (!press?.runs || s.state !== 'connected' || s.route === 'bypass') return false;
+  if (!press?.runs || s.state !== 'connected') return false;
   press = null;
-  return true;
+  return s.route !== 'bypass'; // that the bypass is on has no words; the press is answered all the same
 }
 
 const LOST_AFTER = 30_000;

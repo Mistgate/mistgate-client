@@ -159,7 +159,7 @@ func (f *firewallFake) Hold() bool       { return f.takes.Load() && f.Fake.Hold(
 func (*firewallFake) SupportsHold() bool { return true }
 
 // A bypass that did not start, then the VPN's mode with the kill switch "always", and the network is closed only at a later
-// try: what is told is the closed network, and nothing of the bypass.
+// try: what is told is the network, open and then closed, and nothing of the bypass.
 func TestBypassFailureIsGoneWhenTheNetworkIsClosed(t *testing.T) {
 	store := testSettings(t, "off")
 	if _, err := store.Set(map[string]json.RawMessage{"mode": json.RawMessage(`"bypass"`)}); err != nil {
@@ -176,7 +176,9 @@ func TestBypassFailureIsGoneWhenTheNetworkIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager.SettingsChanged()
-	waitForManagerStatus(t, manager, func(status Status) bool { return status.CannotClose })
+	if open := waitForManagerStatus(t, manager, func(status Status) bool { return status.CannotClose }); open.State != "off" || open.Route != "" || open.Error != "" {
+		t.Fatalf("the network cannot be closed: %#v", open)
+	}
 	fake.takes.Store(true)
 	var status Status
 	for deadline := time.Now().Add(3 * closeEvery); status.State != "blocked" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {

@@ -1801,10 +1801,10 @@ func (m *Manager) closeAgain(state *actorState) {
 		return
 	}
 	slog.Info("the network is closed now")
-	switch {
-	case state.status.State == "off", state.status.State == "error" && state.status.Route == "bypass": // a bypass that did not start is no reason for it
+	switch state.status.State {
+	case "off":
 		state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
-	case state.status.State == "error":
+	case "error":
 		state.status.State = "blocked"
 	}
 	m.notePause(state)
@@ -1899,12 +1899,21 @@ func (m *Manager) settingsChanged(state *actorState) {
 			}
 		}
 	case "off", "error":
+		// The bypass is not wanted any more: that it did not start must not stand where it is said that the network is closed, or
+		// cannot be.
+		over := configured.KillSwitchNow() == "always" && state.status.State == "error" && state.status.Route == "bypass"
+		if over {
+			state.status = Status{State: "off"}
+			state.target, state.up = engine.Target{}, MovePath{}
+		}
 		if configured.KillSwitchNow() == "always" && m.engine != nil && m.hold(state) {
 			if subscriptionEnded(state.status.Error) || state.renewed {
 				state.endedBy = state.status.Error
 			}
 			state.status = Status{State: "blocked", SinceUnix: time.Now().Unix(), Error: "kill_switch"}
 			m.notePause(state)
+			m.hub.Publish("status", state.status)
+		} else if over {
 			m.hub.Publish("status", state.status)
 		} else if state.status.State == "error" && configured.KillSwitchNow() != "always" && state.routeSettings.KillSwitchNow() == "always" && m.engine != nil {
 			m.engine.Stop() // a network that "always" held is "blocked", not "error": this only makes sure
