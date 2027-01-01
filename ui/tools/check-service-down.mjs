@@ -46,6 +46,8 @@ const service = () => {
 };
 
 const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+// what appears has come to its place: until then nothing is measured
+const calmed = `document.getAnimations().every((x) => x.playState !== 'running' || x.effect.getComputedTiming().endTime === Infinity)`;
 async function check(system, pages) {
   await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     const start = async (mode, lang = 'en') => {
@@ -115,7 +117,7 @@ async function check(system, pages) {
     const pill = `(() => { const e = document.querySelector('.tb .tbs'); return e ? { seen: [e, ...e.querySelectorAll('a, button')].some((x) => x.checkVisibility({ visibilityProperty: true })), says: e.innerText.trim(), at: [...document.querySelectorAll('.tb > *')].map((x) => { const r = x.getBoundingClientRect(); return [x.className.split(' ')[0], r.x, r.y, r.width, r.height].join(); }).join(' ') } : null; })()`;
     const on = { state: 'connected', server: 'Germany', server_id: 's1', protocol: 'hysteria2', since_unix: 1 };
     const go = async (screen) => { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); await until(`${screen} does not open`, `!!document.querySelector('${{ Main: '.servers', Settings: '.sx-nav', Routes: '.lcard', Diag: '.ck' }[screen]}')`); };
-    const sees = async (what, thing, seen) => { await until(what, `${thing}?.seen === ${seen}`); return evaluate(thing); };
+    const sees = async (what, thing, seen) => { await until(what, `${thing}?.seen === ${seen} && ${calmed}`); return evaluate(thing); };
 
     await start('up');
     await evaluate(`now(${JSON.stringify(on)})`);
@@ -273,7 +275,7 @@ async function screens(system, pages) {
       await start('up'); await evaluate(`dg = ${JSON.stringify(dg)}; moves = ${JSON.stringify(kept)}; now(${JSON.stringify(name === 'a failure' ? { ...no, state: 'error', error: 'offline' } : on)})`);
       await go('Diag', '.ex-sp');
       if (name === 'the history') { await until(`${what}: no tab`, `document.querySelectorAll('[role=tab]').length === 3`); await evaluate(`[...document.querySelectorAll('[role=tab]')].at(-1).click()`); }
-      const calm = () => until(`${what}: the motion does not end`, `document.getAnimations().every((x) => x.playState !== 'running' || x.effect.getComputedTiming().endTime === Infinity)`);
+      const calm = () => until(`${what}: the motion does not end`, calmed);
       await until(`${what}: no button`, `${look}?.off === 'false' && ${b}.checkVisibility()`); await calm();
       const was = await evaluate(look), press = async () => { await evaluate(`runs = 0; ${b}.focus(); ${b}.click()`); await rest(150); return evaluate('runs'); };
       assert.deepEqual([was.pale, was.dead], [false, false], `${system}, ${what}: pale though the service answers`);
@@ -343,19 +345,19 @@ async function screens(system, pages) {
     const page = `(() => { const q = (x) => document.querySelector('.stage ' + x), c = q('.blk-b .cta'), w = q('.blk-b .cta-sub'), o = q('.pw');
       return o && { t: q('p.ttl')?.textContent ?? q('.top')?.innerText.replace(/\\d+:\\d+(:\\d+)?/g, '').trim(), s: q('p.sub-t')?.textContent, b: c?.textContent ?? null, admin: !!w?.checkVisibility({ visibilityProperty: true }), o: [o.getAttribute('aria-label'), o.getAttribute('aria-pressed')].join(), at: ${box("q('.orb')")} }; })()`;
     const active = { ...no, state: 'connected', route: 'bypass' }, seen = `(() => { window.views = []; new MutationObserver(() => { const t = ${page}?.t; if (t && views.at(-1) !== t) views.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); })()`;
-    const show = async (lang, st) => { await start('up', lang); await evaluate(`bp = ${JSON.stringify(bp)}`); await go('Bypass', '.stage .pw'); await evaluate(`now(${JSON.stringify(st)})`); await rest(400); return evaluate(page); };
+    const show = async (lang, st) => { await start('up', lang); await evaluate(`bp = ${JSON.stringify(bp)}`); await go('Bypass', '.stage .pw'); await evaluate(`now(${JSON.stringify(st)})`); await rest(400); await until('the page does not come to rest', calmed); return evaluate(page); };
     for (const lang of Object.keys(SERVER)) {
       await start('service_down', lang); await go('Diag', '.ex-sp'); await until(`${lang}: Diagnostics does not say it`, `document.querySelectorAll('.ex-b button').length === 1`); const said = await evaluate(card);
       for (const st of lang === 'en' ? [no, active] : [active]) for (const [how, [fall, back]] of Object.entries(ways).slice(0, lang === 'en' ? 2 : 1)) {
         const what = `the page of the bypass, ${lang}, ${st.state}, ${how}`, was = await show(lang, st);
         assert.equal(was.b, null, `${what}: a button to Home though the service answers`);
         for (const button of lang === 'en' ? ['.blk-b .cta', '.pw'] : ['.blk-b .cta']) {
-          await evaluate(fall); await until(`${what}: it does not say that the service is silent`, `${page}?.b`); await rest(300);
+          await evaluate(fall); await until(`${what}: it does not say that the service is silent`, `${page}?.b`); await rest(300); await until(what, calmed);
           const is = await evaluate(page); assert.deepEqual(is, { t: said.t, s: said.s, b: said.b[0], admin: false, o: `${said.b[0]},false`, at: was.at }, what);
           await evaluate(`document.querySelector('.stage ${button}').click()`);
           assert.deepEqual(await until(`${what}, ${button}: it does not lead to what Home says of the service`, `!!document.querySelector('.fw .cta') && ${home}`), { t: said.t, s: said.s }, `${what}, ${button}`);
           await go('Bypass', '.stage .pw'); assert.equal((await evaluate(page)).t, said.t, `${what}: opened without the service`);
-          await evaluate(back); await until(`${what}: it answers again, and the page is not as it was`, `${page}?.b === null`); await rest(300); assert.deepEqual(await evaluate(page), was, what);
+          await evaluate(back); await until(`${what}: it answers again, and the page is not as it was`, `${page}?.b === null`); await rest(300); await until(what, calmed); assert.deepEqual(await evaluate(page), was, what);
         }
       }
     }
