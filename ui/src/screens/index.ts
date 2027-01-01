@@ -49,7 +49,7 @@ export async function loadScreens(lang: Lang) {
       // at most five buttons. The words are the translation's own; what the subscription has not is hidden.
       markup = markup.replace(/<div class="pick" role="radiogroup" aria-label="([^"]*)">((?:(?!<\/div>).)*prSet\.auto(?:(?!<\/div>).)*)<\/div>/, (_, label: string, buttons: string) => {
         const options = [...buttons.matchAll(/onClick="\{\{prSet\.(\w+)\}\}">([^<]*)<\/button>/g)].map(([, key, word]) => `<option value="${key}"${key === 'auto' ? '' : ` hidden="{{prHide.${key}}}"`}>${word}</option>`);
-        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
+        return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}"><option value="" hidden="true"></option>${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
       });
     }
     if (name === 'Diag') markup = before(markup, '<sc-if value="{{sp.isOff}}"', HOME).replace('class="ck-last"', 'class="ck-last {{ckC}}"');

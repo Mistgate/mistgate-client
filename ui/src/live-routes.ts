@@ -321,6 +321,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const r = this.routes;
       if (v.schCls && !this.open) v.schCls += ' shut'; // no line for "goes direct" while the network is closed, or may be
       if (MAC || this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
+      else if (this.state?.ksOff === undefined) Object.assign(v, { ksSub: '\u00a0', ksTone: 'neu' }); // not said yet
       // the server in use instead of the design's sample (off, the design words it itself)
       if (this.server) Object.assign(v, { srvName: hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
       v.setExc = () => this.save({ route_mode: 'smart' });

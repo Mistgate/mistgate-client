@@ -584,7 +584,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // it returns such servers.
       const mist = this.state?.pr === 'mist', had = (this.sub() as Sub | null)?.servers ?? [];
       const has = protocolsOf(had);
-      v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
+      v.prVal = PR[this.state?.pr] ? this.state.pr : ''; // the empty line of the list: the service has not said which
+      if (!v.prVal) v.prNote = '\u00a0';
       v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';

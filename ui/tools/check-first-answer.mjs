@@ -71,6 +71,7 @@ async function check(system, pages) {
         for (const screen of ['Main', 'Routes', ...(mac ? [] : ['Bypass', 'RoutesBypass']), 'Diag', 'Settings']) {
           await evaluate(`at = '${screen}'; dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); await rest(pause); await look(screen);
           if (screen === 'Settings' && !mac && mode === 'never') assert.equal(await evaluate(`[...document.querySelectorAll('.pick')].filter((p) => p.querySelector('.on') || getComputedStyle(p, '::before').visibility !== 'hidden').length`), 0, `${system}, ${lang}: a kill switch is chosen before the service has said which`);
+          if (screen === 'Settings' && mode === 'never') assert.equal(await evaluate(`document.querySelector('.pr-sel').selectedOptions[0].text`), '', `${system}, ${lang}: a protocol is chosen before the service has said which`);
           if (screen === 'Routes' && mode === 'never') assert.equal(await evaluate(`document.querySelectorAll('.rt-l [aria-checked=true], .lcard [aria-pressed=true]').length`), 0, `${system}, ${lang}: a mode or a rule is chosen before the service has said which`);
           for (let i = 0; i < await evaluate(`document.querySelectorAll('${TABS[screen]}').length`); i++) {
             await evaluate(`at = '${screen}, tab ${i + 1}'; document.querySelectorAll('${TABS[screen]}')[${i}]?.click()`); await rest(30); await look(`${screen}, tab ${i + 1}`);
@@ -85,6 +86,10 @@ async function check(system, pages) {
       assert.equal(await evaluate(`[...document.querySelectorAll('.mr-b')].findIndex((b) => b.getAttribute('aria-checked') === 'true')`), 1, `${system}, ${lang}: the mode of the last answer is not shown on the next visit`);
       await evaluate(`sent = []; document.querySelector('.lcard .tile').click()`); await rest(50);
       assert.ok(!(await evaluate('sent')).includes('routes.set'), `${system}, ${lang}: a press before the answer is saved`);
+      // "All": its scheme has a line of the kill switch, which is another answer of the service
+      await evaluate(`tell('mg://routes', { mode: 'all', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: 0 })`);
+      for (const screen of ['Main', 'Routes']) { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); await rest(100); }
+      if (!mac) assert.equal(await evaluate(`document.querySelector('.st3:has(.g-lock) .tx > span').textContent.trim()`), '', `${system}, ${lang}: the scheme tells of the kill switch before the service does`);
       for (const mode of ['never', 'late']) {
         const odd = [...await walk(mode)].filter(([t]) => !known.has(t));
         assert.deepEqual(odd, [], `${system}, ${lang}, ${mode}: what no service has said`);
