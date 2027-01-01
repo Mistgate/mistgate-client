@@ -157,8 +157,19 @@ for (const [where, press] of Object.entries(forVPN)) for (const from of ['vpn', 
     await clean(); hold = method; pass = nth; press(); await settle(); assert.ok(go, `${what}: the step is not reached`); const before = sent.length;
     PRESS['the page'](); await settle(); go(); await settle();
     assert.deepEqual([mode, st.state, sent.slice(before)], ['bypass', 'connecting', [...(from === 'vpn' || before ? ['settings.set'] : []), 'connect']], what);
+    assert.ok(!tray.mine, `${what}: the panel takes the attempt for that of the VPN`);
   }
 }
+// both wait, and the first one goes on before the second: it sends nothing more, or the mode that the second has read would be of before
+for (const [where, press] of Object.entries(forVPN)) {
+  mode = 'vpn'; rules = ['service:yt']; noteAsk(); tell('mg://settings', { mode }); become({}); await settle(); sent = []; refuse = '';
+  hold = 'status'; pass = 0; PRESS['the page'](); await settle(); const first = go;
+  hold = 'settings.get'; press(); await settle(); assert.notEqual(go, first, `${where}: the second press does not wait`); const second = go;
+  first(); await settle(); second(); await settle(); assert.deepEqual([mode, st.state, sent], ['vpn', 'connecting', ['connect']], `the bypass, then the VPN by ${where}, and both wait`);
+}
+// of two presses for the VPN, each for a server of its own, the last one holds too
+mode = 'vpn'; noteAsk(); tell('mg://settings', { mode }); become({}); await settle(); sent = []; hold = 'settings.get'; pass = 0; refuse = '';
+const earlier = connectVPN({ server: 'auto', sub: 'u1' }); await settle(); const late = go; await connectVPN({ server: 'auto', sub: 'u2' }); late(); assert.deepEqual([await earlier, sent], [null, ['connect']], 'the earlier press for the VPN is sent over the later one');
 // the hotkey pressed at another state than a failure of the bypass: it goes by the answer to its question, or by what was told while it asked
 for (const [at, seen] of [['off', {}], ['a VPN that is on', VPN]]) for (const [event, does, all] of [
   ['nothing', none, at === 'off' ? ['settings.set', 'connect'] : ['disconnect']], ['something else is asked for', noteAsk, []], ['the bypass fails', () => become(FAILED), ['connect']], ['it is off anew', () => become({}), ['settings.set', 'connect']],

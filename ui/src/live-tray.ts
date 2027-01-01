@@ -237,7 +237,13 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       this.setState({ ts: face(s, this.mine), cpLeft: secondsLeft(s), sw: false, step: s.step === 'resolve' ? 0 : 3, ...this.pzNext(s) });
     }
     sub() { return chosen(this.subs); }
-    connect() { this.mine = true; void connectVPN(target(this.subs)).catch(() => this.sync()); } // refused: show what is true
+    pressed = 0;
+    connect() {
+      const n = ++this.pressed;
+      this.mine = true;
+      // refused, or something else was asked for since (null): show what is true
+      void connectVPN(target(this.subs)).then((s) => { if (!s && n === this.pressed) { this.mine = false; this.sync(); } }, () => this.sync());
+    }
     again() {
       const press = startBypass(this.live);
       if (press) this.take(press.done.then((s) => s ?? rpc<Status>('status')));
