@@ -147,6 +147,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     chipOff = serviceDown(); // the service does not answer: whether VPN is on is not known, and the chip is not seen
     unasked = serviceDown(); // it was so since this screen has asked for what it shows
     chipWas: object = {};
+    nbWas: any = null; // the strip in the title bar, as last told
     subs: Sub[] = [];
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
@@ -193,6 +194,8 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const v = super.renderVals();
       if (v.rdDiag === '') v.rdDiag = diagDot(this.sub(), this.last); // Diagnostics itself has none
+      // "VPN is paused", "The internet is open": nor is that known then. Not seen, the strip keeps its place
+      if (!this.chipOff) this.nbWas = v.nb; else if (this.nbWas?.on || this.nbWas?.pz) v.nb = { ...this.nbWas, c: 'quiet' };
       if (v.tbs) {
         const off = (this.state?.vp ?? 'on') === 'off';
         const name = this.server && hidden() ? coverServer(this.server, this.serverId) : this.server, n = (hidden() && / \p{Nd}+$/u.exec(name)?.[0]) || '';

@@ -2,7 +2,7 @@
 // is the one of a failure, not the one of "off"; while Mistgate has only started and nothing has answered yet, it draws none. And the middle
 // square of the scheme on Home says "Server" as long as no server is known by name. Whether VPN is on, and where, is not known then: the
 // label "now" in the list and the pill of the other screens are not seen and keep their place, until it answers. Nor does "Active now" of Routes say then that VPN is off, and Diagnostics
-// says, where the speed would be, what Home says of the service, with a button that leads there; its buttons that begin a check are pale and begin nothing. For Windows and for a Mac, in five languages.
+// says, where the speed would be, what Home says of the service, with a button that leads there; its buttons that begin a check are pale and begin nothing. The scheme of Routes, "Everything", is pale and says what is set, and the strip in the title bar is not seen. For Windows and for a Mac, in five languages.
 // In a browser, on the built pages (dist, and dist-mac built with MISTGATE_MAC=1): node tools/check-service-down.mjs
 import assert from 'node:assert/strict';
 import { SERVICE_WORDS } from '../mac/service-words.ts';
@@ -37,7 +37,7 @@ const service = () => {
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.then === a.method) { window.then = ''; window.hold = a.method; } // this one has its answer, the next to ask has none
       if (window.mode !== 'up' && !late) throw { code: window.mode };
-      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 }, 'diag.get': window.dg, 'diag.run': window.dg, 'history.get': window.moves }[a.method];
+      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'routes.get': window.rt, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 }, 'diag.get': window.dg, 'diag.run': window.dg, 'history.get': window.moves }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
       return structuredClone(answer);
@@ -263,6 +263,51 @@ async function bypassPage({ start, until, go, evaluate, ways, box, card, home, n
   { const off = await show('en', no), failed = await show('en', { ...no, state: 'error', error: 'bypass_failed' }); assert.deepEqual(failed, off, 'the bypass did not start, and the service answers'); }
 }
 
+// ---- Routes with all traffic through VPN: its scheme says what is set, and nothing of whether it is so now, until the service answers. Nothing moves
+const ALL = { en: 'All traffic through VPN', ru: 'Весь трафик через VPN', zh: '所有流量走 VPN', fa: 'همه ترافیک از VPN', tr: 'Tüm trafik VPN üzerinden' };
+async function scheme({ open, start, until, go, evaluate, ways, box, card, no, on, system }) {
+  const none = { collections: [], sites: [], apps: [] }, rt = { mode: 'all', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: 0, rules: { direct: none, vpn: none, block: none, bypass: none } };
+  const rect = `(e) => ${box('e')}`, sees = `(e) => !!e?.checkVisibility({ visibilityProperty: true })`;
+  // what is read, and where it all is. Hidden words take no place beside anything else: they are under their pictures
+  const page = `(() => { const all = (x) => [...document.querySelectorAll(x)], text = (x) => all(x).filter(${sees}).map((e) => e.textContent.trim()).join(' | '), s = document.querySelector('.sch'), by = s?.getAttribute('aria-labelledby');
+    return s && { title: text('.rh-t b'), label: text('.rh-n'), names: all('.sch .nl').map((e) => e.firstChild.textContent.trim()).slice(1).join(), notes: all('.sch .nl small').slice(1).concat(all('.st3:has(.g-lock) .tx > span')).filter(${sees}).length,
+      moves: text('.bypl') || all('.sch .pk, .sch .pkd, .sch .byp').some((e) => getComputedStyle(e).display !== 'none'), pale: s.matches('.idle'), read: by ? by.split(' ').map((id) => document.getElementById(id).textContent.trim()).join() : s.getAttribute('aria-label'),
+      at: ['.sch', '.sch .nd', '.stats3', '.st3', '.allnote', '.tb > *'].map((x) => all(x).map(${rect}).join(' ')).join(' ') }; })()`;
+  const calm = async (what) => { await rest(100); await until(`${what}: no rest`, calmed); return evaluate(page); };
+  for (const lang of Object.keys(ALL)) {
+    await start('service_down', lang); await go('Diag', '.ex-sp'); await until(`${lang}: Diagnostics does not say it`, `document.querySelectorAll('.ex-b button').length === 1`); const { t } = await evaluate(card);
+    for (const [how, [fall, back]] of Object.entries(ways).slice(0, lang === 'en' ? 2 : 1)) {
+      const places = [];
+      for (const st of [on, no]) {
+        const what = `${system}, all through VPN, ${lang}, ${st.state}, ${how}`, silent = { title: ALL[lang], label: t, names: `Mistgate,${SERVER[lang]}`, notes: 0, moves: false, pale: true, read: `${ALL[lang]},${t}` };
+        await start('up', lang); await evaluate(`rt = ${JSON.stringify(rt)}; now(${JSON.stringify(st)})`); await go('Routes', '.sch'); await until(`${what}: the state`, `document.querySelector('.sch').matches('.idle') === ${st === no}`);
+        const was = await calm(what), { at, ...words } = was;
+        assert.ok(words.notes === 3 && words.moves && words.title !== silent.title && words.label !== t && words.read !== silent.read, `${what}: the service answers, ${JSON.stringify(words)}`);
+        if (st === no) assert.ok(words.read === words.title, `${what}: VPN is off, and the scheme is described as if it were on`);
+        places.push(at.split(' ').slice(0, 3).join());
+        await evaluate(fall); await until(`${what}: it does not say that the service is silent`, `${page}?.label === ${JSON.stringify(t)}`);
+        const is = await calm(what); assert.deepEqual(is, { ...silent, at }, what);
+        assert.ok(await evaluate(`(() => { const e = document.querySelector('.rh-t b'); return e.scrollWidth <= e.clientWidth; })()`), `${what}: the title is cut`);
+        await evaluate(back); await until(`${what}: it answers again, and the scheme is not back`, `${page}?.label !== ${JSON.stringify(t)}`); assert.deepEqual(await calm(what), was, what);
+        // opened without the service
+        if (how === 'gone') { await go('Main', '.servers'); await evaluate(fall); await go('Routes', '.sch'); const { at: _, ...opened } = await calm(what); assert.deepEqual(opened, silent, `${what}: opened without the service`); await evaluate(back); await until(`${what}: it came, and the scheme is not its state`, `${page}?.label !== ${JSON.stringify(t)}`); assert.deepEqual(await calm(what), was, what); }
+      }
+      assert.equal(places[0], places[1], `${system}, ${lang}: the scheme stands in another place when VPN is on`);
+    }
+  }
+  // the strip in the title bar, beside "Personal info hidden", which stands after it
+  const strip = `(() => { const e = document.querySelector('.tb .nb'); return e && { seen: [e, ...e.querySelectorAll('a, button')].some(${sees}), at: [...document.querySelectorAll('.tb > *')].map(${rect}).join(' ') }; })()`;
+  for (const screen of ['Routes', 'Diag', 'Settings']) for (const [how, [fall, back]] of Object.entries(ways)) for (const [name, st] of Object.entries({
+    'a pause': { ...no, state: 'paused', pause: { state: 'on', until_unix: Math.floor(Date.now() / 1000) + 900, open: true } }, 'an open network': { ...no, state: 'error', error: 'refused', cannot_close: true } })) {
+    const what = `${system}, ${screen}, ${name}, ${how}`;
+    await start('up'); await evaluate(`sessionStorage.setItem('mg.hide', '1')`); await open(''); await evaluate(`rt = ${JSON.stringify(rt)}; now(${JSON.stringify(st)})`); await go(screen, '.tb .tbs');
+    await until(`${what}: no strip`, `${strip}?.seen`); await calm(what); const was = await evaluate(strip);
+    await evaluate(fall); await until(`${what}: the strip is seen though the service is silent`, `${strip}?.seen !== true`); await calm(what);
+    assert.deepEqual(await evaluate(strip), { seen: false, at: was.at }, `${what}: something in the title bar has moved`);
+    await evaluate(back); await until(`${what}: it answers again, and the strip is not back`, `${strip}?.seen`); await calm(what); assert.deepEqual(await evaluate(strip), was, what);
+  }
+}
+
 // ---- Diagnostics, "Active now" on Routes, and the pill of the bypass
 async function screens(system, pages, alone) {
   const mac = system === 'Mac';
@@ -282,7 +327,7 @@ async function screens(system, pages, alone) {
     await open('');
     const card = `(() => { const e = document.querySelector('.ex-sp'); return e && { t: e.querySelector('.ex-h b').textContent, s: e.querySelector('.ex-h span').textContent, b: [...e.querySelectorAll('.ex-b button')].map((x) => x.textContent), u: e.querySelector('.ex-g p').textContent }; })()`;
     const around = at('.ex-sp', '.ex-g', '.ck', '.tabs'), home = `(() => { const e = document.querySelector('.fw-tx'); return e && { t: e.querySelector('h2').textContent, s: e.querySelector('p').textContent }; })()`;
-    if (alone) return alone({ start, until, go, evaluate, ways, box, card, home, no });
+    if (alone) return alone({ start, until, go, evaluate, ways, box, card, home, no, on, system, open });
     const press = async (what) => { await evaluate(`document.querySelector('.ex-b button').click()`); return until(`${what}: the button does not lead to what Home says of the service`, home); };
     for (const lang of Object.keys(SERVER)) {
       await start('up', lang);
@@ -389,7 +434,8 @@ async function screens(system, pages, alone) {
     await until('the bypass asks nothing', `told > 0 && !!window.lose`); await evaluate('lose()'); await rest(300);
     assert.equal((await evaluate(pill)).seen, true, 'one question of the bypass has no answer, and the pill is not seen though the service answers');
   }, `(${service})();`, pages);
-  console.log(`the ${alone ? 'page of the bypass' : 'other screens'} while the service is down, ${system}: ok`);
+  console.log(`the ${{ bypassPage: 'page of the bypass', scheme: 'scheme of Routes' }[alone?.name] ?? 'other screens'} while the service is down, ${system}: ok`);
 }
 await Promise.all([check('Windows', '../dist'), check('Mac', '../../dist-mac')]);
 await Promise.all([screens('Windows', '../dist'), screens('Mac', '../../dist-mac'), screens('Windows', '../dist', bypassPage)]);
+await Promise.all([screens('Windows', '../dist', scheme), screens('Mac', '../../dist-mac', scheme)]);
