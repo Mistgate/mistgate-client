@@ -205,7 +205,7 @@ jobs:
       - run: node tools/check-notice.mjs
         timeout-minutes: 5
       - run: node tools/check-service-down.mjs
-        timeout-minutes: 5
+        timeout-minutes: 8
       - run: node tools/check-rest.mjs
         timeout-minutes: 5
       - run: node tools/check-first-answer.mjs

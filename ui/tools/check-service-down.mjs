@@ -265,9 +265,11 @@ async function bypassPage({ start, until, go, evaluate, ways, box, card, home, n
 
 // ---- Routes with all traffic through VPN: its scheme says what is set, and nothing of whether it is so now, until the service answers. Nothing moves
 const ALL = { en: 'All traffic through VPN', ru: 'Весь трафик через VPN', zh: '所有流量走 VPN', fa: 'همه ترافیک از VPN', tr: 'Tüm trafik VPN üzerinden' };
-async function scheme({ open, start, until, go, evaluate, ways, box, card, no, on, system }) {
+async function scheme({ send, open, start, until, go, evaluate, ways, box, card, no, on, system }) {
   const none = { collections: [], sites: [], apps: [] }, rt = { mode: 'all', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: 0, rules: { direct: none, vpn: none, block: none, bypass: none } };
   const rect = `(e) => ${box('e')}`, sees = `(e) => !!e?.checkVisibility({ visibilityProperty: true })`;
+  // the scheme has nothing that moves where the system asks for less motion, as the machines of GitHub do
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   // what is read, and where it all is. Hidden words take no place beside anything else: they are under their pictures
   const page = `(() => { const all = (x) => [...document.querySelectorAll(x)], text = (x) => all(x).filter(${sees}).map((e) => e.textContent.trim()).join(' | '), s = document.querySelector('.sch'), by = s?.getAttribute('aria-labelledby');
     return s && { title: text('.rh-t b'), label: text('.rh-n'), names: all('.sch .nl').map((e) => e.firstChild.textContent.trim()).slice(1).join(), notes: all('.sch .nl small').slice(1).concat(all('.st3:has(.g-lock) .tx > span')).filter(${sees}).length,
@@ -327,7 +329,7 @@ async function screens(system, pages, alone) {
     await open('');
     const card = `(() => { const e = document.querySelector('.ex-sp'); return e && { t: e.querySelector('.ex-h b').textContent, s: e.querySelector('.ex-h span').textContent, b: [...e.querySelectorAll('.ex-b button')].map((x) => x.textContent), u: e.querySelector('.ex-g p').textContent }; })()`;
     const around = at('.ex-sp', '.ex-g', '.ck', '.tabs'), home = `(() => { const e = document.querySelector('.fw-tx'); return e && { t: e.querySelector('h2').textContent, s: e.querySelector('p').textContent }; })()`;
-    if (alone) return alone({ start, until, go, evaluate, ways, box, card, home, no, on, system, open });
+    if (alone) return alone({ send, start, until, go, evaluate, ways, box, card, home, no, on, system, open });
     const press = async (what) => { await evaluate(`document.querySelector('.ex-b button').click()`); return until(`${what}: the button does not lead to what Home says of the service`, home); };
     for (const lang of Object.keys(SERVER)) {
       await start('up', lang);
