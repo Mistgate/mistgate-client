@@ -162,6 +162,7 @@ jobs:
       - run: node --experimental-strip-types tools/check-clock.mjs
       - run: node --experimental-strip-types tools/check-damaged.mjs
       - run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
+      - run: node --experimental-strip-types tools/check-bypass-start.mjs
       - run: node --experimental-strip-types tools/check-autostart.mjs
       - run: node --experimental-strip-types tools/check-notify.mjs
       - run: node --experimental-strip-types tools/check-what.mjs
@@ -206,6 +207,8 @@ jobs:
         timeout-minutes: 5
       - run: node tools/check-service-down.mjs
         timeout-minutes: 8
+      - run: node tools/check-bypass-failed.mjs
+        timeout-minutes: 5
       - run: node tools/check-rest.mjs
         timeout-minutes: 5
       - run: node tools/check-first-answer.mjs

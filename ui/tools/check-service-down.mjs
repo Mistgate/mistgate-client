@@ -260,8 +260,8 @@ async function bypassPage({ start, until, go, evaluate, ways, box, card, home, n
     assert.ok((await evaluate(page)).b, 'the state is not known yet, and the page shows one');
     await evaluate(`told = 0; dispatchEvent(new Event('mg-portal'))`); await until('the icon does not ask', 'told > 0'); await evaluate('lose()'); // the service has answered since
     await until('the page does not ask again', `${page}?.t === ${JSON.stringify(off.t)}`); assert.ok(!(await evaluate('views')).includes(on.t), 'a state that is over was shown'); }
-  // it did not start, and the service answers: nothing is said of the service
-  { const off = await show('en', no), failed = await show('en', { ...no, state: 'error', error: 'bypass_failed' }); assert.deepEqual(failed, off, 'the bypass did not start, and the service answers'); }
+  // the VPN did not connect, and the service answers: that is not for this page (the bypass's own failure: check-bypass-failed.mjs)
+  { const off = await show('en', no), failed = await show('en', { ...no, state: 'error', error: 'no_server_answers' }); assert.deepEqual(failed, off, 'the VPN did not connect, and the page of the bypass tells of it'); }
 }
 
 // ---- Routes with all traffic through VPN: its scheme says what is set, and nothing of whether it is so now, until the service answers. Nothing moves

@@ -8,6 +8,7 @@ import { words } from './live-i18n';
 import { switchLine } from './live-moves';
 import { pauseEnded, type Pause } from './live-pause';
 import { order, type Portal } from './live-portal';
+import { bypassFailed } from './why';
 import { version } from '../package.json';
 
 // "Update installed": the design's words, with the version this build is
@@ -51,26 +52,27 @@ function pauseFailed(s: Status) {
 
 // What came of a press of the hotkey, for nobody may be looking at the window. That the VPN is off is said once it is, that it is
 // on once it has connected, by that press and no later one: the main switch only, as above. What failed has no words of its own:
-// Home opens and says why, once for a press, and not when the VPN was switched on or off elsewhere since.
-let press: { from: number; sent: '' | 'on' | 'off'; runs: boolean } | null = null; // from: asks() at the press; runs: the service has begun on it
+// Home opens (the bypass's page for the bypass) and says why, once for a press, and not when the VPN was switched on or off elsewhere since.
+let press: { from: number; sent: '' | 'on' | 'off'; runs: boolean; bypass: boolean } | null = null; // from: asks() at the press; runs: the service has begun on it; bypass: it was for the bypass, not the VPN
 const ours = () => !!press && asks() <= press.from + (press.sent ? 1 : 0);
 const alive = (s: Status) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
-export const hotkeyPressed = () => { press = { from: asks(), sent: '', runs: false }; };
+export const hotkeyPressed = () => { press = { from: asks(), sent: '', runs: false, bypass: false }; };
 // Right before its request goes out. false: somebody else has asked meanwhile, and the press is forgotten
-export function hotkeySends(what: 'on' | 'off') {
-  if (press && asks() === press.from) press.sent = what; else press = null;
+export function hotkeySends(what: 'on' | 'off', bypass = false) {
+  if (press && asks() === press.from) Object.assign(press, { sent: what, bypass }); else press = null;
   return !!press;
 }
 export function hotkeyAnswer(s: Status | null) { // null: refused, or not answered in time
   if (press && s && alive(s)) press.runs = true; else failed(s);
 }
+export const hotkeyOver = () => { press = null; }; // something newer holds: nothing to say of this press
 export function hotkeyOff(s: Status) {
   const { off, closed } = words().notify.hotkey;
   if (ours() && ['off', 'blocked'].includes(s.state)) show('nt', s.state === 'blocked' && !s.cannot_close && !s.perhaps_closed ? closed : off, '');
   press = null;
 }
 function failed(s: Status | null) {
-  if (ours() && (!s || ['error', 'blocked'].includes(s.state))) void invoke('show_main', { screen: 'Main' });
+  if (ours() && (!s || ['error', 'blocked'].includes(s.state))) void invoke('show_main', { screen: press?.bypass || bypassFailed(s) ? 'Bypass' : 'Main' });
   press = null;
 }
 function cameOn(s: Status) {
@@ -78,9 +80,10 @@ function cameOn(s: Status) {
   if (!ours()) press = null;
   else if (alive(s) && s.state !== 'connected') press.runs = true;
   else if (press.runs && !alive(s)) failed(s);
-  if (!press?.runs || s.state !== 'connected' || s.route === 'bypass') return false;
-  press = null;
-  return true;
+  if (!press?.runs || s.state !== 'connected') return false;
+  const mine = press.bypass === (s.route === 'bypass');
+  if (mine || press.bypass) press = null; // a VPN that is on is the end of a press for the bypass too
+  return mine && s.route !== 'bypass'; // that the bypass is on has no words
 }
 
 const LOST_AFTER = 30_000;

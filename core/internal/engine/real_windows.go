@@ -228,6 +228,9 @@ func NewReal(load func() ([]profile.Profile, error), getSettings func() settings
 
 func (r *Real) Changed() <-chan struct{} { return r.changed }
 
+// Online asks what startBypass asks before it says "offline".
+func (r *Real) Online() bool { return hasDefaultRoute() }
+
 // SessionDone identifies the verified Mist run that the manager can monitor.
 // The same channel stays open across path changes. Stop and Hold detach the
 // run under mu before closing it, so their old notifications are harmless.

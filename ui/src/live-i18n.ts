@@ -50,6 +50,8 @@ type Words = {
   neighbours: [name: string, verdict: string, meta: string];
   throttled: string; // the speed through the VPN falls after the first seconds
   pathMtu: { name: string; ok: (n: number) => string; warn: (n: number) => string; unknown: string }; // the path MTU row of the network check
+  // the bypass did not start (its page and the tray): the title of Bypass.html, the two reasons as Home says them (Main.logic.js), the tray's "Try again"
+  bypassOff: { t: string; offline: string; start: string; again: string };
   silent: [title: string, text: string]; // Diagnostics, where the speed would be, while the service does not answer: as Home says it (Main.logic.js, svcask)
   home: string; // the way to Home from there, as the pill of the other screens says it
   diagFail: Record<string, [title: string, text: string]>; // why a network check did not run, by the service's code
@@ -123,6 +125,7 @@ const WORDS: Record<string, Words> = {
     neighbours: ["Other VPN programs","Found","They can break the connection: close them while Mistgate is on"],
     throttled: "Speed through the VPN falls after the first seconds",
     pathMtu: { name: "Path MTU", ok: (n) => `${n} bytes · packets pass whole`, warn: (n) => `${n} bytes · less than the tunnel needs; sites may hang`, unknown: "The server doesn’t answer ping · can’t measure" },
+    bypassOff: { t: "Bypass did not start", offline: "No internet", start: "Another VPN or an antivirus may have got in the way", again: "Try again" },
     silent: ["Service isn’t responding", "Mistgate needs its background service to connect"],
     home: 'Open Home',
     diagFail: { no_subscription: ["Nothing to check yet", "Add a subscription first: the check tests its servers"], offline: ["No internet", "Connect to a network and run the check again"] },
@@ -191,6 +194,7 @@ const WORDS: Record<string, Words> = {
     neighbours: ["Другие VPN-программы","Найдены","Они могут мешать соединению: закройте их, пока включён Mistgate"],
     throttled: "Скорость через VPN падает после первых секунд",
     pathMtu: { name: "MTU пути", ok: (n) => `${n} байт — пакеты проходят целиком`, warn: (n) => `${n} байт — меньше, чем нужно туннелю; сайты могут зависать`, unknown: "Сервер не отвечает на ping — не измерить" },
+    bypassOff: { t: "Обход не запустился", offline: "Нет интернета", start: "Мог помешать другой VPN или антивирус", again: "Повторить" },
     silent: ["Служба не отвечает", "Для подключения Mistgate нужна фоновая служба"],
     home: 'Открыть главную',
     diagFail: { no_subscription: ["Пока нечего проверять", "Сначала добавьте подписку: проверка тестирует её серверы"], offline: ["Нет интернета", "Подключитесь к сети и запустите проверку снова"] },
@@ -259,6 +263,7 @@ const WORDS: Record<string, Words> = {
     neighbours: ["Diğer VPN programları","Bulundu","Bağlantıyı bozabilirler: Mistgate açıkken onları kapatın"],
     throttled: "VPN üzerinden hız ilk saniyelerden sonra düşüyor",
     pathMtu: { name: "Yol MTU’su", ok: (n) => `${n} bayt — paketler bütün geçiyor`, warn: (n) => `${n} bayt — tünelin ihtiyacından az; siteler takılabilir`, unknown: "Sunucu ping’e yanıt vermiyor — ölçülemiyor" },
+    bypassOff: { t: "Atlatma başlamadı", offline: "İnternet yok", start: "Başka bir VPN veya antivirüs engellemiş olabilir", again: "Tekrar dene" },
     silent: ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var"],
     home: 'Ana sayfayı aç',
     diagFail: { no_subscription: ["Henüz kontrol edilecek bir şey yok", "Önce bir abonelik ekleyin: kontrol onun sunucularını test eder"], offline: ["İnternet yok", "Bir ağa bağlanın ve kontrolü yeniden başlatın"] },
@@ -327,6 +332,7 @@ const WORDS: Record<string, Words> = {
     neighbours: ["其他 VPN 程序","已发现","它们可能干扰连接：使用 Mistgate 时请关闭它们"],
     throttled: "通过 VPN 的速度在最初几秒后下降",
     pathMtu: { name: "路径 MTU", ok: (n) => `${n} 字节 — 数据包可完整通过`, warn: (n) => `${n} 字节 — 小于隧道所需；网站可能卡住`, unknown: "服务器不响应 ping — 无法测量" },
+    bypassOff: { t: "绕过未能启动", offline: "无网络", start: "可能受到其他 VPN 或杀毒软件的影响", again: "重试" },
     silent: ["服务无响应", "Mistgate 需要后台服务才能连接"],
     home: '打开主页',
     diagFail: { no_subscription: ["暂无可检查的内容", "请先添加订阅：检查会测试其中的服务器"], offline: ["无网络连接", "请连接网络后重新检查"] },
@@ -387,6 +393,7 @@ const WORDS: Record<string, Words> = {
     neighbours: ["برنامه‌های VPN دیگر","پیدا شد","ممکن است اتصال را مختل کنند: هنگام روشن بودن Mistgate آن‌ها را ببندید"],
     throttled: "سرعت از طریق VPN پس از چند ثانیهٔ اول افت می‌کند",
     pathMtu: { name: "MTU مسیر", ok: (n) => `${n} بایت — بسته‌ها کامل عبور می‌کنند`, warn: (n) => `${n} بایت — کمتر از نیاز تونل؛ ممکن است سایت‌ها گیر کنند`, unknown: "سرور به ping پاسخ نمی‌دهد — قابل اندازه‌گیری نیست" },
+    bypassOff: { t: "دور زدن راه نیفتاد", offline: "اینترنت نیست", start: "شاید VPN دیگر یا آنتی‌ویروس مانع شده باشد", again: "تلاش دوباره" },
     silent: ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد"],
     home: 'باز کردن خانه',
     diagFail: { no_subscription: ["هنوز چیزی برای بررسی نیست", "ابتدا یک اشتراک اضافه کنید: بررسی، سرورهای آن را می‌آزماید"], offline: ["اینترنت در دسترس نیست", "به یک شبکه وصل شوید و بررسی را دوباره اجرا کنید"] },
