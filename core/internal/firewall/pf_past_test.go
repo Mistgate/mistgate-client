@@ -19,6 +19,7 @@ func TestCountPast(t *testing.T) {
 		{"three past the kernel, one in it", list, 3, true},
 		{"none", head, 0, true},
 		{"nothing printed", "", 0, false},
+		{"another list", "Proto State Process\n", 0, false},
 		{"another answer", "skywalkctl: Operation not permitted\n", 0, false},
 	} {
 		if n, ok := countPast(c.out); n != c.n || ok != c.ok {

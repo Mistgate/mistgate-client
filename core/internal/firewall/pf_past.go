@@ -18,7 +18,7 @@ func countPast(out string) (n int, ok bool) {
 		}
 		switch strings.TrimRight(f[0], "46") {
 		case "Proto": // the head of the list
-			ok = true
+			ok = f[1] == "Local"
 		case "tcp", "udp", "quic":
 			if !strings.Contains(l, "kernel_ta") { // those of the kernel's own stack
 				n++

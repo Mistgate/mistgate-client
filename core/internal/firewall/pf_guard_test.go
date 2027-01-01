@@ -561,10 +561,10 @@ func TestAheadClosesNothingAndIsGuarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCloses(t, g, true, true)
-	if err := g.Ahead(); err != nil { // the same run opens what it has closed
+	if err := g.Ahead(); err != nil {
 		t.Fatal(err)
 	}
-	wantCloses(t, g, false, true)
+	wantCloses(t, g, true, true) // it does not open what is closed
 	if err := g.Remove(); err != nil || f.anchor != "" || f.enabled || len(f.tokens) != 0 {
 		t.Errorf("left: %v, %q, on: %v, %v", err, f.anchor, f.enabled, f.tokens)
 	}
