@@ -1,11 +1,24 @@
 // The built pages (dist) in a real browser, for the checks that need one: Chrome or Edge, MG_BROWSER names another.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// A check that was cut off leaves its profile behind: the next one takes away those older than a day. Folders with a name that
+// mkdtemp gave, and nothing else; one that cannot be removed is left, and another check may be removing the same
+export function sweep(dir) {
+  for (const name of readdirSync(dir)) {
+    if (!/^mg-check-[A-Za-z0-9]{6}$/.test(name)) continue;
+    const path = join(dir, name);
+    try {
+      const was = lstatSync(path); // of the thing itself: a link is not a folder
+      if (was.isDirectory() && Date.now() - was.mtimeMs > 24 * 3600_000) rmSync(path, { recursive: true, force: true });
+    } catch { /* left */ }
+  }
+}
 
 // work({ open, evaluate, send }): open(query) loads the page anew; send is the browser's own protocol (real keys and clicks); before is a script that runs ahead of the page's own; pages: the folder of the built pages, from here
 export async function inBrowser({ width, height }, work, before = '', pages = '../dist') {
@@ -23,6 +36,7 @@ export async function inBrowser({ width, height }, work, before = '', pages = '.
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
+  sweep(tmpdir());
   const profile = mkdtempSync(join(tmpdir(), 'mg-check-'));
   const child = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const gone = new Promise((r) => { child.once('exit', r); child.once('error', r); });
