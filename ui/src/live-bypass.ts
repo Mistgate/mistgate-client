@@ -12,7 +12,7 @@ import { answered, onService, serviceDown, serviceSaid } from './fix-service';
 import { once, order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { asks, disconnectVPN } from './asks';
-import { startBypass } from './start-bypass';
+import { moment, startBypass } from './start-bypass';
 import { pillHint, pref } from './live-settings';
 import { bypassFailed, bypassWhy, downOf } from './why';
 
@@ -89,10 +89,9 @@ function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   if (st === 'connected' && S.st?.route === 'bypass') return S.b?.check.running ? (S.b.check.first ? 'probe' : 're') : 'on';
   return 'off';
 }
-const stateNow = () => { const s = S.st as (Status & { since_unix?: number }) | null; return [s?.state, s?.since_unix, s?.route, s?.error].join('|'); };
 // A refusal is told of its own press and of the state at that press: another press, here or in the tray, or another state ends it. But
-// the press itself opens a network that the kill switch held
-const refused = () => !!S.refused && S.refused.n === asks() && (S.refused.was === stateNow() || S.refused.held && S.st?.state === 'off');
+// the press itself opens a network that the kill switch held: off then, or the VPN's failure that had closed it
+const refused = () => !!S.refused && S.refused.n === asks() && (S.refused.was === moment(S.st) || S.refused.held && ['off', 'error'].includes(S.st?.state ?? '') && !bypassFailed(S.st));
 const failed = () => phase() === 'off' && (refused() || bypassFailed(S.st));
 const running = () => ['on', 'probe', 're'].includes(phase());
 
@@ -235,8 +234,8 @@ function withStore(Base: any) {
       const m = phase();
       if (m === 'err') return;
       if (m !== 'off') return void disconnectVPN().catch(() => {});
-      const since = answered(), was = stateNow(), held = S.st?.state === 'blocked', press = startBypass(S.st);
-      press?.done.catch((e) => { if (!lost(e, since)) { S.refused = { n: press.n, was, held }; bump(); } }); // no event tells of it: this page does
+      const since = answered(), was = moment(S.st), held = S.st?.state === 'blocked', press = startBypass(S.st);
+      press?.done.catch((e) => { if (!lost(e, since) && press.n === asks()) { S.refused = { n: press.n, was, held }; bump(); } }); // no event tells of it: this page does
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }

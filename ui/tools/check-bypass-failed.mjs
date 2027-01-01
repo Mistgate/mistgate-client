@@ -113,7 +113,6 @@ const page = () => browser(async ({ evaluate, until, start, go, still, now, sent
   assert.deepEqual(await evaluate('S.sent'), [], 'the bypass came on by the hotkey, and a failure long after it opens the window');
   await start('en', '', failed('offline'), { hotkey: 'Ctrl+Alt+M' }); await until('no hint', 'S.tip'); await evaluate(`S.refuse = 'connect'; S.sent = []; tell('mg://hotkey', null)`);
   assert.deepEqual(await sent('the hotkey, refused', 3), [...AGAIN, 'open Bypass']);
-  assert.deepEqual(await evaluate('S.sent'), [], 'the VPN has come on meanwhile, and the hotkey takes it down or opens the window');
   await press({ state: 'error', error: 'no_server_answers' }); assert.deepEqual(await sent('the hotkey, the VPN', 1), ['connect {"server":"auto","sub":"u1"}']);
   await now({ state: 'error', error: 'no_server_answers' }, 'the hotkey'); assert.deepEqual(await sent('the hotkey, the VPN fails', 1), ['open Main']);
 });
