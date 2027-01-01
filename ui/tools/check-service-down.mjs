@@ -1,9 +1,11 @@
 // What this checks: once it is known that the service is not there or does not answer, also when it is Home that has found it, the icon by the clock (in the menu bar of a Mac)
 // is the one of a failure, not the one of "off"; while Mistgate has only started and nothing has answered yet, it draws none. And the middle
 // square of the scheme on Home says "Server" as long as no server is known by name. Whether VPN is on, and where, is not known then: the
-// label "now" in the list and the pill of the other screens are not seen and keep their place, until it answers. For Windows and for a Mac, in five languages.
+// label "now" in the list and the pill of the other screens are not seen and keep their place, until it answers. Nor does "Active now" of Routes say then that VPN is off, and Diagnostics
+// says, where the speed would be, what Home says of the service, with a button that leads there. For Windows and for a Mac, in five languages.
 // In a browser, on the built pages (dist, and dist-mac built with MISTGATE_MAC=1): node tools/check-service-down.mjs
 import assert from 'node:assert/strict';
+import { SERVICE_WORDS } from '../mac/service-words.ts';
 import { inBrowser } from './browser.mjs';
 
 const SERVER = { en: 'Server', ru: 'Сервер', zh: '服务器', fa: 'سرور', tr: 'Sunucu' };
@@ -25,6 +27,7 @@ const service = () => {
     invoke: async (cmd, a) => {
       if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
       if (cmd === 'tray_state') window.icons.push({ at: performance.now(), rgba: a.rgba.join(), tip: a.tooltip });
+      if (cmd === 'mac_service') return { reason: sessionStorage.getItem('reason') ?? '' };
       if (cmd === 'fix_service' && window.fixing) return new Promise((yes) => { window.fixed = yes; });
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
       const late = window.keep === a.method; // its answer comes when it is let go, whatever the service does by then
@@ -32,7 +35,7 @@ const service = () => {
       else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.mode !== 'up' && !late) throw { code: window.mode };
-      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
+      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
       return structuredClone(answer);
@@ -205,4 +208,101 @@ async function check(system, pages) {
   }, `(${service})();`, pages);
   console.log(`the service is down, ${system}: ok`);
 }
-await Promise.all([check('Windows', '../dist'), check('Mac', '../../dist-mac')]);
+
+// ---- Diagnostics, "Active now" on Routes, and the pill of the bypass
+async function screens(system, pages) {
+  const mac = system === 'Mac';
+  await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
+    const start = async (mode, lang = 'en', reason = '') => {
+      await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('lang', '${lang}'); sessionStorage.setItem('mode', '${mode}'); sessionStorage.setItem('reason', '${reason}')`);
+      await open('');
+    };
+    const until = async (what, expression) => { for (let i = 0; i < 200; i++) { const x = await evaluate(expression); if (x) return x; await rest(50); } assert.fail(`${system}: ${what}`); };
+    const go = async (screen, there) => { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); await until(`${screen} does not open`, `!!document.querySelector('${there}')`); };
+    // what the service does, and how the window gets to know it: the connection is gone; it hangs, and only the icon's question finds that
+    const ways = { gone: [`turn('service_down')`, `turn('up')`], hangs: [`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`, `mode = 'up'`] };
+    const box = (e) => `(() => { const r = ${e}?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height].join(); })()`;
+    const at = (...of) => `[${of.map((x) => box(`document.querySelector('${x}')`)).join()}].join(' ')`;
+    const on = { state: 'connected', server: 'Germany', server_id: 's1', protocol: 'hysteria2', since_unix: 1 }, no = { state: 'off', server: '', server_id: '', protocol: '' };
+
+    await open('');
+    const card = `(() => { const e = document.querySelector('.ex-sp'); return e && { t: e.querySelector('.ex-h b').textContent, s: e.querySelector('.ex-h span').textContent, b: [...e.querySelectorAll('.ex-b button')].map((x) => x.textContent), u: e.querySelector('.ex-g p').textContent }; })()`;
+    const around = at('.ex-sp', '.ex-g', '.ck', '.tabs'), home = `(() => { const e = document.querySelector('.fw-tx'); return e && { t: e.querySelector('h2').textContent, s: e.querySelector('p').textContent }; })()`;
+    const press = async (what) => { await evaluate(`document.querySelector('.ex-b button').click()`); return until(`${what}: the button does not lead to what Home says of the service`, home); };
+    for (const lang of Object.keys(SERVER)) {
+      await start('up', lang);
+      for (const st of lang === 'en' ? [on, no] : [on]) for (const [how, [fall, back]] of Object.entries(ways)) {
+        const what = `${lang}, ${st.state}, ${how}`;
+        await evaluate(`now(${JSON.stringify(st)})`); await go('Diag', '.ex-sp');
+        const was = await until(`${what}: the speed card`, `document.querySelector('.ex-sp.s-${st === on ? 'idle' : 'off'}') && ${card}`), place = await evaluate(around);
+        await evaluate(fall);
+        const said = await until(`${what}: Diagnostics says nothing of the service`, `${card}.t !== ${JSON.stringify(was.t)} && ${card}`);
+        assert.equal(said.b.length, 1, `${system}, ${what}: the buttons`);
+        assert.ok(!said.u.includes('Germany') && (st === no || was.u.includes('Germany')), `${system}, ${what}: the server in use is still named`);
+        assert.equal(await evaluate(around), place, `${system}, ${what}: something on Diagnostics has moved`);
+        await evaluate(back);
+        await until(`${what}: it answers again, and Diagnostics is not as it was`, `JSON.stringify(${card}) === ${JSON.stringify(JSON.stringify(was))}`);
+        if (how === 'hangs') { await go('Main', '.servers'); continue; }
+        await evaluate(fall); await until(`${what}: the second time`, `${card}.t === ${JSON.stringify(said.t)}`);
+        const there = await press(what);
+        // Home of Windows says it in the same words; a Mac's has its own card
+        if (!mac) assert.deepEqual({ t: said.t, s: said.s }, there, `${what}: Home says it in other words`);
+        await go('Diag', '.ex-sp'); assert.deepEqual(await evaluate(card), said, `${system}, ${what}: opened without the service`);
+        await go('Main', '.servers'); await evaluate(back); await until(`${what}: Home is not back`, `!${home}`);
+      }
+      if (mac) for (const [reason, [h, p]] of ['absent', 'account', 'down', 'off'].map((x) => [x, SERVICE_WORDS[lang][x]])) {
+        await start('service_down', lang, reason); await go('Diag', '.ex-sp');
+        await until(`${lang}, ${reason}: Diagnostics says nothing of the service`, `document.querySelectorAll('.ex-b button').length === 1 && !!${card}.s`);
+        assert.deepEqual(await press(`${lang}, ${reason}`), { t: h, s: p }, `Mac, ${lang}: the card of "${reason}"`);
+      }
+    }
+
+    if (mac) return; // it has neither of the two
+    // "Active now": VPN is off, and the list is there
+    const line = `(() => { const e = document.querySelector('.sheet .ex-of'); return e && { seen: e.checkVisibility({ visibilityProperty: true }), at: [${box('e')}, ...[...document.querySelectorAll('.sheet, .sheet .ex-ap')].map((x) => ${box('x')})].join(' ') }; })()`;
+    const sheet = async (source, st) => {
+      await start('up'); await evaluate(`flows = { source: '${source}', apps: [{ path: 'c:\\\\x\\\\one.exe', name: 'One', vpn: 0, direct: 2, bypass: 0 }, { path: '', name: '', vpn: 0, direct: 1, bypass: 0 }] }; now(${JSON.stringify(st)})`);
+      await go('Routes', '.ex-lb'); await rest(100); await evaluate(`document.querySelector('.ex-lb').click()`); await until('the sheet has no list', `document.querySelectorAll('.sheet .ex-ap').length === 2`); await rest(400); // its motion
+    };
+    for (const [how, [fall, back]] of Object.entries(ways)) {
+      await sheet('system', no);
+      const was = await until('VPN is off, and the sheet does not say it', `${line}?.seen && ${line}`);
+      await evaluate(fall);
+      await until(`${how}: the sheet says that VPN is off`, `!${line}?.seen`);
+      assert.equal((await evaluate(line))?.at, was.at, `${system}, ${how}: something in the sheet has moved`);
+      await evaluate(back);
+      assert.deepEqual(await until(`${how}: it answers again, and the line is not back`, `${line}?.seen && ${line}`), was);
+      // it was not there: no place is made for it
+      await sheet('system', { ...on, state: 'connecting' });
+      const rows = await evaluate(at('.sheet', '.sheet .ex-ap'));
+      await evaluate(fall); await until(`${how}: the pill is seen`, `getComputedStyle(document.querySelector('.tbs')).visibility === 'hidden'`);
+      assert.equal(await evaluate(at('.sheet', '.sheet .ex-ap')), rows, `${system}, ${how}: a place is made for a line that was not there`);
+    }
+
+    const pill = `(() => { const e = document.querySelector('.tb .tbs'); return e && { seen: [e, ...e.querySelectorAll('a, button')].some((x) => x.checkVisibility({ visibilityProperty: true })), says: e.innerText.trim(), at: [...document.querySelectorAll('.tb > *')].map((x) => ${box('x')}).join(' ') }; })()`;
+    const bp = { active: true, set: { seq: 1, date_unix: 1 }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: 1 }, sites: [],
+      services: [{ id: 'youtube', on: true, parts: [{ id: 'yt', outcome: 'works', strategy: 1 }] }], catalog: { categories: ['popular'], services: [{ id: 'youtube', name: 'YouTube', icon: 'media-video', categories: ['popular'], ways: true }] } };
+    for (const st of [no, { ...no, state: 'connected', route: 'bypass' }]) for (const [how, [fall, back]] of Object.entries(ways)) {
+      const what = `the bypass, ${st.state}, ${how}`;
+      await start('up'); await evaluate(`bp = ${JSON.stringify(bp)}`); await go('RoutesBypass', '.bp-card'); await evaluate(`now(${JSON.stringify(st)})`);
+      await until(`${what}: no pill`, `${pill}?.seen && !!document.querySelector('.tbs.bp-on') === ${st !== no}`); await rest(100);
+      const was = await evaluate(pill);
+      await evaluate(fall);
+      await until(`${what}: the pill is seen`, `!${pill}.seen`);
+      assert.equal((await evaluate(pill)).at, was.at, `${what}: something in the title bar has moved`);
+      await go('Main', '.servers'); await go('RoutesBypass', '.bp-card'); assert.equal((await evaluate(pill)).seen, false, `${what}: opened without the service, the pill is seen`);
+      await evaluate(back);
+      await until(`${what}: it answers again, and the pill is not back`, `JSON.stringify(${pill}) === ${JSON.stringify(JSON.stringify(was))}`);
+    }
+    // it hangs, and it is this screen's own question that finds it
+    await start('up'); await evaluate(`bp = ${JSON.stringify(bp)}; mode = 'timeout'`); await go('RoutesBypass', '.bp-card');
+    await until('the bypass has no answer, and the pill is seen', `${pill}?.seen === false`);
+    await evaluate(`mode = 'up'`); await until('the bypass has its answers, and the pill is not back', `${pill}.seen`);
+    // it answers, but for one question: that is no silence
+    await start('up'); await evaluate(`bp = ${JSON.stringify(bp)}; told = 0; hold = 'bypass.get'`); await go('RoutesBypass', '.bp-card');
+    await until('the bypass asks nothing', `told > 0 && !!window.lose`); await evaluate('lose()'); await rest(300);
+    assert.equal((await evaluate(pill)).seen, true, 'one question of the bypass has no answer, and the pill is not seen though the service answers');
+  }, `(${service})();`, pages);
+  console.log(`the other screens while the service is down, ${system}: ok`);
+}
+for (const run of [check, screens]) await Promise.all([run('Windows', '../dist'), run('Mac', '../../dist-mac')]);

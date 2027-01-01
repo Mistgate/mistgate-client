@@ -24,6 +24,8 @@ const WHAT = `<sc-if value="{{W.on}}"><div class="ck-done wd rise">
 <div class="sum {{W.sumC}}"><sc-for list="{{facts}}" as="f"><div class="sm-r"><span class="gl g-{{f.g}}" aria-hidden="true"></span><span class="k">{{f.k}}</span><span class="v {{f.c}}">{{f.v}}</span></div></sc-for></div>
 <div class="wd-f {{W.ftC}}"><span>{{W.when}}</span><button class="{{W.reC}}" onClick="{{start}}" aria-disabled="{{sp.busy}}" aria-label="{{W.re}}" title="{{W.re}}"><span class="gl g-refresh" aria-hidden="true"></span></button><button class="{{sumCls}}" onClick="{{copySum}}" aria-label="{{copyTxt2}}" title="{{copyTxt2}}"><span class="gl g-copy" aria-hidden="true"></span></button><sc-if value="{{W.more}}"><button class="wd-m" onClick="{{W.moreGo}}">{{W.more}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></sc-if></div>
 </div></sc-if>`.replace(/\n/g, '');
+// the speed card of Diagnostics while the service does not answer: the way to Home, which can start it (live-speed.ts)
+const HOME = '<sc-if value="{{sp.isHome}}"><button class="addb sm2" onClick="{{sp.home}}">{{sp.homeT}}</button></sc-if>';
 // the button under a long announcement of the VPN's owner (live-settings.ts)
 const MORE = '<sc-if value="{{B.long}}"><button class="lnk2" aria-expanded="{{B.open}}" onClick="{{B.tog}}">{{B.more}}</button></sc-if>';
 const before = (markup: string, tag: string, add: string) => markup.replace(tag, () => add + tag);
@@ -50,6 +52,8 @@ export async function loadScreens(lang: Lang) {
         return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
       });
     }
+    if (name === 'Diag') markup = before(markup, '<sc-if value="{{sp.isOff}}"', HOME);
+    if (name === 'Routes') markup = markup.replace(/(<sc-if value="{{fl\.off}}"[^>]*><p class="ex-of)"/, '$1 {{fl.offC}}"');
     if (MAC) markup = withService(name, markup);
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;
   })]);

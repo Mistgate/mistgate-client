@@ -44,6 +44,7 @@ export function withFlows(Base: any): any {
     fwSource: Flows['source'] = 'none';
     fwOpen: string | null = null; // the path of the open row
     fwState = '';
+    fwSaid = false; // the line "VPN is off" was there when the service was last heard
     fwBypass = false; // the bypass is on: no VPN, whatever the route settings say
     fwAsk = 0; // an answer to a question before this one is late
     fwTimer = 0;
@@ -168,10 +169,13 @@ export function withFlows(Base: any): any {
       const to: 'V' | 'D' = !this.fwBypass && rules?.mode === 'selected' ? 'V' : 'D', list = to === 'V' ? 'only' : 'except';
       const ruled = new Set((!rules || all ? [] : to === 'V' ? rules.vpn : rules.direct).map(appKey));
       const some = !!rows?.length;
+      // while the VPN connects the internet may be open, but it is not "off". While the service does not answer it is not known: the
+      // line is not seen, and keeps the place it had
+      const mute = this.chipOff, said = mute ? some && this.fwSaid : some && off && !TUNNELLED.has(this.fwState);
+      this.fwSaid = said;
       v.fl = {
         on: this.fwOn, wait: this.fwOn && !rows, none: !!rows && !some, list: some,
-        // while the VPN connects the internet may be open, but it is not "off"
-        off: some && off && !TUNNELLED.has(this.fwState),
+        off: said, offC: mute ? 'quiet' : '',
         all: some && all && !off,
         go: (e: MouseEvent) => this.fwGo(e.currentTarget as HTMLElement), shut: once(this.fwShut),
         rows: (rows ?? []).map((r) => {

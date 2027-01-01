@@ -8,10 +8,12 @@
 import type { DCLogic } from './dc';
 import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
+import { answered, onService, serviceDown, serviceSaid } from './fix-service';
 import { order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { disconnectVPN, noteAsk } from './asks';
 import { pillHint, pref } from './live-settings';
+import { downOf } from './why';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -32,23 +34,30 @@ const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { metho
 const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false };
 const watchers = new Set<() => void>();
 const bump = () => watchers.forEach((f) => f());
-const lost = (e: any) => { if (e?.code === 'service_down' || e?.code === 'timeout') { S.down = true; bump(); } };
+// The window is told too, so the icon asks until the service answers again: no event may tell of it. That it has answered anybody
+// since the call began is newer than a call that got no answer
+const lost = (e: any, since?: number) => { if (downOf(e) && serviceSaid(e.code, hear, since)) { S.down = true; bump(); } };
+const hear = (code: string) => { if (!code && S.down) loadAll(); bump(); };
 const put = (b: BypassState) => { if (b.catalog) S.cat = b.catalog; S.b = b; S.down = false; bump(); };
 const putRoutes = (r: Routes) => { S.routes = r; bump(); };
-const loadBypass = () => rpc<BypassState>('bypass.get').then(put, lost);
+const load = <T>(method: string, took: (x: T) => void, fresh = () => true) => {
+  const since = answered();
+  return rpc<T>(method).then((x) => { if (fresh()) took(x); }, (e) => { if (fresh()) lost(e, since); });
+};
+const loadBypass = () => load<BypassState>('bypass.get', put);
 const said = order();
 const loadAll = () => {
   void loadBypass();
-  const newest = said.ask();
-  rpc<Status>('status').then((s) => { if (newest()) { S.st = s; S.down = false; bump(); } }, (e) => { if (newest()) lost(e); });
-  rpc<{ mode?: string }>('settings.get').then((s) => { S.mode = s.mode ?? ''; bump(); }, lost);
-  rpc<Routes>('routes.get').then(putRoutes, lost);
-  rpc<{ subs: unknown[] }>('subs.list').then((r) => { S.subs = r.subs.length; bump(); }, lost);
+  void load<Status>('status', (s) => { S.st = s; S.down = false; bump(); serviceSaid('', hear); }, said.ask());
+  void load<{ mode?: string }>('settings.get', (s) => { S.mode = s.mode ?? ''; bump(); });
+  void load<Routes>('routes.get', putRoutes);
+  void load<{ subs: unknown[] }>('subs.list', (r) => { S.subs = r.subs.length; bump(); });
 };
 let started = false;
 function start() {
   if (started) return;
   started = true;
+  onService(hear);
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
   void listen<Status>('mg://status', (e) => { said.heard(); S.st = e.payload; S.down = false; bump(); });
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
@@ -225,7 +234,7 @@ function withStore(Base: any) {
       if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
-    runProbe() { void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e); void loadBypass(); }); }
+    runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }
   };
 }
 
@@ -405,7 +414,9 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
       v.reS = when(v.reS);
-      v.tbs = { ...v.tbs, go: () => this.toggle(), ...(hidden() && v.tbs.mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
+      const quiet = S.down || serviceDown(), { t, m, n, mc } = v.tbs; // as the pill of the other screens (live-settings.ts): not seen, and its width stays
+      if (quiet) Object.assign(v.tbs, this.pillWas, { c: 'quiet' }); else this.pillWas = { t, m, n, mc };
+      v.tbs = { ...v.tbs, go: () => this.toggle(), ...(!quiet && hidden() && mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
       const q: string = this.state?.q ?? '';
       if (q) v.tiles = v.tiles.filter((t: any) => String(t.name).toLowerCase().includes(q));
       const ids = Object.fromEntries(Object.entries(this.cat().S as Record<string, string[]>).map(([id, x]) => [x[0], id]));

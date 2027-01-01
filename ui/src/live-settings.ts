@@ -195,7 +195,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
           m: name.slice(0, name.length - n.length), n, mc: this.server ? '' : 'hide', // the number is by itself: it is there even where the country is cut (app.css)
           go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
-        if (hidden() && this.server) v.tbs.w = pillHint(v.tbs);
+        if (hidden() && this.server && !this.chipOff) v.tbs.w = pillHint(v.tbs);
         // not seen, it keeps its width: what stands beside it does not move
         if (this.chipOff) Object.assign(v.tbs, this.chipWas, { c: 'quiet' }); else { const { t, m, n, mc } = v.tbs; this.chipWas = { t, m, n, mc }; }
       }
