@@ -82,6 +82,9 @@ jobs:
       - name: the kill switch's rules in the real packet filter
         timeout-minutes: 6
         run: ../.github/macos-pf.sh
+      - name: the route lock in the real routes
+        timeout-minutes: 4
+        run: ../.github/macos-routes.sh
       # the window's side of the socket; its pages and its screens are the job "window"
       - uses: Swatinem/rust-cache@v2
         with:

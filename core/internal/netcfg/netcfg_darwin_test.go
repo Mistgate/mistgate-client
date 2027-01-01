@@ -20,8 +20,8 @@ import (
 func fakeUtun(name string) (*net.Interface, error) { return &net.Interface{Index: 42, Name: name}, nil }
 
 func TestDarwinCaptureRoutesCoverage(t *testing.T) {
-	if len(captureRoutes) != 17 {
-		t.Fatalf("captureRoutes len = %d, want 17", len(captureRoutes))
+	if len(captureRoutes) != 19 {
+		t.Fatalf("captureRoutes len = %d, want 19", len(captureRoutes))
 	}
 
 	var v4, v6 []netip.Prefix
@@ -36,8 +36,8 @@ func TestDarwinCaptureRoutesCoverage(t *testing.T) {
 			v6 = append(v6, p)
 		}
 	}
-	if len(v4) != 8 || len(v6) != 9 {
-		t.Fatalf("family counts = (%d, %d), want (8, 9)", len(v4), len(v6))
+	if len(v4) != 9 || len(v6) != 10 {
+		t.Fatalf("family counts = (%d, %d), want (9, 10)", len(v4), len(v6))
 	}
 
 	checkFamily := func(name string, prefixes []netip.Prefix, width, excludedBits uint, extraBits ...uint) {
@@ -88,7 +88,7 @@ func TestDarwinCaptureRoutesCoverage(t *testing.T) {
 }
 
 func TestCheckTunnelRoutes(t *testing.T) {
-	bad := netip.MustParsePrefix("8000::/1")
+	bad := netip.MustParsePrefix("c000::/2")
 	for _, got := range []int{42, 0, 7, -1} {
 		err := checkTunnelRoutes(42, func(p netip.Prefix) (int, error) {
 			if p == bad {
@@ -329,7 +329,7 @@ func TestIsPhysicalInterfaceAndConflictTarget(t *testing.T) {
 
 func TestTunnelTransaction(t *testing.T) {
 	dns := []netip.Addr{netip.MustParseAddr("1.1.1.1")}
-	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "verify-missing", "verify-stolen", "DNS", "cancel"} {
+	for _, scenario := range []string{"success", "invalid", "mapped-dns", "alias", "legacy-conflict", "conflict", "partial-add", "verify-missing", "verify-stolen", "DNS", "cancel", "own-lock", "stale-lock"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -337,10 +337,20 @@ func TestTunnelTransaction(t *testing.T) {
 			legacy := netip.MustParsePrefix("0.0.0.0/1")
 			owners := map[netip.Prefix]int{netip.MustParsePrefix("0.0.0.0/0"): 7, netip.MustParsePrefix("::/0"): 8, netip.MustParsePrefix("::1/128"): 9}
 			if scenario == "conflict" {
-				owners[foreign] = 7
+				owners[netip.MustParsePrefix("192.0.0.0/2")] = 7
 			}
 			if scenario == "legacy-conflict" {
 				owners[legacy] = 7
+			}
+			if scenario == "own-lock" || scenario == "stale-lock" {
+				for _, half := range lockHalves {
+					owners[half] = 41
+				}
+				lockIndex.Store(41)
+				defer lockIndex.Store(0)
+			}
+			if scenario == "stale-lock" { // one half is of another program
+				owners[foreign] = 7
 			}
 			wantOwners := maps.Clone(owners)
 			adds := 0
@@ -419,7 +429,7 @@ func TestTunnelTransaction(t *testing.T) {
 			cleanup, err := configureTunnel(ctx, name, scenarioDNS, closeDevice, run, func() func(netip.Prefix) (int, error) {
 				return func(p netip.Prefix) (int, error) { return owners[p], nil }
 			}, fakeUtun, setDNS)
-			if scenario == "success" {
+			if scenario == "success" || scenario == "own-lock" {
 				if err != nil || cleanup == nil || len(cleanupOrder) != 0 {
 					t.Fatal(err, cleanupOrder)
 				}
@@ -439,12 +449,12 @@ func TestTunnelTransaction(t *testing.T) {
 				if scenario == "cancel" && !errors.Is(err, context.Canceled) {
 					t.Fatal(err)
 				}
-				if scenario == "conflict" && adds != 0 {
+				if (scenario == "conflict" || scenario == "stale-lock") && adds != 0 {
 					t.Fatalf("conflict added %d routes before failing", adds)
 				}
 			}
 			want := []string{"close"}
-			if scenario == "success" || scenario == "cancel" {
+			if scenario == "success" || scenario == "own-lock" || scenario == "cancel" {
 				want = []string{"DNS", "close"}
 			}
 			if !slices.Equal(cleanupOrder, want) {

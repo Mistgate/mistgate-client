@@ -28,6 +28,7 @@ type fakePF struct {
 	silent   string // and this one says nothing at all
 	enables  int
 	loads    int
+	flushes  int
 	released []string // tokens passed to -X
 }
 
@@ -128,6 +129,7 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 		return f.anchor, "", nil
 	case cmd == "-a "+PFAnchor+" -F all":
 		f.anchor = ""
+		f.flushes++
 		return "", "rules cleared\n", nil
 	}
 	return "", "unexpected: " + cmd, errors.New("exit status 1")
@@ -537,5 +539,73 @@ func TestWatchStopsOnCancelAndStaysQuietWhenHealthy(t *testing.T) {
 	}
 	if len(called) != 0 {
 		t.Error("onLost called while healthy")
+	}
+}
+
+// The rule ahead closes nothing, is guarded like the others, and gives way to them.
+func TestAheadClosesNothingAndIsGuarded(t *testing.T) {
+	f := newFakePF()
+	g := newPFGuard(f, &memStore{})
+	if err := g.Ahead(); err != nil {
+		t.Fatal(err)
+	}
+	if f.anchor != pfAhead || !f.enabled {
+		t.Fatalf("in PF: %q, on: %v", f.anchor, f.enabled)
+	}
+	wantCloses(t, g, false, true)
+	f.anchor = ""
+	if err := g.Check(); err != nil || f.anchor != pfAhead {
+		t.Errorf("after somebody emptied the anchor: %v, %q", err, f.anchor)
+	}
+	if err := g.Apply(testCfg); err != nil {
+		t.Fatal(err)
+	}
+	wantCloses(t, g, true, true)
+	if err := g.Ahead(); err != nil {
+		t.Fatal(err)
+	}
+	wantCloses(t, g, true, true) // it does not open what is closed
+	if err := g.Remove(); err != nil || f.anchor != "" || f.enabled || len(f.tokens) != 0 {
+		t.Errorf("left: %v, %q, on: %v, %v", err, f.anchor, f.enabled, f.tokens)
+	}
+}
+
+// What a run that crashed has closed stays closed: its rules do for the system what the rule ahead is for.
+func TestAheadLeavesTheRulesOfACrashedRun(t *testing.T) {
+	_, f := applied(t)
+	was := f.anchor
+	g := newPFGuard(f, &memStore{})
+	if err := g.Ahead(); err != nil || f.anchor != was {
+		t.Errorf("%v, in PF: %q", err, f.anchor)
+	}
+	wantCloses(t, g, true, true)
+	f.anchor, f.enabled, f.tokens = "", false, map[string]bool{} // they are guarded from now on
+	if err := g.Check(); err != nil || strings.TrimSpace(f.anchor) != strings.TrimSpace(was) || !f.enabled {
+		t.Errorf("somebody took them away: %v, in PF: %q, on: %v", err, f.anchor, f.enabled)
+	}
+
+	f.failRead = true
+	if err := newPFGuard(f, &memStore{}).Ahead(); err == nil || strings.TrimSpace(f.anchor) != strings.TrimSpace(was) {
+		t.Errorf("an anchor that cannot be read: %v, in PF: %q", err, f.anchor)
+	}
+}
+
+// A Mac where the kill switch has never been on stays as it is. Rules go also when the token of their run was not saved, and
+// when nobody can say whether there are any.
+func TestRemoveLeavesOnlyAnEmptyAnchor(t *testing.T) {
+	for _, c := range []struct {
+		name, anchor string
+		unreadable   bool
+		flushes      int
+	}{
+		{"never used", "", false, 0},
+		{"rules, and no token", pfBlockOut + "\n", false, 1},
+		{"rules, and they cannot be read", pfBlockOut + "\n", true, 1},
+	} {
+		f := newFakePF()
+		f.anchor, f.failRead = c.anchor, c.unreadable
+		if err := newPFGuard(f, &memStore{}).Remove(); err != nil || f.flushes != c.flushes || f.anchor != "" {
+			t.Errorf("%s: %v, emptied %d times, in PF: %q", c.name, err, f.flushes, f.anchor)
+		}
 	}
 }
