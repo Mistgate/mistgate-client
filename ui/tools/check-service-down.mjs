@@ -30,7 +30,7 @@ const service = () => {
       const late = window.keep === a.method; // its answer comes when it is let go, whatever the service does by then
       if (late) await new Promise((yes) => { window.keep = ''; window.give = yes; });
       else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
-      if (window.hold === a.method) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
+      if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.mode !== 'up' && !late) throw { code: window.mode };
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
@@ -147,8 +147,12 @@ async function check(system, pages) {
       await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
       await evaluate(`keep = 'status'`); await go('Settings'); await until('Settings asks nothing', `keep === ''`);
       await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('a question is under way: it hangs, and the pill is seen', pill, false);
-      await evaluate(`${still ? '' : `mode = 'up'; `}give()`); await rest(300);
-      assert.equal((await evaluate(pill)).seen, !still, `${system}: a late answer, and the service ${still ? 'hangs all the same' : 'is back'}`);
+      await evaluate(`lose = null; ${still ? `hold = 'status'` : `mode = 'up'`}; give()`); await sees('a late answer, and the pill is not back', pill, true);
+      if (still) {
+        await rest(300); assert.ok(await evaluate('!!lose'), `${system}: a late answer, and the icon does not ask again at once`); // it asks by itself only 5 s after a hang
+        await evaluate('lose()');
+        await sees('it hangs all the same after a late answer, and the pill is seen', pill, false);
+      }
       await go('Main'); await until('Home has no list', `!!${label}`); await rest(60);
       assert.equal((await evaluate(label)).seen, !still, `${system}: a late answer, and Home`);
     }
