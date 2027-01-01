@@ -26,7 +26,7 @@ const darwinCommandTimeout = 10 * time.Second
 //
 // Supplemental DNS with match domain "" does not cover callers that read
 // /etc/resolv.conf directly or interface-scoped queries, and physical DNS
-// servers on-link have routes more specific than the /1 capture prefixes;
+// servers on-link have routes more specific than the capture prefixes;
 // the PF firewall layer is expected to block port 53 outside utun.
 func ConfigureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDevice func() error) (func() error, error) {
 	if !dnsSupported {
@@ -87,15 +87,17 @@ func configureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDe
 		return nil, err
 	}
 	// A lingering 0.0.0.0/1 or ::/1 route would intercept XNU's IP_BOUND_IF/IPV6_BOUND_IF
-	// all-zero fallback lookup and break physical-uplink egress with ENETUNREACH.
+	// all-zero fallback lookup and break physical-uplink egress with ENETUNREACH. Our own
+	// RouteLock has the halves too, with routes of the interface beside them that prevent it.
 	preCheck := newRouteOwner()
-	for _, dst := range legacyZeroHalves {
-		index, err := preCheck(netip.MustParsePrefix(dst))
+	lock := int(lockIndex.Load())
+	for _, half := range lockHalves {
+		index, err := preCheck(half)
 		if err != nil {
 			return nil, err
 		}
-		if index != 0 {
-			return nil, fmt.Errorf("route %s already exists on %s", dst, conflictTarget(index))
+		if index != 0 && (lock <= 0 || index != lock) {
+			return nil, fmt.Errorf("route %s already exists on %s", half, conflictTarget(index))
 		}
 	}
 	for _, dst := range captureRoutes {
@@ -184,15 +186,14 @@ func routeAcknowledged(output, command, iface string) bool {
 // 64:ff9b::/32 for NAT64 well-known 64:ff9b::/96 and local-use 64:ff9b:1::/48)
 // without matching 0.0.0.0 or ::, which XNU's IP_BOUND_IF/IPV6_BOUND_IF fallback
 // looks up masklessly to find the unscoped physical default route.
+// All are more specific than the halves of RouteLock, which may be there at the same time.
 var captureRoutes = [...]string{
 	"1.0.0.0/8", "2.0.0.0/7", "4.0.0.0/6", "8.0.0.0/5",
-	"16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/2", "128.0.0.0/1",
+	"16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/2", "128.0.0.0/2", "192.0.0.0/2",
 	"64:ff9b::/32",
 	"100::/8", "200::/7", "400::/6", "800::/5",
-	"1000::/4", "2000::/3", "4000::/2", "8000::/1",
+	"1000::/4", "2000::/3", "4000::/2", "8000::/2", "c000::/2",
 }
-
-var legacyZeroHalves = [...]string{"0.0.0.0/1", "::/1"}
 
 // CheckTunnelRoutes checks the owned capture routes, not more-specific routes or DNS policy.
 func CheckTunnelRoutes(name string) error {
