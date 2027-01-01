@@ -2,7 +2,7 @@
 // is the one of a failure, not the one of "off"; while Mistgate has only started and nothing has answered yet, it draws none. And the middle
 // square of the scheme on Home says "Server" as long as no server is known by name. Whether VPN is on, and where, is not known then: the
 // label "now" in the list and the pill of the other screens are not seen and keep their place, until it answers. Nor does "Active now" of Routes say then that VPN is off, and Diagnostics
-// says, where the speed would be, what Home says of the service, with a button that leads there. For Windows and for a Mac, in five languages.
+// says, where the speed would be, what Home says of the service, with a button that leads there; so does the page of the bypass. For Windows and for a Mac, in five languages.
 // In a browser, on the built pages (dist, and dist-mac built with MISTGATE_MAC=1): node tools/check-service-down.mjs
 import assert from 'node:assert/strict';
 import { SERVICE_WORDS } from '../mac/service-words.ts';
@@ -33,8 +33,10 @@ const service = () => {
       const late = window.keep === a.method; // its answer comes when it is let go, whatever the service does by then
       if (late) await new Promise((yes) => { window.keep = ''; window.give = yes; });
       else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
+      const next = window.then === a.method; if (next) window.then = ''; // the next one to ask has no answer
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.mode !== 'up' && !late) throw { code: window.mode };
+      if (next) window.hold = a.method;
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
@@ -302,6 +304,46 @@ async function screens(system, pages) {
     await start('up'); await evaluate(`bp = ${JSON.stringify(bp)}; told = 0; hold = 'bypass.get'`); await go('RoutesBypass', '.bp-card');
     await until('the bypass asks nothing', `told > 0 && !!window.lose`); await evaluate('lose()'); await rest(300);
     assert.equal((await evaluate(pill)).seen, true, 'one question of the bypass has no answer, and the pill is not seen though the service answers');
+
+    // the page of the bypass: the same words, its button and the large one lead to Home, and nothing below the title moves. In the state
+    // "on" as well: then it did start. What is under the picture of it all: the words of the state, and the two buttons
+    const page = `(() => { const q = (x) => document.querySelector('.stage ' + x), c = q('.blk-b .cta'), w = q('.blk-b .cta-sub'), o = q('.pw');
+      return o && { t: q('p.ttl')?.textContent ?? q('.top')?.innerText.replace(/\\d+:\\d+(:\\d+)?/g, '').trim(), s: q('p.sub-t')?.textContent, b: c?.textContent ?? null, admin: !!w?.checkVisibility({ visibilityProperty: true }), o: [o.getAttribute('aria-label'), o.getAttribute('aria-pressed')].join(), at: ${box("q('.orb')")} }; })()`;
+    const active = { ...no, state: 'connected', route: 'bypass' }, seen = `(() => { window.views = []; new MutationObserver(() => { const t = ${page}?.t; if (t && views.at(-1) !== t) views.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); })()`;
+    const show = async (lang, st) => { await start('up', lang); await evaluate(`bp = ${JSON.stringify(bp)}`); await go('Bypass', '.stage .pw'); await evaluate(`now(${JSON.stringify(st)})`); await rest(400); return evaluate(page); };
+    for (const lang of Object.keys(SERVER)) {
+      await start('service_down', lang); await go('Diag', '.ex-sp'); await until(`${lang}: Diagnostics does not say it`, `document.querySelectorAll('.ex-b button').length === 1`); const said = await evaluate(card);
+      for (const st of lang === 'en' ? [no, active] : [active]) for (const [how, [fall, back]] of Object.entries(ways).slice(0, lang === 'en' ? 2 : 1)) {
+        const what = `the page of the bypass, ${lang}, ${st.state}, ${how}`, was = await show(lang, st);
+        assert.equal(was.b, null, `${what}: a button to Home though the service answers`);
+        for (const button of lang === 'en' ? ['.blk-b .cta', '.pw'] : ['.blk-b .cta']) {
+          await evaluate(fall); await until(`${what}: it does not say that the service is silent`, `${page}?.b`); await rest(300);
+          const is = await evaluate(page); assert.deepEqual(is, { t: said.t, s: said.s, b: said.b[0], admin: false, o: `${said.b[0]},false`, at: was.at }, what);
+          await evaluate(`document.querySelector('.stage ${button}').click()`);
+          assert.deepEqual(await until(`${what}, ${button}: it does not lead to what Home says of the service`, `!!document.querySelector('.fw .cta') && ${home}`), { t: said.t, s: said.s }, `${what}, ${button}`);
+          await go('Bypass', '.stage .pw'); assert.equal((await evaluate(page)).t, said.t, `${what}: opened without the service`);
+          await evaluate(back); await until(`${what}: it answers again, and the page is not as it was`, `${page}?.b === null`); await rest(300); assert.deepEqual(await evaluate(page), was, what);
+        }
+      }
+    }
+    // it was on, and is off when the service answers again: "on" is not shown even for a moment
+    for (const [how, [fall, back]] of Object.entries(ways)) {
+      const off = await show('en', no), on = await show('en', active); assert.notEqual(off.t, on.t);
+      await evaluate(fall); await until(`${how}: the page`, `${page}?.b`); await evaluate(`st = { ...st, state: 'off', route: '' }; ${seen}`); await evaluate(back);
+      await until(`${how}: it is off, and the page does not say it`, `${page}?.t === ${JSON.stringify(off.t)}`);
+      assert.deepEqual((await evaluate('views')).slice(-1), [off.t]); assert.ok(!(await evaluate('views')).includes(on.t), `${how}: a state that is over was shown for a moment`);
+    }
+    // the silence is known already when the page is opened for the first time, and its own questions have no answer yet
+    await start('up'); await evaluate(ways.hangs[0]); await until('the silence is not known', 'icons.length > 1'); await evaluate(`mode = 'slow'`); await go('Bypass', '.stage .pw'); await rest(300);
+    assert.ok((await evaluate(page)).b, 'opened while the service hangs, the page does not say it');
+    // the icon has its answer first, and the page's own question of the state none: the state of before is not shown, and it asks again
+    { const off = await show('en', no), on = await show('en', active); await evaluate(ways.hangs[0]); await until('the page, it hangs', `${page}?.b`);
+      await evaluate(`st = { ...st, state: 'off', route: '' }; lose = null; then = 'status'; ${seen}; ${ways.hangs[1]}`); await until('the page does not ask for the state', '!!lose'); await rest(300);
+      assert.ok((await evaluate(page)).b, 'the state is not known yet, and the page shows one');
+      await evaluate(`told = 0; dispatchEvent(new Event('mg-portal'))`); await until('the icon does not ask', 'told > 0'); await evaluate('lose()'); // the service has answered since
+      await until('the page does not ask again', `${page}?.t === ${JSON.stringify(off.t)}`); assert.ok(!(await evaluate('views')).includes(on.t), 'a state that is over was shown'); }
+    // it did not start, and the service answers: nothing is said of the service
+    { const off = await show('en', no), failed = await show('en', { ...no, state: 'error', error: 'bypass_failed' }); assert.deepEqual(failed, off, 'the bypass did not start, and the service answers'); }
   }, `(${service})();`, pages);
   console.log(`the other screens while the service is down, ${system}: ok`);
 }

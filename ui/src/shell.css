@@ -129,6 +129,6 @@ html.shell-tray .ty-fly { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--
 .mg-said { position: absolute; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* the service does not answer: what says whether VPN is on, and where, is not seen and not pressed. Its place is kept */
-.mg .tbs.quiet, .servers.quiet .now, .ex-of.quiet, .ck-last.quiet, .sx-foot.quiet { visibility: hidden; }
+.mg .tbs.quiet, .servers.quiet .now, .ex-of.quiet, .ck-last.quiet, .sx-foot.quiet, .cta-sub.quiet { visibility: hidden; }
 /* the slider of a choice, while none of its buttons is chosen: the design would leave it under the first */
 .pick:not(:has(button.on))::before { visibility: hidden; }

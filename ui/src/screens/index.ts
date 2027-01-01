@@ -26,6 +26,12 @@ const WHAT = `<sc-if value="{{W.on}}"><div class="ck-done wd rise">
 </div></sc-if>`.replace(/\n/g, '');
 // the speed card of Diagnostics while the service does not answer: the way to Home, which can start it (live-speed.ts)
 const HOME = '<sc-if value="{{sp.isHome}}"><button class="addb sm2" onClick="{{sp.home}}">{{sp.homeT}}</button></sc-if>';
+// The Bypass page while the service does not answer: the words of Diagnostics and its way to Home, which can start the service
+// (live-bypass.ts). The place of the line about the administrator's rights is kept
+const SILENT: [RegExp, string][] = [
+  [/(<sc-if value="\{\{isErr\}\}"[^>]*>\s*<p class="ttl rise bad" role="status">)[^<]*(<\/p>\s*<p class="sub-t rise d1">)[^<]*/, '$1{{down.t}}$2{{down.s}}'],
+  [/onClick="\{\{fix\}\}"><svg.*?<\/svg>[^<]*(<\/button>\s*<p class="cta-sub)"/, 'onClick="{{down.go}}">{{down.home}}$1 quiet"'],
+];
 // the button under a long announcement of the VPN's owner (live-settings.ts)
 const MORE = '<sc-if value="{{B.long}}"><button class="lnk2" aria-expanded="{{B.open}}" onClick="{{B.tog}}">{{B.more}}</button></sc-if>';
 const before = (markup: string, tag: string, add: string) => markup.replace(tag, () => add + tag);
@@ -53,6 +59,7 @@ export async function loadScreens(lang: Lang) {
       });
     }
     if (name === 'Diag') markup = before(markup, '<sc-if value="{{sp.isOff}}"', HOME).replace('class="ck-last"', 'class="ck-last {{ckC}}"');
+    if (name === 'Bypass') markup = SILENT.reduce((m, [from, to]) => m.replace(from, to), markup);
     if (name === 'Routes') markup = markup.replace(/(<sc-if value="{{fl\.off}}"[^>]*><p class="ex-of)"/, '$1 {{fl.offC}}"');
     if (MAC) markup = withService(name, markup);
     if (name === 'Settings') markup = markup.replace('class="sx-foot c"', 'class="sx-foot c {{footC}}"');
