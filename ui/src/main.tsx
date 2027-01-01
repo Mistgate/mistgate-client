@@ -52,12 +52,21 @@ const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-s
 declare const __MAC__: boolean;
 let service: typeof import('./live-mac-service') | undefined;
 
-// A window nobody looks at draws nothing: its animations stop while it is hidden or out of focus.
-// (The quick panel is only on screen while it has the focus: it never rests. Nor does the setup window: its steps
-// appear with a motion, and one paused at its start would leave the step blank.)
-const rest = () => document.documentElement.classList.toggle('idle', !inTray && !inSetup && (document.hidden || !document.hasFocus()));
+// A window nobody works in comes to rest: the animations without an end stop while it is hidden or out of focus. The others
+// end by themselves, and have to: what appears does it with a motion, and one paused at its start would leave it blank.
+// (The quick panel is only on screen while it has the focus: it never rests. Nor does the setup window.)
+let resting = false;
+const still = (all: Animation[]) => {
+  for (const a of all) if (a instanceof CSSAnimation && a.effect?.getComputedTiming().endTime === Infinity && (a.playState === 'paused') !== resting) a[resting ? 'pause' : 'play']();
+};
+const rest = () => {
+  resting = !inTray && !inSetup && (document.hidden || !document.hasFocus());
+  document.documentElement.classList.toggle('idle', resting); // the dots of Home look at it: they are drawn by a script of the design
+  still(document.getAnimations());
+};
 for (const ev of ['focus', 'blur']) window.addEventListener(ev, rest);
 document.addEventListener('visibilitychange', rest);
+document.addEventListener('animationstart', (e) => { if (resting) still((e.target as Element).getAnimations({ subtree: true })); }); // begun in a window at rest
 rest();
 
 // The engine lets a fresh window pile up about a gigabyte of dropped styles before its first full collection, and
