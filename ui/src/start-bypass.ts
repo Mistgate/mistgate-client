@@ -1,8 +1,7 @@
 // The one way to start the bypass: for its page, the tray's panel and the hotkey. They live in different webviews, so nothing is
 // taken from what a screen remembers: the number of a press is that of asks.ts, which they share, and the state is asked of the service.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { asks, noteAsk } from './asks';
+import { invoke, listen } from './live-hide';
 import { order } from './live-portal';
 import { pref } from './live-settings';
 
