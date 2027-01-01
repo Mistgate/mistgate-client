@@ -471,23 +471,27 @@ func liveTunnel(t *testing.T) (sees func(addr string) bool, closeTunnel func() e
 		first, next := sent, time.Time{}
 		mark := func(n int) []byte { return fmt.Appendf(nil, "mistgate packet %d.", n) }
 		var said error // of the last packet
+		read, old := 0, 0 // all packets, and those to this address from before: a long queue is not a wrong route
 		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
-			// Far fewer are sent than are read. The queue is read slowly, and the whole system sends into it: with a packet for
-			// each look at it, it only grew, and the next address was not seen in its time.
+			// Far fewer are sent than can be read. The system hands the packets over slowly, and all its programs send into the
+			// tunnel: with a packet for each look at the queue it only grew, and the next address was not seen in its time.
 			if !time.Now().Before(next) {
 				next = time.Now().Add(100 * time.Millisecond)
 				c, err := net.Dial("udp", net.JoinHostPort(addr, "9"))
 				if err == nil {
-					_, err = c.Write(mark(sent))
+					if _, err = c.Write(mark(sent)); err == nil {
+						sent++
+					}
 					_ = c.Close()
 				}
-				sent, said = sent+1, err
+				said = err
 			}
 			n, err := unix.Read(fd, buf)
 			if err != nil || n < 24 {
 				_, _ = unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 5)
 				continue
 			}
+			read++
 			var to netip.Addr
 			if packet := buf[4:n]; packet[0]>>4 == 4 {
 				to = netip.AddrFrom4([4]byte(packet[16:20]))
@@ -499,14 +503,20 @@ func liveTunnel(t *testing.T) (sees func(addr string) bool, closeTunnel func() e
 					return true
 				}
 			}
+			if to == want {
+				old++
+			}
 		}
-		t.Logf("%s was not seen in %s: %d packets, the last one: %v; its routes: %v", addr, name, sent-first, said, CheckTunnelRoutes(name))
+		t.Logf("%s was not seen in %s: %d packets sent, the last one: %v; %d read, %d of them to it from before; the tunnel's routes: %v",
+			addr, name, sent-first, said, read, old, CheckTunnelRoutes(name))
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 		family := "-inet"
 		if want.Is6() {
 			family = "-inet6"
 		}
 		for _, args := range [][]string{{"/sbin/route", "-n", "get", family, addr}, {"/usr/sbin/netstat", "-rn", "-f", family[1:]}, {"/sbin/ifconfig", name}} {
-			out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+			out, err := exec.CommandContext(ctx, args[0], args[1:]...).CombinedOutput()
 			t.Logf("%v: %v\n%s", args, err, out)
 		}
 		return false
