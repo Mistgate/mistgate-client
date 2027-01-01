@@ -9,6 +9,7 @@ import { coverServer, diagDot, type Sub } from './live';
 import { onAway } from './live-away';
 import { DOT, DOTS, hidden, invoke, listen, mask, onHide, Opened, openSubPage, type UnlistenFn } from './live-hide';
 import { words } from './live-i18n';
+import { answered, onService, serviceDown, serviceSaid } from './fix-service';
 import { knownOpen, order, withStrip, type Portal } from './live-portal';
 import { ABOUT, DOWNLOAD, PAGE } from './links';
 import { MAC } from './platform';
@@ -19,6 +20,7 @@ import { withHotkey } from './live-hotkey';
 import { withQr } from './live-qr';
 import { announced, stopped, whyStopped } from './what';
 import { withTransfer } from './live-transfer';
+import { downOf } from './why';
 
 type Status = { state: string; error?: string; server: string; server_id?: string; protocol?: string; route?: string; purpose?: string; portal?: Portal; gone?: boolean };
 // the local proxy as `proxy.get` reports it; the password goes to this window only and is never kept or logged here
@@ -142,15 +144,27 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     serverId = ''; // the server in use: names repeat, ids do not
     last: Status | null = null;
     open = false; // traffic goes out beside the VPN, and the service says so
+    chipOff = serviceDown(); // the service does not answer: whether VPN is on is not known, and the chip is not seen
+    chipWas: object = {};
     subs: Sub[] = [];
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
       super.componentDidMount?.();
-      const ask = () => { const newest = this.seq.ask(); rpc<Status>('status').then((s) => { if (newest()) this.status(s); }, () => { if (newest()) this.status({ state: 'off', server: '', gone: true }); }); };
+      const lost = (quiet = true) => { this.chipOff = quiet; this.status({ state: 'off', server: '', gone: true }); };
+      const hear = (code: string) => { if (!code) return ask(); this.chipOff = true; this.forceUpdate(); }; // what the icon's question found: the chip's alone
+      const ask = () => {
+        const newest = this.seq.ask(), since = answered();
+        rpc<Status>('status').then((s) => { if (newest()) { this.status(s); serviceSaid('', hear); } }, (e) => {
+          if (!newest()) return;
+          if (!downOf(e)) { lost(false); serviceSaid('', hear); } else if (serviceSaid(e.code, hear, since)) lost(); else ask();
+        });
+      };
+      const unhear = onService(hear);
       this.off = [
         listen<Status>('mg://status', (e) => this.status(e.payload)),
         // the service went away or came back: no status event tells of it
-        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else this.status({ state: 'off', server: '', gone: true }); }),
+        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else lost(); }),
+        Promise.resolve(unhear),
       ];
       ask();
       this.mounted();
@@ -161,6 +175,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     }
     mounted() {}
     status(s: Status) {
+      if (!s.gone) this.chipOff = false;
       this.open = knownOpen(s);
       if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
       this.last = s;
@@ -181,6 +196,8 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
           go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
         if (hidden() && this.server) v.tbs.w = pillHint(v.tbs);
+        // not seen, it keeps its width: what stands beside it does not move
+        if (this.chipOff) Object.assign(v.tbs, this.chipWas, { c: 'quiet' }); else { const { t, m, n, mc } = v.tbs; this.chipWas = { t, m, n, mc }; }
       }
       return v;
     }

@@ -283,6 +283,20 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await acts(`${lang}, ticked`, ['erase', 'erase']);
   }
 
+  // ---- whatever keeps the service from answering: the server in use is not named, and the pill in Settings does not say that VPN is off.
+  // That it is an old one, or that macOS is newer than the known ones, takes nothing away: it answers
+  const seen = (css) => `!!document.querySelector('${css}')?.checkVisibility({ visibilityProperty: true })`, NOW = '.list .r .now', PILL = '.tb .tbs';
+  const on = `st = { ...st, state: 'connected', server: 'Germany', server_id: 's1', protocol: 'hysteria2', since_unix: 1 }; tell('mg://status', st)`;
+  for (const [reason, silent] of [['down', true], ['account', true], ['off', true], ['list', true], ['macos-down', true], ['outdated', false], ['macos-on', false]]) {
+    await start('', {}); await evaluate(on); await until(`${reason}: connected, and no server is named`, seen(NOW));
+    await evaluate(`${silent ? 'gone(true); ' : ''}reason('${reason}')`); await until(`${reason}: no word of it`, `!!document.querySelector('.mc-fw, .mc-st')`); await rest(60);
+    assert.equal(await evaluate(seen(NOW)), !silent, `${reason}: the server in use`);
+    await evaluate(`tell('mg://nav', 'Settings')`); await until('no Settings', `!!document.querySelector('.sx-nav')`); await rest(60);
+    assert.equal(await evaluate(seen(PILL)), !silent, `${reason}: the pill`);
+    await evaluate(`gone(false); reason('')`); await until(`${reason}: it answers again, and the pill is not back`, seen(PILL));
+    await evaluate(`tell('mg://nav', 'Main')`); await until(`${reason}: it answers again, and no server is named`, seen(NOW));
+  }
+
   // ---- without a service nobody knows whether there is a subscription, and none can be added: the right side says nothing of it
   const right = `[...document.querySelectorAll('.servers *')].filter((e) => !e.children.length && e.checkVisibility()).map((e) => e.innerText ?? '').join(' ')`;
   for (const reason of ['absent', 'old', 'macos', 'place', 'home']) for (const before of [false, true]) {
