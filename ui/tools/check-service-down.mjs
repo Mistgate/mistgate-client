@@ -127,6 +127,19 @@ async function check(system, pages) {
       assert.equal((await sees(`${how}: it answers again, and the label is not back`, label, true)).at, now.at);
     }
 
+    // the form for a new subscription takes the place of the card, and the list stays
+    await evaluate(`turn('service_down')`); await sees('service_down: the server in use is named before the form', label, false);
+    await evaluate(`document.querySelector('.subsel').click()`); await until('no list of subscriptions', `!!document.querySelector('button.so.add')`);
+    await evaluate(`document.querySelector('button.so.add').click()`); await until('no form for a subscription', `!!document.querySelector('.onb-in input')`); await rest(100);
+    assert.equal((await evaluate(label)).seen, false, `${system}: the label beside the form for a subscription`);
+    await evaluate(`turn('up')`); await sees('beside the form: it answers again, and the label is not back', label, true);
+    // Home is opened when it is known already that the service hangs, and its own question has no answer yet
+    await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
+    await go('Settings'); await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('Settings: it hangs, and the pill is seen', pill, false);
+    await evaluate(`mode = 'slow'`); await go('Main'); await until('Home has no list', `!!${label}`);
+    assert.equal((await evaluate(label)).seen, false, `${system}: Home is opened while the service hangs, and names the server in use`);
+    await start('up');
+
     for (const screen of ['Settings', 'Routes', 'Diag']) {
       for (const st of [on, { state: 'off', server: '', server_id: '', protocol: '' }]) {
         const what = `${screen}, ${st.state}`;

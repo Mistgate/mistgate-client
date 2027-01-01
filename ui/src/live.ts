@@ -3,7 +3,7 @@
 // phase, the step, the timer, the traffic, the subscriptions and their servers come from the service (docs/ipc.md).
 // Where the design computes a text itself (titles, hints, button labels) its text is kept and only the data changes.
 import type { DCLogic } from './dc';
-import { answered, fixService, fixStep, onFixStep, onService, serviceSaid, serviceUp } from './fix-service';
+import { answered, fixService, fixStep, onFixStep, onService, serviceDown, serviceSaid, serviceUp } from './fix-service';
 import { FLAG } from './flags';
 import { words } from './live-i18n';
 import { askClock, askedClock, clockOff, clockSet, hearClock, realNow } from './live-clock';
@@ -837,7 +837,9 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.up = mbps(this.traffic.tx_bps);
         v.msTxt.cur = v.cur.ms = this.traffic.rtt_ms ? String(this.traffic.rtt_ms) : '—'; // 0: not measured yet
       } else if (on) v.down = v.up = '0.0';
-      if (this.cs?.startsWith('svc')) v.svCls += ' quiet'; // which server is in use is not known: its label is not seen (shell.css)
+      // which server is in use is not known: its label is not seen (shell.css), whatever card is there. Home may have been opened
+      // just now, and its own question is not answered yet
+      if (real?.cs === 'svc' || serviceDown()) v.svCls += ' quiet';
       this.pzVals(v);
       v.toggle = once(() => this.toggle()); // it stands where the pause's button was
       v.nb.close = once(() => this.take(pressStrip(s), true, paused(s))); // on the card "Close now" is one of csB

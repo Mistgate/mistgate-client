@@ -151,7 +151,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     componentDidMount() {
       super.componentDidMount?.();
       const lost = (quiet = true) => { this.chipOff = quiet; this.status({ state: 'off', server: '', gone: true }); };
-      const hear = (code: string) => { if (code) lost(); else ask(); }; // what the icon's question found
+      const hear = (code: string) => { if (!code) return ask(); this.chipOff = true; this.forceUpdate(); }; // what the icon's question found: the chip's alone
       const ask = () => {
         const newest = this.seq.ask(), since = answered();
         rpc<Status>('status').then((s) => { if (newest()) { this.status(s); serviceSaid('', hear); } }, (e) => {
