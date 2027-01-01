@@ -540,12 +540,12 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
     hear = (code: string) => { if (code) this.setState({ cs: 'svc', wave: false }); else this.sync(); }; // what the icon's question found
     ask(method: string, params?: object) {
       const own = method === 'connect';
-      this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
+      this.take(own ? (connectVPN(params as { server: string; sub: string }) as Promise<Status | null>) : method === 'disconnect' ? disconnectVPN<Status>() : rpc(method, params), method !== 'status', own);
     }
-    take(answer: Promise<Status>, look = true, own = false) {
+    take(answer: Promise<Status | null>, look = true, own = false) {
       const newest = this.seq.ask(), was = this.live, since = answered();
       // an event has overtaken the answer: what it said is drawn again, now as of our own connect
-      answer.then((s) => { serviceUp(); serviceSaid('', this.hear); if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
+      answer.then((s) => { serviceUp(); serviceSaid('', this.hear); if (!s) { if (newest()) this.ask('status'); return; } /* something else was asked for since */ if (own) this.mine = true; if (newest()) this.apply(s, own); else if (own && this.live && this.live !== was) this.apply(this.live); }, (err) => {
         // a failed call still comes back as a status event when the service is up; without the service, say so
         if (downOf(err)) {
           if (!newest()) return;

@@ -77,6 +77,11 @@ html.shell-tray .ty-fly { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--
 .shell .mg .bp-opt, .shell .mg .bp-flow .bp-vpn, .shell .mg .bp-flow .bp-dim, .shell .mg .bp-sheet .bp-ord { display: none; }
 .shell .mg .bp-card .sec-h:has(.n.new), .shell .mg .bp-card .sec-h:has(.n.new) + .slist { display: none; }
 .shell .mg .bp-card .slist:has(.bp-link) .site:not(.bp-link) { display: none; }
+/* Its reason of a failed start stays on one line, so that the title above stands where it does without one; and a tile
+   of the plan that is longer than a third takes what it needs from the others instead of being cut. */
+.shell .stage.bp-fail .sub-t { max-width: 392px; }
+.shell .mg .bp-plan { grid-template-columns: repeat(3, minmax(auto, 1fr)); }
+.shell .mg .bp-f { min-width: auto; grid-template-columns: minmax(min-content, 1fr); }
 /* "Downloads freeze" is longer than the words the design was drawn with: its lines go on instead of being cut or
    running out of the tile. */
 .shell .mg .bp-sh .nm > .bp-one, .shell .mg .bp-r .nm > span { white-space: normal; }

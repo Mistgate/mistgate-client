@@ -5,7 +5,7 @@ import { asks } from './asks';
 import { connectVPN, pref } from './live-settings';
 import type { Card, Cause, Diag, Result } from './what';
 
-type Status = { state: string; error?: string; step?: string; server?: string; server_id?: string; cannot_close?: boolean; perhaps_closed?: boolean };
+type Status = { state: string; error?: string; step?: string; server?: string; server_id?: string; cannot_close?: boolean; perhaps_closed?: boolean; route?: string };
 type How = 'connect' | 'check' | 'sub';
 // ask: the person does something outside the window (a page, the clock); checking; done; fail: no answer to judge by
 export type Job = {
@@ -68,8 +68,8 @@ function onStatus(s: Status) {
     end('done', { on: s.state === 'connected' });
   }
 }
-// VPN was asked for and is not on: once its hindrance is gone, it is tried again. Not a network closed because VPN was switched off
-const wanted = (s: Status | null) => ['error', 'blocked', 'reconnecting'].includes(s?.state ?? '') && !['kill_switch', 'no_subscription'].includes(s?.error ?? '');
+// VPN was asked for and is not on: once its hindrance is gone, it is tried again. Not when it was the bypass, and not a network closed because VPN was switched off
+const wanted = (s: Status | null) => s?.route !== 'bypass' && ['error', 'blocked', 'reconnecting'].includes(s?.state ?? '') && !['kill_switch', 'no_subscription'].includes(s?.error ?? '');
 function onDiag(s: Diag) {
   const j = work.job;
   if (j?.phase !== 'checking' || j.how !== 'check' || !sent) return;
@@ -130,10 +130,11 @@ export async function start(job: Pick<Job, 'how' | 'from' | 'card' | 'to' | 'nam
     const stop = () => {
       const last = asks();
       if (last !== gaveUp) return;
-      void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }, () => asks() === last) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
+      void (!theirs ? rpc('disconnect') : to ? connectVPN({ server: back || 'auto', sub }) : Promise.resolve()).catch(() => {}); // the attempt that ran before goes on, to its own server
     };
-    const s = await connectVPN({ server: pref.get('server') || 'auto', sub }, () => {
-      if (!alive() || asks() !== from) return false; // cancelled, or VPN was switched on or off elsewhere, before it was sent
+    if (asks() === from) count++; // the press is counted at once: cancelled from here on, the choice of before comes back all the same
+    const s = asks() !== from ? null : await connectVPN({ server: pref.get('server') || 'auto', sub }, (n) => {
+      if (!alive() || asks() !== n) return false; // cancelled, or VPN was switched on or off elsewhere, before it was sent
       ours = { foreign };
       number = count = asks() + 1;
       return true;
