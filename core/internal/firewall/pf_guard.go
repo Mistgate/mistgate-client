@@ -276,6 +276,11 @@ func (g *PFGuard) Remove() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.rules, g.loaded = "", ""
+	// An anchor without rules is left as it is: to macOS even emptying it is a change of PF, and the system gives up its way
+	// past the kernel for it on a Mac where the kill switch has never been on.
+	if out, err := g.anchor(); err == nil && out == "" {
+		return g.giveBack()
+	}
 	// ours only: `-a ... -F all` leaves everyone else's states alone, and a global `-F states` is never run
 	_, err := g.pfctl("", "-a", PFAnchor, "-F", "all")
 	if err != nil && pfAlreadyReleased(err) {

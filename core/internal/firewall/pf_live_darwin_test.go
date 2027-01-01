@@ -98,6 +98,13 @@ func TestPFAheadLive(t *testing.T) {
 	}
 	g := newPFGuard(execPFRunner{}, pfTokenFileStore{path: filepath.Join(t.TempDir(), "pf.json"), boot: "this"})
 	defer func() { _ = g.Remove() }()
+	wantCloses(t, g, false, true)
+	if err := g.Remove(); err != nil { // the kill switch has never been on
+		t.Fatal(err)
+	}
+	if begins, _ := past(context.Background()); begins != "true" {
+		t.Fatalf("a removal with nothing to remove: macOS begins connections past PF: %s", begins)
+	}
 	if err := g.Ahead(); err != nil {
 		t.Fatal(err)
 	}
