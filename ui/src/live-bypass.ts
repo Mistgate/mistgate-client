@@ -13,7 +13,7 @@ import { once, order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { disconnectVPN, noteAsk } from './asks';
 import { pillHint, pref } from './live-settings';
-import { downOf } from './why';
+import { bypassFailed, bypassWhy, downOf } from './why';
 
 type Part = { id: string; outcome: string; strategy?: number; at_unix?: number; checking?: boolean };
 type Svc = { id: string; on: boolean; parts: Part[] };
@@ -31,7 +31,7 @@ type Status = { state: string; error?: string; route?: string; portal?: Portal }
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
 // ---- what the service says: one copy for the window, the screens draw from it
-const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false };
+const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false, refused: false }; // refused: the service did not take the last press, and has begun on nothing since
 const watchers = new Set<() => void>();
 const bump = () => watchers.forEach((f) => f());
 // The window is told too, so the icon asks until the service answers again: no event may tell of it. That it has answered anybody
@@ -48,7 +48,7 @@ const load = <T>(method: string, took: (x: T) => void, fresh = () => true) => {
 };
 const loadBypass = () => load<BypassState>('bypass.get', put);
 const said = order();
-const told = (s: Status) => { S.st = s; S.down = false; serviceSaid('', hear); bump(); }; // drawn last: not while the silence is still known
+const told = (s: Status) => { S.st = s; S.down = false; if (['connecting', 'reconnecting', 'connected'].includes(s.state)) S.refused = false; serviceSaid('', hear); bump(); }; // drawn last: not while the silence is still known
 const askStatus = () => {
   const fresh = said.ask(), since = answered();
   rpc<Status>('status').then((s) => { if (fresh()) told(s); }, (e) => {
@@ -80,7 +80,7 @@ function start() {
 
 const silent = () => S.down || serviceDown();
 
-// The design's states of the mode. A failed start, no network and the like are `off` until the design has them (D3).
+// The design's states of the mode. A failed start is `off` with words of its own (`failed`).
 function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   const st = S.st?.state;
   if (silent()) return 'err'; // the service's silence, and only that: its words are not the design's (SILENT in screens/index.ts)
@@ -88,12 +88,14 @@ function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   if (st === 'connected' && S.st?.route === 'bypass') return S.b?.check.running ? (S.b.check.first ? 'probe' : 're') : 'on';
   return 'off';
 }
+const failed = () => phase() === 'off' && (S.refused || bypassFailed(S.st));
 const running = () => ['on', 'probe', 're'].includes(phase());
 
 // The power button. The first time, the services that have ways are chosen for the person (an empty screen would
 // show nothing to open), and the choice is theirs from then on. The setting `mode` stays `bypass` after switching off,
-// so that the start with Windows brings the bypass up again.
-async function enable() {
+// so that the start with Windows brings the bypass up again. The tray's button and the hotkey do the same after a failure.
+// may: as of connectVPN
+export async function connectBypass(may = () => true) {
   const routes = S.routes ?? await rpc<Routes>('routes.get');
   const cat = S.cat ?? (await rpc<BypassState>('bypass.get')).catalog;
   const have = routes.rules?.bypass?.collections ?? [];
@@ -101,9 +103,11 @@ async function enable() {
     const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
     if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
   }
+  if (!may()) return null;
   noteAsk(); // whatever was asked for before is not to be switched off now
   if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
-  if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) await rpc('connect', {});
+  if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) return rpc<Status>('connect', {});
+  return S.st;
 }
 
 // ---- the design's words, read from its own samples once per screen class
@@ -243,7 +247,10 @@ function withStore(Base: any) {
     }
     toggle() {
       const m = phase();
-      if (m !== 'err') void (m === 'off' ? enable() : disconnectVPN()).catch(() => {});
+      if (m === 'err') return;
+      if (m !== 'off') return void disconnectVPN().catch(() => {});
+      const since = answered();
+      void connectBypass().catch((e) => { if (!lost(e, since) && phase() === 'off') { S.refused = true; bump(); } }); // no event tells of it: this page does
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }
@@ -310,6 +317,11 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       const [t, s] = words().silent;
       v.down = { t, s, home: words().home, go: once(() => this.context('Main')) };
       if (v.isErr) Object.assign(v, { toggle: v.down.go, pressed: 'false', pwLabel: v.down.home });
+      if (failed()) { // all else is as when it is off
+        const w = words().bypassOff, why = S.refused ? '' : bypassWhy(S.st?.error);
+        v.down = { t: w.t, s: why ? w[why] : '\u00a0', home: w.again, go: once(() => this.toggle()) }; // the reason's place is kept
+        Object.assign(v, { isOff: false, isErr: true, stCls: 'bp-err cs-err' });
+      }
       // "Via VPN" and "Back" are the second stage of the bypass: no action on a row yet
       v.svcs = v.svcs.map((s: any, i: number) => ({
         ...s, when: when(s.when), hasAct: false,

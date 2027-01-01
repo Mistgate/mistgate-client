@@ -206,6 +206,8 @@ jobs:
         timeout-minutes: 5
       - run: node tools/check-service-down.mjs
         timeout-minutes: 5
+      - run: node tools/check-bypass-failed.mjs
+        timeout-minutes: 5
       - run: node tools/check-rest.mjs
         timeout-minutes: 5
       - run: node tools/check-first-answer.mjs

@@ -984,6 +984,9 @@ func (m *Manager) run() {
 						// Hold makes it sure and tells whether it can be: a console run has no firewall.
 						if held && m.hold(&state) {
 							state.status.State = "blocked"
+						} else if request.settings.Mode == "bypass" {
+							state.status.Route = "bypass" // it is the bypass that did not start, not the VPN
+							m.networkBack(&state)         // it may have come back while the attempt ended
 						}
 					}
 					m.notePause(&state)
@@ -1575,6 +1578,9 @@ func (m *Manager) networkChanged(state *actorState, reason string, asleep time.D
 	m.loginMoved(state)
 	active := state.status.State == "connected" || state.status.State == "connecting" || state.status.State == "reconnecting"
 	if !active {
+		if m.networkBack(state) {
+			m.hub.Publish("status", state.status)
+		}
 		return
 	}
 	state.lastNetworkEvent = now
@@ -1599,6 +1605,20 @@ func (m *Manager) networkChanged(state *actorState, reason string, asleep time.D
 		state.retryIndex = 0
 		m.retry(state)
 	}
+}
+
+// networkBack takes "offline" off a bypass that did not start once there is a network: the reason is not true any more.
+// The failure stays, and nothing is started: that is the person's to do. It says whether the status has changed.
+func (m *Manager) networkBack(state *actorState) bool {
+	if state.status.State != "error" || state.status.Route != "bypass" || state.status.Error != "offline" {
+		return false
+	}
+	network, ok := m.engine.(interface{ Online() bool })
+	if !ok || !network.Online() {
+		return false
+	}
+	state.status.Error = ""
+	return true
 }
 
 // waits says whether the session is between two attempts: "reconnecting", or "connecting" after a refusal of lateKey.

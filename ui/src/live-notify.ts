@@ -8,6 +8,7 @@ import { words } from './live-i18n';
 import { switchLine } from './live-moves';
 import { pauseEnded, type Pause } from './live-pause';
 import { order, type Portal } from './live-portal';
+import { bypassFailed } from './why';
 import { version } from '../package.json';
 
 // "Update installed": the design's words, with the version this build is
@@ -51,7 +52,7 @@ function pauseFailed(s: Status) {
 
 // What came of a press of the hotkey, for nobody may be looking at the window. That the VPN is off is said once it is, that it is
 // on once it has connected, by that press and no later one: the main switch only, as above. What failed has no words of its own:
-// Home opens and says why, once for a press, and not when the VPN was switched on or off elsewhere since.
+// Home opens (the bypass's page for the bypass) and says why, once for a press, and not when the VPN was switched on or off elsewhere since.
 let press: { from: number; sent: '' | 'on' | 'off'; runs: boolean } | null = null; // from: asks() at the press; runs: the service has begun on it
 const ours = () => !!press && asks() <= press.from + (press.sent ? 1 : 0);
 const alive = (s: Status) => ['connected', 'connecting', 'reconnecting'].includes(s.state);
@@ -61,16 +62,16 @@ export function hotkeySends(what: 'on' | 'off') {
   if (press && asks() === press.from) press.sent = what; else press = null;
   return !!press;
 }
-export function hotkeyAnswer(s: Status | null) { // null: refused, or not answered in time
-  if (press && s && alive(s)) press.runs = true; else failed(s);
+export function hotkeyAnswer(s: Status | null, bypass?: boolean) { // null: refused, or not answered in time; bypass: the press was for it
+  if (press && s && alive(s)) press.runs = true; else failed(s, bypass);
 }
 export function hotkeyOff(s: Status) {
   const { off, closed } = words().notify.hotkey;
   if (ours() && ['off', 'blocked'].includes(s.state)) show('nt', s.state === 'blocked' && !s.cannot_close && !s.perhaps_closed ? closed : off, '');
   press = null;
 }
-function failed(s: Status | null) {
-  if (ours() && (!s || ['error', 'blocked'].includes(s.state))) void invoke('show_main', { screen: 'Main' });
+function failed(s: Status | null, bypass = bypassFailed(s)) {
+  if (ours() && (!s || ['error', 'blocked'].includes(s.state))) void invoke('show_main', { screen: bypass ? 'Bypass' : 'Main' });
   press = null;
 }
 function cameOn(s: Status) {

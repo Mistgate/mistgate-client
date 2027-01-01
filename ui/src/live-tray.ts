@@ -18,7 +18,8 @@ import { hotkeyAnswer, hotkeyOff, hotkeyPressed, hotkeySends } from './live-noti
 import { connectVPN, pref } from './live-settings';
 import { askProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { downOf, holdOf, whyOf } from './why';
+import { connectBypass } from './live-bypass';
+import { bypassFailed, bypassWhy, downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal; pause?: Pause; clock_off_s?: number };
 type Traffic = { rx_bps: number; tx_bps: number; rtt_ms: number };
@@ -28,7 +29,7 @@ const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { metho
 // the service's state as the design names it
 const view = (s: Status | null) =>
   !s ? 'off' : s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing'
-    : s.state === 'blocked' ? 'ks' : s.state === 'error' ? (clockSet(s) ? 'off' : 'error') : paused(s) ? 'pz' : 'off';
+    : s.state === 'blocked' ? 'ks' : s.state === 'error' ? (clockSet(s) && !bypassFailed(s) ? 'off' : 'error') : paused(s) ? 'pz' : 'off';
 // what the panel and the hint show: the sign-in a network asks for goes before the state (signed in, it only connects).
 // The icon stays the state's own; while the network is open that is "off"
 const face = (s: Status | null, mine = false) => (netOpen(s) ? 'cpb' : ['cpa', 'cpd', 'cpe'].includes(portalCard(s, mine)) ? 'cpa' : pauseLost(s) || clockOff(s, mine) ? 'error' : view(s));
@@ -71,9 +72,10 @@ async function glyph(state: string, size: number) {
 
 // The tooltip is the design's, in the window's language: asked from its Tray logic without mounting it.
 function tooltip(Tray: typeof DCLogic, state: string, server: string, why: string, net: string, pz: object) {
-  const logic: any = new (Tray as any)({ state, why, net });
+  const logic: any = new (Tray as any)({ state, why: why === 'bypass' ? 'start' : why, net });
   logic.state = { pz };
   const v = logic.renderVals();
+  if (why === 'bypass') return String(v.tipTxt).replace(v.H.t, () => words().bypassOff.t);
   const sample = v.rows?.[1]?.n; // the design's sample server in its texts
   return sample && server ? String(v.tipTxt).replace(sample, flagOf(server).text) : String(v.tipTxt);
 }
@@ -99,7 +101,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     const state = down || pauseLost(s) || clockOff(s) ? 'error' : view(s), pz = pauseOf(s);
     // until the design has the mode's own state, the mode's word stands where the server's name does
     const server = !MAC && s?.route === 'bypass' ? words().bypass : s?.server && hidden() ? coverServer(s.server, s.server_id) : s?.server ?? '';
-    const why = down ? 'svc' : portalCard(s) || reason(s, subs), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
+    const why = down ? 'svc' : bypassFailed(s) ? 'bypass' : portalCard(s) || reason(s, subs), net = stripOf(s), key = [state, server, why, net, pz.u, pz.d, pz.end, pz.open].join('|');
     if (key === last) return;
     last = key;
     const n = ++seq; // a slower drawing of an older state must not land on top of a newer one
@@ -134,13 +136,16 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (pressing) return;
     pressing = true;
     hotkeyPressed();
+    let s: Status | null = null;
     try {
-      const does = pressOf(await rpc<Status>('status'), asks() > settled);
+      s = await rpc<Status>('status');
+      const does = pressOf(s, asks() > settled);
       if (does === 'off') { if (hotkeySends('off')) hotkeyOff(await disconnectVPN<Status>()); return; }
       if (does === 'resume') { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
+      if (bypassFailed(s)) { hotkeyAnswer(await connectBypass(() => hotkeySends('on')) as Status | null); return; }
       const { subs } = await rpc<{ subs: Sub[] }>('subs.list');
       hotkeyAnswer(await connectVPN(target(subs), () => hotkeySends('on')) as Status | null);
-    } catch { settled = asks(); hotkeyAnswer(null); } finally { pressing = false; }
+    } catch { settled = asks(); hotkeyAnswer(null, bypassFailed(s)); } finally { pressing = false; }
   });
 }
 
@@ -197,7 +202,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       const t = e.target as Element;
       if (t.closest('.fy-f button')) this.open();
       else if (t.closest('.fy-ib')) void invoke('show_main', { screen: 'Settings' });
-      else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && (this.live?.state === 'error' || pauseLost(this.live) || clockOff(this.live, this.mine)) && !portalCard(this.live, this.mine)) void invoke('show_main', { screen: 'Diag' });
+      else if (t.closest('.acts.err-go, .fy-strip .acts:not(.hide) .pri') && !bypassFailed(this.live) && (this.live?.state === 'error' || pauseLost(this.live) || clockOff(this.live, this.mine)) && !portalCard(this.live, this.mine)) void invoke('show_main', { screen: 'Diag' });
     };
     // as it was left; without the service on Home, whatever screen it was left on
     open() { void invoke('show_main', this.down ? { screen: 'Main' } : {}); }
@@ -225,6 +230,7 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     }
     sub() { return chosen(this.subs); }
     connect() { this.mine = true; void connectVPN(target(this.subs)).catch(() => this.sync()); } // refused: show what is true
+    again() { void connectBypass().catch(() => this.sync()); }
     turnOn() { this.mine = true; this.take(endPause<Status>()); }
     take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true
     switchTo(id: string) { this.pick(id); }
@@ -299,10 +305,15 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
       else if (state === 'error') v.H.s = reason(s, this.subs, this.mine) === 'error' && s?.error !== 'no_subscription' && !wlSel ? v.H.menuS : ''; // the design counts tried servers, which the service does not report: its menu's line instead
       if (['stuck', 'maybe'].includes(stripOf(s))) v.H.s = said; // the network does not close: the design's line says that, whatever the state
       this.pzVals(v);
+      // the bypass has no servers and no owner of a subscription: words and buttons of its own (BYPASS in screens/index.ts)
+      const off = bypassFailed(s), why = bypassWhy(s?.error);
+      if (off) { const w = words().bypassOff; Object.assign(v.H, { k: '', kC: 'hide', t: w.t, tC: '', s: why ? w[why] : '', again: w.again }); }
+      v.S = { ...v.S, bp: off ? '' : 'hide', ...(off ? { err: 'hide' } : {}) };
+      v.diag = once(() => void invoke('show_main', { screen: 'Diag' }));
       v.pz.now = once(() => this.turnOn());
       const does = pressOf(s, this.mine);
       v.toggle = once(() => {
-        if (this.down) this.open(); else if (does === 'resume') this.turnOn(); else if (does === 'off') void disconnectVPN().catch(() => {}); else this.connect();
+        if (this.down) this.open(); else if (does === 'resume') this.turnOn(); else if (does === 'off') void disconnectVPN().catch(() => {}); else if (bypassFailed(s)) this.again(); else this.connect();
       });
       v.unblock = once(() => void unblock(s).then(this.sync, this.sync)); // refused or not: show what is true
       const then = (answer: Promise<Status>) => this.take(answer);
