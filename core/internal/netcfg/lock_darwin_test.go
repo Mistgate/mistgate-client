@@ -1,0 +1,330 @@
+package netcfg
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/route"
+	"golang.org/x/sys/unix"
+)
+
+// fakeKernel keeps routes as macOS does: a scoped one beside an unscoped one of the same prefix, and a device's with the device.
+type fakeKernel struct {
+	t      *testing.T
+	routes map[lockRoute]lockVia
+	log    []string
+	failAt int // the command of this number fails; 0: none
+	after  func()
+}
+
+var fakeNames = map[int]string{7: "en0", 8: "en1", 41: "utun41", 99: "utun99"}
+
+func (k *fakeKernel) system() routeSystem {
+	return routeSystem{k.run, k.table, func(i int) string { return fakeNames[i] }, func() (string, int, func() error, error) {
+		return "utun41", 41, func() error { k.drop(41); return nil }, nil
+	}}
+}
+
+func (k *fakeKernel) drop(index int) {
+	maps.DeleteFunc(k.routes, func(_ lockRoute, v lockVia) bool { return v.index == index })
+}
+
+func (k *fakeKernel) run(_ context.Context, path string, args ...string) error {
+	k.log = append(k.log, strings.Join(args, " "))
+	if len(k.log) == k.failAt {
+		return errors.New("injected")
+	}
+	if path == "/sbin/ifconfig" {
+		return nil
+	}
+	var r lockRoute
+	var via lockVia
+	dev := ""
+	for i := 3; i < len(args); i++ {
+		switch args[i] {
+		case "-proto2":
+			via.ours = true
+		case "-ifscope":
+			i++
+			r.scoped, dev = true, args[i]
+		case "-interface":
+			i++
+			dev = args[i]
+		case "-net":
+		default:
+			if p, err := netip.ParsePrefix(args[i]); err == nil {
+				r.prefix = p
+			} else {
+				via.gateway, _, _ = strings.Cut(args[i], "%")
+			}
+		}
+	}
+	for index, name := range fakeNames {
+		if name == dev || dev == "" && name == "en"+map[bool]string{true: "1", false: "0"}[strings.HasPrefix(via.gateway, "10.8.")] {
+			via.index = index
+		}
+	}
+	if r.scoped {
+		r.index = via.index
+	}
+	_, there := k.routes[r]
+	if there == (args[1] == "add") || !r.prefix.IsValid() || via.index == 0 {
+		k.t.Errorf("%v: there already: %v", args, there)
+		return errors.New("refused")
+	}
+	if args[1] == "add" {
+		k.routes[r] = via
+	} else {
+		delete(k.routes, r)
+	}
+	if k.after != nil {
+		k.after()
+	}
+	return nil
+}
+
+func (k *fakeKernel) table(family int) ([]route.Message, error) {
+	addr := func(a netip.Addr) route.Addr {
+		if a.Is4() {
+			return &route.Inet4Addr{IP: a.As4()}
+		}
+		return &route.Inet6Addr{IP: a.As16()}
+	}
+	var out []route.Message
+	for r, v := range k.routes {
+		if r.prefix.Addr().Is4() != (family == unix.AF_INET) {
+			continue
+		}
+		mask, _ := netip.AddrFromSlice(net.CIDRMask(r.prefix.Bits(), r.prefix.Addr().BitLen()))
+		m := &route.RouteMessage{Index: v.index, Flags: unix.RTF_UP, Addrs: []route.Addr{addr(r.prefix.Addr()), &route.LinkAddr{Index: v.index}, addr(mask)}}
+		if gw, err := netip.ParseAddr(v.gateway); err == nil {
+			m.Addrs[1] = addr(gw)
+			m.Flags |= unix.RTF_GATEWAY
+		}
+		if r.scoped {
+			m.Flags |= unix.RTF_IFSCOPE
+		}
+		if v.ours {
+			m.Flags |= unix.RTF_PROTO2
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+var (
+	home   = Uplink{uplinkFamily{index: 7, interfaceName: "en0", gateway: "192.168.1.1"}, uplinkFamily{index: 7, interfaceName: "en0", gateway: "fe80::1"}}
+	office = Uplink{v4: uplinkFamily{index: 8, interfaceName: "en1", gateway: "10.8.0.1"}}
+	low    = netip.MustParsePrefix("0.0.0.0/1")
+	high   = netip.MustParsePrefix("128.0.0.0/1")
+	ten    = netip.MustParsePrefix("10.0.0.0/8")
+)
+
+func newKernel(t *testing.T) *fakeKernel {
+	t.Cleanup(func() {
+		if lockIndex.Load() != 0 {
+			t.Errorf("the lock is still counted as there")
+			lockIndex.Store(0)
+		}
+	})
+	return &fakeKernel{t: t, routes: map[lockRoute]lockVia{}}
+}
+
+func TestRouteLockClosesAndOpens(t *testing.T) {
+	k := newKernel(t)
+	stranger := lockVia{index: 8, gateway: "10.8.0.9"}
+	k.routes[lockRoute{high, true, 8}] = stranger // of another interface, in nobody's way
+	before := maps.Clone(k.routes)
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Check(); err != nil {
+		t.Error(err)
+	}
+	for _, half := range lockHalves {
+		if k.routes[lockRoute{prefix: half}].index != 41 || k.routes[lockRoute{half, true, 7}].index != 7 {
+			t.Errorf("%s: %v", half, k.routes)
+		}
+	}
+	// a socket of the service must never meet the halves without a way out beside them
+	scoped := slices.IndexFunc(k.log, func(s string) bool { return strings.Contains(s, "-ifscope en0 -net ::/1 fe80::1%en0") })
+	half := slices.IndexFunc(k.log, func(s string) bool { return strings.Contains(s, "0.0.0.0/1 -interface utun41") })
+	if scoped < 0 || half < scoped {
+		t.Errorf("the order: %q", k.log)
+	}
+	if _, err := closeRoutes(context.Background(), home, true, k.system()); err == nil {
+		t.Error("a second lock beside the first")
+	}
+	if err := l.Close(); err != nil || !maps.Equal(k.routes, before) {
+		t.Errorf("%v, left: %v", err, k.routes)
+	}
+	if l.Check() == nil {
+		t.Error("an open lock says that it is in its place")
+	}
+}
+
+// Whatever step fails, the network is left as it was.
+func TestRouteLockFailureLeavesNothing(t *testing.T) {
+	steps := newKernel(t)
+	l, err := closeRoutes(context.Background(), home, true, steps.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := len(steps.log)
+	_ = l.Close()
+	for n := 1; n <= total; n++ {
+		k := newKernel(t)
+		k.failAt = n
+		if l, err := closeRoutes(context.Background(), home, true, k.system()); err == nil || l != nil || len(k.routes) != 0 {
+			t.Errorf("%q failed: %v, left: %v", steps.log[n-1], err, k.routes)
+		}
+	}
+}
+
+func TestRouteLockAndOthersRoutes(t *testing.T) {
+	for name, a := range map[string]struct {
+		route  lockRoute
+		via    lockVia
+		closes bool
+	}{
+		"another VPN's lower half":      {lockRoute{prefix: low}, lockVia{index: 99}, false},
+		"another VPN's upper half":      {lockRoute{prefix: high}, lockVia{index: 99}, false},
+		"another way of the interface":  {lockRoute{high, true, 7}, lockVia{index: 7, gateway: "192.168.1.9"}, false},
+		"the same way of the interface": {lockRoute{high, true, 7}, lockVia{index: 7, gateway: "192.168.1.1"}, true},
+		"a private range":               {lockRoute{prefix: ten}, lockVia{index: 99}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newKernel(t)
+			k.routes[a.route] = a.via
+			before := maps.Clone(k.routes)
+			l, err := closeRoutes(context.Background(), home, true, k.system())
+			if (err == nil) != a.closes || err != nil && !errors.Is(err, ErrRouteTaken) {
+				t.Fatal(err)
+			}
+			if k.routes[a.route] != a.via {
+				t.Errorf("touched: %v", k.routes[a.route])
+			}
+			if l != nil {
+				if err := errors.Join(l.Check(), l.Update(context.Background(), home), l.Close()); err != nil {
+					t.Error(err)
+				}
+			}
+			if !maps.Equal(k.routes, before) {
+				t.Errorf("left: %v", k.routes)
+			}
+		})
+	}
+}
+
+// A service that was killed leaves the routes of the interface. The next one replaces them, with or without a lock.
+func TestRouteLockAfterADeadOne(t *testing.T) {
+	for _, closes := range []bool{true, false} {
+		k := newKernel(t)
+		if _, err := closeRoutes(context.Background(), home, true, k.system()); err != nil {
+			t.Fatal(err)
+		}
+		k.drop(41)
+		lockIndex.Store(0)
+		stranger := lockRoute{high, true, 8}
+		k.routes[stranger] = lockVia{index: 8, gateway: "10.8.0.1"}
+		if len(k.routes) != 9 {
+			t.Fatalf("left by the dead one: %v", k.routes)
+		}
+		if closes {
+			moved := home
+			moved.v4.gateway = "192.168.7.1"
+			l, err := closeRoutes(context.Background(), moved, false, k.system())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := k.routes[lockRoute{low, true, 7}].gateway; got != "192.168.7.1" {
+				t.Errorf("the way out is through %s", got)
+			}
+			if _, there := k.routes[lockRoute{prefix: ten}]; there {
+				t.Error("the private ranges of the dead one are still open")
+			}
+			if err := l.Close(); err != nil {
+				t.Error(err)
+			}
+		} else if err := sweepRoutes(context.Background(), k.system()); err != nil {
+			t.Error(err)
+		}
+		if len(k.routes) != 1 || k.routes[stranger].index != 8 {
+			t.Errorf("left: %v", k.routes)
+		}
+	}
+}
+
+// The network changes, goes and comes back: the halves are there after every single command.
+func TestRouteLockUpdateStaysClosed(t *testing.T) {
+	k := newKernel(t)
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.after = func() {
+		for _, half := range lockHalves {
+			if k.routes[lockRoute{prefix: half}].index != 41 {
+				t.Errorf("open at %s after %q", half, k.log[len(k.log)-1])
+			}
+		}
+	}
+	moved := home
+	moved.v4.gateway = "192.168.7.1"
+	for i, u := range []Uplink{moved, office, {}, office, home} {
+		if err := errors.Join(l.Update(context.Background(), u), l.Check()); err != nil {
+			t.Errorf("%d: %v", i, err)
+		}
+		want := 4
+		for _, f := range []uplinkFamily{u.v4, u.v4, u.v4, u.v4, u.v4, u.v6, u.v6, u.v6} { // two halves and the private ranges
+			if f.index != 0 {
+				want++
+			}
+		}
+		if len(k.routes) != want {
+			t.Errorf("%d: %d routes, want %d: %v", i, len(k.routes), want, k.routes)
+		}
+	}
+	k.failAt = len(k.log) + 1
+	if l.Update(context.Background(), office) == nil {
+		t.Error("a failure was not told")
+	}
+	if err := errors.Join(l.Update(context.Background(), office), l.Check()); err != nil {
+		t.Errorf("once more after a failure: %v", err)
+	}
+	for _, on := range []bool{false, true, false} {
+		if err := l.SetLAN(context.Background(), on); err != nil {
+			t.Error(err)
+		}
+		if _, there := k.routes[lockRoute{prefix: ten}]; there != on {
+			t.Errorf("private ranges: %v, want %v", there, on)
+		}
+	}
+	k.after = nil
+	if err := l.Close(); err != nil || len(k.routes) != 0 {
+		t.Errorf("%v, left: %v", err, k.routes)
+	}
+}
+
+func TestRouteLockCheckSeesALoss(t *testing.T) {
+	for _, lost := range []lockRoute{{prefix: low}, {prefix: high}, {high, true, 7}, {prefix: ten}} {
+		k := newKernel(t)
+		l, err := closeRoutes(context.Background(), home, true, k.system())
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(k.routes, lost)
+		if l.Check() == nil {
+			t.Errorf("%s is gone, and the lock is whole", fmt.Sprint(lost))
+		}
+		_ = l.Close()
+	}
+}
