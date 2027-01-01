@@ -403,7 +403,7 @@ for (const lang of ['en', 'ru', 'tr', 'zh', 'fa']) {
   // every other way to switch VPN on or off is counted
   assert.match(readFileSync(new URL('../src/live.ts', import.meta.url), 'utf8'), /method === 'disconnect' \? disconnectVPN<Status>\(\) : rpc\(method, params\)/, 'Home, switched off past the count');
   for (const file of ['live.ts', 'live-tray.ts', 'live-settings.ts', 'live-bypass.ts', 'unblock.ts', 'live-portal.ts', 'live-routes.ts', 'live-diag.ts']) assert.doesNotMatch(readFileSync(new URL('../src/' + file, import.meta.url), 'utf8').replace(/^  noteAsk\(\);\n  return rpc\('connect', params\);$|^.*'exit'.*$|^  if \(!\['connected'.*$/gm, ''), /rpc(<\w+>)?\('(dis)?connect'/, `${file}: switched past the count`);
-  assert.match(readFileSync(new URL('../src/live-bypass.ts', import.meta.url), 'utf8'), /noteAsk\(\);[^\n]*\n  if \(S\.mode !== 'bypass'\)/, 'the bypass is asked for too');
+  assert.match(readFileSync(new URL('../src/live-bypass.ts', import.meta.url), 'utf8'), /noteAsk\(\);[^\n]*\n  const ours = asks\(\);\n  if \(S\.mode !== 'bypass'\)/, 'the bypass is asked for too');
   // what the attempt before the press says of its own server is not about ours
   r = await open({ ...silentOne, status: st('reconnecting', 'no_server_answers', MINE), connect: later()[0] }); await press(r);
   await emit('mg://status', st('reconnecting', '', { ...MINE, step: 'resolve' })); await emit('mg://status', st('reconnecting', 'no_server_answers', MINE)); isOf(r, { t: W.checking }); assert.deepEqual(work.tried, []); close(r);

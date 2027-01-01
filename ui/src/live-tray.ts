@@ -230,7 +230,12 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     }
     sub() { return chosen(this.subs); }
     connect() { this.mine = true; void connectVPN(target(this.subs)).catch(() => this.sync()); } // refused: show what is true
-    again() { void connectBypass().catch(() => this.sync()); }
+    trying = false; // a press that has no answer yet: another one is the same
+    again() {
+      if (this.trying) return;
+      this.trying = true;
+      this.take(connectBypass().then((s) => (s as Status | null) ?? rpc<Status>('status')).finally(() => { this.trying = false; }));
+    }
     turnOn() { this.mine = true; this.take(endPause<Status>()); }
     take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true
     switchTo(id: string) { this.pick(id); }

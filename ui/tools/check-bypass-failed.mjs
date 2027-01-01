@@ -26,8 +26,9 @@ const service = () => {
   window.now = (st) => { S.st = { ...off, ...st }; window.tell('mg://status', S.st); };
   const servers = [{ id: 's1', name: 'Narnia', protocol: 'hysteria2' }];
   const rpc = {
-    status: () => S.st, 'settings.get': () => ({ mode: S.mode, kill_switch: 'off', protocol: 'auto' }), 'routes.get': () => ({ mode: 'all', effective: 'none', rules: { direct: none, vpn: none, block: none, bypass: { ...none, collections: ['service:yt'] } } }),
+    status: () => S.st, 'settings.get': () => ({ mode: S.mode, kill_switch: 'off', protocol: 'auto' }), 'routes.get': () => ({ mode: 'all', effective: 'none', rules: { direct: none, vpn: none, block: none, bypass: { ...none, collections: localStorage.getItem('bare') ? [] : ['service:yt'] } } }),
     'bypass.get': () => bp, 'subs.list': () => ({ subs: [{ id: 'u1', kind: 'url', name: 'Mine', host: 'my.test', updated_unix: 1, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers }] }),
+    'routes.set': () => ({}),
     'settings.set': (x) => { Object.assign(S, x); window.tell('mg://settings', { mode: S.mode }); return { mode: S.mode }; },
     connect: () => { window.now({ state: 'connecting', step: 'tunnel' }); return S.st; },
   };
@@ -40,7 +41,7 @@ const service = () => {
       if (cmd === 'set_hotkey') return 'set';
       if (cmd === 'show_main') S.sent.push('open ' + (a.screen ?? ''));
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
-      if (['connect', 'disconnect', 'settings.set'].includes(a.method)) S.sent.push(a.method + ' ' + JSON.stringify(a.params));
+      if (['connect', 'disconnect', 'settings.set', 'routes.set'].includes(a.method)) S.sent.push(a.method + ' ' + JSON.stringify(a.params));
       if (S.wait === a.method) { S.wait = ''; await new Promise((yes) => { S.late = yes; }); }
       if (S.refuse === a.method) throw { code: 'engine_failure' };
       if (!rpc[a.method]) throw { code: 'unknown_method' };
@@ -147,6 +148,14 @@ const tray = () => browser(async ({ evaluate, until, start, still, now, sent }) 
     // refused: it stays as it is
     await evaluate(`S.refuse = 'connect'`); await now(failed('offline'), lang); await click(0); await sent(lang, 1); await still(lang); assert.equal((await evaluate(look)).t, w.t, `${lang}: refused`);
   }
+  // two presses while the first has no answer are one; a press that something else came after changes nothing, the sites that are opened neither
+  const open1 = async (more) => { await start('en', '?screen=Tray', failed('offline'), more); await until('no panel', `document.querySelector('.fy-st b')?.textContent === ${JSON.stringify(WORDS.en.t)}`); await still('late'); };
+  await open1(); await evaluate(`S.wait = 'connect'`); await click(0); await until('connect is not sent', '!!S.late');
+  await evaluate(`document.querySelector('.fy-orb').click()`); await still('late'); await evaluate('S.late()'); await still('late');
+  assert.deepEqual(await evaluate('S.sent'), AGAIN, 'a second press before the answer starts it once more');
+  await open1({ bare: '1' }); await evaluate(`S.wait = 'bypass.get'`); await click(0); await until('the services are not asked for', '!!S.late');
+  await evaluate(`localStorage.setItem('asks', Number(localStorage.getItem('asks')) + 1); S.late()`); await still('late');
+  assert.deepEqual(await evaluate('S.sent'), [], 'something else was asked for meanwhile, and the press still changes what is opened');
 });
 
 await Promise.all([page(), tray()]);

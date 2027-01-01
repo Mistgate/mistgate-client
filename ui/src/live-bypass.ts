@@ -103,12 +103,13 @@ export async function connectBypass(may = () => true) {
   const from = asks();
   const routes = S.routes ?? await rpc<Routes>('routes.get');
   const cat = S.cat ?? (await rpc<BypassState>('bypass.get')).catalog;
+  if (asks() !== from) return null; // something else was asked for meanwhile, and that holds
   const have = routes.rules?.bypass?.collections ?? [];
   if (!have.some((c) => c.startsWith('service:')) && !pref.get('bp.seeded')) {
     const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
     if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
   }
-  if (asks() !== from || !may()) return null; // something else was asked for meanwhile, and that holds
+  if (asks() !== from || !may()) return null;
   noteAsk(); // whatever was asked for before is not to be switched off now
   const ours = asks();
   if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
