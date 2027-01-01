@@ -292,7 +292,8 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.stepN = counted(v.stepN, all);
       v.allN = n;
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
-      if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
+      v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '';
+      if (!b) v.reS = '\u00a0'; // when it was last checked is not told either
       v.fix = () => loadAll();
       // "Via VPN" and "Back" are the second stage of the bypass: no action on a row yet
       v.svcs = v.svcs.map((s: any, i: number) => ({
@@ -414,7 +415,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b);
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '';
-      v.reS = when(v.reS);
+      v.reS = b ? when(v.reS) : '\u00a0';
       const quiet = S.down || serviceDown() || !S.st, { t, m, n, mc } = v.tbs; // as the pill of the other screens (live-settings.ts): not seen, and its width stays
       if (quiet) Object.assign(v.tbs, this.pillWas, { c: 'quiet' }); else this.pillWas = { t, m, n, mc };
       v.tbs = { ...v.tbs, go: () => this.toggle(), ...(!quiet && hidden() && mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };

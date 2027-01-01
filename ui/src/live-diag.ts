@@ -103,7 +103,6 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(
         listen<State>('mg://diag', (e) => this.applyDiag(e.payload)),
         listen('mg://status', () => this.reread()), listen('mg://settings', () => this.reread()),
-        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.reread(true); }), // it may have crashed: its check is gone, and no event says so
         // a burst of lines draws once a frame, not once a line
         listen<LogEntry>('mg://log', (e) => {
           this.log = [...this.log.slice(-499), e.payload];
@@ -129,11 +128,15 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         if (led) { led = false; this.openAsk(); }
       };
       this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => subs(e.payload.subs)));
-      rpc<{ subs: DSub[] }>('subs.list').then((r) => subs(r.subs), () => {});
+      const ask = () => {
+        rpc<{ subs: DSub[] }>('subs.list').then((r) => subs(r.subs), () => {});
+        rpc<{ entries: LogEntry[] }>('log.get').then((r) => { this.log = r.entries; this.forceUpdate(); }, () => {});
+      };
+      this.comeback = () => { this.reread(true); ask(); }; // the service may have crashed: its check is gone, and no event says so
+      ask();
       document.addEventListener('click', this.onShow);
       // "What's sent" leads to Settings: say which section it means (the design's link names the screen only)
       document.addEventListener('click', toPrivacy, true);
-      rpc<{ entries: LogEntry[] }>('log.get').then((r) => { this.log = r.entries; this.forceUpdate(); }, () => {});
       // until the subscriptions are read: the design's "basic" variant, block reports not offered. Until the service has told of its
       // check: none, not the design's sample of one
       this.setState({ md: 'basic', anonK: 'old', rep: 'closed', ck: 'idle' });

@@ -9,7 +9,7 @@ import { inBrowser } from './browser.mjs';
 const service = () => {
   if (location.protocol !== 'http:') return;
   const now = NOW, handlers = [], heard = {}, mode = sessionStorage.getItem('mode');
-  window.sent = [];
+  Object.assign(window, { sent: [], gone: sessionStorage.getItem('gone'), hush: sessionStorage.getItem('hush') }); // gone: the code of every call; hush: the one call with no answer
   const servers = [{ id: 's1', name: 'Xx', protocol: 'hysteria2', country: 'XX' }];
   const subs = mode === 'empty' ? [] : [{ id: 'u1', kind: 'url', managed: true, name: 'Zz', host: 'zz.example', updated_unix: now, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers }];
   const none = { collections: [], sites: [], apps: [] };
@@ -29,6 +29,8 @@ const service = () => {
       if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
       window.sent.push(a.method);
+      if (window.hush === a.method) await new Promise(() => {});
+      if (window.gone) throw { code: window.gone };
       if (mode === 'never' || window.mute) await new Promise(() => {});
       if (mode === 'late') await new Promise((yes) => setTimeout(yes, 120));
       if (!answers[a.method]) throw { code: 'unknown_method' };
@@ -54,12 +56,14 @@ const TOLD = { '.tbs': 'the pill', '.ck-last': '"not checked yet"', '.ex-h span'
 const TABS = { Settings: '.sx-nav button', Diag: '.tabs [role=tab]', Routes: '.lcard [role=tab]', Bypass: '.servers [role=tab]', RoutesBypass: '.bp-card [role=tab]', Main: '.servers [role=tab]' };
 async function check(system, pages) {
   const mac = system === 'Mac';
-  await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
+  // a browser has four minutes: one for each language, and for the last part
+  for (const lang of ['en', 'ru', 'fa', 'zh', 'tr', '']) await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await open('');
     const ever = new Set();
-    for (const lang of ['en', 'ru', 'fa', 'zh', 'tr']) {
+    if (lang) {
       const walk = async (mode) => {
         await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('lang', '${lang}'); sessionStorage.setItem('mode', '${mode}')`);
+        if (mode === 'never') await evaluate(`localStorage.setItem('n1', '0')`); // the person has switched one notification off
         await open('');
         const seen = new Map(), told = new Set(), pause = mode === 'late' ? 350 : 60;
         const look = async (where) => { for (const t of await evaluate('texts()')) if (!seen.has(t)) seen.set(t, where);
@@ -71,10 +75,13 @@ async function check(system, pages) {
         for (const screen of ['Main', 'Routes', ...(mac ? [] : ['Bypass', 'RoutesBypass']), 'Diag', 'Settings']) {
           await evaluate(`at = '${screen}'; dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); await rest(pause); await look(screen);
           if (screen === 'Settings' && !mac && mode === 'never') assert.equal(await evaluate(`[...document.querySelectorAll('.pick')].filter((p) => p.querySelector('.on') || getComputedStyle(p, '::before').visibility !== 'hidden').length`), 0, `${system}, ${lang}: a kill switch is chosen before the service has said which`);
+          if (screen === 'Settings' && mode === 'never') assert.equal(await evaluate(`document.querySelectorAll('.sx-pg .sw[aria-checked=true]').length`), 0, `${system}, ${lang}: a switch of the service is on before the service has said it`);
           if (screen === 'Settings' && mode === 'never') assert.equal(await evaluate(`document.querySelector('.pr-sel').selectedOptions[0].text`), '', `${system}, ${lang}: a protocol is chosen before the service has said which`);
           if (screen === 'Routes' && mode === 'never') assert.equal(await evaluate(`document.querySelectorAll('.rt-l [aria-checked=true], .lcard [aria-pressed=true]').length`), 0, `${system}, ${lang}: a mode or a rule is chosen before the service has said which`);
           for (let i = 0; i < await evaluate(`document.querySelectorAll('${TABS[screen]}').length`); i++) {
             await evaluate(`at = '${screen}, tab ${i + 1}'; document.querySelectorAll('${TABS[screen]}')[${i}]?.click()`); await rest(30); await look(`${screen}, tab ${i + 1}`);
+            // the window's own switches are not the service's to say: as the person left them
+            if (screen === 'Settings' && i === 4 && mode === 'never') assert.equal(await evaluate(`[...document.querySelectorAll('.sx-pg .sw')].map((b) => b.getAttribute('aria-checked')).join()`), 'true,true,false,true,true,true', `${system}, ${lang}: the switches of the notifications`);
           }
         }
         for (const at of told) ever.add(at);
@@ -94,8 +101,38 @@ async function check(system, pages) {
         const odd = [...await walk(mode)].filter(([t]) => !known.has(t));
         assert.deepEqual(odd, [], `${system}, ${lang}, ${mode}: what no service has said`);
       }
+      assert.deepEqual(Object.keys(TOLD).filter((at) => !ever.has(at)), [], `${system}: never seen, so its check above says nothing`);
+      return;
     }
-    assert.deepEqual(Object.keys(TOLD).filter((at) => !ever.has(at)), [], `${system}: never seen, so its check above says nothing`);
+    // A screen that was opened without the service asks anew when it is back: after it was gone, and after a hang, of which no event tells
+    const until = async (what, expression) => { for (let i = 0; i < 300; i++) { if (await evaluate(expression)) return; await rest(50); } assert.fail(`${system}: ${what}`); };
+    const nav = (screen) => evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`);
+    const begin = async (more) => { await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('lang', 'en'); Object.assign(sessionStorage, ${JSON.stringify({ mode: 'on', ...more })})`); await open(''); };
+    const chosen = `[...document.querySelectorAll('.mr-b')].findIndex((b) => b.getAttribute('aria-checked') === 'true')`, saved = `sent.includes('routes.set')`;
+    for (const [how, back] of [['service_down', `gone = ''; tell('mg://service', { up: true })`], ['timeout', `gone = ''`]]) {
+      const returns = async (screen, what, before, after) => {
+        await begin({ gone: how, mode: screen === 'Diag' ? 'one' : 'on' }); await nav(screen); await rest(300);
+        assert.ok(await evaluate(before), `${system}, ${how}: ${what}, before`);
+        if (screen === 'Routes') {
+          await evaluate(`sent = []; document.querySelector('.lcard .tile').click()`); await rest(50);
+          await evaluate(`document.querySelectorAll('.lcard [role=tab]')[${mac ? 1 : 2}].click()`); await rest(50);
+          await evaluate(`document.querySelector('.lcard .addrow input').value = 'kept.example'; document.querySelector('.lcard .addrow .addb').click()`); await rest(50);
+          assert.equal(await evaluate(`document.querySelector('.lcard .addrow input').value`), 'kept.example', `${system}, ${how}: a site that cannot be saved is taken from the field`);
+          assert.ok(!await evaluate(saved), `${system}, ${how}: a press without the service is saved`);
+        }
+        await evaluate(`sent = []; ${back}`); await until(`${how}: the service is back, and ${what} not`, after);
+      };
+      await returns('Settings', 'the settings are', `document.querySelector('.pr-sel').value === ''`, `document.querySelector('.pr-sel').value === 'auto' && ${mac} === !document.querySelector('.pick .on') && !document.querySelectorAll('.sx-nav button')[1].classList.contains('soon')`);
+      await returns('Diag', 'its check is', `!document.querySelector('.ck-last').checkVisibility({ visibilityProperty: true })`, `document.querySelector('.ck-last').checkVisibility({ visibilityProperty: true }) && ['diag.get', 'subs.list', 'log.get', 'history.get'].every((x) => sent.includes(x))`);
+      await returns('Routes', 'the rules are', `${chosen} === -1`, `${chosen} === 1`);
+      await evaluate(`sent = []; document.querySelector('.lcard .addrow .addb').click()`);
+      await until(`${how}: the service is back, and a site is not saved`, saved);
+    }
+    if (!mac) { // the bypass is on, and its own answer does not come
+      await begin({ hush: 'bypass.get' }); await nav('Bypass'); await evaluate(`tell('mg://status', { state: 'connected', route: 'bypass', server: '', protocol: '', since_unix: 1 })`); await rest(200);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tx > span')].filter((n) => /Nov 9|just now|ago/.test(n.textContent)).map((n) => n.textContent)`), [], 'the bypass tells of its last search, or of its set, before the service does');
+      assert.ok((await evaluate('texts()')).includes('Method set'), 'the bar of the bypass is not there');
+    }
   }, `(${service})();`.replaceAll('NOW', String(Math.floor(Date.now() / 1000))), pages); // one time for all the walks: it is on the screens
   console.log(`before the first answer, ${system}: ok`);
 }

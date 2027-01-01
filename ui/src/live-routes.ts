@@ -108,13 +108,17 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       // the kill switch tile says the design's "on": only true when the setting is not off (a Mac has none, asked or not)
       const ks = (s: { kill_switch: string }) => this.setState({ ksOff: s.kill_switch === 'off' });
       this.off.push(listen<{ kill_switch: string }>('mg://settings', (e) => ks(e.payload)));
-      rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
-      rpc<Routes>('routes.get').then((r) => this.applyRoutes(r), () => {});
-      this.loadLists(); // the Lists button counts them
       const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload)));
-      rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
-      void this.loadApps(); // a Mac's window has no programs, and "Active now" neither
+      this.comeback = () => {
+        rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
+        const seq = this.setSeq; // a press meanwhile has its own answer
+        rpc<Routes>('routes.get').then((r) => { if (seq === this.setSeq) this.applyRoutes(r); }, () => {});
+        this.loadLists(); // the Lists button counts them
+        rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
+        void this.loadApps(); // a Mac's window has no programs, and "Active now" neither
+      };
+      this.comeback();
       // the "add a site" row is plain markup in the design
       document.addEventListener('click', this.onClick);
       document.addEventListener('keydown', this.onKey);
@@ -176,6 +180,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     }
     // a list of the Lists sheet goes on or off: a tile's list through its tile, any other through `extra`
     flipList(id: string, on: boolean) {
+      if (!this.routes) return; // it could not be saved, and its row would be lost
       const m = this.state?.mode === 'only' ? 'only' : 'except';
       this.offIds = on ? this.offIds.filter((x) => x !== id) : [...new Set([...this.offIds, id])];
       keepOff(this.offIds.filter((x) => !BACK[x]));
@@ -188,7 +193,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     addList() {
       const input = document.querySelector<HTMLInputElement>('.lcard .addrow .add-in input');
       const link = valueOf(input).trim();
-      if (!input || !/^https:\/\/[^\s/]+\/\S+$/.test(link) || link.length > 512) return;
+      if (!this.routes || !input || !/^https:\/\/[^\s/]+\/\S+$/.test(link) || link.length > 512) return;
       fill(input, '');
       this.flipList('list:' + link, true);
     }
@@ -219,7 +224,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     addSites(row: Element | null) {
       const input = row?.querySelector('input') as HTMLInputElement | null;
       const names = siteNames(valueOf(input));
-      if (!names.length) return;
+      if (!names.length || !this.routes) return; // what is typed stays until it can be saved
       fill(input!, '');
       this.addNames(names);
     }
