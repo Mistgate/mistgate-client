@@ -236,6 +236,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await evaluate(`(window.diag = { ...window.diag, state: 'done', result: ${JSON.stringify(RESULT)} }, window.tell('mg://diag', window.diag), window.t.rest())`); assert.deepEqual((await card()).dead, [], 'the check is over');
   }
 
+  // a service that knows no measurement: the check waits for nothing
+  await start({ speed: { limit_mb: 0 } }); assert.deepEqual((await page('checks()')).map(([, off]) => off), [false], 'the check beside a measurement that the service does not know');
+
   // ---- a screen reader: the running number is not told; the result is told once, as a whole, with its numbers and their unit
   await start(); await press(w.go); const told = await page('said()');
   await evaluate(`(window.heard = 0, new MutationObserver(() => { window.heard++; }).observe(document.querySelector('.ex-st'), { subtree: true, childList: true, characterData: true }))`);

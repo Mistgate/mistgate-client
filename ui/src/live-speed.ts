@@ -108,16 +108,19 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
       return !via ? 'idle' : result(S.direct_result) ? 'cmp' : fell(via) ? 'drop' : 'ok';
     }
 
-    // The check and the measurement take the line from each other: while one runs, the other's button does nothing
-    check() { if (!this.spBusy()) super.check(); }
+    // The check and the measurement take the line from each other: while one runs, the other's button does nothing.
+    // Nor does it while the service does not answer, or has said nothing yet: the press would be lost
+    ckOff() { return this.spBusy() || this.chipOff || !limit() && !this.known.diag; }
+    check() { if (!this.ckOff()) super.check(); }
     wd(card: unknown, job: { phase: string; how: string } | null, now: unknown) {
       const W = super.wd(card, job, now), T = words().wd;
-      const dis = this.spBusy() && (W.b === T.again || W.b === T.check || job?.phase === 'fail' && job.how === 'check');
+      const dis = this.ckOff() && (W.b === T.again || W.b === T.check || job?.phase === 'fail' && job.how === 'check');
       return { ...W, dis: String(dis || !!W.shut), ...(dis ? { go: () => {} } : {}) };
     }
     renderVals() {
       const mute = this.chipOff; // the service does not answer: whether VPN works is not known, and only Home can start it
       const v = super.renderVals(), vp = this.state?.vp, on = !mute && (!this.raw || vp === 'on'), via = result(S.via), busy = this.spBusy();
+      if (v.mv && this.ckOff()) v.mv.check = () => {};
       const link = !!via && !this.always && !this.raw?.perhaps_closed; // nothing goes beside the VPN while the protection has the internet closed
       if (!link || !on) this.spAsk = false;
       const m = this.spMode(on), offline = m === 'err' && S.error === 'offline', shown = ['ok', 'drop', 'ask', 'cmp'].includes(m) ? via : null;
@@ -130,7 +133,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
           t: offline ? words().diagFail.offline[0] : '', srv: on ? this.spServer() : '', proto: name && name + (this.proto === 'vless' ? ' · TCP' : ''),
           mb: limit(), link: link && (m !== 'err' || S.direct),
         }),
-        wait: String(!limit() || busy || this.diag.state === 'running'), busy: String(busy), conn: String(vp === 'ing'),
+        wait: String(!limit() || busy || this.diag.state === 'running'), busy: String(this.ckOff()), conn: String(vp === 'ing'),
         go: once(() => this.spGo(false)), stop: once(() => this.spStop()), back: once(() => { this.spAsk = false; this.forceUpdate(); }),
         ask: once(() => { if (told) this.spGo(true); else if (limit() && this.diag.state !== 'running') { this.spAsk = true; this.forceUpdate(); } }),
         direct: once(() => { told = true; this.spGo(true); }),
