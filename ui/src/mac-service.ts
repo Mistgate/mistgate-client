@@ -53,6 +53,7 @@ export const UP_WAIT = 15_000; // it was installed: how long until it must have 
 let why: Why | null = null, step: Step = '', removal: Removal = '', erase = false, hint = false;
 let busy = false; // one act at a time, of all the buttons
 let waits = false, timer: ReturnType<typeof setTimeout> | undefined; // installed, and not answered yet
+let hung: '' | 'outdated' | null = null; // it takes calls and does not answer them, which the shell cannot tell: what was so before that
 let heard: Why | undefined; // what the shell has said while an act was under way: the service is stopped and started in it
 const watchers = new Set<() => void>();
 const draw = () => watchers.forEach((f) => f());
@@ -66,6 +67,7 @@ export function onMacService(f: () => void) { watchers.add(f); return () => { wa
 
 const isWhy = (x: unknown): x is Why => (WHYS as readonly unknown[]).includes(x);
 function set(next: Why | null, at: Step = '') {
+  if (next !== 'down') hung = null;
   if (next === why && at === step) return;
   why = next;
   step = at;
@@ -86,16 +88,20 @@ function came() {
 function up() {
   if (waits) came();
   else if (!busy && why === 'macos-down') set('macos-on');
-  else if (!busy && why && !WORKS.includes(why)) set('');
+  else if (!busy && why && !WORKS.includes(why)) set(why === 'down' && hung || '');
 }
 // It has fallen silent. Said here only where the window would offer to start it, which takes the rights
-function silent() { if (!busy && why === 'macos-on') set('macos-down'); }
+function silent(code = '') {
+  if (busy) return;
+  if (why === 'macos-on') set('macos-down');
+  else if (code === 'timeout' && (why === '' || why === 'outdated')) { const was = why; set('down'); hung = was; }
+}
 
 export function startMacService() {
   void listen<{ reason?: unknown }>('mg://mac-service', (e) => hear(e.payload?.reason));
   void listen<{ up?: boolean }>('mg://service', (e) => { if (e.payload?.up) up(); else silent(); });
   void listen('mg://status', up);
-  onService((code) => { if (code) silent(); else up(); }); // it was there all the time, and answers again
+  onService((code) => { if (code) silent(code); else up(); }); // it was there all the time, and answers again
   invoke<{ reason?: unknown } | null>('mac_service', { act: 'state' }).then((s) => hear(s?.reason), () => {}); // a shell that does not know it says nothing
 }
 
@@ -109,6 +115,7 @@ async function order(act: Act): Promise<string> {
 // It did not come out: what the shell has said meanwhile is newer than the reason before the press.
 // That it is down says nothing new, but where the service was there before the press
 function end(at: Step) {
+  if (at === 'part') return set(why, at); // that its program is gone does not say that all of it is
   if (heard !== undefined && heard !== why && (heard !== 'down' || why === 'account' || why === 'outdated')) set(heard); else set(why, at);
 }
 

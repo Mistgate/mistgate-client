@@ -61,6 +61,7 @@ const service = () => {
         return new Promise((yes) => { window.answer = yes; if (window.says !== 'hang') yes(window.says); });
       }
       if (cmd !== 'rpc') { window.called.push(cmd); return cmd === 'fix_service' ? 'failed' : cmd === 'plugin:window|is_visible' ? true : null; }
+      if (window.hangs) throw { code: 'timeout' };
       if (window.down) throw { code: 'service_down' };
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
@@ -215,6 +216,22 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     // ---- an old service is removed in part; an account is not let in, and the service was left stopped by that
     await start('old', { lang, down: true }); await evaluate(`says = 'part'`); await click(GO);
     await see(`${lang}, old, removed in part`, 'fw', ...w.part, [w.again]);
+    // its program is gone by then, and the shell says so before it answers: there may be more of it all the same
+    await start('old', { lang, down: true }); await click(GO); await evaluate(`reason('absent'); answer('part')`);
+    await see(`${lang}, old, removed in part, its program is gone`, 'fw', ...w.part, [w.again]);
+    // it takes calls and answers none: only the page can tell, and the way out is the installation, not the old "Fix it"
+    for (const [reason, back] of [['', () => until(`${lang}: it hangs no more, and the card is still there`, `!${NEW} && !!document.querySelector('button.pw')`)],
+      ['outdated', () => see(`${lang}, outdated, it hangs no more`, 'st', w.outdated[0], w.outdated[1], [w.outdated[2]], note)]]) {
+      const hangs = (is) => evaluate(`hangs = ${is}; dispatchEvent(new Event('mg-portal'))`); // the icon asks
+      await start(reason, { lang }); await hangs(true);
+      await see(`${lang}, "${reason}", it hangs`, 'fw', w.down[0], w.down[1], [w.down[2]], note);
+      await hangs(false); await back();
+      await hangs(true); await see(`${lang}, "${reason}", it hangs again`, 'fw', w.down[0], w.down[1], [w.down[2]], note);
+      await click(GO); await acts(`${lang}, "${reason}", it hangs`, ['install']);
+      assert.ok(!(await evaluate(`called.includes('fix_service')`)), `${lang}: it hangs, and the old "Fix it" is called`);
+      await evaluate(`hangs = false; answer('done')`); await rest(40); await evaluate(`tell('mg://status', st)`);
+      await until(`${lang}, "${reason}": started anew, and the card is still there`, `!${NEW} && !!document.querySelector('button.pw')`);
+    }
     for (const [what, says] of [['its answer', `says = 'down'`], ['its event', `says = 'hang'`]]) {
       await start('account', { lang, down: true }); await evaluate(says); await click(GO);
       if (what === 'its event') await evaluate(`reason('down'); answer('failed')`);
@@ -228,6 +245,10 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await click('.mc-rm .lsb'); await ask(`${lang}, the question`);
     assert.equal(await evaluate(`document.querySelector('.mc-rs input').checked`), false, `${lang}: erasing is ticked from the start`);
     assert.equal(await evaluate(`document.querySelector('.mc-rs label').textContent.trim()`), w.erase.join(''), `${lang}: the words of the tick`);
+    // from the keyboard the focus stays on the tick
+    await evaluate(`document.querySelector('.mc-rs input').focus(); document.querySelector('.mc-rs input').click()`); await rest(40);
+    assert.ok(await evaluate(`document.activeElement === document.querySelector('.mc-rs input')`), `${lang}: the first tick takes the focus away`);
+    await click('.mc-rs input');
     // ticked and not ticked again: nothing is erased. Closed and opened again: not ticked either
     await click('.mc-rs input'); await see(`${lang}, ticked`, 'rs', w.question[0], w.questionErase[0], [w.cancel, w.questionErase[1]]);
     await click('.mc-rs input'); await ask(`${lang}, not ticked any more`);

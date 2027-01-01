@@ -201,7 +201,8 @@ impl Work {
     }
 
     /// What the system's request tells the person, each work in words of its own: with the same request for all of them
-    /// somebody who drives the window could have the data erased by a person who believes it is an update. The page names
+    /// somebody who drives the window could have the data erased by a person who believes it is an update. Who drives it can still
+    /// choose a language that the person does not read: this is a help, not a boundary. The page names
     /// only the language. zh, fa and tr were not read by native speakers; the mark before the Persian ones gives their direction.
     fn told(self, lang: &str) -> &'static str {
         let [install, allow, remove, erase] = match lang {

@@ -113,6 +113,7 @@ const removal = () => class MacRemoval extends DCLogic {
   sheet() { return document.querySelector<HTMLElement>('.sheet.mc-rs'); }
   componentDidMount() {
     this.off = onMacService(() => this.forceUpdate());
+    this.was = removalNow(); // the first tick is no new state: the focus stays on it
     // the keyboard and the screen reader stay in the window while it is open
     const sheet = this.sheet();
     this.behind = [...(sheet?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement && !x.inert && x !== sheet && !x.matches('.scrim'));

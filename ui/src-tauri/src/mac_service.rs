@@ -210,17 +210,28 @@ pub fn look<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Why this work is not begun: nobody would be asked, however often it is tried, or it would turn on what the person has
+/// turned off.
+fn not_begun(work: Work, newer_macos: bool, files: Files, off: impl FnOnce() -> bool) -> Option<&'static str> {
+    if newer_macos {
+        Some(if files.whole() { "macos-down" } else { "macos" })
+    } else if matches!(work, Work::Install) && files.whole() && off() {
+        Some("off")
+    } else {
+        None
+    }
+}
+
 fn perform(app: &AppHandle, work: Work, lang: &str) -> &'static str {
-    // an installation would turn on what the person has turned off
-    if matches!(work, Work::Install) && turned_off(JOB) {
+    let before = Files::now();
+    if let Some(why) = not_begun(work, elevate_mac::newer_macos(), before, || turned_off(JOB)) {
         tell(app);
-        return "off";
+        return why;
     }
     let strange = elevate_mac::strange_names();
     if !strange.is_empty() {
         log_bridge(app, &format!("no rights are asked for: the environment has {}", strange.join(", ")));
     }
-    let before = Files::now();
     let said = answer(work, elevate_mac::run(work, lang), before, Files::now(), listens);
     match said {
         "old" | "list" => KNOWN.lock().unwrap().found = said,
@@ -345,6 +356,19 @@ mod tests {
         }
         // the service had gone before, and only its data was to be erased
         assert_eq!(answer(Work::RemoveWithData, Outcome::Failed(1), NONE, NONE, || false), "data");
+    }
+
+    #[test]
+    fn what_is_not_begun() {
+        let half = Files { program: true, job: false };
+        for work in WORKS {
+            // an update of Mistgate is the only way on: "try again" would be no advice
+            assert_eq!(not_begun(work, true, ALL, || true), Some("macos-down"), "{work:?}");
+            assert_eq!(not_begun(work, true, half, || false), Some("macos"), "{work:?}");
+            assert_eq!(not_begun(work, false, ALL, || false), None, "{work:?}");
+            assert_eq!(not_begun(work, false, ALL, || true), matches!(work, Work::Install).then_some("off"), "{work:?}");
+            assert_eq!(not_begun(work, false, NONE, || true), None, "{work:?}: what macOS keeps of a service that is gone");
+        }
     }
 
     #[test]
