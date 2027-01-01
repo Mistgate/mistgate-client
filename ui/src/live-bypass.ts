@@ -48,9 +48,10 @@ const load = <T>(method: string, took: (x: T) => void, fresh = () => true) => {
 };
 const loadBypass = () => load<BypassState>('bypass.get', put);
 const said = order();
+const told = (s: Status) => { S.st = s; S.down = false; serviceSaid('', hear); bump(); }; // drawn last: not while the silence is still known
 const askStatus = () => {
   const fresh = said.ask(), since = answered();
-  rpc<Status>('status').then((s) => { if (fresh()) { S.st = s; S.down = false; bump(); serviceSaid('', hear); } }, (e) => {
+  rpc<Status>('status').then((s) => { if (fresh()) told(s); }, (e) => {
     if (fresh() && !lost(e, since) && downOf(e)) askStatus(); // the service has answered others meanwhile: this page would stay silent for good
   });
 };
@@ -67,7 +68,7 @@ function start() {
   started = true;
   onService(hear);
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
-  void listen<Status>('mg://status', (e) => { said.heard(); S.st = e.payload; S.down = false; bump(); serviceSaid('', hear); });
+  void listen<Status>('mg://status', (e) => { said.heard(); told(e.payload); });
   void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
   void listen<{ mode?: string }>('mg://settings', (e) => { S.mode = e.payload.mode ?? S.mode; bump(); });
   // the rules changed: which services are on is the service's to say

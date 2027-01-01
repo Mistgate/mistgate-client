@@ -2,7 +2,7 @@
 // is the one of a failure, not the one of "off"; while Mistgate has only started and nothing has answered yet, it draws none. And the middle
 // square of the scheme on Home says "Server" as long as no server is known by name. Whether VPN is on, and where, is not known then: the
 // label "now" in the list and the pill of the other screens are not seen and keep their place, until it answers. Nor does "Active now" of Routes say then that VPN is off, and Diagnostics
-// says, where the speed would be, what Home says of the service, with a button that leads there; so does the page of the bypass. For Windows and for a Mac, in five languages.
+// says, where the speed would be, what Home says of the service, with a button that leads there. For Windows and for a Mac, in five languages.
 // In a browser, on the built pages (dist, and dist-mac built with MISTGATE_MAC=1): node tools/check-service-down.mjs
 import assert from 'node:assert/strict';
 import { SERVICE_WORDS } from '../mac/service-words.ts';
@@ -33,10 +33,9 @@ const service = () => {
       const late = window.keep === a.method; // its answer comes when it is let go, whatever the service does by then
       if (late) await new Promise((yes) => { window.keep = ''; window.give = yes; });
       else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
-      const next = window.then === a.method; if (next) window.then = ''; // the next one to ask has no answer
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
+      if (window.then === a.method) { window.then = ''; window.hold = a.method; } // this one has its answer, the next to ask has none
       if (window.mode !== 'up' && !late) throw { code: window.mode };
-      if (next) window.hold = a.method;
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
