@@ -145,13 +145,14 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
     last: Status | null = null;
     open = false; // traffic goes out beside the VPN, and the service says so
     chipOff = serviceDown(); // the service does not answer: whether VPN is on is not known, and the chip is not seen
+    unasked = serviceDown(); // it was so since this screen has asked for what it shows
     chipWas: object = {};
     subs: Sub[] = [];
     sub(): Sub | null { return this.subs.find((u) => u.id === pref.get('sub')) ?? this.subs[0] ?? null; }
     componentDidMount() {
       super.componentDidMount?.();
-      const lost = (quiet = true) => { this.chipOff = quiet; this.status({ state: 'off', server: '', gone: true }); };
-      const hear = (code: string) => { if (!code) return ask(); this.chipOff = true; this.forceUpdate(); }; // what the icon's question found: the chip's alone
+      const lost = (quiet = true) => { this.chipOff = this.unasked = quiet; this.status({ state: 'off', server: '', gone: true }); };
+      const hear = (code: string) => { if (!code) return ask(); this.chipOff = this.unasked = true; this.forceUpdate(); }; // what the icon's question found: the chip's alone
       const ask = () => {
         const newest = this.seq.ask(), since = answered();
         rpc<Status>('status').then((s) => { if (newest()) { this.status(s); serviceSaid('', hear); } }, (e) => {
@@ -163,7 +164,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       this.off = [
         listen<Status>('mg://status', (e) => this.status(e.payload)),
         // the service went away or came back: no status event tells of it
-        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) ask(); else lost(); }),
+        listen<{ up: boolean }>('mg://service', (e) => { if (!e.payload.up) return lost(); this.unasked = false; ask(); this.comeback(); }),
         Promise.resolve(unhear),
       ];
       ask();
@@ -174,8 +175,11 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       this.off.forEach((p) => void p.then((un) => un()));
     }
     mounted() {}
+    // The service answers again after it did not: what this screen has asked in vain is asked anew. After a hang no event tells of it
+    comeback() {}
     status(s: Status) {
-      if (!s.gone) this.chipOff = false;
+      const back = this.unasked && !s.gone;
+      if (!s.gone) this.chipOff = this.unasked = false;
       this.open = knownOpen(s);
       if (s.route === 'bypass') s = { state: 'off', server: '' }; // the bypass has its own screens: this chip is the VPN's
       this.last = s;
@@ -184,6 +188,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
       this.serverId = s.state === 'connected' ? s.server_id ?? '' : '';
       this.setState({ vp: s.state === 'connected' ? 'on' : s.state === 'connecting' || s.state === 'reconnecting' ? 'ing' : 'off' });
       super.status(s);
+      if (back) this.comeback();
     }
     renderVals() {
       const v = super.renderVals();
@@ -195,9 +200,9 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
           m: name.slice(0, name.length - n.length), n, mc: this.server ? '' : 'hide', // the number is by itself: it is there even where the country is cut (app.css)
           go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
-        if (hidden() && this.server) v.tbs.w = pillHint(v.tbs);
-        // not seen, it keeps its width: what stands beside it does not move
-        if (this.chipOff) Object.assign(v.tbs, this.chipWas, { c: 'quiet' }); else { const { t, m, n, mc } = v.tbs; this.chipWas = { t, m, n, mc }; }
+        if (hidden() && this.server && !this.chipOff) v.tbs.w = pillHint(v.tbs);
+        // not seen, also before the first answer, it keeps its width: what stands beside it does not move
+        if (this.chipOff || !this.last) Object.assign(v.tbs, this.chipWas, { c: 'quiet' }); else { const { t, m, n, mc } = v.tbs; this.chipWas = { t, m, n, mc }; }
       }
       return v;
     }
@@ -355,12 +360,14 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       document.addEventListener('click', this.onPage, true);
       this.off.push(listen<Settings>('mg://settings', (e) => { this.apply(e.payload); void this.readProxy(); }));
       const settings = () => { const said = this.said; void rpc<Settings>('settings.get').then((s) => { if (said === this.said) this.apply(s); }, () => {}); };
-      this.off.push(listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) { settings(); list(); void this.readProxy(); } }));
+      this.comeback = () => { settings(); list(); void this.readProxy(); };
       settings();
       // a link from another screen may name the section it leads to
       let sec = '', at = '';
       try { [sec, at = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
-      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) }, () => {
+      // Until the service has said its settings: none of the three of the kill switch is chosen, and its switches are off, not what the drawing has.
+      // The window's own need no answer
+      this.setState({ lg: document.documentElement.lang || 'en', ks: 'none', on: { lan: false, auto: false, ...this.own() }, ...(sec ? { sec } : {}) }, () => {
         // "conn protocol": to the list of protocols, which is below the edge of the window
         const to = at === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
         to?.scrollIntoView({ block: 'center' });
@@ -526,16 +533,17 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       this.said++;
       this.setState((old: any) => ({
         ks: s.kill_switch, ksAsk: false, pr: PR_BACK[s.protocol] ?? 'auto',
-        on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, min: shellPrefs().min, tray: shellPrefs().tray,
-          nt: notifyOn('nt'), n0: notifyOn('n0'), n1: notifyOn('n1'), n2: notifyOn('n2'), n3: notifyOn('n3'), n4: notifyOn('n4') }),
+        on: Object.assign({}, old?.on, { lan: s.lan, game: s.game, auto: s.autoconnect, wl: !!s.whitelist_auto, ...this.own() }),
       }));
     }
+    own() { return { ...shellPrefs(), ...Object.fromEntries((['nt', 'n0', 'n1', 'n2', 'n3', 'n4'] as NotifyKey[]).map((key) => [key, notifyOn(key)])) }; }
     save(patch: Partial<Settings>) {
       rpc<Settings>('settings.set', patch).then((s) => this.apply(s), () => {});
     }
     renderVals() {
       const v = super.renderVals();
-      const on = Object.assign({ lan: true, game: false, wl: false }, this.state?.on);
+      const on = Object.assign({ lan: false, game: false, wl: false }, this.state?.on);
+      v.ksNote ||= '\u00a0'; // nothing chosen yet: the line's place is kept
       v.ksSet.off = () => this.save({ kill_switch: 'off' });
       v.ksSet.while = () => this.save({ kill_switch: 'while' });
       if (!v.mv.ask) v.ksYes = () => this.save({ kill_switch: 'always' }); // "always" goes through the design's confirmation first
@@ -582,7 +590,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // it returns such servers.
       const mist = this.state?.pr === 'mist', had = (this.sub() as Sub | null)?.servers ?? [];
       const has = protocolsOf(had);
-      v.prVal = PR[this.state?.pr] ? this.state.pr : 'auto';
+      v.prVal = PR[this.state?.pr] ? this.state.pr : ''; // the empty line of the list: the service has not said which
+      if (!v.prVal) v.prNote = '\u00a0';
       v.prHide = Object.fromEntries(Object.entries(PR).map(([key, name]) => [key, key !== v.prVal && !has.has(name) && (had.length > 0 || key === 'mist')]));
       v.prPick = (e: { target: { value: string } }) => v.prSet[e.target.value]?.();
       if (mist) v.prNote = 'Mist v1';
@@ -609,6 +618,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // Sections drawn for the finished product and not in this build (Updates; Local proxy on an older service;
       // Subscription while there is none): shown dimmed and closed, so that the design's samples are not taken for the real state.
       if (u) this.subVals(v, u);
+      v.footC = u ? '' : 'quiet'; // About, whose the servers are: without a subscription the design's sample would be named
       Object.assign(v.qr, { row: u?.kind === 'url', go: (e?: { currentTarget: HTMLElement }) => { if (u) this.qrGo(u.id, e?.currentTarget ?? null); } });
       const p = this.proxy;
       v.pw.row = p?.local_login !== undefined;

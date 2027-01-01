@@ -12,6 +12,7 @@ import { appKey, withFlows } from './live-flows';
 import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { MAC } from './platform';
+import { order } from './live-portal';
 import { liveChip } from './live-settings';
 
 type Selection = { collections: string[]; sites: string[]; apps?: string[] }; // apps: full paths of programs
@@ -85,6 +86,8 @@ export const siteNames = (text: string) => text.split(/[\s,;]+/)
   .map((x) => x.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').replace(/:\d*$/, '').replace(/\.$/, ''))
   .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
 
+let told: Routes | null = null; // what the service has said last. Of the window, not of the screen, which is built again on every visit
+
 export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
   return class LiveRoutes extends ((MAC ? liveChip(Base) : withFlows(liveChip(Base))) as any) {
     routes: Routes | null = null;
@@ -99,17 +102,25 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     wait = 0; // the update's own timers
 
     mounted() {
-      this.off.push(listen<Routes>('mg://routes', (e) => { if (!this.pending) this.applyRoutes(e.payload); if (this.state?.upd === 'busy') this.updated('done'); }));
+      // Until this visit's answer, what was said last is only shown: `routes` stays empty, so that a press is not saved over newer rules.
+      // Nothing said yet: no mode is chosen and nothing is in the rules, not the design's sample of them
+      if (told) this.view(told); else { const none = this.switches({} as Routes); none.sel.except.lan = false; this.setState({ mode: 'none', reg: 'other', ...none }); }
+      const rules = order(), switched = order(), lists = order(); // an answer that an event has overtaken is of before
+      this.off.push(listen<Routes>('mg://routes', (e) => { rules.heard(); if (!this.pending) this.applyRoutes(e.payload); if (this.state?.upd === 'busy') this.updated('done'); }));
       // the kill switch tile says the design's "on": only true when the setting is not off (a Mac has none, asked or not)
       const ks = (s: { kill_switch: string }) => this.setState({ ksOff: s.kill_switch === 'off' });
-      this.off.push(listen<{ kill_switch: string }>('mg://settings', (e) => ks(e.payload)));
-      rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
-      rpc<Routes>('routes.get').then((r) => this.applyRoutes(r), () => {});
-      this.loadLists(); // the Lists button counts them
+      this.off.push(listen<{ kill_switch: string }>('mg://settings', (e) => { switched.heard(); ks(e.payload); }));
       const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
-      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload)));
-      rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
-      void this.loadApps(); // a Mac's window has no programs, and "Active now" neither
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload); }));
+      this.comeback = () => {
+        const fresh = switched.ask(), newest = rules.ask(), last = lists.ask(), seq = this.setSeq; // a press meanwhile has its own answer
+        rpc<{ kill_switch: string }>('settings.get').then((s) => { if (fresh()) ks(s); }, () => {});
+        rpc<Routes>('routes.get').then((r) => { if (newest() && seq === this.setSeq) this.applyRoutes(r); }, () => {});
+        this.loadLists(); // the Lists button counts them
+        rpc<{ subs: Sub[] }>('subs.list').then((x) => { if (last()) subs(x); }, () => {});
+        void this.loadApps(); // a Mac's window has no programs, and "Active now" neither
+      };
+      this.comeback();
       // the "add a site" row is plain markup in the design
       document.addEventListener('click', this.onClick);
       document.addEventListener('keydown', this.onKey);
@@ -145,7 +156,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     // "Add .exe": Windows' own file dialog; the program is switched on and stays in the list
     picking = false; // one file dialog at a time
     pickApp() {
-      if (this.picking) return;
+      if (this.picking || !this.routes) return; // what is picked could not be saved
       this.picking = true;
       void invoke<string>('pick_exe').then((path) => {
         if (!path) return;
@@ -171,6 +182,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     }
     // a list of the Lists sheet goes on or off: a tile's list through its tile, any other through `extra`
     flipList(id: string, on: boolean) {
+      if (!this.routes) return; // it could not be saved, and its row would be lost
       const m = this.state?.mode === 'only' ? 'only' : 'except';
       this.offIds = on ? this.offIds.filter((x) => x !== id) : [...new Set([...this.offIds, id])];
       keepOff(this.offIds.filter((x) => !BACK[x]));
@@ -183,7 +195,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     addList() {
       const input = document.querySelector<HTMLInputElement>('.lcard .addrow .add-in input');
       const link = valueOf(input).trim();
-      if (!input || !/^https:\/\/[^\s/]+\/\S+$/.test(link) || link.length > 512) return;
+      if (!this.routes || !input || !/^https:\/\/[^\s/]+\/\S+$/.test(link) || link.length > 512) return;
       fill(input, '');
       this.flipList('list:' + link, true);
     }
@@ -214,7 +226,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     addSites(row: Element | null) {
       const input = row?.querySelector('input') as HTMLInputElement | null;
       const names = siteNames(valueOf(input));
-      if (!names.length) return;
+      if (!names.length || !this.routes) return; // what is typed stays until it can be saved
       fill(input!, '');
       this.addNames(names);
     }
@@ -255,14 +267,16 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     setSeq = 0;
     pending = 0; // routes.set calls not answered yet
     applyRoutes(r: Routes) {
-      this.routes = r;
-      const next = this.switches(r);
-      this.sent = JSON.stringify(this.wanted(next));
+      this.routes = told = r;
+      this.sent = JSON.stringify(this.wanted(this.switches(r)));
       if (this.state?.view === 'lists') this.loadLists();
       if (this.asked) this.check(this.asked); // the rules changed under the name on the test line
+      this.view(r);
+    }
+    view(r: Routes) {
       const reg = KNOWN.includes(r.effective) ? r.effective : KNOWN.includes(r.region) ? r.region : 'other';
       // the region list closes when a region was picked, not on every piece of news from the service
-      this.setState({ mode: MODE[r.mode] ?? 'all', reg, ...(reg !== this.state?.reg ? { regOpen: false } : {}), ...next });
+      this.setState({ mode: MODE[r.mode] ?? 'all', reg, ...(reg !== this.state?.reg ? { regOpen: false } : {}), ...this.switches(r) });
     }
     // The server on the scheme: the design draws its sample's flag; show the flag of the server in use, or the
     // design's own server glyph when its name carries none. Off, the design draws the glyph by itself.
@@ -314,6 +328,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const r = this.routes;
       if (v.schCls && !this.open) v.schCls += ' shut'; // no line for "goes direct" while the network is closed, or may be
       if (MAC || this.state?.ksOff) Object.assign(v, { ksSub: words().off, ksTone: 'neu' });
+      else if (this.state?.ksOff === undefined) Object.assign(v, { ksSub: '\u00a0', ksTone: 'neu' }); // not said yet
       // the server in use instead of the design's sample (off, the design words it itself)
       if (this.server) Object.assign(v, { srvName: hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
       v.setExc = () => this.save({ route_mode: 'smart' });

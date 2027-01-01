@@ -8,7 +8,7 @@ import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
 import { hidden, how, invoke, listen, mask, openSubPage, putText, said, valueOf } from './live-hide';
 import { words } from './live-i18n';
-import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
+import { once, openNet, openPage, order, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
 import { clockSet } from './live-clock';
 import { MAC } from './platform';
@@ -103,7 +103,6 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       this.off.push(
         listen<State>('mg://diag', (e) => this.applyDiag(e.payload)),
         listen('mg://status', () => this.reread()), listen('mg://settings', () => this.reread()),
-        listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.reread(true); }), // it may have crashed: its check is gone, and no event says so
         // a burst of lines draws once a frame, not once a line
         listen<LogEntry>('mg://log', (e) => {
           this.log = [...this.log.slice(-499), e.payload];
@@ -128,14 +127,21 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         this.setState({ md: this.cur()?.debug?.intake ? 'mg' : 'basic', anonK: !rs.can ? 'old' : !rs.on ? 'off' : rs.at ? 'on' : 'fresh' });
         if (led) { led = false; this.openAsk(); }
       };
-      this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => subs(e.payload.subs)));
-      rpc<{ subs: DSub[] }>('subs.list').then((r) => subs(r.subs), () => {});
+      const lists = order(); // an answer that an event has overtaken is of before
+      this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
+      const ask = () => {
+        const newest = lists.ask();
+        rpc<{ subs: DSub[] }>('subs.list').then((r) => { if (newest()) subs(r.subs); }, () => {});
+        rpc<{ entries: LogEntry[] }>('log.get').then((r) => { this.log = r.entries; this.forceUpdate(); }, () => {});
+      };
+      this.comeback = () => { this.reread(true); ask(); }; // the service may have crashed: its check is gone, and no event says so
+      ask();
       document.addEventListener('click', this.onShow);
       // "What's sent" leads to Settings: say which section it means (the design's link names the screen only)
       document.addEventListener('click', toPrivacy, true);
-      rpc<{ entries: LogEntry[] }>('log.get').then((r) => { this.log = r.entries; this.forceUpdate(); }, () => {});
-      // until the subscriptions are read: the design's "basic" variant, block reports not offered
-      this.setState({ md: 'basic', anonK: 'old', rep: 'closed' });
+      // until the subscriptions are read: the design's "basic" variant, block reports not offered. Until the service has told of its
+      // check: none, not the design's sample of one
+      this.setState({ md: 'basic', anonK: 'old', rep: 'closed', ck: 'idle' });
     }
     // "Checked 2 min ago" is plain markup in the design: say when this result was made
     componentDidUpdate() {
@@ -519,6 +525,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const open = this.state?.open ?? {};
       const acted = this.state?.acted ?? {};
 
+      v.ckC = this.known.diag ? '' : 'quiet'; // "Not checked on this network yet": only the service knows
       v.start = () => { this.held = true; this.check(); };
       v.cancel = () => void rpc<State>('diag.cancel').then((s) => this.applyDiag(s), () => {});
       // help from the admin: only where the panel takes diagnostics, and unasked only where it lets the person

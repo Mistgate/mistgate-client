@@ -116,7 +116,8 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
       return { ...W, dis: String(dis || !!W.shut), ...(dis ? { go: () => {} } : {}) };
     }
     renderVals() {
-      const v = super.renderVals(), vp = this.state?.vp, on = !this.raw || vp === 'on', via = result(S.via), busy = this.spBusy();
+      const mute = this.chipOff; // the service does not answer: whether VPN works is not known, and only Home can start it
+      const v = super.renderVals(), vp = this.state?.vp, on = !mute && (!this.raw || vp === 'on'), via = result(S.via), busy = this.spBusy();
       const link = !!via && !this.always && !this.raw?.perhaps_closed; // nothing goes beside the VPN while the protection has the internet closed
       if (!link || !on) this.spAsk = false;
       const m = this.spMode(on), offline = m === 'err' && S.error === 'offline', shown = ['ok', 'drop', 'ask', 'cmp'].includes(m) ? via : null;
@@ -133,8 +134,10 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
         go: once(() => this.spGo(false)), stop: once(() => this.spStop()), back: once(() => { this.spAsk = false; this.forceUpdate(); }),
         ask: once(() => { if (told) this.spGo(true); else if (limit() && this.diag.state !== 'running') { this.spAsk = true; this.forceUpdate(); } }),
         direct: once(() => { told = true; this.spGo(true); }),
-        connect: once(() => { if (vp === 'off') v.tbs.go(); }),
+        connect: once(() => { if (vp === 'off') v.tbs.go(); }), home: once(() => this.context('Main')), homeT: v.tbs.w, isHome: mute,
       };
+      if (m === 'idle' && !limit()) v.sp.s = '\u00a0'; // "Not measured yet": only the service knows, and it has not told. The line's place is kept
+      if (mute) { const [t, s] = words().silent; Object.assign(v.sp, { t, s, isOff: false }); }
       return v;
     }
   } as unknown as typeof DCLogic;

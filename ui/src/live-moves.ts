@@ -83,7 +83,9 @@ export function liveMoves(Base: typeof DCLogic): typeof DCLogic {
 
     mounted() {
       super.mounted();
-      this.off.push(listen('mg://subs', () => this.read()), listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) this.read(); }));
+      this.off.push(listen('mg://subs', () => this.read()));
+      const { comeback } = this;
+      this.comeback = () => { comeback(); this.read(); };
       // Home's line about a move led here
       try { if (sessionStorage.getItem('mg.tab') === 'mv') this.setState({ tab: 'mv' }); sessionStorage.removeItem('mg.tab'); } catch { /* the tab is there to press */ }
       this.clock = window.setInterval(() => { if (this.tab() === 'mv' && this.book && !this.wait && this.past(this.book.history)) this.read(); }, 60_000);
