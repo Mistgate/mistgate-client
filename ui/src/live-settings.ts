@@ -156,7 +156,7 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
         const newest = this.seq.ask(), since = answered();
         rpc<Status>('status').then((s) => { if (newest()) { this.status(s); serviceSaid('', hear); } }, (e) => {
           if (!newest()) return;
-          if (!downOf(e)) lost(false); else if (serviceSaid(e.code, hear, since)) lost(); else ask();
+          if (!downOf(e)) { lost(false); serviceSaid('', hear); } else if (serviceSaid(e.code, hear, since)) lost(); else ask();
         });
       };
       const unhear = onService(hear);

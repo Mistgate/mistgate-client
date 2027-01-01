@@ -115,7 +115,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
   const hear = (code: string) => { if (!code) return ask(); said.heard(); lost(code); }; // what Home's question found
   const ask = () => { const newest = said.ask(), since = answered(); void rpc<Status>('status').then((s) => { if (newest()) { show(s); serviceSaid('', hear); } }, (e) => {
     if (!newest()) return;
-    if (!downOf(e)) show(null); else if (serviceSaid(e.code, hear, since)) lost(e.code); else ask();
+    if (!downOf(e)) { show(null); serviceSaid('', hear); } else if (serviceSaid(e.code, hear, since)) lost(e.code); else ask();
   }); };
   onService(hear);
   void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });

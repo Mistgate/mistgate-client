@@ -133,6 +133,11 @@ async function check(system, pages) {
     await evaluate(`document.querySelector('button.so.add').click()`); await until('no form for a subscription', `!!document.querySelector('.onb-in input')`); await rest(100);
     assert.equal((await evaluate(label)).seen, false, `${system}: the label beside the form for a subscription`);
     await evaluate(`turn('up')`); await sees('beside the form: it answers again, and the label is not back', label, true);
+    // it refuses the question with a code of its own: that is an answer too, for the whole window
+    await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
+    await go('Settings'); await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('Settings: it hangs, and the pill is seen', pill, false);
+    await evaluate(`mode = 'internal'; dispatchEvent(new Event('mg-portal'))`); await sees('it answers with an error, and the pill is not back', pill, true);
+    await go('Main'); await sees('it answers with an error, and the label is not back', label, true);
     // Home is opened when it is known already that the service hangs, and its own question has no answer yet
     await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
     await go('Settings'); await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('Settings: it hangs, and the pill is seen', pill, false);
