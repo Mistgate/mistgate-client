@@ -173,6 +173,7 @@ jobs:
       - run: node --experimental-strip-types tools/check-mac-words.mjs
       - run: node tools/check-owner-words.mjs
       - run: node --experimental-strip-types tools/check-no-samples.mjs
+      - run: node tools/check-sweep.mjs
       # the Mac's variant of the window: that it builds, and has nothing that a Mac cannot do
       - run: pnpm exec vite build --outDir ../dist-mac --emptyOutDir
         env:

@@ -1462,9 +1462,9 @@ await part('names, links and codes', async ({ evaluate, send, load, key, click, 
     await load(query, true);
     await act(reach);
     await act(`t.until('the field of ${what}', () => t.$(${Q(field)}))`);
-    let one = ''; // the row that is left: the same one all along
+    let one = ''; // the row that is left: the same one all along, but for its response time, which may come in between
     const is2 = async (when, value, n) => {
-      const [v, r] = await evaluate(`[t.$(${Q(field)}).value, ${rows ? `t.$$(${Q(rows)}).map((x) => x.textContent)` : '[]'}]`);
+      const [v, r] = await evaluate(`[t.$(${Q(field)}).value, ${rows ? `t.$$(${Q(rows)}).map((x) => { const row = x.cloneNode(true); row.querySelector('.sig')?.remove(); return row.textContent; })` : '[]'}]`);
       one ||= r[0];
       is(v === value && (!rows || (n ? r.length === 1 && r[0] === one : !r.length)), `the search of ${what}, ${when}: ${v}, ${r.length} rows: ${r[0]}`);
     };
