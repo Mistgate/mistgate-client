@@ -47,7 +47,8 @@ async function check(system, pages) {
   await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
     const until = async (what, ok) => { let x; for (let i = 0; i < 100; i++) { x = await evaluate(look); if (ok(x)) return x; await pause(50); } assert.fail(`${system}: ${what}: ${JSON.stringify(x)}`); };
     const focus = (yes) => send('Emulation.setFocusEmulationEnabled', { enabled: yes });
-    const go = (screen) => evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`);
+    const there = { Main: '.servers', Settings: '.sx-nav', Routes: '.lcard', Diag: '.ck', Bypass: '.stage.bp-st', RoutesBypass: '.bp-card' };
+    const go = async (screen) => { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); for (let i = 0; i < 100; i++) { if (await evaluate(`!!document.querySelector('${there[screen]}')`)) return; await pause(50); } assert.fail(`${system}: ${screen} does not open`); };
     const atRest = (x) => !x.run.length && !x.stuck.length;
     const dots = async () => { await evaluate('dots = 0'); await pause(300); return evaluate('dots'); };
     const less = (yes) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: yes ? 'reduce' : 'no-preference' }] });
