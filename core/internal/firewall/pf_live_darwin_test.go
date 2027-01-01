@@ -165,6 +165,12 @@ func TestPFLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantReach(t, "the rule ahead after a crash", gid, false, false)
+	pfctlOut(t, "", "-a", PFAnchor, "-F", "rules")
+	if err := g.Check(); err != nil {
+		t.Error(err)
+	}
+	wantReach(t, "somebody took away the rules of the crashed run", gid, false, false)
+	wantCloses(t, g, true, true)
 	if err := g.Apply(only); err != nil {
 		t.Fatal(err)
 	}

@@ -44,11 +44,8 @@ var pfLANPrefixes = []netip.Prefix{
 // pfBlockOut closes the network. pfctl prints it back in the same words, and PFGuard.Closes looks for it.
 const pfBlockOut = "block return out quick all"
 
-// pfAhead says nothing about any real packet: 203.0.113.0/24 is for examples and belongs to nobody. It is there to be a rule.
-const (
-	pfNowhere = "203.0.113.1"
-	pfAhead   = "pass out quick proto udp from any to " + pfNowhere + " no state\n"
-)
+// pfAhead matches no packet: macOS has no interface of this name, and a program cannot make one. It is there to be a rule.
+const pfAhead = "pass out quick on mistgate0 all no state\n"
 
 // PFRules returns the anchor's rules. PF's `quick` makes the first match win, so the order is the policy.
 func PFRules(c PFConfig) (string, error) {

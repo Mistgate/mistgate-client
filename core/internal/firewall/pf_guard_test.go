@@ -28,6 +28,7 @@ type fakePF struct {
 	silent   string // and this one says nothing at all
 	enables  int
 	loads    int
+	flushes  int
 	released []string // tokens passed to -X
 }
 
@@ -128,6 +129,7 @@ func (f *fakePF) Run(stdin string, args ...string) (string, string, error) {
 		return f.anchor, "", nil
 	case cmd == "-a "+PFAnchor+" -F all":
 		f.anchor = ""
+		f.flushes++
 		return "", "rules cleared\n", nil
 	}
 	return "", "unexpected: " + cmd, errors.New("exit status 1")
@@ -577,17 +579,29 @@ func TestAheadLeavesTheRulesOfACrashedRun(t *testing.T) {
 		t.Errorf("%v, in PF: %q", err, f.anchor)
 	}
 	wantCloses(t, g, true, true)
-	f.failRead = true
-	if err := g.Ahead(); err == nil || f.anchor != was {
-		t.Errorf("an anchor that cannot be read: %v, in PF: %q", err, f.anchor)
+	f.anchor, f.enabled, f.tokens = "", false, map[string]bool{} // they are guarded from now on
+	if err := g.Check(); err != nil || strings.TrimSpace(f.anchor) != strings.TrimSpace(was) || !f.enabled {
+		t.Errorf("somebody took them away: %v, in PF: %q, on: %v", err, f.anchor, f.enabled)
 	}
 
-	f.failRead, f.anchor = false, pfAhead // it had closed nothing yet: its rule is guarded again
-	if err := g.Ahead(); err != nil {
+	f.failRead = true
+	if err := newPFGuard(f, &memStore{}).Ahead(); err == nil || strings.TrimSpace(f.anchor) != strings.TrimSpace(was) {
+		t.Errorf("an anchor that cannot be read: %v, in PF: %q", err, f.anchor)
+	}
+}
+
+// A Mac where the kill switch has never been on stays as it is; where it has been, states go even if the rules are gone.
+func TestRemoveEmptiesOnlyAnAnchorThatWasUsed(t *testing.T) {
+	f := newFakePF()
+	if err := newPFGuard(f, &memStore{}).Remove(); err != nil || f.flushes != 0 {
+		t.Errorf("never used: %v, emptied %d times", err, f.flushes)
+	}
+	disk := &memStore{}
+	if err := newPFGuard(f, disk).Apply(testCfg); err != nil {
 		t.Fatal(err)
 	}
-	f.anchor = ""
-	if err := g.Check(); err != nil || f.anchor != pfAhead {
-		t.Errorf("the rule ahead of a crashed run is not guarded: %v, %q", err, f.anchor)
+	f.anchor = "" // somebody took the rules, and the service crashed
+	if err := newPFGuard(f, disk).Remove(); err != nil || f.flushes != 1 || len(f.tokens) != 0 {
+		t.Errorf("used: %v, emptied %d times, tokens %v", err, f.flushes, f.tokens)
 	}
 }
