@@ -134,8 +134,9 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       // "What's sent" leads to Settings: say which section it means (the design's link names the screen only)
       document.addEventListener('click', toPrivacy, true);
       rpc<{ entries: LogEntry[] }>('log.get').then((r) => { this.log = r.entries; this.forceUpdate(); }, () => {});
-      // until the subscriptions are read: the design's "basic" variant, block reports not offered
-      this.setState({ md: 'basic', anonK: 'old', rep: 'closed' });
+      // until the subscriptions are read: the design's "basic" variant, block reports not offered. Until the service has told of its
+      // check: none, not the design's sample of one
+      this.setState({ md: 'basic', anonK: 'old', rep: 'closed', ck: 'idle' });
     }
     // "Checked 2 min ago" is plain markup in the design: say when this result was made
     componentDidUpdate() {
@@ -519,6 +520,7 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
       const open = this.state?.open ?? {};
       const acted = this.state?.acted ?? {};
 
+      v.ckC = this.known.diag ? '' : 'quiet'; // "Not checked on this network yet": only the service knows
       v.start = () => { this.held = true; this.check(); };
       v.cancel = () => void rpc<State>('diag.cancel').then((s) => this.applyDiag(s), () => {});
       // help from the admin: only where the panel takes diagnostics, and unasked only where it lets the person

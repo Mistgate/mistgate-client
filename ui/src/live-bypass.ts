@@ -280,10 +280,11 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       // the network: the design's Wi-Fi and mobile tiles; wired and other kinds have no tile of their own (D1)
       const kind = b?.network.kind, was = v.net.t;
-      const tile = { ...(kind === 'mobile' ? sm.net.mobile : sm.net.home) };
+      const tile: any = { ...(kind === 'mobile' ? sm.net.mobile : sm.net.home) };
       if (kind === 'ethernet' || kind === 'other') tile.t = words().ethernet;
       if (b && !b.network.known) Object.assign(tile, { s: String(sm.net.mobile.s).split(sm.old).join(since(sm, b.network.changed_unix)), newC: 'new' });
       else Object.assign(tile, { s: sm.net.home.s, newC: '' });
+      if (!b) Object.assign(tile, { t: '—', s: '\u00a0' }); // not told yet: as Home draws what it does not know
       v.net = tile;
       const all = this.rows.flatMap((r) => r.parts);
       v.headS = counted(when(v.headS).replace(was, () => tile.t), all);
@@ -412,9 +413,9 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const v = super.renderVals(), sm = this.sm(), b = S.b, at = lastAt(b);
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
-      if (b?.set.date_unix) v.setV = dateOf(b.set.date_unix);
+      v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '';
       v.reS = when(v.reS);
-      const quiet = S.down || serviceDown(), { t, m, n, mc } = v.tbs; // as the pill of the other screens (live-settings.ts): not seen, and its width stays
+      const quiet = S.down || serviceDown() || !S.st, { t, m, n, mc } = v.tbs; // as the pill of the other screens (live-settings.ts): not seen, and its width stays
       if (quiet) Object.assign(v.tbs, this.pillWas, { c: 'quiet' }); else this.pillWas = { t, m, n, mc };
       v.tbs = { ...v.tbs, go: () => this.toggle(), ...(!quiet && hidden() && mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
       const q: string = this.state?.q ?? '';

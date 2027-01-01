@@ -52,9 +52,10 @@ export async function loadScreens(lang: Lang) {
         return `<select class="pr-sel" aria-label="${label}" value="{{prVal}}" onChange="{{prPick}}">${options.join('')}<option value="mist" hidden="{{prHide.mist}}">Mist</option></select>`;
       });
     }
-    if (name === 'Diag') markup = before(markup, '<sc-if value="{{sp.isOff}}"', HOME);
+    if (name === 'Diag') markup = before(markup, '<sc-if value="{{sp.isOff}}"', HOME).replace('class="ck-last"', 'class="ck-last {{ckC}}"');
     if (name === 'Routes') markup = markup.replace(/(<sc-if value="{{fl\.off}}"[^>]*><p class="ex-of)"/, '$1 {{fl.offC}}"');
     if (MAC) markup = withService(name, markup);
+    if (name === 'Settings') markup = markup.replace('class="sx-foot c"', 'class="sx-foot c {{footC}}"');
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;
   })]);
   return Object.fromEntries(loaded);

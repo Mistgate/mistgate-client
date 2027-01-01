@@ -85,6 +85,8 @@ export const siteNames = (text: string) => text.split(/[\s,;]+/)
   .map((x) => x.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').replace(/:\d*$/, '').replace(/\.$/, ''))
   .filter((x) => x.length <= 253 && /^(?:(?!-)[\p{L}0-9-]{1,63}(?<!-)\.)*(?!-)[\p{L}0-9-]{1,63}(?<!-)$/u.test(x));
 
+let told: Routes | null = null; // what the service has said last. Of the window, not of the screen, which is built again on every visit
+
 export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
   return class LiveRoutes extends ((MAC ? liveChip(Base) : withFlows(liveChip(Base))) as any) {
     routes: Routes | null = null;
@@ -99,6 +101,9 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     wait = 0; // the update's own timers
 
     mounted() {
+      // Until this visit's answer, what was said last is only shown: `routes` stays empty, so that a press is not saved over newer rules.
+      // Nothing said yet: no mode is chosen and nothing is in the rules, not the design's sample of them
+      if (told) this.view(told); else { const none = this.switches({} as Routes); none.sel.except.lan = false; this.setState({ mode: 'none', reg: 'other', ...none }); }
       this.off.push(listen<Routes>('mg://routes', (e) => { if (!this.pending) this.applyRoutes(e.payload); if (this.state?.upd === 'busy') this.updated('done'); }));
       // the kill switch tile says the design's "on": only true when the setting is not off (a Mac has none, asked or not)
       const ks = (s: { kill_switch: string }) => this.setState({ ksOff: s.kill_switch === 'off' });
@@ -255,14 +260,16 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     setSeq = 0;
     pending = 0; // routes.set calls not answered yet
     applyRoutes(r: Routes) {
-      this.routes = r;
-      const next = this.switches(r);
-      this.sent = JSON.stringify(this.wanted(next));
+      this.routes = told = r;
+      this.sent = JSON.stringify(this.wanted(this.switches(r)));
       if (this.state?.view === 'lists') this.loadLists();
       if (this.asked) this.check(this.asked); // the rules changed under the name on the test line
+      this.view(r);
+    }
+    view(r: Routes) {
       const reg = KNOWN.includes(r.effective) ? r.effective : KNOWN.includes(r.region) ? r.region : 'other';
       // the region list closes when a region was picked, not on every piece of news from the service
-      this.setState({ mode: MODE[r.mode] ?? 'all', reg, ...(reg !== this.state?.reg ? { regOpen: false } : {}), ...next });
+      this.setState({ mode: MODE[r.mode] ?? 'all', reg, ...(reg !== this.state?.reg ? { regOpen: false } : {}), ...this.switches(r) });
     }
     // The server on the scheme: the design draws its sample's flag; show the flag of the server in use, or the
     // design's own server glyph when its name carries none. Off, the design draws the glyph by itself.

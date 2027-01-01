@@ -136,6 +136,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
         direct: once(() => { told = true; this.spGo(true); }),
         connect: once(() => { if (vp === 'off') v.tbs.go(); }), home: once(() => this.context('Main')), homeT: v.tbs.w, isHome: mute,
       };
+      if (m === 'idle' && !limit()) v.sp.s = '\u00a0'; // "Not measured yet": only the service knows, and it has not told. The line's place is kept
       if (mute) { const [t, s] = words().silent; Object.assign(v.sp, { t, s, isOff: false }); }
       return v;
     }

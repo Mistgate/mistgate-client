@@ -196,8 +196,8 @@ export function liveChip(Base: typeof DCLogic): typeof DCLogic {
           go: () => void (off ? connectVPN({ server: pref.get('server') || 'auto', sub: pref.get('sub') }) : disconnectVPN()).catch(() => {}),
         });
         if (hidden() && this.server && !this.chipOff) v.tbs.w = pillHint(v.tbs);
-        // not seen, it keeps its width: what stands beside it does not move
-        if (this.chipOff) Object.assign(v.tbs, this.chipWas, { c: 'quiet' }); else { const { t, m, n, mc } = v.tbs; this.chipWas = { t, m, n, mc }; }
+        // not seen, also before the first answer, it keeps its width: what stands beside it does not move
+        if (this.chipOff || !this.last) Object.assign(v.tbs, this.chipWas, { c: 'quiet' }); else { const { t, m, n, mc } = v.tbs; this.chipWas = { t, m, n, mc }; }
       }
       return v;
     }
@@ -360,7 +360,8 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // a link from another screen may name the section it leads to
       let sec = '', at = '';
       try { [sec, at = ''] = (sessionStorage.getItem('mg.sec') ?? '').split(' '); sessionStorage.removeItem('mg.sec'); } catch { /* the first section */ }
-      this.setState({ lg: document.documentElement.lang || 'en', ...(sec ? { sec } : {}) }, () => {
+      // the kill switch: none of the three is chosen until the service has said which
+      this.setState({ lg: document.documentElement.lang || 'en', ks: 'none', ...(sec ? { sec } : {}) }, () => {
         // "conn protocol": to the list of protocols, which is below the edge of the window
         const to = at === 'protocol' ? document.querySelector<HTMLElement>('.pr-sel') : null;
         to?.scrollIntoView({ block: 'center' });
@@ -536,6 +537,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
     renderVals() {
       const v = super.renderVals();
       const on = Object.assign({ lan: true, game: false, wl: false }, this.state?.on);
+      v.ksNote ||= '\u00a0'; // nothing chosen yet: the line's place is kept
       v.ksSet.off = () => this.save({ kill_switch: 'off' });
       v.ksSet.while = () => this.save({ kill_switch: 'while' });
       if (!v.mv.ask) v.ksYes = () => this.save({ kill_switch: 'always' }); // "always" goes through the design's confirmation first
@@ -609,6 +611,7 @@ export function liveSettings(Base: typeof DCLogic): typeof DCLogic {
       // Sections drawn for the finished product and not in this build (Updates; Local proxy on an older service;
       // Subscription while there is none): shown dimmed and closed, so that the design's samples are not taken for the real state.
       if (u) this.subVals(v, u);
+      v.footC = u ? '' : 'quiet'; // About, whose the servers are: without a subscription the design's sample would be named
       Object.assign(v.qr, { row: u?.kind === 'url', go: (e?: { currentTarget: HTMLElement }) => { if (u) this.qrGo(u.id, e?.currentTarget ?? null); } });
       const p = this.proxy;
       v.pw.row = p?.local_login !== undefined;
