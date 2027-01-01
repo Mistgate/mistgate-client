@@ -314,6 +314,7 @@ func TestRoutesLiveKilled(t *testing.T) {
 		}
 		other := []string{"-inet", "-ifscope", "lo0", "-net", "0.0.0.0/0", "127.0.0.1"}
 		command(t, append([]string{"/sbin/route", "-n", "add"}, other...)...)
+		t.Cleanup(func() { _ = exec.Command("/sbin/route", append([]string{"-n", "delete"}, other...)...).Run() })
 		if next == "sweep" {
 			if err := SweepRoutes(context.Background()); err != nil {
 				t.Error(err)

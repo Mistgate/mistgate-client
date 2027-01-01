@@ -96,7 +96,7 @@ type lockVia struct {
 	ours          bool
 }
 
-// CloseRoutes sets the lock. On failure nothing of it is left. An uplink without a family gets no way out in it.
+// CloseRoutes sets the lock. On failure it takes back what it has set, and what it could not take the next one does. An uplink without a family gets no way out in it.
 // With lan, private networks behind the router stay reachable: see SetLAN. Not at the same time as ConfigureTunnel, which
 // would take halves that are only being set for those of another VPN.
 func CloseRoutes(ctx context.Context, uplink Uplink, lan bool) (*RouteLock, error) {
@@ -111,7 +111,9 @@ func closeRoutes(ctx context.Context, uplink Uplink, lan bool, sys routeSystem) 
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, l.Close())
-			lockIndex.Store(0) // nobody has this lock to close it again; what is left the next one takes away
+			if l.held { // nobody has this lock to close it again; what is left the next one takes away
+				lockIndex.Store(0)
+			}
 		}
 	}()
 	owner := cachedRouteOwner(sys.table)
@@ -179,7 +181,9 @@ func (l *RouteLock) SetLAN(ctx context.Context, on bool) error {
 	return l.reconcile(ctx)
 }
 
-// Check tells whether everything of the lock is still in its place.
+// Check tells whether everything of the lock is still in its place; Update puts back what is missing beside the halves. To be
+// asked from time to time, not only when the network changes: macOS has scoped defaults of its own for the networks that are
+// not the first one, under the same key, and may take ours for one of them.
 func (l *RouteLock) Check() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -244,7 +248,7 @@ func (l *RouteLock) Close() error {
 // SweepRoutes takes away what a service that died has left. Only for a start without a lock: CloseRoutes does it by itself.
 func SweepRoutes(ctx context.Context) error {
 	if lockIndex.Load() != 0 {
-		return errors.New("the routes are closed")
+		return errors.New("a lock is there, or has not been taken away whole")
 	}
 	return sweepRoutes(ctx, darwinRoutes)
 }
