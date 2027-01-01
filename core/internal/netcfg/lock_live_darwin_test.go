@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -181,6 +182,56 @@ func TestRoutesLiveLAN(t *testing.T) {
 	}
 }
 
+// A neighbour on the link is asked for directly, not by way of the router, and so is the router itself.
+func TestRoutesLiveNeighbours(t *testing.T) {
+	u := liveRoutes(t, "run")
+	dev, gateway, _ := u.Primary4()
+	iface, err := net.InterfaceByName(dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addrs, err := iface.Addrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var link netip.Prefix
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && p.Contains(netip.MustParseAddr(gateway)) {
+			link = p
+		}
+	}
+	if !link.IsValid() || link.Bits() > 24 || link.Addr().As4()[0] < 128 {
+		t.Fatalf("the network %s is not one that shows the fault", link)
+	}
+	next := byte(200)
+	direct := func(when string) {
+		t.Helper()
+		for _, control := range []func(string, string, syscall.RawConn) error{nil, u.Control} {
+			next++
+			a := link.Addr().As4()
+			a[3] = next
+			to := netip.AddrFrom4(a).String()
+			_ = exec.Command("/usr/sbin/arp", "-d", to).Run()
+			c, err := (&net.Dialer{Control: control}).Dial("udp4", to+":9")
+			if err != nil {
+				t.Errorf("%s: %v", when, err)
+				continue
+			}
+			_, _ = c.Write([]byte("x"))
+			_ = c.Close()
+			time.Sleep(300 * time.Millisecond)
+			if out, _ := exec.Command("/usr/sbin/arp", "-n", to).CombinedOutput(); !strings.Contains(string(out), "incomplete") {
+				t.Errorf("%s, bound %v: nobody asked the link for %s: %s", when, control != nil, to, out)
+			}
+		}
+	}
+	direct("before")
+	_ = mustClose(t, u, false)
+	direct("closed")
+	command(t, "/usr/sbin/arp", "-d", gateway)
+	wantRoutes(t, "the router had to be found again", u, false)
+}
+
 func TestRoutesLiveOthersRoutes(t *testing.T) {
 	u := liveRoutes(t, "run")
 	name, _, closeFD, err := openLockDevice()
@@ -207,9 +258,9 @@ func TestRoutesLiveOthersRoutes(t *testing.T) {
 
 	// a route of the interface that looks as ours do
 	dev, gateway, _ := u.Primary4()
-	command(t, "/sbin/route", "-n", "add", "-inet", "-ifscope", dev, "-net", "128.0.0.0/1", gateway)
-	defer exec.Command("/sbin/route", "-n", "delete", "-inet", "-ifscope", dev, "-net", "128.0.0.0/1", gateway).Run()
-	theirs := lockRoute{netip.MustParsePrefix("128.0.0.0/1"), true, u.v4.index}
+	command(t, "/sbin/route", "-n", "add", "-inet", "-ifscope", dev, "-net", "0.0.0.0/0", gateway)
+	defer exec.Command("/sbin/route", "-n", "delete", "-inet", "-ifscope", dev, "-net", "0.0.0.0/0", gateway).Run()
+	theirs := lockRoute{lockWays[0], true, u.v4.index}
 	l := mustClose(t, u, false)
 	wantRoutes(t, "beside a route of another program", u, false)
 	if err := l.Close(); err != nil {
@@ -250,7 +301,7 @@ func TestRoutesLiveKilled(t *testing.T) {
 		if line != "holding\n" || !strings.HasPrefix(held, "utun") {
 			t.Fatalf("the service did not hold: %q, the way is %q", line, held)
 		}
-		// the halves went with it; its routes of the interface did not, and do no harm
+		// the halves went with it; its routes of the interface did not, and do no harm on the same network
 		wantRoutes(t, "killed", u, true)
 		left := 0
 		for _, v := range beside(t) {
@@ -258,10 +309,10 @@ func TestRoutesLiveKilled(t *testing.T) {
 				left++
 			}
 		}
-		if left < 5 {
+		if left < 4 {
 			t.Errorf("%d routes are left: this test proves nothing", left)
 		}
-		other := []string{"-inet", "-ifscope", "lo0", "-net", "128.0.0.0/1", "127.0.0.1"}
+		other := []string{"-inet", "-ifscope", "lo0", "-net", "0.0.0.0/0", "127.0.0.1"}
 		command(t, append([]string{"/sbin/route", "-n", "add"}, other...)...)
 		if next == "sweep" {
 			if err := SweepRoutes(context.Background()); err != nil {
@@ -278,7 +329,11 @@ func TestRoutesLiveKilled(t *testing.T) {
 			}
 		}
 		wantNothingOfOurs(t, next)
-		if !strings.Contains(command(t, "/usr/sbin/netstat", "-rn", "-f", "inet"), "128.0/1") {
+		lo, err := net.InterfaceByName("lo0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, there := beside(t)[lockRoute{lockWays[0], true, lo.Index}]; !there {
 			t.Errorf("%s: another program's route of the same look is gone", next)
 		}
 		command(t, append([]string{"/sbin/route", "-n", "delete"}, other...)...)
@@ -295,11 +350,12 @@ func TestRoutesLiveNetworkChange(t *testing.T) {
 	command(t, "/sbin/ifconfig", "feth77", "peer", "feth78")
 	command(t, "/sbin/ifconfig", "feth78", "up")
 	command(t, "/sbin/ifconfig", "feth77", "inet", "10.77.0.1", "netmask", "255.255.255.0", "up")
+	command(t, "/sbin/ifconfig", "feth77", "inet6", "fe80::77", "prefixlen", "64")
 	iface, err := net.InterfaceByName("feth77")
 	if err != nil {
 		t.Fatal(err)
 	}
-	elsewhere := Uplink{v4: uplinkFamily{index: iface.Index, interfaceName: "feth77", gateway: "10.77.0.2"}}
+	elsewhere := Uplink{v4: uplinkFamily{index: iface.Index, interfaceName: "feth77", gateway: "10.77.0.2"}, v6: uplinkFamily{index: iface.Index, interfaceName: "feth77", gateway: "fe80::2"}}
 
 	l := mustClose(t, u, false)
 	stop := make(chan struct{})
@@ -313,13 +369,13 @@ func TestRoutesLiveNetworkChange(t *testing.T) {
 					return
 				default:
 				}
-				tries.Add(1)
 				for _, server := range liveServers {
 					// what counts is the address the system gives the socket: it is that of the way out
 					c, err := net.Dial("udp4", server)
 					if err != nil {
 						continue
 					}
+					tries.Add(1)
 					if a := c.LocalAddr().(*net.UDPAddr).IP.String(); a != "198.18.0.9" {
 						through.Add(1)
 						t.Errorf("open: a socket to %s goes out from %s", server, a)

@@ -337,7 +337,7 @@ func TestTunnelTransaction(t *testing.T) {
 			legacy := netip.MustParsePrefix("0.0.0.0/1")
 			owners := map[netip.Prefix]int{netip.MustParsePrefix("0.0.0.0/0"): 7, netip.MustParsePrefix("::/0"): 8, netip.MustParsePrefix("::1/128"): 9}
 			if scenario == "conflict" {
-				owners[foreign] = 7
+				owners[netip.MustParsePrefix("192.0.0.0/2")] = 7
 			}
 			if scenario == "legacy-conflict" {
 				owners[legacy] = 7

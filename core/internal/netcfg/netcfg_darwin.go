@@ -26,7 +26,7 @@ const darwinCommandTimeout = 10 * time.Second
 //
 // Supplemental DNS with match domain "" does not cover callers that read
 // /etc/resolv.conf directly or interface-scoped queries, and physical DNS
-// servers on-link have routes more specific than the /1 capture prefixes;
+// servers on-link have routes more specific than the capture prefixes;
 // the PF firewall layer is expected to block port 53 outside utun.
 func ConfigureTunnel(ctx context.Context, name string, dns []netip.Addr, closeDevice func() error) (func() error, error) {
 	if !dnsSupported {

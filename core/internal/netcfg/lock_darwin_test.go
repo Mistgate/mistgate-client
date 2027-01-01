@@ -124,6 +124,7 @@ var (
 	office = Uplink{v4: uplinkFamily{index: 8, interfaceName: "en1", gateway: "10.8.0.1"}}
 	low    = netip.MustParsePrefix("0.0.0.0/1")
 	high   = netip.MustParsePrefix("128.0.0.0/1")
+	all4   = netip.MustParsePrefix("0.0.0.0/0")
 	ten    = netip.MustParsePrefix("10.0.0.0/8")
 )
 
@@ -140,7 +141,7 @@ func newKernel(t *testing.T) *fakeKernel {
 func TestRouteLockClosesAndOpens(t *testing.T) {
 	k := newKernel(t)
 	stranger := lockVia{index: 8, gateway: "10.8.0.9"}
-	k.routes[lockRoute{high, true, 8}] = stranger // of another interface, in nobody's way
+	k.routes[lockRoute{all4, true, 8}] = stranger // of another interface, in nobody's way
 	before := maps.Clone(k.routes)
 	l, err := closeRoutes(context.Background(), home, true, k.system())
 	if err != nil {
@@ -150,12 +151,17 @@ func TestRouteLockClosesAndOpens(t *testing.T) {
 		t.Error(err)
 	}
 	for _, half := range lockHalves {
-		if k.routes[lockRoute{prefix: half}].index != 41 || k.routes[lockRoute{half, true, 7}].index != 7 {
+		if k.routes[lockRoute{prefix: half}].index != 41 {
 			t.Errorf("%s: %v", half, k.routes)
 		}
 	}
+	for _, p := range lockWays {
+		if k.routes[lockRoute{p, true, 7}].index != 7 {
+			t.Errorf("%s: %v", p, k.routes)
+		}
+	}
 	// a socket of the service must never meet the halves without a way out beside them
-	scoped := slices.IndexFunc(k.log, func(s string) bool { return strings.Contains(s, "-ifscope en0 -net ::/1 fe80::1%en0") })
+	scoped := slices.IndexFunc(k.log, func(s string) bool { return strings.Contains(s, "-ifscope en0 -net ::/0 fe80::1%en0") })
 	half := slices.IndexFunc(k.log, func(s string) bool { return strings.Contains(s, "0.0.0.0/1 -interface utun41") })
 	if scoped < 0 || half < scoped {
 		t.Errorf("the order: %q", k.log)
@@ -197,8 +203,8 @@ func TestRouteLockAndOthersRoutes(t *testing.T) {
 	}{
 		"another VPN's lower half":      {lockRoute{prefix: low}, lockVia{index: 99}, false},
 		"another VPN's upper half":      {lockRoute{prefix: high}, lockVia{index: 99}, false},
-		"another way of the interface":  {lockRoute{high, true, 7}, lockVia{index: 7, gateway: "192.168.1.9"}, false},
-		"the same way of the interface": {lockRoute{high, true, 7}, lockVia{index: 7, gateway: "192.168.1.1"}, true},
+		"another way of the interface":  {lockRoute{all4, true, 7}, lockVia{index: 7, gateway: "192.168.1.9"}, false},
+		"the same way of the interface": {lockRoute{all4, true, 7}, lockVia{index: 7, gateway: "192.168.1.1"}, true},
 		"a private range":               {lockRoute{prefix: ten}, lockVia{index: 99}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -233,9 +239,9 @@ func TestRouteLockAfterADeadOne(t *testing.T) {
 		}
 		k.drop(41)
 		lockIndex.Store(0)
-		stranger := lockRoute{high, true, 8}
+		stranger := lockRoute{all4, true, 8}
 		k.routes[stranger] = lockVia{index: 8, gateway: "10.8.0.1"}
-		if len(k.routes) != 9 {
+		if len(k.routes) != 7 {
 			t.Fatalf("left by the dead one: %v", k.routes)
 		}
 		if closes {
@@ -245,7 +251,7 @@ func TestRouteLockAfterADeadOne(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := k.routes[lockRoute{low, true, 7}].gateway; got != "192.168.7.1" {
+			if got := k.routes[lockRoute{all4, true, 7}].gateway; got != "192.168.7.1" {
 				t.Errorf("the way out is through %s", got)
 			}
 			if _, there := k.routes[lockRoute{prefix: ten}]; there {
@@ -284,7 +290,7 @@ func TestRouteLockUpdateStaysClosed(t *testing.T) {
 			t.Errorf("%d: %v", i, err)
 		}
 		want := 4
-		for _, f := range []uplinkFamily{u.v4, u.v4, u.v4, u.v4, u.v4, u.v6, u.v6, u.v6} { // two halves and the private ranges
+		for _, f := range []uplinkFamily{u.v4, u.v4, u.v4, u.v4, u.v6, u.v6} { // a default and the private ranges
 			if f.index != 0 {
 				want++
 			}
@@ -314,8 +320,62 @@ func TestRouteLockUpdateStaysClosed(t *testing.T) {
 	}
 }
 
+// A lock that is closed is out of the game: it neither sets routes again nor touches those of the next one.
+func TestRouteLockClosedStaysClosed(t *testing.T) {
+	k := newKernel(t)
+	old, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.failAt = len(k.log) + 1 // the first route that Close takes away
+	if old.Close() == nil {
+		t.Error("a route is left, and nobody was told")
+	}
+	if l, err := closeRoutes(context.Background(), home, true, k.system()); err == nil {
+		t.Errorf("a new lock among the remains of the old one: %v", l)
+	}
+	if err := old.Close(); err != nil || len(k.routes) != 0 {
+		t.Errorf("once more: %v, left: %v", err, k.routes)
+	}
+	if old.Update(context.Background(), office) == nil || old.SetLAN(context.Background(), true) == nil || len(k.routes) != 0 {
+		t.Errorf("a closed lock sets routes: %v", k.routes)
+	}
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(old.Close(), l.Check()); err != nil {
+		t.Errorf("the old lock closed beside the new one: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+// What is open though it should not be is as bad as what is gone.
+func TestRouteLockCheckSeesAnOpenRange(t *testing.T) {
+	k := newKernel(t)
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := k.routes[lockRoute{prefix: ten}]
+	old.gateway = "192.168.7.1"
+	k.routes[lockRoute{prefix: ten}] = old
+	if l.Check() == nil {
+		t.Error("a private range goes by a router that is gone")
+	}
+	k.failAt = len(k.log) + 1
+	if l.SetLAN(context.Background(), false) == nil || l.Check() == nil {
+		t.Error("a private range is still open, and the lock is whole")
+	}
+	if err := errors.Join(l.SetLAN(context.Background(), false), l.Check(), l.Close()); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestRouteLockCheckSeesALoss(t *testing.T) {
-	for _, lost := range []lockRoute{{prefix: low}, {prefix: high}, {high, true, 7}, {prefix: ten}} {
+	for _, lost := range []lockRoute{{prefix: low}, {prefix: high}, {all4, true, 7}, {prefix: ten}} {
 		k := newKernel(t)
 		l, err := closeRoutes(context.Background(), home, true, k.system())
 		if err != nil {

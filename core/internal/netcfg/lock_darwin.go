@@ -21,8 +21,10 @@ import (
 // connections as they are, whatever the routes say. Opening goes the other way round: Close, then the rules. And it takes
 // both halves: with 0.0.0.0/1 alone the connections to addresses from 128 on live through it (measured on macOS 15).
 //
-// The service's own sockets are bound to the physical interface and go by routes of that interface (-ifscope), which are
-// added beside the halves: without them a bound socket finds no way out. The tunnel's routes are all more specific than the
+// The service's own sockets are bound to the physical interface. Without a route of that interface (-ifscope) beside the
+// halves they find no way out, so each family gets a default one. It must not be halves as well: a scoped 128.0.0.0/1 wins
+// over the interface's own network, and a neighbour such as a printer at 192.168.1.5 is then asked of the router (measured
+// on macOS 15 and 26; a scoped default does not). The tunnel's routes are all more specific than the
 // halves, so that the lock and the tunnel may come and go in any order.
 //
 // If the service dies, its utun goes, and the halves with it. The routes of the interface stay; they carry RTF_PROTO2, and the
@@ -35,7 +37,8 @@ type RouteLock struct {
 	mu      sync.Mutex
 	name    string
 	index   int
-	closeFD func() error
+	held    bool         // lockIndex is this lock's, until Close has done all of it
+	closeFD func() error // nil: the halves are gone
 	uplink  Uplink
 	lan     bool
 }
@@ -57,13 +60,17 @@ func interfaceName(index int) string {
 	return ""
 }
 
-// The lock of this process, for ConfigureTunnel to tell its halves from those of another VPN. 0: there is none.
+// The lock of this process, for ConfigureTunnel to tell its halves from those of another VPN. 0: there is none, -1: it is
+// being set or has not been taken away whole.
 var lockIndex atomic.Int64
 
 var lockHalves = [...]netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/1"), netip.MustParsePrefix("128.0.0.0/1"),
 	netip.MustParsePrefix("::/1"), netip.MustParsePrefix("8000::/1"),
 }
+
+// The way out of the sockets bound to an interface.
+var lockWays = [...]netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
 
 // The private ranges that may lie behind the router. What is on the link itself has more specific routes already.
 var lockLAN = [...]netip.Prefix{
@@ -74,7 +81,9 @@ var lockLAN = [...]netip.Prefix{
 // ErrRouteTaken: another program, most likely another VPN, holds a route the lock needs. The network is then NOT closed by it.
 var ErrRouteTaken = errors.New("another program holds the route")
 
-// lockRoute is a route beside the halves: a half of the interface itself, or a private range by way of the router.
+var errOpen = errors.New("the routes are open")
+
+// lockRoute is a route beside the halves: the default of the interface itself, or a private range by way of the router.
 type lockRoute struct {
 	prefix netip.Prefix
 	scoped bool
@@ -88,7 +97,8 @@ type lockVia struct {
 }
 
 // CloseRoutes sets the lock. On failure nothing of it is left. An uplink without a family gets no way out in it.
-// With lan, private networks behind the router stay reachable: see SetLAN.
+// With lan, private networks behind the router stay reachable: see SetLAN. Not at the same time as ConfigureTunnel, which
+// would take halves that are only being set for those of another VPN.
 func CloseRoutes(ctx context.Context, uplink Uplink, lan bool) (*RouteLock, error) {
 	return closeRoutes(ctx, uplink, lan, darwinRoutes)
 }
@@ -97,10 +107,11 @@ func closeRoutes(ctx context.Context, uplink Uplink, lan bool, sys routeSystem) 
 	if !lockIndex.CompareAndSwap(0, -1) {
 		return nil, errors.New("the routes are already closed")
 	}
-	l := &RouteLock{sys: sys, uplink: uplink, lan: lan}
+	l := &RouteLock{sys: sys, uplink: uplink, lan: lan, held: true}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, l.Close())
+			lockIndex.Store(0) // nobody has this lock to close it again; what is left the next one takes away
 		}
 	}()
 	owner := cachedRouteOwner(sys.table)
@@ -149,6 +160,9 @@ func closeRoutes(ctx context.Context, uplink Uplink, lan bool, sys routeSystem) 
 func (l *RouteLock) Update(ctx context.Context, uplink Uplink) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.closeFD == nil {
+		return errOpen
+	}
 	l.uplink = uplink
 	return l.reconcile(ctx)
 }
@@ -158,6 +172,9 @@ func (l *RouteLock) Update(ctx context.Context, uplink Uplink) error {
 func (l *RouteLock) SetLAN(ctx context.Context, on bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.closeFD == nil {
+		return errOpen
+	}
 	l.lan = on
 	return l.reconcile(ctx)
 }
@@ -171,7 +188,7 @@ func (l *RouteLock) Check() error {
 
 func (l *RouteLock) check() error {
 	if l.closeFD == nil {
-		return errors.New("the routes are open")
+		return errOpen
 	}
 	owner := cachedRouteOwner(l.sys.table)
 	for _, half := range lockHalves {
@@ -187,27 +204,41 @@ func (l *RouteLock) check() error {
 	if err != nil {
 		return err
 	}
-	for r, want := range l.wanted() {
+	wanted := l.wanted()
+	for r, want := range wanted {
 		got, ok := have[r]
-		if !ok || r.scoped && !got.leads(want) {
+		if !ok || (r.scoped || got.ours) && !got.leads(want) {
 			return fmt.Errorf("route %s of %s is not in its place", r.prefix, want.name)
+		}
+	}
+	for r, got := range have {
+		if _, ok := wanted[r]; !ok && got.ours {
+			return fmt.Errorf("route %s of %s should be gone", r.prefix, got.name)
 		}
 	}
 	return nil
 }
 
-// Close opens the routes. After an error it may be called again.
+// Close opens the routes. After an error it is to be called again: until all of this lock is gone there can be no other one,
+// for their routes of the interface cannot be told apart.
 func (l *RouteLock) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if !l.held {
+		return nil
+	}
+	lockIndex.Store(-1)
 	var err error
 	if l.closeFD != nil { // the halves go with the device, never by prefix
 		err = l.closeFD()
 		l.closeFD = nil
 	}
-	lockIndex.CompareAndSwap(int64(l.index), 0)
-	lockIndex.CompareAndSwap(-1, 0)
-	return errors.Join(err, sweepRoutes(context.Background(), l.sys))
+	if left := sweepRoutes(context.Background(), l.sys); left != nil {
+		return errors.Join(err, left)
+	}
+	l.held = false
+	lockIndex.Store(0)
+	return err
 }
 
 // SweepRoutes takes away what a service that died has left. Only for a start without a lock: CloseRoutes does it by itself.
@@ -224,9 +255,9 @@ func sweepRoutes(ctx context.Context, sys routeSystem) error {
 
 func (l *RouteLock) wanted() map[lockRoute]lockVia {
 	want := map[lockRoute]lockVia{}
-	for _, half := range lockHalves {
-		if u := l.uplink.family(half.Addr()); u.index != 0 {
-			want[lockRoute{half, true, u.index}] = lockVia{index: u.index, name: u.interfaceName, gateway: u.gateway}
+	for _, p := range lockWays {
+		if u := l.uplink.family(p.Addr()); u.index != 0 {
+			want[lockRoute{p, true, u.index}] = lockVia{index: u.index, name: u.interfaceName, gateway: u.gateway}
 		}
 	}
 	for _, p := range lockLAN {
@@ -316,7 +347,7 @@ func routeFamily(p netip.Prefix) string {
 // inOrder gives the keys in the order of the lists above, so that what is run does not hang on the order of a map.
 func inOrder(routes map[lockRoute]lockVia) []lockRoute {
 	var out []lockRoute
-	for _, list := range [][]netip.Prefix{lockHalves[:], lockLAN[:]} {
+	for _, list := range [][]netip.Prefix{lockWays[:], lockLAN[:]} {
 		for _, p := range list {
 			for r := range routes {
 				if r.prefix == p {
@@ -328,7 +359,7 @@ func inOrder(routes map[lockRoute]lockVia) []lockRoute {
 	return out
 }
 
-// besideHalves reads the scoped halves and the unscoped private ranges there are, whoever set them.
+// besideHalves reads the scoped defaults and the unscoped private ranges there are, whoever set them.
 func (sys routeSystem) besideHalves() (map[lockRoute]lockVia, error) {
 	have := map[lockRoute]lockVia{}
 	for _, family := range []int{unix.AF_INET, unix.AF_INET6} {
@@ -345,7 +376,7 @@ func (sys routeSystem) besideHalves() (map[lockRoute]lockVia, error) {
 			r := lockRoute{prefix: prefix, scoped: m.Flags&unix.RTF_IFSCOPE != 0}
 			list := lockLAN[:]
 			if r.scoped {
-				r.index, list = m.Index, lockHalves[:]
+				r.index, list = m.Index, lockWays[:]
 			}
 			if !ok || !contains(list, prefix) {
 				continue
