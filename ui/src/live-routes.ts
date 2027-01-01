@@ -12,6 +12,7 @@ import { appKey, withFlows } from './live-flows';
 import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { MAC } from './platform';
+import { order } from './live-portal';
 import { liveChip } from './live-settings';
 
 type Selection = { collections: string[]; sites: string[]; apps?: string[] }; // apps: full paths of programs
@@ -104,18 +105,19 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       // Until this visit's answer, what was said last is only shown: `routes` stays empty, so that a press is not saved over newer rules.
       // Nothing said yet: no mode is chosen and nothing is in the rules, not the design's sample of them
       if (told) this.view(told); else { const none = this.switches({} as Routes); none.sel.except.lan = false; this.setState({ mode: 'none', reg: 'other', ...none }); }
-      this.off.push(listen<Routes>('mg://routes', (e) => { if (!this.pending) this.applyRoutes(e.payload); if (this.state?.upd === 'busy') this.updated('done'); }));
+      const rules = order(), switched = order(), lists = order(); // an answer that an event has overtaken is of before
+      this.off.push(listen<Routes>('mg://routes', (e) => { rules.heard(); if (!this.pending) this.applyRoutes(e.payload); if (this.state?.upd === 'busy') this.updated('done'); }));
       // the kill switch tile says the design's "on": only true when the setting is not off (a Mac has none, asked or not)
       const ks = (s: { kill_switch: string }) => this.setState({ ksOff: s.kill_switch === 'off' });
-      this.off.push(listen<{ kill_switch: string }>('mg://settings', (e) => ks(e.payload)));
+      this.off.push(listen<{ kill_switch: string }>('mg://settings', (e) => { switched.heard(); ks(e.payload); }));
       const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
-      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => subs(e.payload)));
+      this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload); }));
       this.comeback = () => {
-        rpc<{ kill_switch: string }>('settings.get').then(ks, () => {});
-        const seq = this.setSeq; // a press meanwhile has its own answer
-        rpc<Routes>('routes.get').then((r) => { if (seq === this.setSeq) this.applyRoutes(r); }, () => {});
+        const fresh = switched.ask(), newest = rules.ask(), last = lists.ask(), seq = this.setSeq; // a press meanwhile has its own answer
+        rpc<{ kill_switch: string }>('settings.get').then((s) => { if (fresh()) ks(s); }, () => {});
+        rpc<Routes>('routes.get').then((r) => { if (newest() && seq === this.setSeq) this.applyRoutes(r); }, () => {});
         this.loadLists(); // the Lists button counts them
-        rpc<{ subs: Sub[] }>('subs.list').then(subs, () => {});
+        rpc<{ subs: Sub[] }>('subs.list').then((x) => { if (last()) subs(x); }, () => {});
         void this.loadApps(); // a Mac's window has no programs, and "Active now" neither
       };
       this.comeback();

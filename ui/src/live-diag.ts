@@ -8,7 +8,7 @@ import { askMark, askOf, askSay, coverServer, flagOf, nodesOf, PROTO, sufOf, VIA
 import { asText, SNAP_MS, whyNot, type AskFor, type Snap } from './live-ask';
 import { hidden, how, invoke, listen, mask, openSubPage, putText, said, valueOf } from './live-hide';
 import { words } from './live-i18n';
-import { once, openNet, openPage, portalCard, type Portal } from './live-portal';
+import { once, openNet, openPage, order, portalCard, type Portal } from './live-portal';
 import { liveChip, pref } from './live-settings';
 import { clockSet } from './live-clock';
 import { MAC } from './platform';
@@ -127,9 +127,11 @@ export function liveDiag(Base: typeof DCLogic): typeof DCLogic {
         this.setState({ md: this.cur()?.debug?.intake ? 'mg' : 'basic', anonK: !rs.can ? 'old' : !rs.on ? 'off' : rs.at ? 'on' : 'fresh' });
         if (led) { led = false; this.openAsk(); }
       };
-      this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => subs(e.payload.subs)));
+      const lists = order(); // an answer that an event has overtaken is of before
+      this.off.push(listen<{ subs: DSub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload.subs); }));
       const ask = () => {
-        rpc<{ subs: DSub[] }>('subs.list').then((r) => subs(r.subs), () => {});
+        const newest = lists.ask();
+        rpc<{ subs: DSub[] }>('subs.list').then((r) => { if (newest()) subs(r.subs); }, () => {});
         rpc<{ entries: LogEntry[] }>('log.get').then((r) => { this.log = r.entries; this.forceUpdate(); }, () => {});
       };
       this.comeback = () => { this.reread(true); ask(); }; // the service may have crashed: its check is gone, and no event says so

@@ -9,7 +9,7 @@ import { inBrowser } from './browser.mjs';
 const service = () => {
   if (location.protocol !== 'http:') return;
   const now = NOW, handlers = [], heard = {}, mode = sessionStorage.getItem('mode');
-  Object.assign(window, { sent: [], gone: sessionStorage.getItem('gone'), hush: sessionStorage.getItem('hush') }); // gone: the code of every call; hush: the one call with no answer
+  Object.assign(window, { sent: [], held: [], gone: sessionStorage.getItem('gone'), hush: sessionStorage.getItem('hush') }); // gone: the code of every call; hush: the one call with no answer
   const servers = [{ id: 's1', name: 'Xx', protocol: 'hysteria2', country: 'XX' }];
   const subs = mode === 'empty' ? [] : [{ id: 'u1', kind: 'url', managed: true, name: 'Zz', host: 'zz.example', updated_unix: now, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers }];
   const none = { collections: [], sites: [], apps: [] };
@@ -29,6 +29,7 @@ const service = () => {
       if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
       window.sent.push(a.method);
+      if (window.hold === a.method) { await new Promise((yes) => window.held.push(yes)); return structuredClone(answers[a.method]); } // its answers come when they are let go
       if (window.hush === a.method) await new Promise(() => {});
       if (window.gone) throw { code: window.gone };
       if (mode === 'never' || window.mute) await new Promise(() => {});
@@ -125,6 +126,13 @@ async function check(system, pages) {
       await returns('Settings', 'the settings are', `document.querySelector('.pr-sel').value === ''`, `document.querySelector('.pr-sel').value === 'auto' && ${mac} === !document.querySelector('.pick .on') && !document.querySelectorAll('.sx-nav button')[1].classList.contains('soon')`);
       await returns('Diag', 'its check is', `!document.querySelector('.ck-last').checkVisibility({ visibilityProperty: true })`, `document.querySelector('.ck-last').checkVisibility({ visibilityProperty: true }) && ['diag.get', 'subs.list', 'log.get', 'history.get'].every((x) => sent.includes(x))`);
       await returns('Routes', 'the rules are', `${chosen} === -1`, `${chosen} === 1`);
+      // the rules change while they are asked for anew: the older answer does not take the place of the news
+      await evaluate(`hold = 'routes.get'; tell('mg://service', { up: true })`); await rest(100); assert.ok(await evaluate('held.length') > 0, `${system}, ${how}: the rules are not asked for`);
+      await evaluate(`tell('mg://routes', { mode: 'all', region: 'none', effective: 'none', available: false, entries: 0, updated_unix: 0 })`); await until('the news is not shown', `${chosen} === 2`);
+      await evaluate(`hold = ''; held.splice(0).forEach((give) => give())`); await rest(100);
+      assert.equal(await evaluate(chosen), 2, `${system}, ${how}: an older answer has replaced newer rules`);
+      await evaluate(`tell('mg://service', { up: true })`); await until('the rules are not back', `${chosen} === 1`);
+      await evaluate(`document.querySelectorAll('.lcard [role=tab]')[${mac ? 1 : 2}].click(); document.querySelector('.lcard .addrow input').value = 'kept.example'`); await rest(50);
       await evaluate(`sent = []; document.querySelector('.lcard .addrow .addb').click()`);
       await until(`${how}: the service is back, and a site is not saved`, saved);
     }
