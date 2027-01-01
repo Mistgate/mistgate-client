@@ -126,6 +126,8 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       const at = `${lang}, ${reason}`;
       await start(reason, { lang, down: kind === 'fw' });
       await see(at, kind, h, p, [b], n);
+      // macOS draws the window's three buttons in this corner, in every language: a click there would not be ours
+      assert.ok(await evaluate(`[...document.querySelectorAll('.mc-st, .mc-fw .cta')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 72 || r.top >= 28; })`), `${at}: under the window's buttons`);
       const wait = () => see(`${at}, macOS asks`, kind, h, p, [w.ask], left), stood = await evaluate(`(${places})()`);
       await click(GO); await wait();
       assert.equal(await evaluate(`(${places})()`), stood, `${at}, macOS asks: the button or what is under it has moved`);
