@@ -1,6 +1,7 @@
 package netcfg
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 // fakeKernel keeps routes as macOS does: a scoped one beside an unscoped one of the same prefix, and a device's with the device.
 type fakeKernel struct {
+	deadBy int // the flag that is turned over in a dead route; 0: RTF_REJECT
 	t      *testing.T
 	routes map[lockRoute]lockVia
 	log    []string
@@ -115,7 +117,7 @@ func (k *fakeKernel) table(family int) ([]route.Message, error) {
 			m.Flags |= unix.RTF_PROTO2
 		}
 		if v.dead {
-			m.Flags |= unix.RTF_REJECT
+			m.Flags ^= cmp.Or(k.deadBy, unix.RTF_REJECT)
 		}
 		out = append(out, m)
 	}
@@ -384,14 +386,19 @@ func TestRouteLockCheckSeesADeadRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := lockRoute{all4, true, 7}
-	v := k.routes[out]
-	v.dead = true
-	k.routes[out] = v
-	if l.Check() == nil {
-		t.Error("the service's way out rejects everything, and the lock is whole")
+	for _, k.deadBy = range []int{unix.RTF_UP, unix.RTF_REJECT, unix.RTF_BLACKHOLE} {
+		out := lockRoute{all4, true, 7}
+		v := k.routes[out]
+		v.dead = true
+		k.routes[out] = v
+		if l.Check() == nil {
+			t.Errorf("the service's way out carries nothing (flag %#x), and the lock is whole", k.deadBy)
+		}
+		if err := errors.Join(l.Update(context.Background(), home), l.Check()); err != nil {
+			t.Error(err)
+		}
 	}
-	if err := errors.Join(l.Update(context.Background(), home), l.Check(), l.Close()); err != nil {
+	if err := l.Close(); err != nil {
 		t.Error(err)
 	}
 }

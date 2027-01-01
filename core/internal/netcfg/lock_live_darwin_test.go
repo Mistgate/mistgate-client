@@ -170,18 +170,25 @@ func TestRoutesLiveCloseAndOpen(t *testing.T) {
 			}
 		}
 	}
+	// one after another: a server closes a connection that is idle for long
 	goOn("before")
 	l := mustClose(t, u, false)
 	goOn("closed")
-	if err := l.Update(context.Background(), u); err != nil {
+	// the network goes and comes back, and the way out with it
+	if err := errors.Join(l.Update(context.Background(), Uplink{}), l.Update(context.Background(), u)); err != nil {
 		t.Error(err)
 	}
-	goOn("after an update")
-	wantRoutes(t, "closed", u, false)
+	goOn("the network came back")
 	if err := l.Close(); err != nil {
 		t.Error(err)
 	}
 	goOn("opened")
+
+	l = mustClose(t, u, false)
+	wantRoutes(t, "closed", u, false)
+	if err := l.Close(); err != nil {
+		t.Error(err)
+	}
 	wantRoutes(t, "opened", u, true)
 	wantNothingOfOurs(t, "opened")
 }

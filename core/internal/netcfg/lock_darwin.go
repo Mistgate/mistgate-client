@@ -29,8 +29,8 @@ import (
 //
 // If the service dies, its utun goes, and the halves with it. The routes of the interface stay; they carry RTF_PROTO2, and the
 // next CloseRoutes or SweepRoutes takes away those that are ours by that mark, by prefix and by kind. Routes
-// without the mark are left alone. The kernel keeps no owner of a route, so the mark is all there is; a list of ours on disk would name the same prefix and
-// interface, and would still name them when the route there is another program's by now.
+// without the mark are left alone. The kernel keeps no owner of a route, so the mark is all there is; a list of ours on disk
+// would name the same prefix and interface, and would still name them when the route there is another program's by now.
 //
 // IPv6 goes by the same code and has not been tried on a Mac with an IPv6 uplink.
 type RouteLock struct {
@@ -99,8 +99,8 @@ type lockVia struct {
 	dead          bool // it is in the table and carries nothing
 }
 
-// CloseRoutes sets the lock. On failure it takes back what it has set, and what it could not take the next one does. An uplink without a family gets no way out in it.
-// With lan, private networks behind the router stay reachable: see SetLAN. Not at the same time as ConfigureTunnel, which
+// CloseRoutes sets the lock. On failure it takes back what it has set, and what it could not take the next one does. An
+// uplink without a family gets no way out in it. With lan, private networks behind the router stay reachable: see SetLAN. Not at the same time as ConfigureTunnel, which
 // would take halves that are only being set for those of another VPN.
 func CloseRoutes(ctx context.Context, uplink Uplink, lan bool) (*RouteLock, error) {
 	return closeRoutes(ctx, uplink, lan, darwinRoutes)
@@ -184,9 +184,10 @@ func (l *RouteLock) SetLAN(ctx context.Context, on bool) error {
 	return l.reconcile(ctx)
 }
 
-// Check tells whether everything of the lock is still in its place; Update puts back what is missing beside the halves. To be
-// asked from time to time, not only when the network changes: macOS has scoped defaults of its own for the networks that are
-// not the first one, under the same key, and may take ours for one of them.
+// Check tells whether everything of the lock is still in its place. Update puts back what is missing beside the halves, not a
+// half: if Check still complains after an Update, it takes Close and a new CloseRoutes. To be asked from time to time, not
+// only when the network changes: macOS has scoped defaults of its own for the networks that are not the first one, under the
+// same key, and may take ours for one of them.
 func (l *RouteLock) Check() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -395,8 +396,11 @@ func (sys routeSystem) besideHalves() (map[lockRoute]lockVia, error) {
 			if !ok || !contains(list, prefix) {
 				continue
 			}
-			have[r] = lockVia{index: m.Index, name: sys.nameOf(m.Index), gateway: formatRouteAddr(m.Addrs[unix.RTAX_GATEWAY]), ours: m.Flags&unix.RTF_PROTO2 != 0,
-				dead: m.Flags&unix.RTF_UP == 0 || m.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0}
+			have[r] = lockVia{
+				index: m.Index, name: sys.nameOf(m.Index), gateway: formatRouteAddr(m.Addrs[unix.RTAX_GATEWAY]),
+				ours: m.Flags&unix.RTF_PROTO2 != 0,
+				dead: m.Flags&unix.RTF_UP == 0 || m.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0,
+			}
 		}
 	}
 	return have, nil
