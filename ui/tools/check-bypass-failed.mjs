@@ -71,7 +71,7 @@ const browser = (work) => inBrowser({ width: 1000, height: 660 }, async ({ open,
 // ---- its page, the hint of the icon, Home
 const page = () => browser(async ({ evaluate, until, start, go, still, now, sent }) => {
   const look = `(() => { const q = (x) => document.querySelector('.stage ' + x), b = (x) => { const r = document.querySelector(x)?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height].join(); }, c = q('.blk-b .cta'), t = q('p.ttl'), s = q('p.sub-t');
-    return { t: t.textContent, bad: t.classList.contains('bad'), s: s.textContent.trim(), b: c ? c.textContent : null, under: !!q('.blk-b .cta-sub')?.checkVisibility({ visibilityProperty: true }), pw: [q('.pw').getAttribute('aria-label'), q('.pw').getAttribute('aria-pressed')].join(),
+    return { t: t.textContent, bad: t.classList.contains('bad'), s: s ? s.textContent.trim() : null, b: c ? c.textContent : null, under: !!q('.blk-b .cta-sub')?.checkVisibility({ visibilityProperty: true }), pw: [q('.pw').getAttribute('aria-label'), q('.pw').getAttribute('aria-pressed')].join(),
       cut: [t, s, c].some((e) => e && e.scrollWidth > e.clientWidth + 1), side: document.querySelector('.stage').nextElementSibling?.innerText ?? '', at: [b('.stage .orb'), b('.stage')].join(' ') }; })()`;
   for (const [lang, w] of Object.entries(WORDS)) {
     await start(lang); await go('Bypass', '.stage .pw'); await now({}, lang);
