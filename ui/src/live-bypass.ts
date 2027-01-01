@@ -292,7 +292,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.stepN = counted(v.stepN, all);
       v.allN = n;
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
-      v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '';
+      v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '\u00a0'; // the line's place is kept
       if (!b) v.reS = '\u00a0'; // when it was last checked is not told either
       v.fix = () => loadAll();
       // "Via VPN" and "Back" are the second stage of the bypass: no action on a row yet

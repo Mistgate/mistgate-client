@@ -156,7 +156,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
     // "Add .exe": Windows' own file dialog; the program is switched on and stays in the list
     picking = false; // one file dialog at a time
     pickApp() {
-      if (this.picking) return;
+      if (this.picking || !this.routes) return; // what is picked could not be saved
       this.picking = true;
       void invoke<string>('pick_exe').then((path) => {
         if (!path) return;

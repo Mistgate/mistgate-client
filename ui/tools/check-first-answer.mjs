@@ -27,6 +27,7 @@ const service = () => {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: (f) => handlers.push(f) - 1,
     invoke: async (cmd, a) => {
       if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
+      if (cmd === 'pick_exe') window.sent.push(cmd);
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
       window.sent.push(a.method);
       if (window.hold === a.method) { await new Promise((yes) => window.held.push(yes)); return structuredClone(answers[a.method]); } // its answers come when they are let go
@@ -119,6 +120,11 @@ async function check(system, pages) {
           await evaluate(`document.querySelectorAll('.lcard [role=tab]')[${mac ? 1 : 2}].click()`); await rest(50);
           await evaluate(`document.querySelector('.lcard .addrow input').value = 'kept.example'; document.querySelector('.lcard .addrow .addb').click()`); await rest(50);
           assert.equal(await evaluate(`document.querySelector('.lcard .addrow input').value`), 'kept.example', `${system}, ${how}: a site that cannot be saved is taken from the field`);
+          if (!mac) {
+            await evaluate(`document.querySelectorAll('.lcard [role=tab]')[1].click()`); await rest(50);
+            await evaluate(`document.querySelector('.lc-row .lsb, .e-act .addb').click()`); await rest(50);
+            assert.ok(!await evaluate(`sent.includes('pick_exe')`), `${how}: a program is asked for, and could not be saved`);
+          }
           assert.ok(!await evaluate(saved), `${system}, ${how}: a press without the service is saved`);
         }
         await evaluate(`sent = []; ${back}`); await until(`${how}: the service is back, and ${what} not`, after);
@@ -132,7 +138,8 @@ async function check(system, pages) {
       await evaluate(`hold = ''; held.splice(0).forEach((give) => give())`); await rest(100);
       assert.equal(await evaluate(chosen), 2, `${system}, ${how}: an older answer has replaced newer rules`);
       await evaluate(`tell('mg://service', { up: true })`); await until('the rules are not back', `${chosen} === 1`);
-      await evaluate(`document.querySelectorAll('.lcard [role=tab]')[${mac ? 1 : 2}].click(); document.querySelector('.lcard .addrow input').value = 'kept.example'`); await rest(50);
+      await evaluate(`document.querySelectorAll('.lcard [role=tab]')[${mac ? 1 : 2}].click()`); await rest(50);
+      await evaluate(`document.querySelector('.lcard .addrow input').value = 'kept.example'`);
       await evaluate(`sent = []; document.querySelector('.lcard .addrow .addb').click()`);
       await until(`${how}: the service is back, and a site is not saved`, saved);
     }
@@ -140,6 +147,10 @@ async function check(system, pages) {
       await begin({ hush: 'bypass.get' }); await nav('Bypass'); await evaluate(`tell('mg://status', { state: 'connected', route: 'bypass', server: '', protocol: '', since_unix: 1 })`); await rest(200);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tx > span')].filter((n) => /Nov 9|just now|ago/.test(n.textContent)).map((n) => n.textContent)`), [], 'the bypass tells of its last search, or of its set, before the service does');
       assert.ok((await evaluate('texts()')).includes('Method set'), 'the bar of the bypass is not there');
+      const at = `[...document.querySelectorAll('.tx > b')].map((b) => b.getBoundingClientRect().y).join()`, was = await evaluate(at);
+      await evaluate(`tell('mg://bypass', { active: true, set: { seq: 1, date_unix: 86400 * 40 }, network: { kind: 'ethernet', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 0, total: 0, last_unix: 0 }, services: [], sites: [] })`);
+      await until('the date of the set is not shown', `texts().some((x) => x.includes('Feb'))`);
+      assert.equal(await evaluate(at), was, 'the answer moves the words of the bar');
     }
   }, `(${service})();`.replaceAll('NOW', String(Math.floor(Date.now() / 1000))), pages); // one time for all the walks: it is on the screens
   console.log(`before the first answer, ${system}: ok`);
