@@ -11,7 +11,7 @@ import { words } from './live-i18n';
 import { answered, onService, serviceDown, serviceSaid } from './fix-service';
 import { once, order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
-import { disconnectVPN, noteAsk } from './asks';
+import { asks, disconnectVPN, noteAsk } from './asks';
 import { pillHint, pref } from './live-settings';
 import { bypassFailed, bypassWhy, downOf } from './why';
 
@@ -31,7 +31,7 @@ type Status = { state: string; error?: string; route?: string; portal?: Portal }
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
 // ---- what the service says: one copy for the window, the screens draw from it
-const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false, refused: false }; // refused: the service did not take the last press, and has begun on nothing since
+const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false, refused: '' }; // refused: `moment` when the service did not take the last press
 const watchers = new Set<() => void>();
 const bump = () => watchers.forEach((f) => f());
 // The window is told too, so the icon asks until the service answers again: no event may tell of it. That it has answered anybody
@@ -48,7 +48,7 @@ const load = <T>(method: string, took: (x: T) => void, fresh = () => true) => {
 };
 const loadBypass = () => load<BypassState>('bypass.get', put);
 const said = order();
-const told = (s: Status) => { S.st = s; S.down = false; if (['connecting', 'reconnecting', 'connected'].includes(s.state)) S.refused = false; serviceSaid('', hear); bump(); }; // drawn last: not while the silence is still known
+const told = (s: Status) => { S.st = s; S.down = false; serviceSaid('', hear); bump(); }; // drawn last: not while the silence is still known
 const askStatus = () => {
   const fresh = said.ask(), since = answered();
   rpc<Status>('status').then((s) => { if (fresh()) told(s); }, (e) => {
@@ -88,7 +88,11 @@ function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   if (st === 'connected' && S.st?.route === 'bypass') return S.b?.check.running ? (S.b.check.first ? 'probe' : 're') : 'on';
   return 'off';
 }
-const failed = () => phase() === 'off' && (S.refused || bypassFailed(S.st));
+// it is another one once the service has another state to tell, or something else was asked for, here or in the tray
+const stateNow = () => { const s = S.st as (Status & { since_unix?: number }) | null; return [s?.state, s?.since_unix, s?.route, s?.error].join('|'); };
+const moment = () => asks() + '|' + stateNow();
+const refused = () => S.refused === moment();
+const failed = () => phase() === 'off' && (refused() || bypassFailed(S.st));
 const running = () => ['on', 'probe', 're'].includes(phase());
 
 // The power button. The first time, the services that have ways are chosen for the person (an empty screen would
@@ -96,6 +100,7 @@ const running = () => ['on', 'probe', 're'].includes(phase());
 // so that the start with Windows brings the bypass up again. The tray's button and the hotkey do the same after a failure.
 // may: as of connectVPN
 export async function connectBypass(may = () => true) {
+  const from = asks();
   const routes = S.routes ?? await rpc<Routes>('routes.get');
   const cat = S.cat ?? (await rpc<BypassState>('bypass.get')).catalog;
   const have = routes.rules?.bypass?.collections ?? [];
@@ -103,9 +108,11 @@ export async function connectBypass(may = () => true) {
     const ids = (cat?.services ?? []).filter((s) => s.ways).map((s) => 'service:' + s.id);
     if (ids.length) { pref.set('bp.seeded', '1'); await rpc('routes.set', { bypass: { collections: [...ids, ...have] } }); }
   }
-  if (!may()) return null;
+  if (asks() !== from || !may()) return null; // something else was asked for meanwhile, and that holds
   noteAsk(); // whatever was asked for before is not to be switched off now
+  const ours = asks();
   if (S.mode !== 'bypass') await rpc('settings.set', { mode: 'bypass' }); // a VPN that is on is taken down by the service itself
+  if (asks() !== ours) return null;
   if (!['connected', 'connecting', 'reconnecting'].includes(S.st?.state ?? '')) return rpc<Status>('connect', {});
   return S.st;
 }
@@ -249,8 +256,9 @@ function withStore(Base: any) {
       const m = phase();
       if (m === 'err') return;
       if (m !== 'off') return void disconnectVPN().catch(() => {});
-      const since = answered();
-      void connectBypass().catch((e) => { if (!lost(e, since) && phase() === 'off') { S.refused = true; bump(); } }); // no event tells of it: this page does
+      const since = answered(), from = asks(), was = stateNow();
+      const same = () => asks() <= from + 1 && stateNow() === was; // nothing newer to tell
+      void connectBypass().catch((e) => { if (!lost(e, since) && same()) { S.refused = moment(); bump(); } }); // no event tells of it: this page does
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }
@@ -318,7 +326,7 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.down = { t, s, home: words().home, go: once(() => this.context('Main')) };
       if (v.isErr) Object.assign(v, { toggle: v.down.go, pressed: 'false', pwLabel: v.down.home });
       if (failed()) { // all else is as when it is off
-        const w = words().bypassOff, why = S.refused ? '' : bypassWhy(S.st?.error);
+        const w = words().bypassOff, why = refused() ? '' : bypassWhy(S.st?.error);
         v.down = { t: w.t, s: why ? w[why] : '\u00a0', home: w.again, go: once(() => this.toggle()) }; // the reason's place is kept
         Object.assign(v, { isOff: false, isErr: true, stCls: 'bp-err cs-err' });
       }

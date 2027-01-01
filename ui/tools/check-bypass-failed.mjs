@@ -21,7 +21,7 @@ const service = () => {
   const bp = { active: false, set: { seq: 1, date_unix: 1 }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 0, total: 1, last_unix: 1 }, sites: [],
     services: [{ id: 'yt', on: true, parts: [{ id: 'site', outcome: 'unchecked' }] }], catalog: { categories: ['popular'], services: [{ id: 'yt', name: 'YouTube', icon: 'media-video', categories: ['popular'], ways: true }] } };
   const off = { state: 'off', step: '', since_unix: 0, server: '', server_id: '', protocol: '', route: '', error: '' };
-  const S = (window.S = { sent: [], tip: '', mode: 'vpn', refuse: '', st: { ...off, ...JSON.parse(localStorage.getItem('first') ?? '{}') } });
+  const S = (window.S = { sent: [], tip: '', mode: 'vpn', refuse: '', wait: '', late: null, st: { ...off, ...JSON.parse(localStorage.getItem('first') ?? '{}') } });
   window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
   window.now = (st) => { S.st = { ...off, ...st }; window.tell('mg://status', S.st); };
   const servers = [{ id: 's1', name: 'Narnia', protocol: 'hysteria2' }];
@@ -41,6 +41,7 @@ const service = () => {
       if (cmd === 'show_main') S.sent.push('open ' + (a.screen ?? ''));
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
       if (['connect', 'disconnect', 'settings.set'].includes(a.method)) S.sent.push(a.method + ' ' + JSON.stringify(a.params));
+      if (S.wait === a.method) { S.wait = ''; await new Promise((yes) => { S.late = yes; }); }
       if (S.refuse === a.method) throw { code: 'engine_failure' };
       if (!rpc[a.method]) throw { code: 'unknown_method' };
       return structuredClone(rpc[a.method](a.params));
@@ -104,6 +105,15 @@ const page = () => browser(async ({ evaluate, until, start, go, still, now, sent
     assert.equal(plain(await evaluate(`document.querySelector('.stage .ttl').textContent`)), plain(w.vpn), `${lang}: Home`);
     assert.ok(!(await evaluate(`document.querySelector('.stage').innerText`)).includes(w.start), `${lang}: Home names the reason of the bypass`);
   }
+  // a press whose answer comes late: what was asked for, or has happened, since then holds
+  await start('en'); await go('Bypass', '.stage .pw'); await now({}, 'late'); const off = await evaluate(look);
+  const press1 = async (method) => { await evaluate(`S.mode = 'vpn'; tell('mg://settings', { mode: 'vpn' }); S.sent = []; S.late = null; S.wait = '${method}'; document.querySelector('.stage .pw').click()`); await until(`${method} is not sent`, '!!S.late'); };
+  await press1('settings.set'); await evaluate(`localStorage.setItem('asks', Number(localStorage.getItem('asks')) + 1); S.late()`); await still('late');
+  assert.deepEqual(await evaluate('S.sent.splice(0)'), AGAIN.slice(0, 1), 'something else was asked for meanwhile, and the bypass is started all the same');
+  await press1('connect'); await now(failed('offline'), 'late'); await evaluate(`S.refuse = 'connect'; S.late()`); await still('late');
+  assert.equal((await evaluate(look)).s, WORDS.en.offline, 'a late refusal hides the reason that the service has told since');
+  await now({}, 'late'); await evaluate(`document.querySelector('.stage .pw').click()`); await until('a refusal is not told', `!!document.querySelector('.stage .blk-b .cta')`);
+  await now({ since_unix: 5 }, 'late'); assert.deepEqual(await evaluate(look), off, 'switched off elsewhere after a refusal, and the page tells of the refusal still');
   // the hotkey: the bypass again; it fails once more, or is refused, and its page opens. After a failure of the VPN, the VPN
   const press = async (first) => { await start('en', '', first, { hotkey: 'Ctrl+Alt+M' }); await until('no hint', 'S.tip'); await evaluate(`S.sent = []; tell('mg://hotkey', null)`); };
   await press(failed('offline')); assert.deepEqual(await sent('the hotkey', 2), AGAIN);
