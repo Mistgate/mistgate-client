@@ -2,7 +2,7 @@
 // is the one of a failure, not the one of "off"; while Mistgate has only started and nothing has answered yet, it draws none. And the middle
 // square of the scheme on Home says "Server" as long as no server is known by name. Whether VPN is on, and where, is not known then: the
 // label "now" in the list and the pill of the other screens are not seen and keep their place, until it answers. Nor does "Active now" of Routes say then that VPN is off, and Diagnostics
-// says, where the speed would be, what Home says of the service, with a button that leads there. For Windows and for a Mac, in five languages.
+// says, where the speed would be, what Home says of the service, with a button that leads there; its buttons that begin a check are pale and begin nothing. For Windows and for a Mac, in five languages.
 // In a browser, on the built pages (dist, and dist-mac built with MISTGATE_MAC=1): node tools/check-service-down.mjs
 import assert from 'node:assert/strict';
 import { SERVICE_WORDS } from '../mac/service-words.ts';
@@ -30,12 +30,13 @@ const service = () => {
       if (cmd === 'mac_service') return { reason: sessionStorage.getItem('reason') ?? '' };
       if (cmd === 'fix_service' && window.fixing) return new Promise((yes) => { window.fixed = yes; });
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
+      if (a.method === 'diag.run') window.runs = (window.runs ?? 0) + 1;
       const late = window.keep === a.method; // its answer comes when it is let go, whatever the service does by then
       if (late) await new Promise((yes) => { window.keep = ''; window.give = yes; });
       else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.mode !== 'up' && !late) throw { code: window.mode };
-      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 } }[a.method];
+      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 }, 'diag.get': window.dg, 'diag.run': window.dg, 'history.get': window.moves }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
       return structuredClone(answer);
@@ -212,7 +213,7 @@ async function check(system, pages) {
 // ---- Diagnostics, "Active now" on Routes, and the pill of the bypass
 async function screens(system, pages) {
   const mac = system === 'Mac';
-  await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
+  await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
     const start = async (mode, lang = 'en', reason = '') => {
       await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('lang', '${lang}'); sessionStorage.setItem('mode', '${mode}'); sessionStorage.setItem('reason', '${reason}')`);
       await open('');
@@ -256,6 +257,39 @@ async function screens(system, pages) {
         assert.deepEqual(await press(`${lang}, ${reason}`), { t: h, s: p }, `Mac, ${lang}: the card of "${reason}"`);
       }
     }
+
+    // the buttons that begin a check: with no result, with one, with a failure whose one button it is, and in the history of the server
+    const path = (name, protocol) => ({ id: name, name, protocol, sub: 'u1' }), move = (n, from, to) => ({ n, unix: Math.floor(Date.now() / 1000) - 3600 + n, reason: 'no_server_answers', by: 'service', auto: true, from, to });
+    const one = path('Germany', 'hysteria2'), two = path('France', 'vless');
+    const result = { at_unix: Math.floor(Date.now() / 1000) - 120, sub: 'u1', network: { kind: 'wifi' }, servers: [{ id: 's1', name: 'Germany', protocol: 'hysteria2', verdict: 'ok', reason: '', rtt_ms: 30 }], route: { verdict: 'ok', hop: 0, total: 9 }, udp: { verdict: 'ok' }, nat: { verdict: 'open' }, dns: { verdict: 'ok', checked: 11, replaced: 0 }, foreign: { verdict: 'ok', total: 10, open: 10 } };
+    const idle = { state: 'idle', step: 0, pct: 0, error: '', result: null }, kept = { kept: 'disk', since_unix: 1, moves: [move(5, one, two), move(4, two, one), move(3, one, two), move(2, two, one), move(1, one, two)] };
+    const begin = { 'no result': ['.ck .cta', idle], 'a result': ['.ck .ck-go, .ck .wd-f button[aria-disabled]', { ...idle, state: 'done', result }], 'a failure': ['.ck .cta', { ...idle, state: 'failed', error: 'offline' }], 'the history': ['.mv-gh .lsb', idle] };
+    // (the card of a result is another one then, and has its button in another place)
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // a window that is not in use keeps its motion still (main.tsx)
+    for (const [name, [button, dg]] of Object.entries(begin)) for (const [how, [fall, back]] of Object.entries(ways)) {
+      const what = `a check, ${name}, ${how}`, b = `document.querySelector('${button}')`;
+      const look = `(() => { const e = ${b}, c = e && getComputedStyle(e); return e && { off: e.getAttribute('aria-disabled'), pale: c.opacity === '0.35', dead: c.pointerEvents === 'none', at: ${box('e')} }; })()`;
+      await start('up'); await evaluate(`dg = ${JSON.stringify(dg)}; moves = ${JSON.stringify(kept)}; now(${JSON.stringify(name === 'a failure' ? { ...no, state: 'error', error: 'offline' } : on)})`);
+      await go('Diag', '.ex-sp');
+      if (name === 'the history') { await until(`${what}: no tab`, `document.querySelectorAll('[role=tab]').length === 3`); await evaluate(`[...document.querySelectorAll('[role=tab]')].at(-1).click()`); }
+      const calm = () => until(`${what}: the motion does not end`, `document.getAnimations().every((x) => x.playState !== 'running' || x.effect.getComputedTiming().endTime === Infinity)`);
+      await until(`${what}: no button`, `${look}?.off === 'false' && ${b}.checkVisibility()`); await calm();
+      const was = await evaluate(look), press = async () => { await evaluate(`runs = 0; ${b}.focus(); ${b}.click()`); await rest(150); return evaluate('runs'); };
+      assert.deepEqual([was.pale, was.dead], [false, false], `${system}, ${what}: pale though the service answers`);
+      await evaluate(fall);
+      await until(`${what}: the button is as it was`, `${look}?.off === 'true'`); await calm();
+      assert.deepEqual(await evaluate(look), { off: 'true', pale: true, dead: true, at: name === 'a result' ? (await evaluate(look)).at : was.at }, `${system}, ${what}: the button without the service`);
+      assert.equal(await press(), 0, `${system}, ${what}: a press of the keyboard is sent, and lost`);
+      assert.ok(await evaluate(`document.activeElement === ${b}`), `${system}, ${what}: the focus has left the button`);
+      await evaluate(back);
+      await until(`${what}: it answers again, and the button is still pale`, `${look}?.off === 'false'`); await calm();
+      assert.deepEqual(await evaluate(look), was, `${system}, ${what}: the button is not as it was`);
+      assert.equal(await press(), 1, `${system}, ${what}: it answers again, and the button begins nothing`);
+    }
+    // nothing has answered yet: as the button of the measurement
+    await start('slow'); await go('Diag', '.ex-sp');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ck .cta, .ex-b button')].map((x) => x.getAttribute('aria-disabled'))`), ['true', 'true'], `${system}: a check can be begun before the service has answered`);
+    await send('Emulation.setFocusEmulationEnabled', { enabled: false });
 
     if (mac) return; // it has neither of the two
     // "Active now": VPN is off, and the list is there
