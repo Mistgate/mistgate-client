@@ -376,7 +376,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
       window.addEventListener('focus', this.onFocus);
       window.addEventListener('storage', this.onStore);
       // the choice made before the window went to another screen, or was closed
-      this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => { this.recall(); this.sync(); });
+      this.setState({ sel: pref.get('server') || 'auto', liveSub: pref.get('sub') || undefined, pings: { ...PINGS } }, () => { this.recall(); if (serviceDown()) this.setState({ cs: 'svc', wave: false }); this.sync(); }); // the silence is known: its card does not wait for a question of our own
     }
     qrOpens = { subsPop: false, mFor: undefined };
     // the answer opens it only while the menu it was asked from is still there

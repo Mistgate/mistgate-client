@@ -66,6 +66,7 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
+  S.down = serviceDown(); // and stays so until the state is told
   onService(hear);
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
   void listen<Status>('mg://status', (e) => { said.heard(); told(e.payload); });

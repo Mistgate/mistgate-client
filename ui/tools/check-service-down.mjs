@@ -369,6 +369,10 @@ async function screens(system, pages) {
     // the silence is known already when the page is opened for the first time, and its own questions have no answer yet
     await start('up'); await evaluate(ways.hangs[0]); await until('the silence is not known', 'icons.length > 1'); await evaluate(`mode = 'slow'`); await go('Bypass', '.stage .pw'); await rest(300);
     assert.ok((await evaluate(page)).b, 'opened while the service hangs, the page does not say it');
+    // (a real hang: no question has an answer for 10 s)
+    await evaluate(`document.querySelector('.blk-b .cta').click()`); await rest(300); assert.ok(await evaluate(`!!document.querySelector('.fw .cta') && !!${home}`), 'Home does not say at once that the service is silent');
+    await go('Bypass', '.stage .pw'); await evaluate(`lose = null; then = 'status'; mode = 'up'; dispatchEvent(new Event('mg-portal'))`); await until('the page does not ask for the state', '!!lose'); await rest(300);
+    assert.ok((await evaluate(page)).b, 'the page was opened during the silence, and shows a state that nobody has told');
     // the icon has its answer first, and the page's own question of the state none: the state of before is not shown, and it asks again
     { const off = await show('en', no), on = await show('en', active); await evaluate(ways.hangs[0]); await until('the page, it hangs', `${page}?.b`);
       await evaluate(`st = { ...st, state: 'off', route: '' }; lose = null; then = 'status'; ${seen}; ${ways.hangs[1]}`); await until('the page does not ask for the state', '!!lose'); await rest(300);
