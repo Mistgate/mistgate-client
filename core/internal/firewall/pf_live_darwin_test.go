@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -82,10 +83,49 @@ func TestPFLiveSyntax(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					pfctlOut(t, rules, "-n", "-a", PFAnchor, "-f", "-")
+					printed := pfctlOut(t, rules, "-n", "-v", "-a", PFAnchor, "-f", "-")
+					// the rules of a run that crashed are loaded again as pfctl prints them
+					if again := pfctlOut(t, printed, "-n", "-v", "-a", PFAnchor, "-f", "-"); again != printed || !strings.Contains(printed, "pass") {
+						t.Errorf("read back otherwise:\n%s\nwere:\n%s", again, printed)
+					}
 				}
 			}
 		}
+	}
+}
+
+// Has to be the first that gives PF a rule since the Mac was started: the system does not go back to its way at once.
+func TestPFAheadLive(t *testing.T) {
+	gid := livePF(t, "run")
+	if begins, open := past(context.Background()); begins != "true" || open == "unknown" {
+		t.Fatalf("before: macOS begins connections past PF: %s, open: %s", begins, open)
+	}
+	g := newPFGuard(execPFRunner{}, pfTokenFileStore{path: filepath.Join(t.TempDir(), "pf.json"), boot: "this"})
+	defer func() { _ = g.Remove() }()
+	wantCloses(t, g, false, true)
+	if err := g.Remove(); err != nil { // the kill switch has never been on
+		t.Fatal(err)
+	}
+	if begins, _ := past(context.Background()); begins != "true" {
+		t.Fatalf("a removal with nothing to remove: macOS begins connections past PF: %s", begins)
+	}
+	if err := g.Ahead(); err != nil {
+		t.Fatal(err)
+	}
+	wantReach(t, "the rule ahead", gid, true, true)
+	wantCloses(t, g, false, true)
+	if err := g.Check(); err != nil {
+		t.Error(err)
+	}
+	begins, open := past(context.Background())
+	if begins != "false" || open == "unknown" {
+		t.Errorf("after: macOS begins connections past PF: %s, open: %s", begins, open)
+	}
+	if err := g.Remove(); err != nil {
+		t.Error(err)
+	}
+	if left := pfctlOut(t, "", "-a", PFAnchor, "-s", "rules"); strings.TrimSpace(left) != "" {
+		t.Errorf("left: %s", left)
 	}
 }
 
@@ -124,6 +164,16 @@ func TestPFLive(t *testing.T) {
 	wantCloses(t, g, true, true)
 
 	g = newPFGuard(execPFRunner{}, disk) // the service crashed
+	wantCloses(t, g, true, true)
+	if err := g.Ahead(); err != nil {
+		t.Fatal(err)
+	}
+	wantReach(t, "the rule ahead after a crash", gid, false, false)
+	pfctlOut(t, "", "-a", PFAnchor, "-F", "rules")
+	if err := g.Check(); err != nil {
+		t.Error(err)
+	}
+	wantReach(t, "somebody took away the rules of the crashed run", gid, false, false)
 	wantCloses(t, g, true, true)
 	if err := g.Apply(only); err != nil {
 		t.Fatal(err)

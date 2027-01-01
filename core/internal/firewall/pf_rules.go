@@ -44,6 +44,9 @@ var pfLANPrefixes = []netip.Prefix{
 // pfBlockOut closes the network. pfctl prints it back in the same words, and PFGuard.Closes looks for it.
 const pfBlockOut = "block return out quick all"
 
+// pfAhead matches no packet: macOS has no interface of this name, and a program cannot make one. It is there to be a rule.
+const pfAhead = "pass out quick on mistgate0 all no state\n"
+
 // PFRules returns the anchor's rules. PF's `quick` makes the first match win, so the order is the policy.
 func PFRules(c PFConfig) (string, error) {
 	// group 0 is wheel: the exemption would let every root process out
