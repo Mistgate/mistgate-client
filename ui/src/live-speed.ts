@@ -110,7 +110,7 @@ export function liveSpeed(Base: typeof DCLogic): typeof DCLogic {
 
     // The check and the measurement take the line from each other: while one runs, the other's button does nothing.
     // Nor does it while the service does not answer, or has said nothing yet: the press would be lost
-    ckOff() { return this.spBusy() || this.chipOff || !limit() && !this.known.diag; }
+    ckOff() { return this.spBusy() || this.chipOff || !limit() && !this.raw; }
     check() { if (!this.ckOff()) super.check(); }
     wd(card: unknown, job: { phase: string; how: string } | null, now: unknown) {
       const W = super.wd(card, job, now), T = words().wd;

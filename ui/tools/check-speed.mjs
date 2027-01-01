@@ -236,8 +236,8 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) =
     await evaluate(`(window.diag = { ...window.diag, state: 'done', result: ${JSON.stringify(RESULT)} }, window.tell('mg://diag', window.diag), window.t.rest())`); assert.deepEqual((await card()).dead, [], 'the check is over');
   }
 
-  // a service that knows no measurement: the check waits for nothing
-  await start({ speed: { limit_mb: 0 } }); assert.deepEqual((await page('checks()')).map(([, off]) => off), [false], 'the check beside a measurement that the service does not know');
+  // one answer is enough for the check to begin: of an older service that knows no measurement, and has not told of the last check
+  await start({ window: { refuse: { 'speed.get': 'unknown_method', 'diag.get': 'internal' } } }); assert.deepEqual((await page('checks()')).map(([, off]) => off), [false], 'the service answers, and no check can be begun');
 
   // ---- a screen reader: the running number is not told; the result is told once, as a whole, with its numbers and their unit
   await start(); await press(w.go); const told = await page('said()');
