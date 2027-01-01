@@ -83,7 +83,11 @@ func TestPFLiveSyntax(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					pfctlOut(t, rules, "-n", "-a", PFAnchor, "-f", "-")
+					printed := pfctlOut(t, rules, "-n", "-v", "-a", PFAnchor, "-f", "-")
+					// the rules of a run that crashed are loaded again as pfctl prints them
+					if again := pfctlOut(t, printed, "-n", "-v", "-a", PFAnchor, "-f", "-"); again != printed || !strings.Contains(printed, "pass") {
+						t.Errorf("read back otherwise:\n%s\nwere:\n%s", again, printed)
+					}
 				}
 			}
 		}

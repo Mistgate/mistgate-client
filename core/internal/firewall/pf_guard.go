@@ -41,7 +41,7 @@ type PFGuard struct {
 
 	mu     sync.Mutex
 	token  string // from `pfctl -E`; empty when we hold none
-	rules  string // what PF took from Apply last, for a reload; empty when nothing is guarded
+	rules  string // what is to be in the anchor, for a reload; empty when nothing is guarded
 	loaded string // the anchor as pfctl prints it back, for the check; empty when that is not known
 }
 
@@ -185,7 +185,8 @@ func (g *PFGuard) Apply(c PFConfig) error {
 // see them, and begins no more of them once PF has a rule of ours: so the kill switch has one in place as soon as it is
 // switched on, well before it closes anything. What is open already goes on (see README.md here). Never with the kill switch
 // off. Rules that are there are a rule as well, and may hold the network closed: they stay as they are, those of a run that
-// crashed too, and are guarded. Only Apply and Remove open the network.
+// crashed too, and are guarded. Only Apply and Remove open the network. After a Remove that failed repeat that first: the
+// rules it could not take away are still there, and would be guarded again.
 func (g *PFGuard) Ahead() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -283,12 +284,11 @@ func (g *PFGuard) check() error {
 func (g *PFGuard) Remove() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	used := g.rules != "" || g.token != "" // the token is that of a run that crashed as well
 	g.rules, g.loaded = "", ""
-	// An anchor we have not used is left as it is: to macOS even emptying it is a change of PF, and the system gives up its
-	// way past the kernel for it on a Mac where the kill switch has never been on. In one we have used there may be states
-	// of ours, though somebody took the rules away. One that cannot be read is emptied: rules left behind would be worse.
-	if out, err := g.anchor(); !used && err == nil && out == "" {
+	// An anchor without rules is left as it is: to macOS even emptying it is a change of PF, and the system gives up its way
+	// past the kernel for it on a Mac where the kill switch has never been on. One that cannot be read is emptied: rules
+	// left behind would be worse.
+	if out, err := g.anchor(); err == nil && out == "" {
 		return g.giveBack()
 	}
 	// ours only: `-a ... -F all` leaves everyone else's states alone, and a global `-F states` is never run

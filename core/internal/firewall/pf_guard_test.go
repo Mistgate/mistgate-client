@@ -590,18 +590,22 @@ func TestAheadLeavesTheRulesOfACrashedRun(t *testing.T) {
 	}
 }
 
-// A Mac where the kill switch has never been on stays as it is; where it has been, states go even if the rules are gone.
-func TestRemoveEmptiesOnlyAnAnchorThatWasUsed(t *testing.T) {
-	f := newFakePF()
-	if err := newPFGuard(f, &memStore{}).Remove(); err != nil || f.flushes != 0 {
-		t.Errorf("never used: %v, emptied %d times", err, f.flushes)
-	}
-	disk := &memStore{}
-	if err := newPFGuard(f, disk).Apply(testCfg); err != nil {
-		t.Fatal(err)
-	}
-	f.anchor = "" // somebody took the rules, and the service crashed
-	if err := newPFGuard(f, disk).Remove(); err != nil || f.flushes != 1 || len(f.tokens) != 0 {
-		t.Errorf("used: %v, emptied %d times, tokens %v", err, f.flushes, f.tokens)
+// A Mac where the kill switch has never been on stays as it is. Rules go also when the token of their run was not saved, and
+// when nobody can say whether there are any.
+func TestRemoveLeavesOnlyAnEmptyAnchor(t *testing.T) {
+	for _, c := range []struct {
+		name, anchor string
+		unreadable   bool
+		flushes      int
+	}{
+		{"never used", "", false, 0},
+		{"rules, and no token", pfBlockOut + "\n", false, 1},
+		{"rules, and they cannot be read", pfBlockOut + "\n", true, 1},
+	} {
+		f := newFakePF()
+		f.anchor, f.failRead = c.anchor, c.unreadable
+		if err := newPFGuard(f, &memStore{}).Remove(); err != nil || f.flushes != c.flushes || f.anchor != "" {
+			t.Errorf("%s: %v, emptied %d times, in PF: %q", c.name, err, f.flushes, f.anchor)
+		}
 	}
 }

@@ -41,6 +41,7 @@ gid=499
 while dscl . -list /Groups PrimaryGroupID | awk '{print $NF}' | grep -qx "$gid"; do gid=$((gid - 1)); done
 
 echo "the rule ahead closes nothing, and macOS begins no more connections past PF"
+arm 150
 sudo env MISTGATE_PF_LIVE=run MISTGATE_PF_GID="$gid" /tmp/mistgate-ci/pf.test -test.v -test.run '^TestPFAheadLive$' | tee /tmp/mistgate-ci/ahead.log
 grep -q -- '^--- PASS: TestPFAheadLive' /tmp/mistgate-ci/ahead.log || die "the rule ahead"
 
