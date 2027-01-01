@@ -227,7 +227,13 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
       await see(`${lang}, "${reason}", it hangs`, 'fw', w.down[0], w.down[1], [w.down[2]], note);
       await hangs(false); await back();
       await hangs(true); await see(`${lang}, "${reason}", it hangs again`, 'fw', w.down[0], w.down[1], [w.down[2]], note);
+      // it answers again while macOS asks: with no rights given there is nothing left to say. It falls silent once more: there is
       await click(GO); await acts(`${lang}, "${reason}", it hangs`, ['install']);
+      await hangs(false); await rest(60); await evaluate(`answer('denied')`); await back();
+      await hangs(true); await see(`${lang}, "${reason}", it hangs once more`, 'fw', w.down[0], w.down[1], [w.down[2]], note);
+      await click(GO); await hangs(false); await rest(60); await hangs(true); await rest(60); await evaluate(`answer('denied')`);
+      await see(`${lang}, "${reason}", it answered for a moment`, 'fw', w.down[0], w.downDeny, [w.again]);
+      await click(GO); await acts(`${lang}, "${reason}", it hangs, again`, ['install', 'install']);
       assert.ok(!(await evaluate(`called.includes('fix_service')`)), `${lang}: it hangs, and the old "Fix it" is called`);
       await evaluate(`hangs = false; answer('done')`); await rest(40); await evaluate(`tell('mg://status', st)`);
       await until(`${lang}, "${reason}": started anew, and the card is still there`, `!${NEW} && !!document.querySelector('button.pw')`);

@@ -86,13 +86,14 @@ function came() {
   set('');
 }
 function up() {
+  if (busy && hung !== null) heard = hung; // the shell has nothing to say of it: for it the service was there all the time
   if (waits) came();
   else if (!busy && why === 'macos-down') set('macos-on');
   else if (!busy && why && !WORKS.includes(why)) set(why === 'down' && hung || '');
 }
 // It has fallen silent. Said here only where the window would offer to start it, which takes the rights
 function silent(code = '') {
-  if (busy) return;
+  if (busy) { if (code && hung !== null && heard === hung) heard = undefined; return; } // it was there for a moment
   if (why === 'macos-on') set('macos-down');
   else if (code === 'timeout' && (why === '' || why === 'outdated')) { const was = why; set('down'); hung = was; }
 }
