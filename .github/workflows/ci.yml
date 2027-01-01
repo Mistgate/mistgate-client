@@ -160,6 +160,8 @@ jobs:
           MISTGATE_MAC: '1'
       - run: node tools/check-mac-screens.mjs
         timeout-minutes: 5
+      - run: node --experimental-strip-types tools/check-mac-service.mjs
+        timeout-minutes: 5
       # the pages, and what the app's build script looks for: the service and the driver library
       - run: pnpm build
       - run: node tools/check-protocol.mjs

@@ -1,0 +1,193 @@
+// What this checks: the background service on the screens of a Mac (src/mac-service.ts). Each reason and each step of its button has
+// its title, line and buttons on Home, in Russian and English, and the removal has them in Settings; no rights given leads back to
+// the same request; where macOS cannot be asked (turned off in its settings, newer than Mistgate) no button asks it; the data is
+// erased only when that was ticked; a command that does not answer is "it did not come out". zh, fa and tr show the English words for
+// now. And as long as the shell says nothing of the service, which is today's, nothing of this is there, and "Fix it" is the old one.
+// In a browser, on the built pages (dist-mac, built with MISTGATE_MAC=1): node --experimental-strip-types tools/check-mac-service.mjs
+import assert from 'node:assert/strict';
+import { ENGLISH_FOR_NOW, SERVICE_WORDS } from '../mac/service-words.ts';
+import { inBrowser } from './browser.mjs';
+
+const LANGS = ['en', 'ru', 'zh', 'fa', 'tr'], { ru, en } = SERVICE_WORDS;
+
+// ---- the words themselves
+for (const lang of LANGS) assert.equal(!SERVICE_WORDS[lang], ENGLISH_FOR_NOW.includes(lang), `${lang}: it is either in ENGLISH_FOR_NOW or has words of its own`);
+for (const [lang, words] of Object.entries(SERVICE_WORDS)) {
+  const flat = Object.entries(words).flatMap(([k, x]) => [x].flat().map((t, i) => [`${lang}.${k}.${i}`, t]));
+  assert.deepEqual(flat.map(([k]) => k.slice(3)), Object.entries(ru).flatMap(([k, x]) => [x].flat().map((_, i) => `${k}.${i}`)), `${lang}: not the same list of words as in Russian`);
+  for (const [k, t] of flat) {
+    assert.ok(t.trim(), `${k} is empty`);
+    assert.doesNotMatch(t, /(?<!\p{L})ПК(?!\p{L})|\bPCs?\b|Windows|подпис(?:ан|ью Apple)|\bsigned\b|signature|Developer ID/iu, `${k}: ${t}`);
+    if (lang !== 'ru') assert.doesNotMatch(t, /\p{Script=Cyrillic}/u, `${k}: ${t}`);
+  }
+}
+
+// ---- the shell and the service. "reason" of sessionStorage: what the shell says at the start; without it, it does not know the command
+const service = () => {
+  if (location.protocol !== 'http:') return;
+  const now = Math.floor(Date.now() / 1000), handlers = [], heard = {};
+  const servers = [{ id: 's1', name: 'Germany', protocol: 'hysteria2', country: 'DE' }];
+  const subs = [{ id: 'u1', kind: 'url', managed: true, name: 'Plan', host: 'panel.example.com', updated_unix: now, expire_unix: 0, used_bytes: 0, total_bytes: 0, error: '', unsupported: 0, servers }];
+  Object.assign(window, { down: sessionStorage.getItem('down') === '1', acts: [], called: [], says: 'hang', st: { state: 'off', server: '', server_id: '', protocol: '', error: '', step: '', since_unix: 0 } });
+  window.tell = (event, payload) => (heard[event] ?? []).forEach((i) => handlers[i]({ event, payload }));
+  window.reason = (reason) => window.tell('mg://mac-service', { reason });
+  window.gone = (is) => { window.down = is; window.tell('mg://service', { up: !is }); };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: (f) => handlers.push(f) - 1,
+    invoke: async (cmd, a) => {
+      if (cmd === 'plugin:event|listen') { (heard[a.event] ??= []).push(a.handler); return a.handler; }
+      if (cmd === 'mac_service') {
+        const first = sessionStorage.getItem('reason');
+        if (first === null) throw 'Command mac_service not found';
+        if (a.act === 'state') return { reason: first };
+        window.acts.push(a.act);
+        if (window.says === 'none') throw 'Command mac_service not found';
+        return new Promise((yes) => { window.answer = yes; if (window.says !== 'hang') yes(window.says); });
+      }
+      if (cmd !== 'rpc') { window.called.push(cmd); return cmd === 'fix_service' ? 'failed' : cmd === 'plugin:window|is_visible' ? true : null; }
+      if (window.down) throw { code: 'service_down' };
+      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
+      if (!answer) throw { code: 'unknown_method' };
+      return structuredClone(answer);
+    },
+  };
+};
+// what is on the screen: the title, the lines, the buttons and the note under them
+const shown = () => {
+  const box = document.querySelector('.mc-rs') ?? document.querySelector('.mc-fw, .mc-st') ?? document.querySelector('.mc-rm');
+  if (!box) return null;
+  const t = (s) => [...box.querySelectorAll(s)].map((e) => e.textContent.trim()).filter(Boolean);
+  return { kind: box.className.match(/mc-(rs|fw|st|rm)/)[1], lang: box.lang, h: t('h2, .cf-t, .tx > b'), p: t('.fw-tx p, .cf-p, .tx > span'), b: t('button, a[href]'), n: t('.fw-note, .mc-sa small') };
+};
+const NEW = `document.querySelectorAll('.mc-fw, .mc-st, .mc-rm, .mc-rs').length`, GO = '.mc-fw button.cta, .mc-st button.cta';
+
+await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (what, expression) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await rest(25); } assert.fail(`${what}: ${JSON.stringify(await evaluate(`(${shown})()`))}`); };
+  const start = async (reason, { lang = 'en', down = false } = {}) => {
+    await evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('lang', '${lang}'); sessionStorage.setItem('down', '${down ? 1 : 0}'); ${reason === null ? '' : `sessionStorage.setItem('reason', '${reason}')`}`);
+    await open('');
+    await until('Home does not open', `!!document.querySelector('.mc-fw, .mc-st, .fw, button.pw')`);
+  };
+  const click = async (css, n = 0) => { await until(`no ${css}`, `!!document.querySelectorAll('${css}')[${n}]`); await evaluate(`document.querySelectorAll('${css}')[${n}].click()`); await rest(40); };
+  const acts = (what, want) => evaluate('acts.splice(0)').then((got) => assert.deepEqual(got, want, `${what}: what the shell was asked for`));
+  const see = async (what, kind, h, p, b, n = [], lang) => {
+    const want = { kind, ...(lang ? { lang } : {}), h: [h], p: [p].flat(), b, n };
+    let got;
+    for (let i = 0; i < 80; i++) { got = await evaluate(`(${shown})()`); if (got && !lang) delete got.lang; if (JSON.stringify(got) === JSON.stringify(want)) break; await rest(25); }
+    assert.deepEqual(got, want, what);
+  };
+  await open('');
+
+  // ---- the shell says nothing of the service: the window is as it was
+  await start(null);
+  await until('no servers', `document.querySelectorAll('.list .r').length > 1`);
+  assert.equal(await evaluate(NEW), 0, 'the shell has said nothing, and the service is on Home');
+  await evaluate('gone(true)');
+  await until('the old card is not there', `!!document.querySelector('.fw-map .g-wrench')`);
+  assert.equal(await evaluate(NEW), 0, 'the shell has said nothing, and the new card is there');
+  await click('.fw .cta');
+  await until('"Fix it" is not the old one', `called.includes('fix_service')`);
+  await evaluate(`gone(false); sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`);
+  await until('no Settings', `!!document.querySelector('.sx-ab')`);
+  assert.equal(await evaluate(NEW), 0, 'the shell has said nothing, and the removal is in Settings');
+
+  for (const [lang, w] of [['ru', ru], ['en', en]]) {
+    // ---- Home. The reason; its words; then by the step of the button: what it asks for, and the words of "no rights" and "did not come out"
+    const get = [w.again, w.get], note = [w.note];
+    const steps = [
+      ['absent', 'fw', w.absent, note, 'install', w.absentDeny, [w.absentFail, w.retry], get],
+      ['old', 'fw', w.old, [], 'remove', w.removeDeny, w.part, [w.again]],
+      ['down', 'fw', w.down, note, 'install', [w.down[0], w.downDeny], [w.downFail, w.retry], get],
+      ['account', 'fw', w.account, [w.accountNote], 'allow', null, [w.downFail, w.retry], get],
+      ['outdated', 'st', w.outdated, note, 'install', w.outdatedDeny, [w.outdatedFail, w.retry], [w.again]],
+    ];
+    for (const [reason, kind, [h, p, b], n, act, deny, fail, after] of steps) {
+      const at = `${lang}, ${reason}`;
+      await start(reason, { lang, down: kind === 'fw' });
+      await see(at, kind, h, p, [b], n, lang);
+      const wait = () => see(`${at}, macOS asks`, kind, h, p, [w.ask], n);
+      await click(GO); await wait();
+      await click(GO); await acts(`${at}, pressed twice`, [act]); // one request at a time
+      await evaluate(`answer('denied')`);
+      if (deny) await see(`${at}, no rights`, kind, ...deny, [w.again]); else await see(`${at}, no rights: it asks again`, kind, h, p, [b], n);
+      // the same request again, and it does not come out
+      await click(GO); await wait(); await acts(`${at}, after no rights`, [act]);
+      await evaluate(`answer('failed')`);
+      await see(`${at}, failed`, kind, ...fail, after);
+      await evaluate(`says = 'none'`); await click(GO); // no such command
+      await acts(`${at}, after a failure`, [act]);
+      await see(`${at}, no answer to the command`, kind, ...fail, after);
+      // and it comes out
+      await evaluate(`says = 'done'`); await click(GO);
+      if (act === 'remove') { await see(`${at}, removed: now the new one`, 'fw', w.absent[0], w.absent[1], [w.absent[2]], note); continue; }
+      await wait();
+      await evaluate(`gone(false); reason('')`);
+      await until(`${at}: it works, and the card is still there`, `!${NEW} && !!document.querySelector('button.pw')`);
+    }
+    // ---- no button asks macOS here
+    await start('off', { lang, down: true });
+    await see(`${lang}, off`, 'fw', ...w.off, [w.settings]);
+    await click(GO); await acts(`${lang}, off`, ['settings']);
+    await see(`${lang}, off, after the button`, 'fw', ...w.off, [w.settings]);
+    await start('macos', { lang, down: true });
+    await see(`${lang}, newer macOS`, 'fw', ...w.macos, []);
+    await start('macos-on', { lang });
+    await see(`${lang}, newer macOS, it works`, 'st', ...w.macosOn, []);
+    assert.ok(await evaluate(`!!document.querySelector('button.pw')`), `${lang}, newer macOS: the service works, and there is nothing to connect with`);
+    await evaluate(`sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`);
+    await see(`${lang}, newer macOS, Settings`, 'rm', ...w.macosOn, []);
+    await acts(`${lang}, newer macOS`, []);
+    for (const [reason, more] of [['place', []], ['home', [w.home]]]) {
+      await start(reason, { lang, down: true });
+      await see(`${lang}, ${reason}`, 'fw', w.place[0], [w.place[1], ...more], [w.quit]);
+      await click(GO); await until(`${lang}, ${reason}: it does not quit`, `called.includes('quit_now')`);
+      await acts(`${lang}, ${reason}`, []);
+    }
+
+    // ---- the removal
+    const box = [w.cancel, w.question[2]], ask = (what) => see(what, 'rs', w.question[0], w.question[1], box), OK = '.mc-rs .cf-a button';
+    await start('list', { lang, down: true });
+    await see(`${lang}, list`, 'fw', w.list[0], w.list[1], [w.list[2]]);
+    await click(GO); await ask(`${lang}, list: its button leads to the question`); await acts(`${lang}, list`, []);
+
+    await start('', { lang });
+    assert.equal(await evaluate(NEW), 0, `${lang}: the service works, and Home speaks of it`);
+    await evaluate(`sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`);
+    await see(`${lang}, the row`, 'rm', w.row[0], w.row[1], [w.row[2]], [], lang);
+    await click('.mc-rm .lsb'); await ask(`${lang}, the question`);
+    assert.equal(await evaluate(`document.querySelector('.mc-rs input').checked`), false, `${lang}: erasing is ticked from the start`);
+    assert.equal(await evaluate(`document.querySelector('.mc-rs label').textContent.trim()`), w.erase.join(''), `${lang}: the words of the tick`);
+    // ticked and not ticked again: nothing is erased. Closed and opened again: not ticked either
+    await click('.mc-rs input'); await see(`${lang}, ticked`, 'rs', w.question[0], w.questionErase[0], [w.cancel, w.questionErase[1]]);
+    await click('.mc-rs input'); await ask(`${lang}, not ticked any more`);
+    await click('.mc-rs input'); await click(OK); await until(`${lang}: "Cancel" does not close`, `!document.querySelector('.mc-rs')`);
+    await acts(`${lang}, cancelled`, []);
+    await click('.mc-rm .lsb'); await ask(`${lang}, opened again`);
+    await click(OK, 1); await see(`${lang}, removing`, 'rs', w.question[0], w.question[1], [w.ask]);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await see(`${lang}, removing, Esc`, 'rs', w.question[0], w.question[1], [w.ask]);
+    await evaluate(`answer('denied')`); await see(`${lang}, removal, no rights`, 'rs', ...w.removeDeny, [w.cancel, w.again]);
+    await click(OK, 1); await see(`${lang}, removing again`, 'rs', w.question[0], w.question[1], [w.ask]);
+    await evaluate(`answer('part')`); await see(`${lang}, removed in part`, 'rs', ...w.part, [w.cancel, w.again]);
+    await evaluate(`says = 'none'`); await click(OK, 1); await see(`${lang}, removal, no answer to the command`, 'rs', ...w.part, [w.cancel, w.again]);
+    await evaluate(`says = 'done'`); await click(OK, 1); await see(`${lang}, removed`, 'rs', ...w.removed, [w.quit]);
+    await acts(`${lang}, never ticked`, ['remove', 'remove', 'remove', 'remove']);
+    await click(OK); await until(`${lang}, removed: it does not quit`, `called.includes('quit_now')`);
+
+    await start('', { lang });
+    await evaluate(`sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`);
+    await click('.mc-rm .lsb'); await click('.mc-rs input'); await evaluate(`says = 'data'`); await click(OK, 1);
+    await see(`${lang}, the data is left`, 'rs', ...w.data, [w.cancel, w.again]);
+    await evaluate(`says = 'done'`); await click(OK, 1); await see(`${lang}, erased`, 'rs', ...w.removed, [w.quit]);
+    await acts(`${lang}, ticked`, ['erase', 'erase']);
+  }
+
+  // ---- the languages that wait for their words
+  for (const lang of ENGLISH_FOR_NOW) {
+    await start('absent', { lang, down: true });
+    await see(`${lang}: the English words`, 'fw', en.absent[0], en.absent[1], [en.absent[2]], [en.note], 'en');
+  }
+}, `(${service})();`, '../../dist-mac');
+console.log('the service of a Mac: every state has its words and its buttons');

@@ -26,3 +26,66 @@
 
 /* ---- the quick panel hangs under the menu bar, 4 below it: its window begins where the bar ends */
 html.shell-tray .ty-fly { top: 4px; bottom: auto; border-radius: 14px; }
+
+/* ---- the background service: the card on Home (screens/mac.ts) */
+.mc-fw { position: relative; --fl: var(--warning); --fw-t: var(--warning-text); }
+.mc-fw .fw-tx { height: auto; min-height: 76px; margin-bottom: 24px; }
+.mc-fw .fw-tx p { max-width: 368px; text-wrap: pretty; }
+.mc-fw .fw-tx p.mc-x { margin-top: 10px; color: var(--text); font-weight: 500; }
+.mc-fw .fw-note { text-align: center; text-wrap: balance; }
+.mc-fw .fw-b:not(.one) { grid-template-columns: 1.25fr 1fr; }
+.mc-pic { display: grid; place-items: center; }
+.mc-tile { position: relative; width: 96px; height: 96px; display: grid; place-items: center; border-radius: 28px; background: color-mix(in oklab, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent); }
+.mc-tile img { border-radius: 14px; }
+.mc-tile em { position: absolute; right: -10px; bottom: -10px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--ink); box-shadow: 0 0 0 5px var(--bg); }
+.mc-tile em .gl { width: 18px; height: 18px; }
+.mc-tile em.bad { background: var(--warning); color: #16161a; }
+.mc-tile.fo { background: var(--surface-2); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 9%, transparent); }
+.mc-tile.fo .gl { width: 44px; height: 44px; color: var(--text); }
+.t-light .mc-tile.fo { background: #fff; }
+.mc-mv { width: 320px; grid-template-columns: 96px 1fr 96px; gap: 12px 0; }
+.mc-mv small { font-size: 12.5px; line-height: 16px; color: var(--text); }
+.mc-mv small:last-child { grid-column: 3; }
+.mc-mv .fw-l { align-self: center; justify-self: stretch; margin: 0 6px; }
+
+/* ---- the strip in Home's title bar: the service is older than the app. What else is in the bar stands above it */
+.shell .mg.app .tb:has(> .mc-st) { height: auto; flex-wrap: wrap; padding: 12px 16px 8px; }
+.tb > .mc-st { flex: 1 0 100%; min-width: 0; margin: 0; }
+.app:has(.mc-st) .stage { padding: 32px 24px 0; }
+.app:has(.mc-st) .stage a.det { display: none; }
+.mc-st { display: flex; align-items: center; gap: 14px; padding: 8px 12px 8px 14px; border-radius: 16px; background: color-mix(in oklab, var(--accent) 9%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 26%, transparent); }
+.mc-st.bad { background: color-mix(in oklab, var(--warning) 9%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warning) 28%, transparent); }
+.mc-si { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: color-mix(in oklab, var(--accent) 18%, transparent); color: var(--accent-text); }
+.mc-si .gl { width: 20px; height: 20px; }
+.mc-st.bad .mc-si { background: color-mix(in oklab, var(--warning) 16%, transparent); color: var(--warning-text); }
+.mc-st .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mc-st b { font-size: 14.5px; line-height: 20px; font-weight: 600; letter-spacing: -.01em; }
+.mc-st .tx span { font-size: 12.5px; line-height: 18px; color: color-mix(in oklab, var(--text) 72%, transparent); text-wrap: pretty; }
+.mc-sa { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
+.mc-sa small { font-size: 11.5px; line-height: 14px; color: color-mix(in oklab, var(--text) 62%, transparent); }
+.mc-sa small:empty { display: none; }
+.mc-sa .cta { width: auto; min-width: 216px; height: 36px; padding: 0 16px; border-radius: 11px; font-size: 13px; white-space: nowrap; }
+.mc-sa .cta .gl { display: none; }
+.mc-sa .cta.busy { background: var(--surface-2); color: var(--text); cursor: default; filter: none; }
+.mc-sa .cta.busy .gl { display: block; width: 14px; height: 14px; color: inherit; }
+
+/* ---- the window of its removal (Settings > About) */
+.mc-rs .cf-t { text-wrap: balance; }
+.mc-rs .cf-p { font-size: 13.5px; line-height: 20px; }
+.mc-rs .cf-a.one { grid-template-columns: 1fr; }
+.mc-rs .cf-a .gl { display: none; }
+.mc-rs .cf-a .busy { cursor: default; }
+.mc-rs .cf-a .busy .gl { display: block; width: 15px; height: 15px; animation: mg-rot .9s linear infinite; }
+.mc-ck { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; margin-top: 4px; padding: 12px; border-radius: 14px; background: color-mix(in oklab, var(--text) 5%, transparent); text-align: start; cursor: pointer; }
+.mc-ck input { position: absolute; opacity: 0; width: 20px; height: 20px; margin: 0; }
+.mc-ck i { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--text) 42%, transparent); }
+.mc-ck i svg { width: 14px; height: 14px; fill: none; stroke: #1a0d10; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.mc-ck.on i { background: var(--tone-rose); box-shadow: none; }
+.mc-ck.on i svg { opacity: 1; }
+.t-light .mc-ck.on i { background: #c94a5c; }
+.t-light .mc-ck.on i svg { stroke: #fff; }
+.mc-ck input:focus-visible + i { outline: 2px solid color-mix(in oklab, var(--accent) 70%, transparent); outline-offset: 2px; }
+.t-light .mc-ck input:focus-visible + i { outline-color: var(--accent-text); }
+.mc-ck span { display: flex; flex-direction: column; gap: 4px; }
+.mc-ck b { font-size: 13.5px; line-height: 20px; font-weight: 600; }
+.mc-ck span span { font-size: 12.5px; line-height: 18px; color: color-mix(in oklab, var(--text) 70%, transparent); }
