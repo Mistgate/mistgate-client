@@ -7,17 +7,20 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// A check that was cut off leaves its profile behind: the next one takes away those older than a day. Folders with a name that
-// mkdtemp gave, and nothing else; one that cannot be removed is left, and another check may be removing the same
-export function sweep(dir) {
-  for (const name of readdirSync(dir)) {
-    if (!/^mg-check-[A-Za-z0-9]{6}$/.test(name)) continue;
-    const path = join(dir, name);
+// The browser's profile, a folder of its own. A check that was cut off leaves its one behind: those older than a day go first (a check
+// has 4 minutes). The name is one that nobody gives by hand, and only such a name goes. What cannot be read or removed fails no check
+const PROFILE = 'mg-check-browser-profile-';
+export function newProfile(dir) {
+  let names = [];
+  try { names = readdirSync(dir); } catch { /* none are taken away */ }
+  for (const name of names) {
+    if (!name.startsWith(PROFILE)) continue;
     try {
-      const was = lstatSync(path); // of the thing itself: a link is not a folder
+      const path = join(dir, name), was = lstatSync(path); // of the thing itself: a link is not a folder
       if (was.isDirectory() && Date.now() - was.mtimeMs > 24 * 3600_000) rmSync(path, { recursive: true, force: true });
-    } catch { /* left */ }
+    } catch { /* in use, or another check is removing the same */ }
   }
+  return mkdtempSync(join(dir, PROFILE));
 }
 
 // work({ open, evaluate, send }): open(query) loads the page anew; send is the browser's own protocol (real keys and clicks); before is a script that runs ahead of the page's own; pages: the folder of the built pages, from here
@@ -36,8 +39,7 @@ export async function inBrowser({ width, height }, work, before = '', pages = '.
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
-  sweep(tmpdir());
-  const profile = mkdtempSync(join(tmpdir(), 'mg-check-'));
+  const profile = newProfile(tmpdir());
   const child = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const gone = new Promise((r) => { child.once('exit', r); child.once('error', r); });
   try {
