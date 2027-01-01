@@ -114,6 +114,9 @@ func (k *fakeKernel) table(family int) ([]route.Message, error) {
 		if v.ours {
 			m.Flags |= unix.RTF_PROTO2
 		}
+		if v.dead {
+			m.Flags |= unix.RTF_REJECT
+		}
 		out = append(out, m)
 	}
 	return out, nil
@@ -372,6 +375,50 @@ func TestRouteLockCheckSeesAnOpenRange(t *testing.T) {
 	if err := errors.Join(l.SetLAN(context.Background(), false), l.Check(), l.Close()); err != nil {
 		t.Error(err)
 	}
+}
+
+// A way out that carries nothing is no way out.
+func TestRouteLockCheckSeesADeadRoute(t *testing.T) {
+	k := newKernel(t)
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := lockRoute{all4, true, 7}
+	v := k.routes[out]
+	v.dead = true
+	k.routes[out] = v
+	if l.Check() == nil {
+		t.Error("the service's way out rejects everything, and the lock is whole")
+	}
+	if err := errors.Join(l.Update(context.Background(), home), l.Check(), l.Close()); err != nil {
+		t.Error(err)
+	}
+}
+
+// The cleaning at the start and a lock do not meet: it would take the new lock's ways out for those of a dead one.
+func TestSweepAndLockDoNotMeet(t *testing.T) {
+	k := newKernel(t)
+	k.routes[lockRoute{all4, true, 7}] = lockVia{index: 7, gateway: "192.168.1.1", ours: true}
+	met := false
+	k.after = func() {
+		k.after = nil
+		l, err := closeRoutes(context.Background(), home, true, k.system())
+		if met = err == nil; met {
+			_ = l.Close()
+		}
+	}
+	if err := sweepAlone(context.Background(), k.system()); err != nil || met || len(k.routes) != 0 {
+		t.Errorf("%v, a lock in the middle: %v, left: %v", err, met, k.routes)
+	}
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sweepAlone(context.Background(), k.system()) == nil || l.Check() != nil {
+		t.Error("the cleaning went on under a lock")
+	}
+	_ = l.Close()
 }
 
 func TestRouteLockCheckSeesALoss(t *testing.T) {

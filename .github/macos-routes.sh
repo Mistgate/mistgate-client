@@ -1,6 +1,7 @@
 #!/bin/bash
 # The route lock (core/internal/netcfg/lock_darwin.go) in the real routes of a Mac. For a machine of CI only: it closes the
-# machine's network for seconds at a time. The halves go with the test's process, so a dead test leaves an open network.
+# machine's network for seconds at a time. The halves go with the test's process, so a dead test leaves
+# an open network; the routes of the interface beside them may stay.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true ]] || { echo "for a machine of CI only"; exit 1; }
 cd "$(dirname "$0")/../core"

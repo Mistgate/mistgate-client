@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -141,11 +142,46 @@ func mustClose(t *testing.T, u Uplink, lan bool) *RouteLock {
 func TestRoutesLiveCloseAndOpen(t *testing.T) {
 	u := liveRoutes(t, "run")
 	wantRoutes(t, "before", u, true)
+	// the tunnel's own connection is open when the network closes, and has to live on
+	d := net.Dialer{Timeout: 3 * time.Second, Control: u.Control}
+	var open []net.Conn
+	for _, server := range liveServers {
+		c, err := d.Dial("tcp4", server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		open = append(open, c)
+	}
+	goOn := func(when string) {
+		t.Helper()
+		for i, c := range open {
+			_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+			_, err := c.Write(append([]byte{0, byte(len(liveQuery))}, liveQuery...))
+			size := make([]byte, 2)
+			if err == nil {
+				_, err = io.ReadFull(c, size)
+			}
+			if err == nil { // whole, or the rest of it would pass for the next answer
+				_, err = io.ReadFull(c, make([]byte, int(size[0])<<8|int(size[1])))
+			}
+			if err != nil {
+				t.Errorf("%s: the open connection to %s: %v", when, liveServers[i], err)
+			}
+		}
+	}
+	goOn("before")
 	l := mustClose(t, u, false)
+	goOn("closed")
+	if err := l.Update(context.Background(), u); err != nil {
+		t.Error(err)
+	}
+	goOn("after an update")
 	wantRoutes(t, "closed", u, false)
 	if err := l.Close(); err != nil {
 		t.Error(err)
 	}
+	goOn("opened")
 	wantRoutes(t, "opened", u, true)
 	wantNothingOfOurs(t, "opened")
 }

@@ -29,6 +29,8 @@ import (
 //
 // If the service dies, its utun goes, and the halves with it. The routes of the interface stay; they carry RTF_PROTO2, and the
 // next CloseRoutes or SweepRoutes takes away those that are ours by that mark, by prefix and by kind. Others' are never touched.
+// The kernel keeps no owner of a route, so the mark is all there is; a list of ours on disk would name the same prefix and
+// interface, and would still name them when the route there is another program's by now.
 //
 // IPv6 goes by the same code and has not been tried on a Mac with an IPv6 uplink.
 type RouteLock struct {
@@ -94,6 +96,7 @@ type lockVia struct {
 	index         int
 	name, gateway string
 	ours          bool
+	dead          bool // it is in the table and carries nothing
 }
 
 // CloseRoutes sets the lock. On failure it takes back what it has set, and what it could not take the next one does. An uplink without a family gets no way out in it.
@@ -247,10 +250,15 @@ func (l *RouteLock) Close() error {
 
 // SweepRoutes takes away what a service that died has left. Only for a start without a lock: CloseRoutes does it by itself.
 func SweepRoutes(ctx context.Context) error {
-	if lockIndex.Load() != 0 {
+	return sweepAlone(ctx, darwinRoutes)
+}
+
+func sweepAlone(ctx context.Context, sys routeSystem) error {
+	if !lockIndex.CompareAndSwap(0, -1) { // and no lock can begin while this goes on
 		return errors.New("a lock is there, or has not been taken away whole")
 	}
-	return sweepRoutes(ctx, darwinRoutes)
+	defer lockIndex.Store(0)
+	return sweepRoutes(ctx, sys)
 }
 
 func sweepRoutes(ctx context.Context, sys routeSystem) error {
@@ -331,7 +339,7 @@ func (l *RouteLock) change(ctx context.Context, command string, r lockRoute, via
 func (v lockVia) leads(to lockVia) bool {
 	_, link := netip.ParseAddr(to.gateway)
 	_, gotLink := netip.ParseAddr(v.gateway)
-	return v.index == to.index && (v.gateway == to.gateway || link != nil && gotLink != nil)
+	return !v.dead && v.index == to.index && (v.gateway == to.gateway || link != nil && gotLink != nil)
 }
 
 func (u Uplink) family(addr netip.Addr) uplinkFamily {
@@ -385,7 +393,8 @@ func (sys routeSystem) besideHalves() (map[lockRoute]lockVia, error) {
 			if !ok || !contains(list, prefix) {
 				continue
 			}
-			have[r] = lockVia{index: m.Index, name: sys.nameOf(m.Index), gateway: formatRouteAddr(m.Addrs[unix.RTAX_GATEWAY]), ours: m.Flags&unix.RTF_PROTO2 != 0}
+			have[r] = lockVia{index: m.Index, name: sys.nameOf(m.Index), gateway: formatRouteAddr(m.Addrs[unix.RTAX_GATEWAY]), ours: m.Flags&unix.RTF_PROTO2 != 0,
+				dead: m.Flags&unix.RTF_UP == 0 || m.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0}
 		}
 	}
 	return have, nil
