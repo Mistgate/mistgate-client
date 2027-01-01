@@ -837,6 +837,7 @@ export function liveHome(Base: typeof DCLogic): typeof DCLogic {
         v.up = mbps(this.traffic.tx_bps);
         v.msTxt.cur = v.cur.ms = this.traffic.rtt_ms ? String(this.traffic.rtt_ms) : '—'; // 0: not measured yet
       } else if (on) v.down = v.up = '0.0';
+      if (this.cs?.startsWith('svc')) v.svCls += ' quiet'; // which server is in use is not known: its label is not seen (shell.css)
       this.pzVals(v);
       v.toggle = once(() => this.toggle()); // it stands where the pause's button was
       v.nb.close = once(() => this.take(pressStrip(s), true, paused(s))); // on the card "Close now" is one of csB

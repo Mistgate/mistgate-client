@@ -36,6 +36,7 @@ export function onService(hear: Hear) {
   window.addEventListener('mg-service', on);
   return () => window.removeEventListener('mg-service', on);
 }
+export const serviceDown = () => !!known;
 export const answered = () => answers; // to be kept when a call begins
 export function serviceSaid(code: string, by: Hear, since = answers) { // false: it is not so any more
   if (code && since !== answers) return false;
