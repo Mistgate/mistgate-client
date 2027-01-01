@@ -941,7 +941,15 @@ mod socket_tests {
         let mut line = String::new();
         assert_eq!(timeout(SOON, accept(&listener).await.read_line(&mut line)).await.unwrap().unwrap(), 0, "{line}");
         drop(listener);
-        assert!(open_socket(&place.socket(), own_account()).is_err(), "a socket that nobody answers");
+        // A process that another test starts at this moment holds a copy of the socket until it runs its own program; a call that the
+        // copy took is cut off when it goes, which is no refusal yet.
+        // Asked seldom: the calls nobody takes fill the queue (128 on macOS), and a full one refuses as a closed socket does
+        let refused = async {
+            while !matches!(open_socket(&place.socket(), own_account()), Err(error) if error.contains("refused")) {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        };
+        timeout(SOON, refused).await.expect("a socket that nobody answers");
     }
 
     /// The service hangs up on an account that it does not serve: the window must not say that it is there, nor ask all the time.
