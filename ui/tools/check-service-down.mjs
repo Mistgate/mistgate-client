@@ -133,6 +133,12 @@ async function check(system, pages) {
     await evaluate(`document.querySelector('button.so.add').click()`); await until('no form for a subscription', `!!document.querySelector('.onb-in input')`); await rest(100);
     assert.equal((await evaluate(label)).seen, false, `${system}: the label beside the form for a subscription`);
     await evaluate(`turn('up')`); await sees('beside the form: it answers again, and the label is not back', label, true);
+    // it went away while another screen was open, and the question of the screen opened then has no answer yet
+    await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
+    await go('Settings'); await evaluate(`turn('service_down')`); await sees('Settings: it is gone, and the pill is seen', pill, false);
+    await evaluate(`mode = 'slow'`); await go('Main'); await until('Home has no list', `!!${label}`);
+    assert.equal((await evaluate(label)).seen, false, `${system}: Home is opened while the service is gone, and names the server in use`);
+    await go('Routes'); assert.equal((await evaluate(pill)).seen, false, `${system}: Routes is opened while the service is gone, and has the pill`);
     // it refuses the question with a code of its own: that is an answer too, for the whole window
     await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
     await go('Settings'); await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('Settings: it hangs, and the pill is seen', pill, false);

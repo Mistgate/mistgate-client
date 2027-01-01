@@ -118,7 +118,7 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (!downOf(e)) { show(null); serviceSaid('', hear); } else if (serviceSaid(e.code, hear, since)) lost(e.code); else ask();
   }); };
   onService(hear);
-  void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); } });
+  void listen<{ up: boolean }>('mg://service', (e) => { meet(); if (e.payload.up) { ask(); list(); askProtocol(); } else { said.heard(); show(null, true); serviceSaid('service_down', hear); } }); // a screen opened from now on knows it
   window.addEventListener('mg-portal', ask); // put aside on Home
   // what a reason may hang on besides the status: the servers of the subscription, the protocol, and which subscription is chosen
   const again = () => { if (now) show(...now); }, took = (list?: Sub[]) => { subs = list ?? []; again(); };
