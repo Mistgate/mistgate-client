@@ -2,8 +2,10 @@ package netcfg
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -461,30 +463,51 @@ func liveTunnel(t *testing.T) (sees func(addr string) bool, closeTunnel func() e
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = closeTunnel() })
+	sent := 0
 	return func(addr string) bool {
 		want := netip.MustParseAddr(addr)
 		buf := make([]byte, 2000)
-		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			c, err := net.Dial("udp", net.JoinHostPort(addr, "9"))
-			if err == nil {
-				_, _ = c.Write([]byte("x"))
-				_ = c.Close()
+		// Each packet has words of its own: one that an earlier call left in the queue says nothing of the routes now.
+		first, next := sent, time.Time{}
+		mark := func(n int) []byte { return fmt.Appendf(nil, "mistgate packet %d.", n) }
+		var said error // of the last packet
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			// Far fewer are sent than are read. The queue is read slowly, and the whole system sends into it: with a packet for
+			// each look at it, it only grew, and the next address was not seen in its time.
+			if !time.Now().Before(next) {
+				next = time.Now().Add(100 * time.Millisecond)
+				c, err := net.Dial("udp", net.JoinHostPort(addr, "9"))
+				if err == nil {
+					_, err = c.Write(mark(sent))
+					_ = c.Close()
+				}
+				sent, said = sent+1, err
 			}
-			for {
-				n, err := unix.Read(fd, buf)
-				if err != nil || n < 24 {
-					break
-				}
-				var to netip.Addr
-				if packet := buf[4:n]; packet[0]>>4 == 4 {
-					to = netip.AddrFrom4([4]byte(packet[16:20]))
-				} else if n >= 44 {
-					to = netip.AddrFrom16([16]byte(packet[24:40]))
-				}
-				if to == want {
+			n, err := unix.Read(fd, buf)
+			if err != nil || n < 24 {
+				_, _ = unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 5)
+				continue
+			}
+			var to netip.Addr
+			if packet := buf[4:n]; packet[0]>>4 == 4 {
+				to = netip.AddrFrom4([4]byte(packet[16:20]))
+			} else if n >= 44 {
+				to = netip.AddrFrom16([16]byte(packet[24:40]))
+			}
+			for k := first; to == want && k < sent; k++ {
+				if bytes.HasSuffix(buf[:n], mark(k)) {
 					return true
 				}
 			}
+		}
+		t.Logf("%s was not seen in %s: %d packets, the last one: %v; its routes: %v", addr, name, sent-first, said, CheckTunnelRoutes(name))
+		family := "-inet"
+		if want.Is6() {
+			family = "-inet6"
+		}
+		for _, args := range [][]string{{"/sbin/route", "-n", "get", family, addr}, {"/usr/sbin/netstat", "-rn", "-f", family[1:]}, {"/sbin/ifconfig", name}} {
+			out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+			t.Logf("%v: %v\n%s", args, err, out)
 		}
 		return false
 	}, closeTunnel
