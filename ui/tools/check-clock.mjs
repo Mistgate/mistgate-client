@@ -300,6 +300,7 @@ for (const lang of Object.keys(SAY)) {
   let drawn; B.forceUpdate = () => { drawn = JSON.stringify(on()); }; events['mg://status'].at(-1)({ payload: up }); assert.equal(drawn, was, 'the bypass: an event, and the silence is drawn');
   events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); asked.at(-1)[1]({ code: 'service_down' }); await settle(); assert.notEqual(drawn, was);
   events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); asked.at(-1)[0](up); await settle(); assert.equal(drawn, was, 'the bypass: an answer, and the silence is drawn');
+  events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); events['mg://service'].at(-1)({ payload: { up: false } }); asked.at(-1)[0](up); await settle(); assert.notEqual(drawn, was, 'the bypass: an answer from before the service stopped is drawn');
 }
 
 // ---- the notifications name no reason

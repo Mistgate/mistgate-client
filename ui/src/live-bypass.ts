@@ -69,7 +69,7 @@ function start() {
   onService(hear);
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
   void listen<Status>('mg://status', (e) => { said.heard(); told(e.payload); });
-  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { said.heard(); S.down = true; bump(); } }); // an answer from before it stopped is old
   void listen<{ mode?: string }>('mg://settings', (e) => { S.mode = e.payload.mode ?? S.mode; bump(); });
   // the rules changed: which services are on is the service's to say
   void listen<Routes>('mg://routes', (e) => { putRoutes(e.payload); void loadBypass(); });
