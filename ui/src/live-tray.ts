@@ -14,11 +14,11 @@ import { answered, onService, serviceSaid } from './fix-service';
 import { startHotkey } from './live-hotkey';
 import { MAC_ICON, macIcon } from './mac-icon';
 import { MAC } from './platform';
-import { hotkeyAnswer, hotkeyOff, hotkeyPressed, hotkeySends } from './live-notify';
+import { hotkeyAnswer, hotkeyOff, hotkeyOver, hotkeyPressed, hotkeySends } from './live-notify';
 import { connectVPN, pref } from './live-settings';
 import { askProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { connectBypass } from './live-bypass';
+import { startBypass } from './start-bypass';
 import { bypassFailed, bypassWhy, downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal; pause?: Pause; clock_off_s?: number };
@@ -136,16 +136,22 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (pressing) return;
     pressing = true;
     hotkeyPressed();
-    let s: Status | null = null;
     try {
-      s = await rpc<Status>('status');
+      const s = await rpc<Status>('status');
       const does = pressOf(s, asks() > settled);
       if (does === 'off') { if (hotkeySends('off')) hotkeyOff(await disconnectVPN<Status>()); return; }
       if (does === 'resume') { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
-      if (bypassFailed(s)) { hotkeyAnswer(await connectBypass(() => hotkeySends('on')) as Status | null); return; }
+      if (bypassFailed(s)) {
+        const press = hotkeySends('on') && startBypass(s);
+        try { const is = press && await press.done; if (is) hotkeyAnswer(is); else hotkeyOver(); } catch {
+          settled = asks();
+          if (!now?.[0] || bypassFailed(now[0])) hotkeyAnswer(null, true); else hotkeyOver(); // not over a newer state
+        }
+        return;
+      }
       const { subs } = await rpc<{ subs: Sub[] }>('subs.list');
       hotkeyAnswer(await connectVPN(target(subs), () => hotkeySends('on')) as Status | null);
-    } catch { settled = asks(); hotkeyAnswer(null, bypassFailed(s)); } finally { pressing = false; }
+    } catch { settled = asks(); hotkeyAnswer(null); } finally { pressing = false; }
   });
 }
 
@@ -230,11 +236,9 @@ export function liveTray(Base: typeof DCLogic): typeof DCLogic {
     }
     sub() { return chosen(this.subs); }
     connect() { this.mine = true; void connectVPN(target(this.subs)).catch(() => this.sync()); } // refused: show what is true
-    trying = false; // a press that has no answer yet: another one is the same
     again() {
-      if (this.trying) return;
-      this.trying = true;
-      this.take(connectBypass(() => bypassFailed(this.live)).then((s) => (s as Status | null) ?? rpc<Status>('status')).finally(() => { this.trying = false; }));
+      const press = startBypass(this.live);
+      if (press) this.take(press.done.then((s) => s ?? rpc<Status>('status')));
     }
     turnOn() { this.mine = true; this.take(endPause<Status>()); }
     take(answer: Promise<Status>) { const newest = this.seq.ask(); void answer.then((x) => { if (newest()) this.apply(x); }, () => this.sync()); } // refused: show what is true

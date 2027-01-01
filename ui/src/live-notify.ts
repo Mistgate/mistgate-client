@@ -65,6 +65,7 @@ export function hotkeySends(what: 'on' | 'off') {
 export function hotkeyAnswer(s: Status | null, bypass?: boolean) { // null: refused, or not answered in time; bypass: the press was for it
   if (press && s && alive(s)) press.runs = true; else failed(s, bypass);
 }
+export const hotkeyOver = () => { press = null; }; // something newer holds: nothing to say of this press
 export function hotkeyOff(s: Status) {
   const { off, closed } = words().notify.hotkey;
   if (ours() && ['off', 'blocked'].includes(s.state)) show('nt', s.state === 'blocked' && !s.cannot_close && !s.perhaps_closed ? closed : off, '');

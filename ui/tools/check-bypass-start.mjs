@@ -1,0 +1,116 @@
+// What this checks: a press that starts the bypass, whatever happens before the service has answered it: on its page, in the tray's
+// panel and by the hotkey, for every state it is pressed at, every step it may wait at, and every event meanwhile, with an answer and
+// with a refusal. The rules (EVENTS) are two: the last press holds, and nothing is started over a VPN that has come on by itself; and
+// a refusal is told only while nothing newer has happened. It runs the app's own code against a stand-in of the service.
+// Run: node --experimental-strip-types tools/check-bypass-start.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+
+// as in check-why.mjs: what Vite does for the app's sources
+registerHooks({
+  resolve: (name, from, next) => next(name.startsWith('.') && from.parentURL?.endsWith('.ts') && !/\.(ts|json|css)$/.test(name) ? name + (name === './dc' ? '.tsx' : '.ts') : name, from),
+  load(url, from, next) {
+    const source = url.endsWith('/src/flags.ts') ? 'export const FLAG = {};' : url.endsWith('/src/dc.tsx') ? 'export class DCLogic {} export const register = () => {};' : url.endsWith('.css') ? ''
+      : url.endsWith('.json') ? `const j = ${readFileSync(new URL(url), 'utf8')}; export default j; export const version = j.version;` : null;
+    return source === null ? next(url, from) : { format: 'module', source, shortCircuit: true };
+  },
+});
+const none = () => {}, kept = { hotkey: 'Ctrl+Alt+M' }, handlers = [], events = {};
+globalThis.document = { documentElement: { lang: 'en' }, hidden: false, addEventListener: none, removeEventListener: none, querySelector: () => null, querySelectorAll: () => [],
+  createElement: () => ({ getContext: () => ({ drawImage: none, getImageData: () => ({ data: [] }) }) }) };
+globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = String(value); } };
+Object.assign(globalThis, { requestAnimationFrame: () => 0, matchMedia: () => ({ matches: false }), Image: class { async decode() {} } });
+
+// ---- the service, as docs/ipc.md has it: one state, and the mode
+const OFF = { state: 'off', step: '', since_unix: 0, server: '', server_id: '', protocol: '', route: '', error: '' };
+let st = OFF, mode = 'vpn', rules = ['service:yt'], sent = [], opened = [], clock = 100;
+let hold = '', refuse = false, go = null; // the step whose answer waits, whether it is a refusal, and what lets it go
+const tell = (event, payload) => (events[event] ?? []).forEach((f) => f({ payload }));
+const become = (more) => { st = { ...OFF, since_unix: ++clock, ...more }; tell('mg://status', st); };
+const service = {
+  status: () => st, 'settings.get': () => ({ mode, kill_switch: 'off', protocol: 'auto' }), 'subs.list': () => ({ subs: [] }), 'routes.get': () => ({ mode: 'all', rules: { bypass: { collections: rules } } }),
+  'bypass.get': () => ({ active: false, set: { seq: 1, date_unix: 1 }, allowlist: false, check: { running: false, first: false, done: 0, total: 0, last_unix: 1 }, services: [], sites: [], network: { kind: 'wifi', known: true, changed_unix: 0 }, catalog: { categories: [], services: [{ id: 'yt', name: 'YouTube', ways: true }] } }),
+  'routes.set': (x) => { rules = x.bypass.collections; return {}; },
+  'settings.set': (x) => { mode = x.mode; tell('mg://settings', { mode }); if (['connected', 'reconnecting'].includes(st.state)) become({ state: 'reconnecting' }); else if (st.state === 'blocked') become({}); return { mode }; },
+  connect: () => { become({ state: 'connecting', step: 'tunnel' }); return st; },
+};
+globalThis.window = { addEventListener: none, removeEventListener: none, dispatchEvent: none, setInterval: none, clearInterval: none, clearTimeout, setTimeout: () => 0, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: none }, __TAURI_INTERNALS__: {
+  transformCallback: (f) => handlers.push(f) - 1,
+  invoke: async (cmd, a) => {
+    if (cmd === 'plugin:event|listen') { (events[a.event] ??= []).push(handlers[a.handler]); return 0; }
+    if (cmd === 'show_main') opened.push(a.screen);
+    if (cmd === 'plugin:window|is_visible') return false;
+    if (cmd !== 'rpc') return null;
+    if (['connect', 'disconnect', 'settings.set', 'routes.set'].includes(a.method)) sent.push(a.method);
+    // the service does it at once, or refuses; what comes late is its answer, and that tells of the moment it was given
+    const waits = hold === a.method, no = waits && refuse, answer = no ? null : structuredClone(service[a.method]?.(a.params) ?? {});
+    if (waits) { hold = ''; await new Promise((yes) => { go = yes; }); }
+    if (no) throw { code: 'engine_failure' };
+    return answer;
+  },
+} };
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate); };
+
+const { liveBypass } = await import('../src/live-bypass.ts');
+const { liveTray, startTrayIcon } = await import('../src/live-tray.ts');
+const { startNotify } = await import('../src/live-notify.ts');
+const { noteAsk } = await import('../src/asks.ts');
+const { words } = await import('../src/live-i18n.ts');
+class DCLogic { constructor(props = {}) { this.props = props; this.state = {}; } setState(s) { Object.assign(this.state, typeof s === 'function' ? s(this.state) : s); } forceUpdate() {} }
+const design = (file) => {
+  const code = readFileSync(new URL(`../src/screens/en/${file}.logic.js`, import.meta.url), 'utf8').replace(/^\s*import .*$/gm, '').replace(/export default /, '');
+  return new Function('DCLogic', `${code}\nreturn ${code.match(/class (\w+)/)[1]};`)(DCLogic);
+};
+const page = new (liveBypass(design('Bypass')))({}), tray = new (liveTray(design('Tray')))({}), W = words().bypassOff;
+page.componentDidMount(); startTrayIcon(design('Tray')); startNotify(); await settle();
+(events['mg://status'] ??= []).push((e) => tray.apply(e.payload)); // the panel hears the service as the page does
+
+// ---- what it is pressed at. runs: the press takes a VPN down, and the service itself goes on with the bypass
+const FAILED = { state: 'error', route: 'bypass', error: 'offline' }, VPN = { state: 'connected', server: 'Narnia', server_id: 's1', protocol: 'hysteria2' };
+const HELD = 'a network held by the kill switch'; // the press itself opens it: off is not news then
+const AT = {
+  off: { st: {} }, 'a VPN that did not connect': { st: { state: 'error', error: 'offline' } }, [HELD]: { st: { state: 'blocked', error: 'kill_switch' } },
+  'a VPN that is on': { st: VPN, runs: true }, 'a VPN that reconnects': { st: { ...VPN, state: 'reconnecting', error: 'timeout' }, runs: true },
+  'a bypass that did not start': { st: FAILED, everywhere: true },
+};
+// ---- what happens while it waits. over: the press sends nothing more. newer: a refusal is not told after it
+const EVENTS = {
+  nothing: { does: none }, 'the same press again': { does: (press) => press() },
+  'something else is asked for': { does: noteAsk, over: true, newer: true },
+  'a VPN comes on': { does: () => become(VPN), over: true, newer: true },
+  'the bypass fails': { does: () => become({ ...FAILED, error: 'tunnel_failed' }), newer: true },
+  'it is off anew': { does: () => become({}), newer: true },
+};
+const PRESS = { 'the page': () => page.toggle(), 'the panel': () => tray.renderVals().toggle(), 'the hotkey': () => tell('mg://hotkey', null) };
+const STEPS = { 'routes.get': [], 'routes.set': ['routes.set'], 'settings.set': ['settings.set'], connect: ['settings.set', 'connect'] };
+
+let n = 0;
+for (const [where, press] of Object.entries(PRESS)) for (const [at, { st: seen, runs, everywhere }] of Object.entries(AT)) {
+  if (where !== 'the page' && !everywhere) continue; // there the large button is the VPN's
+  for (const [step, before] of Object.entries(STEPS)) for (const [event, { does, over, newer }] of Object.entries(EVENTS)) for (const refused of [false, true]) {
+    if (runs && (step === 'connect' || event === 'the same press again')) continue; // it sends none; and the same button switches off what runs by then
+    if (step === 'connect' && !refused && event === 'the same press again') continue; // it is starting by then, and the same button stops it
+    const what = `${where}, ${at}; at ${step} ${event}${refused ? ', and it is refused' : ''}`;
+    mode = 'vpn'; rules = step === 'routes.set' ? [] : ['service:yt']; delete kept['bp.seeded']; noteAsk(); tell('mg://settings', { mode }); become(seen); await settle();
+    sent = []; opened = []; go = null; hold = step; refuse = refused;
+    press(); await settle(); assert.ok(go, `${what}: the step is not reached`);
+    does(press); await settle(); const then = st; go(); await settle();
+
+    const begun = step === 'connect'; // it had begun before the event
+    const ends = refused || over && !(runs && event === 'a VPN comes on'); // a VPN was on at the press: that it is on is nothing new
+    const all = [...(step === 'routes.set' ? ['routes.set'] : []), 'settings.set', ...(runs && event !== 'the bypass fails' && event !== 'it is off anew' ? [] : ['connect'])];
+    assert.deepEqual(sent, ends ? before : all, `${what}: what is sent`);
+    const told = refused && (!newer || at === HELD && event === 'it is off anew'), v = page.renderVals(), failure = st.state === 'error' && st.route === 'bypass';
+    assert.equal(!!v.isErr, told || failure, `${what}: the page says ${v.isErr ? 'that it did not start' : 'nothing'}`);
+    if (v.isErr) assert.equal(v.down.s.trim(), failure ? W[{ offline: 'offline', tunnel_failed: 'start' }[st.error]] : '', `${what}: the reason`);
+    assert.equal(tray.live.state, st.state, `${what}: the panel shows a state that is over`);
+    assert.deepEqual(opened, where === 'the hotkey' && (refused ? told || event === 'the bypass fails' : begun && event === 'the bypass fails') ? ['Bypass'] : [], `${what}: the window`);
+    if (ends) assert.deepEqual(st, then, `${what}: the service was made to change its state`);
+    // whatever came of it, the next press counts
+    if (!runs && st.state !== 'connected' && !['connecting'].includes(st.state) && where === 'the page') { sent = []; press(); await settle(); assert.equal(sent.at(-1), 'connect', `${what}: the next press does nothing`); }
+    n++;
+  }
+}
+console.log(`a press that starts the bypass: ok, ${n} cases`);
+process.exit(0);

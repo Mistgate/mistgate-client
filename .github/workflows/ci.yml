@@ -162,6 +162,7 @@ jobs:
       - run: node --experimental-strip-types tools/check-clock.mjs
       - run: node --experimental-strip-types tools/check-damaged.mjs
       - run: node --experimental-strip-types tools/check-bypass-outcomes.mjs
+      - run: node --experimental-strip-types tools/check-bypass-start.mjs
       - run: node --experimental-strip-types tools/check-autostart.mjs
       - run: node --experimental-strip-types tools/check-notify.mjs
       - run: node --experimental-strip-types tools/check-what.mjs
