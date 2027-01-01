@@ -37,7 +37,8 @@ const service = () => {
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
       if (window.then === a.method) { window.then = ''; window.hold = a.method; } // this one has its answer, the next to ask has none
       if (window.mode !== 'up' && !late) throw { code: window.mode };
-      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'routes.get': window.rt, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 }, 'diag.get': window.dg, 'diag.run': window.dg, 'history.get': window.moves }[a.method];
+      if (a.method === 'settings.get') await window.held; // what is set is told later than the state
+      const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: window.ks ?? 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'routes.get': window.rt, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 }, 'diag.get': window.dg, 'diag.run': window.dg, 'history.get': window.moves }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
       return structuredClone(answer);
@@ -297,6 +298,16 @@ async function scheme({ send, open, start, until, go, evaluate, ways, box, card,
       assert.equal(places[0], places[1], `${system}, ${lang}: the scheme stands in another place when VPN is on`);
     }
   }
+  // the kill switch was switched off while the service was silent: that it is on is not said again, not even until the service tells. A Mac has none
+  const lock = `[...document.querySelectorAll('.st3')].find((e) => e.querySelector('.g-lock'))?.querySelector('.tx > span').textContent.trim()`;
+  if (system !== 'Mac') for (const [how, [fall, back]] of Object.entries(ways)) {
+    const what = `the kill switch, ${how}`;
+    await start('up'); await evaluate(`ks = 'while'; rt = ${JSON.stringify(rt)}; now(${JSON.stringify(on)})`); await go('Routes', '.sch'); await until(`${what}: nothing is said of it`, lock); await calm(what); const was = await evaluate(lock);
+    await evaluate(fall); await until(`${what}: it does not say that the service is silent`, `document.querySelector('.sch').matches('.idle')`);
+    await evaluate(`(() => { ks = 'off'; window.held = new Promise((yes) => { window.let = yes; }); })()`); await evaluate(back);
+    await until(`${what}: it answers again, and the scheme is not back`, `!document.querySelector('.sch').matches('.idle')`); await calm(what); assert.equal(await evaluate(lock), '', `${what}: what is over is said of it`);
+    await evaluate(`(() => { window.let(); })()`); const is = await until(`${what}: nothing is said of it again`, lock); assert.notEqual(is, was, what);
+  }
   // the strip in the title bar, beside "Personal info hidden", which stands after it
   const strip = `(() => { const e = document.querySelector('.tb .nb'); return e && { seen: [e, ...e.querySelectorAll('a, button')].some(${sees}), at: [...document.querySelectorAll('.tb > *')].map(${rect}).join(' ') }; })()`;
   for (const screen of ['Routes', 'Diag', 'Settings']) for (const [how, [fall, back]] of Object.entries(ways)) for (const [name, st] of Object.entries({
@@ -307,6 +318,9 @@ async function scheme({ send, open, start, until, go, evaluate, ways, box, card,
     await evaluate(fall); await until(`${what}: the strip is seen though the service is silent`, `${strip}?.seen !== true`); await calm(what);
     assert.deepEqual(await evaluate(strip), { seen: false, at: was.at }, `${what}: something in the title bar has moved`);
     await evaluate(back); await until(`${what}: it answers again, and the strip is not back`, `${strip}?.seen`); await calm(what); assert.deepEqual(await evaluate(strip), was, what);
+    // it is over by the time the service answers
+    await evaluate(fall); await until(`${what}: the strip is seen though the service is silent`, `${strip}?.seen !== true`); await evaluate(`window.st = ${JSON.stringify({ ...no, error: '', pause: undefined })}`); await evaluate(back);
+    await until(`${what}: it answers again, and the pill is not back`, `(${sees})(document.querySelector('.tb .tbs'))`); await calm(what); assert.ok(!(await evaluate(strip))?.seen, `${what}: the strip is back though it is over`);
   }
 }
 

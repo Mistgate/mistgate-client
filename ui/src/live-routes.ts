@@ -113,6 +113,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload); }));
       this.comeback = () => {
+        this.setState({ ksOff: undefined }); // it may have been switched meanwhile: nothing is said of it until it is told
         const fresh = switched.ask(), newest = rules.ask(), last = lists.ask(), seq = this.setSeq; // a press meanwhile has its own answer
         rpc<{ kill_switch: string }>('settings.get').then((s) => { if (fresh()) ks(s); }, () => {});
         rpc<Routes>('routes.get').then((r) => { if (newest() && seq === this.setSeq) this.applyRoutes(r); }, () => {});
