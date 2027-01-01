@@ -51,6 +51,7 @@ type Words = {
   throttled: string; // the speed through the VPN falls after the first seconds
   pathMtu: { name: string; ok: (n: number) => string; warn: (n: number) => string; unknown: string }; // the path MTU row of the network check
   silent: [title: string, text: string]; // Diagnostics, where the speed would be, while the service does not answer: as Home says it (Main.logic.js, svcask)
+  home: string; // the way to Home from there, as the pill of the other screens says it
   diagFail: Record<string, [title: string, text: string]>; // why a network check did not run, by the service's code
   // the banner on Home while another VPN is on this PC: a title, the line for a VPN that takes all traffic, the line for one
   // that is only on (both with the VPN's name), and the name for a VPN the service cannot name
@@ -122,6 +123,7 @@ const WORDS: Record<string, Words> = {
     throttled: "Speed through the VPN falls after the first seconds",
     pathMtu: { name: "Path MTU", ok: (n) => `${n} bytes · packets pass whole`, warn: (n) => `${n} bytes · less than the tunnel needs; sites may hang`, unknown: "The server doesn’t answer ping · can’t measure" },
     silent: ["Service isn’t responding", "Mistgate needs its background service to connect"],
+    home: 'Open Home',
     diagFail: { no_subscription: ["Nothing to check yet", "Add a subscription first: the check tests its servers"], offline: ["No internet", "Connect to a network and run the check again"] },
     fromOwner: 'From the VPN owner',
     newsMore: ['Show full text', 'Show less'],
@@ -188,6 +190,7 @@ const WORDS: Record<string, Words> = {
     throttled: "Скорость через VPN падает после первых секунд",
     pathMtu: { name: "MTU пути", ok: (n) => `${n} байт — пакеты проходят целиком`, warn: (n) => `${n} байт — меньше, чем нужно туннелю; сайты могут зависать`, unknown: "Сервер не отвечает на ping — не измерить" },
     silent: ["Служба не отвечает", "Для подключения Mistgate нужна фоновая служба"],
+    home: 'Открыть главную',
     diagFail: { no_subscription: ["Пока нечего проверять", "Сначала добавьте подписку: проверка тестирует её серверы"], offline: ["Нет интернета", "Подключитесь к сети и запустите проверку снова"] },
     fromOwner: 'От владельца VPN',
     newsMore: ['Показать полностью', 'Свернуть'],
@@ -254,6 +257,7 @@ const WORDS: Record<string, Words> = {
     throttled: "VPN üzerinden hız ilk saniyelerden sonra düşüyor",
     pathMtu: { name: "Yol MTU’su", ok: (n) => `${n} bayt — paketler bütün geçiyor`, warn: (n) => `${n} bayt — tünelin ihtiyacından az; siteler takılabilir`, unknown: "Sunucu ping’e yanıt vermiyor — ölçülemiyor" },
     silent: ["Hizmet yanıt vermiyor", "Mistgate’in bağlanmak için arka plan hizmetine ihtiyacı var"],
+    home: 'Ana sayfayı aç',
     diagFail: { no_subscription: ["Henüz kontrol edilecek bir şey yok", "Önce bir abonelik ekleyin: kontrol onun sunucularını test eder"], offline: ["İnternet yok", "Bir ağa bağlanın ve kontrolü yeniden başlatın"] },
     fromOwner: 'VPN sahibinden',
     newsMore: ['Tamamını göster', 'Daralt'],
@@ -320,6 +324,7 @@ const WORDS: Record<string, Words> = {
     throttled: "通过 VPN 的速度在最初几秒后下降",
     pathMtu: { name: "路径 MTU", ok: (n) => `${n} 字节 — 数据包可完整通过`, warn: (n) => `${n} 字节 — 小于隧道所需；网站可能卡住`, unknown: "服务器不响应 ping — 无法测量" },
     silent: ["服务无响应", "Mistgate 需要后台服务才能连接"],
+    home: '打开主页',
     diagFail: { no_subscription: ["暂无可检查的内容", "请先添加订阅：检查会测试其中的服务器"], offline: ["无网络连接", "请连接网络后重新检查"] },
     fromOwner: '来自 VPN 所有者',
     newsMore: ['展开全文', '收起'],
@@ -378,6 +383,7 @@ const WORDS: Record<string, Words> = {
     throttled: "سرعت از طریق VPN پس از چند ثانیهٔ اول افت می‌کند",
     pathMtu: { name: "MTU مسیر", ok: (n) => `${n} بایت — بسته‌ها کامل عبور می‌کنند`, warn: (n) => `${n} بایت — کمتر از نیاز تونل؛ ممکن است سایت‌ها گیر کنند`, unknown: "سرور به ping پاسخ نمی‌دهد — قابل اندازه‌گیری نیست" },
     silent: ["سرویس پاسخ نمی‌دهد", "‏Mistgate برای اتصال به سرویس پس‌زمینه‌اش نیاز دارد"],
+    home: 'باز کردن خانه',
     diagFail: { no_subscription: ["هنوز چیزی برای بررسی نیست", "ابتدا یک اشتراک اضافه کنید: بررسی، سرورهای آن را می‌آزماید"], offline: ["اینترنت در دسترس نیست", "به یک شبکه وصل شوید و بررسی را دوباره اجرا کنید"] },
     fromOwner: 'از صاحب VPN',
     newsMore: ['نمایش کامل', 'جمع کردن'],

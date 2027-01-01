@@ -35,6 +35,7 @@ const service = () => {
       if (late) await new Promise((yes) => { window.keep = ''; window.give = yes; });
       else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
       if (window.hold === a.method && !late) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
+      if (window.then === a.method) { window.then = ''; window.hold = a.method; } // this one has its answer, the next to ask has none
       if (window.mode !== 'up' && !late) throw { code: window.mode };
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} }, 'flows.now': window.flows, 'bypass.get': window.bp, 'speed.get': { state: 'idle', limit_mb: 260 }, 'diag.get': window.dg, 'diag.run': window.dg, 'history.get': window.moves }[a.method];
       if (!answer) throw { code: 'unknown_method' };
@@ -45,6 +46,8 @@ const service = () => {
 };
 
 const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+// what appears has come to its place: until then nothing is measured
+const calmed = `document.getAnimations().every((x) => x.playState !== 'running' || x.effect.getComputedTiming().endTime === Infinity)`;
 async function check(system, pages) {
   await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     const start = async (mode, lang = 'en') => {
@@ -114,7 +117,7 @@ async function check(system, pages) {
     const pill = `(() => { const e = document.querySelector('.tb .tbs'); return e ? { seen: [e, ...e.querySelectorAll('a, button')].some((x) => x.checkVisibility({ visibilityProperty: true })), says: e.innerText.trim(), at: [...document.querySelectorAll('.tb > *')].map((x) => { const r = x.getBoundingClientRect(); return [x.className.split(' ')[0], r.x, r.y, r.width, r.height].join(); }).join(' ') } : null; })()`;
     const on = { state: 'connected', server: 'Germany', server_id: 's1', protocol: 'hysteria2', since_unix: 1 };
     const go = async (screen) => { await evaluate(`dispatchEvent(new CustomEvent('mg-nav', { detail: '${screen}' }))`); await until(`${screen} does not open`, `!!document.querySelector('${{ Main: '.servers', Settings: '.sx-nav', Routes: '.lcard', Diag: '.ck' }[screen]}')`); };
-    const sees = async (what, thing, seen) => { await until(what, `${thing}?.seen === ${seen}`); return evaluate(thing); };
+    const sees = async (what, thing, seen) => { await until(what, `${thing}?.seen === ${seen} && ${calmed}`); return evaluate(thing); };
 
     await start('up');
     await evaluate(`now(${JSON.stringify(on)})`);
@@ -210,8 +213,58 @@ async function check(system, pages) {
   console.log(`the service is down, ${system}: ok`);
 }
 
+const bp = { active: true, set: { seq: 1, date_unix: 1 }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: 1 }, sites: [],
+  services: [{ id: 'youtube', on: true, parts: [{ id: 'yt', outcome: 'works', strategy: 1 }] }], catalog: { categories: ['popular'], services: [{ id: 'youtube', name: 'YouTube', icon: 'media-video', categories: ['popular'], ways: true }] } };
+
+// ---- the page of the bypass, in a browser of its own: it takes as long as all the other screens
+// the page of the bypass: the same words, its button and the large one lead to Home, and nothing below the title moves. In the state
+// "on" as well: then it did start. What is under the picture of it all: the words of the state, and the two buttons
+async function bypassPage({ start, until, go, evaluate, ways, box, card, home, no }) {
+  const page = `(() => { const q = (x) => document.querySelector('.stage ' + x), c = q('.blk-b .cta'), w = q('.blk-b .cta-sub'), o = q('.pw');
+    return o && { t: q('p.ttl')?.textContent ?? q('.top')?.innerText.replace(/\\d+:\\d+(:\\d+)?/g, '').trim(), s: q('p.sub-t')?.textContent, b: c?.textContent ?? null, admin: !!w?.checkVisibility({ visibilityProperty: true }), o: [o.getAttribute('aria-label'), o.getAttribute('aria-pressed')].join(), at: ${box("q('.orb')")} }; })()`;
+  const active = { ...no, state: 'connected', route: 'bypass' }, seen = `(() => { window.views = []; new MutationObserver(() => { const t = ${page}?.t; if (t && views.at(-1) !== t) views.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); })()`;
+  const show = async (lang, st) => { await start('up', lang); await evaluate(`bp = ${JSON.stringify(bp)}`); await go('Bypass', '.stage .pw'); await evaluate(`now(${JSON.stringify(st)})`); await rest(400); await until('the page does not come to rest', calmed); return evaluate(page); };
+  for (const lang of Object.keys(SERVER)) {
+    await start('service_down', lang); await go('Diag', '.ex-sp'); await until(`${lang}: Diagnostics does not say it`, `document.querySelectorAll('.ex-b button').length === 1`); const said = await evaluate(card);
+    for (const st of lang === 'en' ? [no, active] : [active]) for (const [how, [fall, back]] of Object.entries(ways).slice(0, lang === 'en' ? 2 : 1)) {
+      const what = `the page of the bypass, ${lang}, ${st.state}, ${how}`, was = await show(lang, st);
+      assert.equal(was.b, null, `${what}: a button to Home though the service answers`);
+      for (const button of lang === 'en' ? ['.blk-b .cta', '.pw'] : ['.blk-b .cta']) {
+        await evaluate(fall); await until(`${what}: it does not say that the service is silent`, `${page}?.b`); await rest(300); await until(what, calmed);
+        const is = await evaluate(page); assert.deepEqual(is, { t: said.t, s: said.s, b: said.b[0], admin: false, o: `${said.b[0]},false`, at: was.at }, what);
+        await evaluate(`document.querySelector('.stage ${button}').click()`);
+        assert.deepEqual(await until(`${what}, ${button}: it does not lead to what Home says of the service`, `!!document.querySelector('.fw .cta') && ${home}`), { t: said.t, s: said.s }, `${what}, ${button}`);
+        await go('Bypass', '.stage .pw'); assert.equal((await evaluate(page)).t, said.t, `${what}: opened without the service`);
+        await evaluate(back); await until(`${what}: it answers again, and the page is not as it was`, `${page}?.b === null`); await rest(300); await until(what, calmed); assert.deepEqual(await evaluate(page), was, what);
+      }
+    }
+  }
+  // it was on, and is off when the service answers again: "on" is not shown even for a moment
+  for (const [how, [fall, back]] of Object.entries(ways)) {
+    const off = await show('en', no), on = await show('en', active); assert.notEqual(off.t, on.t);
+    await evaluate(fall); await until(`${how}: the page`, `${page}?.b`); await evaluate(`st = { ...st, state: 'off', route: '' }; ${seen}`); await evaluate(back);
+    await until(`${how}: it is off, and the page does not say it`, `${page}?.t === ${JSON.stringify(off.t)}`);
+    assert.deepEqual((await evaluate('views')).slice(-1), [off.t]); assert.ok(!(await evaluate('views')).includes(on.t), `${how}: a state that is over was shown for a moment`);
+  }
+  // the silence is known already when the page is opened for the first time, and its own questions have no answer yet
+  await start('up'); await evaluate(ways.hangs[0]); await until('the silence is not known', 'icons.length > 1'); await evaluate(`mode = 'slow'`); await go('Bypass', '.stage .pw'); await rest(300);
+  assert.ok((await evaluate(page)).b, 'opened while the service hangs, the page does not say it');
+  // (a real hang: no question has an answer for 10 s)
+  await evaluate(`document.querySelector('.blk-b .cta').click()`); await rest(300); assert.ok(await evaluate(`!!document.querySelector('.fw .cta') && !!${home}`), 'Home does not say at once that the service is silent');
+  await go('Bypass', '.stage .pw'); await evaluate(`lose = null; then = 'status'; mode = 'up'; dispatchEvent(new Event('mg-portal'))`); await until('the page does not ask for the state', '!!lose'); await rest(300);
+  assert.ok((await evaluate(page)).b, 'the page was opened during the silence, and shows a state that nobody has told');
+  // the icon has its answer first, and the page's own question of the state none: the state of before is not shown, and it asks again
+  { const off = await show('en', no), on = await show('en', active); await evaluate(ways.hangs[0]); await until('the page, it hangs', `${page}?.b`);
+    await evaluate(`st = { ...st, state: 'off', route: '' }; lose = null; then = 'status'; ${seen}; ${ways.hangs[1]}`); await until('the page does not ask for the state', '!!lose'); await rest(300);
+    assert.ok((await evaluate(page)).b, 'the state is not known yet, and the page shows one');
+    await evaluate(`told = 0; dispatchEvent(new Event('mg-portal'))`); await until('the icon does not ask', 'told > 0'); await evaluate('lose()'); // the service has answered since
+    await until('the page does not ask again', `${page}?.t === ${JSON.stringify(off.t)}`); assert.ok(!(await evaluate('views')).includes(on.t), 'a state that is over was shown'); }
+  // it did not start, and the service answers: nothing is said of the service
+  { const off = await show('en', no), failed = await show('en', { ...no, state: 'error', error: 'bypass_failed' }); assert.deepEqual(failed, off, 'the bypass did not start, and the service answers'); }
+}
+
 // ---- Diagnostics, "Active now" on Routes, and the pill of the bypass
-async function screens(system, pages) {
+async function screens(system, pages, alone) {
   const mac = system === 'Mac';
   await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate, send }) => {
     const start = async (mode, lang = 'en', reason = '') => {
@@ -229,6 +282,7 @@ async function screens(system, pages) {
     await open('');
     const card = `(() => { const e = document.querySelector('.ex-sp'); return e && { t: e.querySelector('.ex-h b').textContent, s: e.querySelector('.ex-h span').textContent, b: [...e.querySelectorAll('.ex-b button')].map((x) => x.textContent), u: e.querySelector('.ex-g p').textContent }; })()`;
     const around = at('.ex-sp', '.ex-g', '.ck', '.tabs'), home = `(() => { const e = document.querySelector('.fw-tx'); return e && { t: e.querySelector('h2').textContent, s: e.querySelector('p').textContent }; })()`;
+    if (alone) return alone({ start, until, go, evaluate, ways, box, card, home, no });
     const press = async (what) => { await evaluate(`document.querySelector('.ex-b button').click()`); return until(`${what}: the button does not lead to what Home says of the service`, home); };
     for (const lang of Object.keys(SERVER)) {
       await start('up', lang);
@@ -272,7 +326,7 @@ async function screens(system, pages) {
       await start('up'); await evaluate(`dg = ${JSON.stringify(dg)}; moves = ${JSON.stringify(kept)}; now(${JSON.stringify(name === 'a failure' ? { ...no, state: 'error', error: 'offline' } : on)})`);
       await go('Diag', '.ex-sp');
       if (name === 'the history') { await until(`${what}: no tab`, `document.querySelectorAll('[role=tab]').length === 3`); await evaluate(`[...document.querySelectorAll('[role=tab]')].at(-1).click()`); }
-      const calm = () => until(`${what}: the motion does not end`, `document.getAnimations().every((x) => x.playState !== 'running' || x.effect.getComputedTiming().endTime === Infinity)`);
+      const calm = () => until(`${what}: the motion does not end`, calmed);
       await until(`${what}: no button`, `${look}?.off === 'false' && ${b}.checkVisibility()`); await calm();
       const was = await evaluate(look), press = async () => { await evaluate(`runs = 0; ${b}.focus(); ${b}.click()`); await rest(150); return evaluate('runs'); };
       assert.deepEqual([was.pale, was.dead], [false, false], `${system}, ${what}: pale though the service answers`);
@@ -296,7 +350,7 @@ async function screens(system, pages) {
     const line = `(() => { const e = document.querySelector('.sheet .ex-of'); return e && { seen: e.checkVisibility({ visibilityProperty: true }), at: [${box('e')}, ...[...document.querySelectorAll('.sheet, .sheet .ex-ap')].map((x) => ${box('x')})].join(' ') }; })()`;
     const sheet = async (source, st) => {
       await start('up'); await evaluate(`flows = { source: '${source}', apps: [{ path: 'c:\\\\x\\\\one.exe', name: 'One', vpn: 0, direct: 2, bypass: 0 }, { path: '', name: '', vpn: 0, direct: 1, bypass: 0 }] }; now(${JSON.stringify(st)})`);
-      await go('Routes', '.ex-lb'); await rest(100); await evaluate(`document.querySelector('.ex-lb').click()`); await until('the sheet has no list', `document.querySelectorAll('.sheet .ex-ap').length === 2`); await rest(400); // its motion
+      await go('Routes', '.ex-lb'); await rest(100); await evaluate(`document.querySelector('.ex-lb').click()`); await until('the sheet has no list', `document.querySelectorAll('.sheet .ex-ap').length === 2`); await rest(400); await until('the sheet does not come to rest', calmed); // its motion
     };
     for (const [how, [fall, back]] of Object.entries(ways)) {
       await sheet('system', no);
@@ -314,8 +368,6 @@ async function screens(system, pages) {
     }
 
     const pill = `(() => { const e = document.querySelector('.tb .tbs'); return e && { seen: [e, ...e.querySelectorAll('a, button')].some((x) => x.checkVisibility({ visibilityProperty: true })), says: e.innerText.trim(), at: [...document.querySelectorAll('.tb > *')].map((x) => ${box('x')}).join(' ') }; })()`;
-    const bp = { active: true, set: { seq: 1, date_unix: 1 }, network: { kind: 'wifi', known: true, changed_unix: 0 }, allowlist: false, check: { running: false, first: false, done: 1, total: 1, last_unix: 1 }, sites: [],
-      services: [{ id: 'youtube', on: true, parts: [{ id: 'yt', outcome: 'works', strategy: 1 }] }], catalog: { categories: ['popular'], services: [{ id: 'youtube', name: 'YouTube', icon: 'media-video', categories: ['popular'], ways: true }] } };
     for (const st of [no, { ...no, state: 'connected', route: 'bypass' }]) for (const [how, [fall, back]] of Object.entries(ways)) {
       const what = `the bypass, ${st.state}, ${how}`;
       await start('up'); await evaluate(`bp = ${JSON.stringify(bp)}`); await go('RoutesBypass', '.bp-card'); await evaluate(`now(${JSON.stringify(st)})`);
@@ -337,6 +389,7 @@ async function screens(system, pages) {
     await until('the bypass asks nothing', `told > 0 && !!window.lose`); await evaluate('lose()'); await rest(300);
     assert.equal((await evaluate(pill)).seen, true, 'one question of the bypass has no answer, and the pill is not seen though the service answers');
   }, `(${service})();`, pages);
-  console.log(`the other screens while the service is down, ${system}: ok`);
+  console.log(`the ${alone ? 'page of the bypass' : 'other screens'} while the service is down, ${system}: ok`);
 }
-for (const run of [check, screens]) await Promise.all([run('Windows', '../dist'), run('Mac', '../../dist-mac')]);
+await Promise.all([check('Windows', '../dist'), check('Mac', '../../dist-mac')]);
+await Promise.all([screens('Windows', '../dist'), screens('Mac', '../../dist-mac'), screens('Windows', '../dist', bypassPage)]);

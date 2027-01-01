@@ -9,7 +9,7 @@ import type { DCLogic } from './dc';
 import { DOTS, fill, hidden, invoke, listen, mask, own, valueOf } from './live-hide';
 import { words } from './live-i18n';
 import { answered, onService, serviceDown, serviceSaid } from './fix-service';
-import { order, withStrip, type Portal } from './live-portal';
+import { once, order, withStrip, type Portal } from './live-portal';
 import { siteNames } from './live-routes';
 import { disconnectVPN, noteAsk } from './asks';
 import { pillHint, pref } from './live-settings';
@@ -36,9 +36,11 @@ const watchers = new Set<() => void>();
 const bump = () => watchers.forEach((f) => f());
 // The window is told too, so the icon asks until the service answers again: no event may tell of it. That it has answered anybody
 // since the call began is newer than a call that got no answer
-const lost = (e: any, since?: number) => { if (downOf(e) && serviceSaid(e.code, hear, since)) { S.down = true; bump(); } };
-const hear = (code: string) => { if (!code && S.down) loadAll(); bump(); };
-const put = (b: BypassState) => { if (b.catalog) S.cat = b.catalog; S.b = b; S.down = false; bump(); };
+const lost = (e: any, since?: number) => {
+  if (downOf(e) && serviceSaid(e.code, hear, since)) { S.down = true; bump(); return true; }
+};
+const hear = (code: string) => { if (code) S.down = true; else loadAll(); bump(); };
+const put = (b: BypassState) => { if (b.catalog) S.cat = b.catalog; S.b = b; bump(); }; // whether the bypass is on is for the status to say: until it does, the service is as silent as it was
 const putRoutes = (r: Routes) => { S.routes = r; bump(); };
 const load = <T>(method: string, took: (x: T) => void, fresh = () => true) => {
   const since = answered();
@@ -46,9 +48,16 @@ const load = <T>(method: string, took: (x: T) => void, fresh = () => true) => {
 };
 const loadBypass = () => load<BypassState>('bypass.get', put);
 const said = order();
+const told = (s: Status) => { S.st = s; S.down = false; serviceSaid('', hear); bump(); }; // drawn last: not while the silence is still known
+const askStatus = () => {
+  const fresh = said.ask(), since = answered();
+  rpc<Status>('status').then((s) => { if (fresh()) told(s); }, (e) => {
+    if (fresh() && !lost(e, since) && downOf(e)) askStatus(); // the service has answered others meanwhile: this page would stay silent for good
+  });
+};
 const loadAll = () => {
   void loadBypass();
-  void load<Status>('status', (s) => { S.st = s; S.down = false; bump(); serviceSaid('', hear); }, said.ask());
+  askStatus();
   void load<{ mode?: string }>('settings.get', (s) => { S.mode = s.mode ?? ''; bump(); });
   void load<Routes>('routes.get', putRoutes);
   void load<{ subs: unknown[] }>('subs.list', (r) => { S.subs = r.subs.length; bump(); });
@@ -57,10 +66,11 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
+  S.down = serviceDown(); // and stays so until the state is told
   onService(hear);
   void listen<BypassState>('mg://bypass', (e) => put(e.payload));
-  void listen<Status>('mg://status', (e) => { said.heard(); S.st = e.payload; S.down = false; bump(); });
-  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { S.down = true; bump(); } });
+  void listen<Status>('mg://status', (e) => { said.heard(); told(e.payload); });
+  void listen<{ up: boolean }>('mg://service', (e) => { if (e.payload.up) loadAll(); else { said.heard(); S.down = true; bump(); } }); // an answer from before it stopped is old
   void listen<{ mode?: string }>('mg://settings', (e) => { S.mode = e.payload.mode ?? S.mode; bump(); });
   // the rules changed: which services are on is the service's to say
   void listen<Routes>('mg://routes', (e) => { putRoutes(e.payload); void loadBypass(); });
@@ -68,10 +78,12 @@ function start() {
   loadAll();
 }
 
+const silent = () => S.down || serviceDown();
+
 // The design's states of the mode. A failed start, no network and the like are `off` until the design has them (D3).
 function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   const st = S.st?.state;
-  if (S.down) return 'err';
+  if (silent()) return 'err'; // the service's silence, and only that: its words are not the design's (SILENT in screens/index.ts)
   if ((S.mode === 'bypass' || S.st?.route === 'bypass') && (st === 'connecting' || st === 'reconnecting')) return 'start';
   if (st === 'connected' && S.st?.route === 'bypass') return S.b?.check.running ? (S.b.check.first ? 'probe' : 're') : 'on';
   return 'off';
@@ -204,7 +216,7 @@ function withStore(Base: any) {
       super.componentDidMount?.();
       start();
       watchers.add(this.onStore);
-      this.status(S.down ? null : S.st);
+      this.status(silent() ? null : S.st);
       this.tick = window.setInterval(() => !document.hidden && this.forceUpdate(), 30_000); // "2 min ago" ages
     }
     componentWillUnmount() {
@@ -212,7 +224,7 @@ function withStore(Base: any) {
       watchers.delete(this.onStore);
       window.clearInterval(this.tick);
     }
-    onStore = () => { this.status(S.down ? null : S.st); this.storeChanged(); this.forceUpdate(); };
+    onStore = () => { this.status(silent() ? null : S.st); this.storeChanged(); this.forceUpdate(); };
     storeChanged() {}
     sm() { return sampleOf(Base); }
     mode() { return phase(); }
@@ -294,7 +306,10 @@ export function liveBypass(Base: typeof DCLogic): typeof DCLogic {
       v.sumN = String(v.sumN).replace(/6(?=\D*$)/, String(n)); // "3 of 6": the design's sample count
       v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '\u00a0'; // the line's place is kept
       if (!b) v.reS = '\u00a0'; // when it was last checked is not told either
-      v.fix = () => loadAll();
+      // the service does not answer: Home says it and can start it, and the large button leads there as well
+      const [t, s] = words().silent;
+      v.down = { t, s, home: words().home, go: once(() => this.context('Main')) };
+      if (v.isErr) Object.assign(v, { toggle: v.down.go, pressed: 'false', pwLabel: v.down.home });
       // "Via VPN" and "Back" are the second stage of the bypass: no action on a row yet
       v.svcs = v.svcs.map((s: any, i: number) => ({
         ...s, when: when(s.when), hasAct: false,
@@ -416,7 +431,7 @@ export function liveRoutesBypass(Base: typeof DCLogic): typeof DCLogic {
       const when = (x: unknown) => String(x).split(sm.old).join(since(sm, at));
       v.setV = b?.set.date_unix ? dateOf(b.set.date_unix) : '';
       v.reS = b ? when(v.reS) : '\u00a0';
-      const quiet = S.down || serviceDown() || !S.st, { t, m, n, mc } = v.tbs; // as the pill of the other screens (live-settings.ts): not seen, and its width stays
+      const quiet = silent() || !S.st, { t, m, n, mc } = v.tbs; // as the pill of the other screens (live-settings.ts): not seen, and its width stays
       if (quiet) Object.assign(v.tbs, this.pillWas, { c: 'quiet' }); else this.pillWas = { t, m, n, mc };
       v.tbs = { ...v.tbs, go: () => this.toggle(), ...(!quiet && hidden() && mc !== 'hide' ? { w: pillHint(v.tbs) } : {}) };
       const q: string = this.state?.q ?? '';

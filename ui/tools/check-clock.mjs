@@ -296,6 +296,11 @@ for (const lang of Object.keys(SAY)) {
   const B = new (liveBypass(await drawing('en', 'Bypass')))(); const asked = []; events['mg://status'] = []; events['mg://service'] = []; answer = { status: () => new Promise((y, n) => asked.push([y, n])), 'bypass.get': { active: true, set: {}, network: {}, check: { running: false }, services: [], sites: [] }, 'settings.get': { mode: 'bypass' }, 'routes.get': {}, 'subs.list': { subs: [] } };
   B.componentDidMount?.(); await settle(); const on = () => B.renderVals(); const up = status('connected', { route: 'bypass' }); events['mg://status'].at(-1)({ payload: up }); const was = JSON.stringify(on()); asked.at(-1)[1]({ code: 'service_down' }); await settle(); assert.equal(JSON.stringify(on()), was, 'the bypass: a late refusal says that the service is gone');
   events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); asked.at(-1)[1]({ code: 'service_down' }); await settle(); assert.notEqual(JSON.stringify(on()), was, 'the bypass: the last refusal is not heard');
+  // it answers again, by an event or to our question alone: that is what is drawn, not the silence of before
+  let drawn; B.forceUpdate = () => { drawn = JSON.stringify(on()); }; events['mg://status'].at(-1)({ payload: up }); assert.equal(drawn, was, 'the bypass: an event, and the silence is drawn');
+  events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); asked.at(-1)[1]({ code: 'service_down' }); await settle(); assert.notEqual(drawn, was);
+  events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); asked.at(-1)[0](up); await settle(); assert.equal(drawn, was, 'the bypass: an answer, and the silence is drawn');
+  events['mg://service'].at(-1)({ payload: { up: true } }); await settle(); events['mg://service'].at(-1)({ payload: { up: false } }); asked.at(-1)[0](up); await settle(); assert.notEqual(drawn, was, 'the bypass: an answer from before the service stopped is drawn');
 }
 
 // ---- the notifications name no reason
