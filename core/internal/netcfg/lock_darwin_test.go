@@ -396,6 +396,23 @@ func TestRouteLockCheckSeesADeadRoute(t *testing.T) {
 	}
 }
 
+// A private range that another program has shut stays shut, and is no reason to leave the network open.
+func TestRouteLockLeavesAShutRange(t *testing.T) {
+	k := newKernel(t)
+	shut := lockRoute{prefix: netip.MustParsePrefix("10.0.0.0/8")}
+	k.routes[shut] = lockVia{index: 1, name: "lo0", gateway: "127.0.0.1", dead: true}
+	l, err := closeRoutes(context.Background(), home, true, k.system())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(l.Check(), l.Update(context.Background(), home), l.Close()); err != nil {
+		t.Error(err)
+	}
+	if v := k.routes[shut]; !v.dead || v.ours || len(k.routes) != 1 {
+		t.Errorf("left: %v", k.routes)
+	}
+}
+
 // The cleaning at the start and a lock do not meet: it would take the new lock's ways out for those of a dead one.
 func TestSweepAndLockDoNotMeet(t *testing.T) {
 	k := newKernel(t)

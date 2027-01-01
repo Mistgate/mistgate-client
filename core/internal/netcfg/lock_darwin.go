@@ -28,8 +28,8 @@ import (
 // halves, so that the lock and the tunnel may come and go in any order.
 //
 // If the service dies, its utun goes, and the halves with it. The routes of the interface stay; they carry RTF_PROTO2, and the
-// next CloseRoutes or SweepRoutes takes away those that are ours by that mark, by prefix and by kind. Others' are never touched.
-// The kernel keeps no owner of a route, so the mark is all there is; a list of ours on disk would name the same prefix and
+// next CloseRoutes or SweepRoutes takes away those that are ours by that mark, by prefix and by kind. Routes
+// without the mark are left alone. The kernel keeps no owner of a route, so the mark is all there is; a list of ours on disk would name the same prefix and
 // interface, and would still name them when the route there is another program's by now.
 //
 // IPv6 goes by the same code and has not been tried on a Mac with an IPv6 uplink.
@@ -298,7 +298,9 @@ func (l *RouteLock) reconcile(ctx context.Context) error {
 			if r.scoped {
 				errs = append(errs, fmt.Errorf("%w: %s of %s", ErrRouteTaken, r.prefix, via.name))
 			}
-			continue // a private range that somebody routes knows better than we do where it lies
+			// A private range that somebody routes knows better than we do where it lies, also when they have shut it: it was no
+			// more open before the lock, and a refusal to close the network for it would leave the person without the lock.
+			continue
 		}
 		if there {
 			if err := l.change(ctx, "delete", r, got); err != nil {
