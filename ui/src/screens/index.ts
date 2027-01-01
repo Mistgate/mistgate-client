@@ -32,6 +32,16 @@ const SILENT: [RegExp, string][] = [
   [/(<sc-if value="\{\{isErr\}\}"[^>]*>\s*<p class="ttl rise bad" role="status">)[^<]*(<\/p>\s*<p class="sub-t rise d1">)[^<]*/, '$1{{down.t}}$2{{down.s}}'],
   [/onClick="\{\{fix\}\}"><svg.*?<\/svg>[^<]*(<\/button>\s*<p class="cta-sub)"/, 'onClick="{{down.go}}">{{down.home}}$1 quiet"'],
 ];
+// Routes, "Everything", while the service does not answer (live-routes.ts): a label of its own in the place of "Starts when you connect", and what
+// depends on the service is not seen. The scheme's own description says that all goes through the tunnel: when it does not, the title describes it
+const ROUTES: [RegExp, string][] = [
+  [/<b>(?={{allT}}<)/, '<b id="rt-all">'],
+  [/<span class="rh-n {{offN}}">/, '<sc-if value="{{quiet}}"><span class="rh-n" id="rt-down"><i aria-hidden="true"></i>{{quietT}}</span></sc-if>$&'],
+  [/class="sch rise {{schCls}}"/, '$& aria-labelledby="{{schBy}}"'],
+  [/<small>(?={{(tunSub|srvSub)}})/g, '<small class="{{quietC}}">'],
+  [/<span>(?={{ksSub}})/, '<span class="{{quietC}}">'],
+  [/(<sc-if value="{{fl\.off}}"[^>]*><p class="ex-of)"/, '$1 {{fl.offC}}"'],
+];
 // The tray after the bypass did not start: no line about connecting, and "Try again" beside the design's "Check network" (live-tray.ts)
 const BYPASS: [RegExp, string][] = [
   [/<span class="k">/, '<span class="k {{H.kC}}">'],
@@ -66,7 +76,8 @@ export async function loadScreens(lang: Lang) {
     if (name === 'Diag') markup = before(markup, '<sc-if value="{{sp.isOff}}"', HOME).replace('class="ck-last"', 'class="ck-last {{ckC}}"').replace('onClick="{{mv.check}}"', 'onClick="{{mv.check}}" aria-disabled="{{sp.busy}}"');
     if (name === 'Bypass') markup = SILENT.reduce((m, [from, to]) => m.replace(from, to), markup);
     if (name === 'Tray') markup = BYPASS.reduce((m, [from, to]) => m.replace(from, to), markup);
-    if (name === 'Routes') markup = markup.replace(/(<sc-if value="{{fl\.off}}"[^>]*><p class="ex-of)"/, '$1 {{fl.offC}}"');
+    if (name === 'Routes') markup = ROUTES.reduce((m, [from, to]) => m.replace(from, to), markup);
+    if (['Routes', 'Diag', 'Settings'].includes(name)) markup = markup.replace(/class="nb( pz-nb)?"/g, 'class="nb$1 {{nb.c}}"'); // the strip (live-settings.ts)
     if (MAC) markup = withService(name, markup);
     if (name === 'Settings') markup = markup.replace('class="sx-foot c"', 'class="sx-foot c {{footC}}"');
     return [name, register(name, await logic[`./${lang}/${name}.logic.js`](), markup)] as const;

@@ -113,6 +113,7 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       const subs = (x: { subs: Sub[] }) => { this.subs = x.subs; this.forceUpdate(); }; // for the dot at Diagnostics
       this.off.push(listen<{ subs: Sub[] }>('mg://subs', (e) => { lists.heard(); subs(e.payload); }));
       this.comeback = () => {
+        this.setState({ ksOff: undefined }); // it may have been switched meanwhile: nothing is said of it until it is told
         const fresh = switched.ask(), newest = rules.ask(), last = lists.ask(), seq = this.setSeq; // a press meanwhile has its own answer
         rpc<{ kill_switch: string }>('settings.get').then((s) => { if (fresh()) ks(s); }, () => {});
         rpc<Routes>('routes.get').then((r) => { if (newest() && seq === this.setSeq) this.applyRoutes(r); }, () => {});
@@ -331,6 +332,10 @@ export function liveRoutes(Base: typeof DCLogic): typeof DCLogic {
       else if (this.state?.ksOff === undefined) Object.assign(v, { ksSub: '\u00a0', ksTone: 'neu' }); // not said yet
       // the server in use instead of the design's sample (off, the design words it itself)
       if (this.server) Object.assign(v, { srvName: hidden() ? coverServer(this.server, this.serverId) : flagOf(this.server).text, srvSub: PROTO[this.proto]?.[2] ?? '' });
+      // while the service does not answer: what is set, and nothing of whether it is so now
+      const quiet = this.chipOff, say = words();
+      if (quiet) Object.assign(v, { allT: say.allVpn, offN: 'hide', schCls: 'idle shut', srvName: say.server, ksTone: 'neu' });
+      Object.assign(v, { quiet, quietT: say.silent[0], quietC: quiet ? 'quiet' : '', schBy: quiet ? 'rt-all rt-down' : v.schCls ? 'rt-all' : undefined });
       v.setExc = () => this.save({ route_mode: 'smart' });
       v.setOnly = () => this.save({ route_mode: 'selected' });
       v.setAll = () => this.save({ route_mode: 'all' });

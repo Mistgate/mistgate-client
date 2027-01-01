@@ -62,6 +62,7 @@ type Words = {
   newsMore: [more: string, less: string]; // the button under a long one in Settings
   off: string; // a switch that is off, as a short state (the kill switch on the Routes screen)
   modes: [only: string, all: string, smart: string]; // the route modes on Home's chip, worded as on the Routes screen
+  allVpn: string; // Routes, "Everything", while the service does not answer: what is set, not whether it is so now. The head of the mode's own line there (Routes.html)
   // the Routes test line, in the design's own words: the three verdicts, then why (%s: the rule's name)
   // Windows notifications, after the design's samples: a title and a text each
   notify: { hotkey: { on: string; off: string; closed: string }; lost: [string, string]; backup: [string, (way: string, note: string) => string]; moved: [string, (way: string) => string]; ends: [(days: string, n: string) => string, (name: string, date: string) => string]; removed: [string, (name: string) => string]; portal: [string, string]; pause: { title: string; open: string; closed: string; maybe: string } };
@@ -133,6 +134,7 @@ const WORDS: Record<string, Words> = {
     otherVpn: { title: 'Another VPN is running', hard: (n) => `${n} is taking all traffic — turn it off, or Mistgate may not work`, soft: (n) => `${n} is on — if sites don’t open, turn it off`, unknown: 'another VPN' },
     off: 'off',
     modes: ['Only selected', 'Everything', 'Smart'],
+    allVpn: 'All traffic through VPN',
     notify: { hotkey: { on: 'VPN is on', off: 'VPN is off', closed: 'VPN is off, the internet is blocked' }, pause: { title: 'The pause ended, but VPN didn’t connect', open: 'You’re online without the VPN. Open Mistgate to see why', closed: 'The internet is blocked. Open Mistgate to see why', maybe: 'Open Mistgate to see why' }, lost: ['Connection lost', 'No answer for 30 seconds. Mistgate keeps trying.'], backup: ['Switched to a backup way', (way, note) => `Mistgate moved you to ${way}. ${note}.`], moved: ['Switched to another path', (way) => `Mistgate moved you to ${way}.`], ends: [(days) => `Subscription ends in ${days}`, (name, date) => `${name} ends on ${date}. Renew it to keep VPN working.`], removed: ['This PC was removed', (name) => `It’s no longer in ${name}, so VPN can’t connect.`], portal: ['The network wants you to sign in', 'Open Mistgate to get to the sign-in page'] },
     renewed: ["Subscription is active again, VPN is on", "VPN is back on", "The subscription is active again, so Mistgate connected by itself."],
     mv: {
@@ -201,6 +203,7 @@ const WORDS: Record<string, Words> = {
     otherVpn: { title: 'Работает другой VPN', hard: (n) => `${n} забирает весь трафик — выключите его, иначе Mistgate может не работать`, soft: (n) => `${n} включён — если сайты не открываются, выключите его`, unknown: 'другой VPN' },
     off: 'выключен',
     modes: ['Только выбранное', 'Всё', 'Умный'],
+    allVpn: 'Весь трафик через VPN',
     notify: { hotkey: { on: 'VPN включён', off: 'VPN выключен', closed: 'VPN выключен, интернет закрыт' }, pause: { title: 'Пауза закончилась, но VPN не подключился', open: 'Интернет сейчас без VPN. Откройте Mistgate, чтобы узнать причину', closed: 'Интернет закрыт. Откройте Mistgate, чтобы узнать причину', maybe: 'Откройте Mistgate, чтобы узнать причину' }, lost: ['Связь потеряна', 'Нет ответа 30 секунд. Mistgate пробует снова.'], backup: ['Перешли на резервный путь', (way, note) => `Mistgate перевёл вас на ${way}. ${note}.`], moved: ['Перешли на другой путь', (way) => `Mistgate перевёл вас на ${way}.`], ends: [(days) => `Подписка заканчивается через ${days}`, (name, date) => `«${name}» заканчивается ${date}. Продлите её, чтобы VPN продолжал работать.`], removed: ['Этот ПК удалён', (name) => `Компьютера больше нет в подписке «${name}» — VPN не подключится.`], portal: ['Сеть просит войти', 'Откройте Mistgate, чтобы попасть на страницу входа'] },
     renewed: ["Подписка снова действует, VPN включён", "VPN снова включён", "Подписка снова действует, Mistgate подключился сам."],
     mv: {
@@ -269,6 +272,7 @@ const WORDS: Record<string, Words> = {
     otherVpn: { title: 'Başka bir VPN çalışıyor', hard: (n) => `${n} tüm trafiği alıyor — kapatın, yoksa Mistgate çalışmayabilir`, soft: (n) => `${n} açık — siteler açılmazsa kapatın`, unknown: 'başka bir VPN' },
     off: 'kapalı',
     modes: ['Yalnızca seçilenler', 'Her şey', 'Akıllı'],
+    allVpn: 'Tüm trafik VPN üzerinden',
     notify: { hotkey: { on: 'VPN açıldı', off: 'VPN kapatıldı', closed: 'VPN kapatıldı, internet engelli' }, pause: { title: 'Duraklatma bitti ama VPN bağlanamadı', open: 'İnternet şu anda VPN’siz. Nedenini görmek için Mistgate’i açın', closed: 'İnternet engelli. Nedenini görmek için Mistgate’i açın', maybe: 'Nedenini görmek için Mistgate’i açın' }, lost: ['Bağlantı koptu', '30 saniyedir yanıt yok. Mistgate denemeyi sürdürüyor.'], backup: ['Yedek yola geçildi', (way, note) => `Mistgate sizi ${way} yoluna geçirdi. ${note}.`], moved: ['Başka bir yola geçildi', (way) => `Mistgate sizi ${way} yoluna geçirdi.`], ends: [(_days, n) => `Abonelik ${n} gün sonra bitiyor`, (name, date) => `“${name}” ${date} tarihinde bitiyor. VPN’in çalışması için yenileyin.`], removed: ['Bu bilgisayar kaldırıldı', (name) => `Artık “${name}” içinde değil, bu yüzden VPN bağlanamıyor.`], portal: ['Ağ oturum açmanızı istiyor', 'Oturum açma sayfasına gitmek için Mistgate’i açın'] },
     renewed: ["Abonelik yeniden etkin, VPN açık", "VPN yeniden açık", "Abonelik yeniden etkin, Mistgate kendiliğinden bağlandı."],
     mv: {
@@ -337,6 +341,7 @@ const WORDS: Record<string, Words> = {
     otherVpn: { title: '另一个 VPN 正在运行', hard: (n) => `${n} 正在接管全部流量——请将其关闭，否则 Mistgate 可能无法工作`, soft: (n) => `${n} 已开启——如果网站打不开，请将其关闭`, unknown: '另一个 VPN' },
     off: '已关闭',
     modes: ['仅所选', '全部', '智能'],
+    allVpn: '所有流量走 VPN',
     notify: { hotkey: { on: 'VPN 已开启', off: 'VPN 已关闭', closed: 'VPN 已关闭，网络已阻断' }, pause: { title: '暂停已结束，但 VPN 未能连接', open: '当前互联网未经过 VPN。打开 Mistgate 查看原因', closed: '网络已阻断。打开 Mistgate 查看原因', maybe: '打开 Mistgate 查看原因' }, lost: ['连接已断开', '30 秒无响应。Mistgate 正在重试。'], backup: ['已切换到备用线路', (way, note) => `Mistgate 已将您切换到 ${way}。${note}。`], moved: ['已切换到其他线路', (way) => `Mistgate 已将您切换到 ${way}。`], ends: [(_days, n) => `订阅将在 ${n} 天后到期`, (name, date) => `“${name}”将于 ${date} 到期。续订后 VPN 才能继续使用。`], removed: ['这台电脑已被移除', (name) => `这台电脑已不在“${name}”中，VPN 无法连接。`], portal: ['网络需要登录', '打开 Mistgate 进入登录页面'] },
     renewed: ["订阅已恢复有效，VPN 已开启", "VPN 已重新开启", "订阅已恢复有效，Mistgate 已自动连接。"],
     mv: {
@@ -397,6 +402,7 @@ const WORDS: Record<string, Words> = {
     otherVpn: { title: 'یک VPN دیگر فعال است', hard: (n) => `${n} تمام ترافیک را می‌گیرد — آن را خاموش کنید، وگرنه ممکن است Mistgate کار نکند`, soft: (n) => `${n} روشن است — اگر سایت‌ها باز نمی‌شوند، آن را خاموش کنید`, unknown: 'VPN دیگر' },
     off: 'خاموش',
     modes: ['فقط انتخابی‌ها', 'همه‌چیز', 'هوشمند'],
+    allVpn: 'همه ترافیک از VPN',
     notify: { hotkey: { on: '‏VPN روشن شد', off: '‏VPN خاموش شد', closed: '‏VPN خاموش شد، اینترنت مسدود است' }, pause: { title: 'مکث تمام شد، اما VPN وصل نشد', open: 'اینترنت اکنون بدون VPN است. برای دیدن دلیل، Mistgate را باز کنید', closed: 'اینترنت مسدود است. برای دیدن دلیل، Mistgate را باز کنید', maybe: 'برای دیدن دلیل، Mistgate را باز کنید' }, lost: ['اتصال قطع شد', '30 ثانیه پاسخی نیامد. Mistgate دوباره تلاش می‌کند.'], backup: ['به مسیر پشتیبان جابه‌جا شد', (way, note) => `Mistgate شما را به ${way} منتقل کرد. ${note}.`], moved: ['به مسیر دیگری جابه‌جا شد', (way) => `Mistgate شما را به ${way} منتقل کرد.`], ends: [(_days, n) => `اشتراک ${n} روز دیگر تمام می‌شود`, (name, date) => `«${name}» ${date} تمام می‌شود. برای ادامه کار VPN آن را تمدید کنید.`], removed: ['این رایانه حذف شده', (name) => `این رایانه دیگر در «${name}» نیست و VPN وصل نمی‌شود.`], portal: ['شبکه ورود می‌خواهد', 'برای رفتن به صفحهٔ ورود، Mistgate را باز کنید'] },
     renewed: ["اشتراک دوباره فعال است، VPN روشن است", "VPN دوباره روشن است", "اشتراک دوباره فعال است و Mistgate خودش وصل شد."],
     mv: {
