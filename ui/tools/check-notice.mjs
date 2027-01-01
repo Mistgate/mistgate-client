@@ -255,12 +255,23 @@ await inBrowser(win, async ({ open, evaluate, send }) => {
   }
   // one word of the longest length; hundreds of marks over one letter leave the title as it was; the tails of ordinary letters are not cut. Folded and open
   const seen = async (s) => { const [x, y, width, height] = await evaluate(`(() => { const r = document.querySelector('${s}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`); return (await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 } })).data; };
+  // the browser smooths edges a little differently each time, by 2 of 255: the slightest cut of a letter makes 16
+  const same = async (a, b, what) => {
+    const far = await evaluate(`(async () => {
+      const [a, b] = await Promise.all(${JSON.stringify([a, b])}.map(async (s) => {
+        const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode();
+        const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height);
+      }));
+      return a.width !== b.width || a.height !== b.height ? 'another size' : a.data.reduce((most, x, i) => Math.max(most, Math.abs(x - b.data[i])), 0);
+    })()`);
+    assert.ok(far <= 4, `${what}: the pictures differ by ${far}`);
+  };
   const rows = '\na\nb\nc\nd', line = 'چگونه پیچیده‌ترین گروه‌های ژرف. ';
   for (const open of [false, true]) {
     const put = async (notice, lang = 'en') => { await start(`lang=${lang}`); await tell('list', [sub('a', notice)]); await settings(); if (open) await click('.sx-ban .lnk2'); await page('rest(700)'); }, at = open ? 'open' : 'folded';
     await put('W'.repeat(1000)); assert.ok(await page('wraps()'), `${at}: one word of 1000 letters`);
-    await put('e' + rows); const plain = await seen('.sx-ban .tx b'); await put('e' + '\u0301'.repeat(900) + rows); assert.equal(await seen('.sx-ban .tx b'), plain, `${at}: the marks of the text are over the title`);
-    await put(line.repeat(open ? 20 : 8), 'fa'); const tails = await seen('.sx-pg'); await evaluate(`Object.assign(document.querySelector('.sx-ban .tx > span').style, { overflow: 'clip', overflowClipMargin: '20px' })`); assert.equal(await seen('.sx-pg'), tails, `${at}: letters are cut`);
+    await put('e' + rows); const plain = await seen('.sx-ban .tx b'); await put('e' + '\u0301'.repeat(900) + rows); await same(await seen('.sx-ban .tx b'), plain, `${at}: the marks of the text are over the title`);
+    await put(line.repeat(open ? 20 : 8), 'fa'); const tails = await seen('.sx-pg'); await evaluate(`Object.assign(document.querySelector('.sx-ban .tx > span').style, { overflow: 'clip', overflowClipMargin: '20px' })`); await same(await seen('.sx-pg'), tails, `${at}: letters are cut`);
   }
   for (const [lang, notice, rtl] of [['en', 'تعمیرات سرورها.', true], ['fa', 'Works at night.', false], ['en', '\u202Eabc def', true]]) {
     await start(`lang=${lang}`); await tell('list', [sub('a', notice)]);
