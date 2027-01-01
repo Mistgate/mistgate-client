@@ -163,6 +163,7 @@ func jobOf(program string, args []string) ([]byte, error) {
 	b.WriteString(xml.Header + `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n" + `<plist version="1.0">`)
 	err := writePlist(&b, plistDict{
 		"Label", serviceLabel,
+		"AssociatedBundleIdentifiers", []string{"net.mistgate.client"}, // Login Items then has it under the name of the app, when one team has signed both
 		"ProgramArguments", append([]string{program, "run"}, args...),
 		"UserName", "root",
 		"GroupName", serviceGroup,

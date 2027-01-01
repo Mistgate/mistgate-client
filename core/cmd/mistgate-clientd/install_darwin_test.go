@@ -23,7 +23,8 @@ func TestTheJobIsWhatLaunchdReads(t *testing.T) {
 	for key, want := range map[string]string{
 		"Label": "net.mistgate.clientd", "UserName": "root", "GroupName": "_mistgate", "RunAtLoad": "true",
 		"KeepAlive.SuccessfulExit": "false", "ExitTimeOut": "10", "ProgramArguments.0": "/Library/Mistgate/mistgate-clientd",
-		"ProgramArguments.1": "run", "ProgramArguments.2": "-verify", "ProgramArguments.3": odd,
+		"AssociatedBundleIdentifiers.0": "net.mistgate.client",
+		"ProgramArguments.1":            "run", "ProgramArguments.2": "-verify", "ProgramArguments.3": odd,
 	} {
 		out, err := exec.Command("/usr/bin/plutil", "-extract", key, "raw", "-o", "-", path).CombinedOutput()
 		if got := strings.TrimSuffix(string(out), "\n"); err != nil || got != want {

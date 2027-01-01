@@ -47,6 +47,10 @@ if (MAC && inApp && !inTray) { sayMenu(); sayLook(); window.addEventListener('mg
 if (inApp && !inSetup) startHide(); // before anything is drawn: the mode may be on already, in a page loaded anew
 // In the app window Home talks to the service; in a browser it stays the design's mock.
 const live = inApp && !inSetup ? Promise.all([import('./live'), import('./live-settings'), import('./live-tray'), import('./live-diag'), import('./live-routes'), MAC ? null : import('./live-bypass'), import('./live-moves'), import('./live-speed')]) : null;
+// The background service of a Mac, on Home and in Settings. By the name that vite.config.ts writes in: with MAC in its place
+// a build for Windows would have the file of this import, though nobody opens it
+declare const __MAC__: boolean;
+let service: typeof import('./live-mac-service') | undefined;
 
 // A window nobody looks at draws nothing: its animations stop while it is hidden or out of focus.
 // (The quick panel is only on screen while it has the focus: it never rests. Nor does the setup window: its steps
@@ -64,7 +68,7 @@ let tidy = 0;
 const collect = () => { tidy ||= window.setTimeout(() => { tidy = 0; (window as { gc?: () => void }).gc?.(); }, 4000); };
 if (inApp && !inSetup) { collect(); void listen('mg://status', collect); }
 
-void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : null]).then(([screens, l, setup]) => {
+void Promise.all([__MAC__ && live && !inTray ? Promise.all([loadScreens(lang), import('./live-mac-service')]).then(([screens, m]) => { service = m; return screens; }) : loadScreens(lang), live, inSetup ? import('./live-setup') : null]).then(([screens, l, setup]) => {
   if (setup) screens.Setup = setup.liveSetup(screens.Setup);
   if (l) {
     const [home, rest, tray, diag, routes, bypass, moves, speed] = l;
@@ -79,6 +83,11 @@ void Promise.all([loadScreens(lang), live, inSetup ? import('./live-setup') : nu
     if (!MAC) {
       screens.Bypass = bypass!.liveBypass(screens.Bypass);
       screens.RoutesBypass = bypass!.liveRoutesBypass(screens.RoutesBypass);
+    }
+    if (__MAC__ && service) {
+      screens.Main = service.macHome(screens.Main);
+      screens.Settings = service.macSettings(screens.Settings);
+      service.startMacService();
     }
     screens.Diag = speed.liveSpeed(moves.liveMoves(diag.liveDiag(screens.Diag)));
     for (const name of MAC ? ['Main', 'Settings', 'Routes', 'Diag'] : ['Main', 'Settings', 'Routes', 'Bypass', 'RoutesBypass', 'Diag']) screens[name] = withHide(screens[name]);

@@ -5,15 +5,14 @@
 //! The window asks by itself, through the system's Authorization Services. Not through osascript: that one loads additions out
 //! of the account's own folder, and such a one may put its own command in the place of ours.
 //!
-//! Nothing in the window calls it yet.
-#![allow(dead_code)]
+//! What the page asks for comes here through mac_service.rs.
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const APP: &str = "/Applications/Mistgate.app/Contents/MacOS/mistgate";
+pub const APP: &str = "/Applications/Mistgate.app/Contents/MacOS/mistgate";
 const SERVICE: &str = "/Applications/Mistgate.app/Contents/Resources/mistgate-clientd";
 const FOLDER: &str = "/Library/Mistgate";
 const APP_NAME: &str = "net.mistgate.client";
@@ -80,8 +79,25 @@ pub fn keep_own_environment() {
     }
 }
 
-fn environment_is_own() -> bool {
-    std::env::vars_os().all(|(name, _)| KEPT.iter().any(|kept| name == *kept))
+/// What has come into the environment since, which some library of the system may do. The names only: a value may be personal.
+pub fn strange_names() -> Vec<String> {
+    let readable = |name: std::ffi::OsString| name.to_string_lossy().chars().filter(|c| !c.is_control()).take(64).collect();
+    std::env::vars_os().map(|(name, _)| name).filter(|name| !KEPT.iter().any(|kept| name == kept)).map(readable).collect()
+}
+
+/// A debug build says so once its page is there, and again when the system's libraries have had their time:
+/// .github/macos-window.sh waits for it.
+#[cfg(debug_assertions)]
+pub fn tell_environment() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(|| {
+            for after in [0, 20] {
+                std::thread::sleep(std::time::Duration::from_secs(after));
+                eprintln!("the page is there, {after} s: strange names {:?}", strange_names());
+            }
+        });
+    });
 }
 
 /// The systems that give the right to root through a pipe, by the first number of their kernel: macOS 13, 14, 15 and 26.
@@ -92,6 +108,17 @@ const KNOWN: [&str; 4] = ["22", "23", "24", "25"];
 
 fn known(kernel: &str) -> bool {
     kernel.split_once('.').is_some_and(|(first, _)| KNOWN.contains(&first))
+}
+
+/// Later than all of them: Mistgate is to be updated first. Of any other that is not known nothing is said.
+fn newer(kernel: &str) -> bool {
+    let number = |text: &str| text.parse::<u32>().ok();
+    let first = kernel.split_once('.').and_then(|(first, _)| number(first));
+    first.is_some_and(|first| KNOWN.iter().all(|known| number(known).is_some_and(|known| first > known)))
+}
+
+pub fn newer_macos() -> bool {
+    kernel().is_some_and(|kernel| newer(&kernel))
 }
 
 fn kernel() -> Option<String> {
@@ -109,6 +136,11 @@ struct Pins {
 
 fn built_with() -> Option<Pins> {
     pins(option_env!("MISTGATE_MAC_TEAM_ID"), option_env!("MISTGATE_MAC_SERVICE_CDHASH"))
+}
+
+/// Whether this build asks for the rights at all. Whether it may here and now is looked at when it does (may_ask).
+pub fn may_ever_ask() -> bool {
+    built_with().is_some()
 }
 
 /// Both, and each in its exact form: they become a part of what the signature is held against.
@@ -169,10 +201,48 @@ impl Work {
     }
 
     /// What the system's request tells the person, each work in words of its own: with the same request for all of them
-    /// somebody who drives the window could have the data erased by a person who believes it is an update. There are no
-    /// words yet, and nobody is asked without them.
-    fn told(self) -> Option<&'static str> {
-        None
+    /// somebody who drives the window could have the data erased by a person who believes it is an update. Who drives it can still
+    /// choose a language that the person does not read: this is a help, not a boundary. The page names
+    /// only the language. zh, fa and tr were not read by native speakers; the mark before the Persian ones gives their direction.
+    fn told(self, lang: &str) -> &'static str {
+        let [install, allow, remove, erase] = match lang {
+            "ru" => [
+                "Mistgate установит или обновит свою фоновую службу.",
+                "Mistgate разрешит этой учётной записи пользоваться службой.",
+                "Mistgate удалит свою фоновую службу. Подписки и настройки останутся.",
+                "Mistgate удалит службу и сотрёт подписки и настройки у всех на этом Mac.",
+            ],
+            "zh" => [
+                "Mistgate 将安装或更新其后台服务。",
+                "Mistgate 将允许此账户使用其服务。",
+                "Mistgate 将移除其后台服务。订阅和设置会保留。",
+                "Mistgate 将移除其服务，并清除此 Mac 上所有用户的订阅和设置。",
+            ],
+            "fa" => [
+                "\u{200f}Mistgate سرویس پس‌زمینهٔ خود را نصب یا به‌روزرسانی می‌کند.",
+                "\u{200f}Mistgate به این حساب اجازه می‌دهد از سرویس آن استفاده کند.",
+                "\u{200f}Mistgate سرویس پس‌زمینهٔ خود را حذف می‌کند. اشتراک‌ها و تنظیمات باقی می‌مانند.",
+                "\u{200f}Mistgate سرویس خود را حذف و اشتراک‌ها و تنظیمات همهٔ کاربران این Mac را پاک می‌کند.",
+            ],
+            "tr" => [
+                "Mistgate arka plan hizmetini yükleyecek veya güncelleyecek.",
+                "Mistgate bu hesabın hizmetini kullanmasına izin verecek.",
+                "Mistgate arka plan hizmetini kaldıracak. Abonelikler ve ayarlar kalacak.",
+                "Mistgate hizmetini kaldıracak ve bu Mac’teki herkesin aboneliklerini ve ayarlarını silecek.",
+            ],
+            _ => [
+                "Mistgate will install or update its background service.",
+                "Mistgate will let this account use its service.",
+                "Mistgate will remove its background service. Subscriptions and settings will stay.",
+                "Mistgate will remove its service and erase subscriptions and settings for everyone on this Mac.",
+            ],
+        };
+        match self {
+            Work::Install => install,
+            Work::AllowMe => allow,
+            Work::Remove => remove,
+            Work::RemoveWithData => erase,
+        }
     }
 }
 
@@ -190,15 +260,15 @@ pub enum Outcome {
 }
 
 /// Waits for the person and for the end of the work: not for the main thread.
-pub fn run(work: Work) -> Outcome {
+pub fn run(work: Work, lang: &str) -> Outcome {
     static BUSY: AtomicBool = AtomicBool::new(false);
     if BUSY.swap(true, Ordering::SeqCst) {
         return Outcome::NotAsked;
     }
     let account = crate::bridge::own_account();
-    let outcome = match (built_with().filter(|pins| may_ask(pins, account)), work.told()) {
-        (Some(pins), Some(told)) => as_root(execute(), &root_arguments(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), &work.words(account)), told, INTERACTION_ALLOWED),
-        _ => Outcome::NotAsked,
+    let outcome = match built_with().filter(|pins| may_ask(pins, account)) {
+        Some(pins) => as_root(execute(), &root_arguments(FOLDER, SERVICE, &exactly(&pins, SERVICE_NAME), &work.words(account)), work.told(lang), INTERACTION_ALLOWED),
+        None => Outcome::NotAsked,
     };
     BUSY.store(false, Ordering::SeqCst);
     outcome
@@ -232,7 +302,7 @@ fn root_arguments(folder: &str, service: &str, requirement: &str, words: &str) -
 
 /// Looked for when it is needed: an app on a system without it still opens, and asks nobody.
 fn execute() -> Option<Execute> {
-    if !kernel().is_some_and(|kernel| known(&kernel)) || !environment_is_own() {
+    if !kernel().is_some_and(|kernel| known(&kernel)) || !strange_names().is_empty() {
         return None;
     }
     function(c"AuthorizationExecuteWithPrivileges").map(|found| unsafe { std::mem::transmute::<*mut c_void, Execute>(found) })
@@ -338,13 +408,24 @@ mod tests {
 
     #[test]
     fn this_build_asks_nobody() {
-        assert_eq!(built_with(), None);
+        assert!(!may_ever_ask());
         for work in [Work::Install, Work::AllowMe, Work::Remove, Work::RemoveWithData] {
-            assert_eq!(work.told(), None); // the words are not approved yet
-            assert_eq!(run(work), Outcome::NotAsked);
+            assert_eq!(run(work, "en"), Outcome::NotAsked);
         }
         // not in its place and not signed by the team: the names alone are not enough
         assert!(!may_ask(&pins(Some("ABCDE12345"), Some(HASH)).unwrap(), crate::bridge::own_account()));
+    }
+
+    /// By the request alone a person has to know what it is for: no two are the same.
+    #[test]
+    fn each_work_has_a_request_of_its_own_in_each_language() {
+        let mut all = std::collections::HashSet::new();
+        for (lang, subscriptions) in [("en", "ubscriptions"), ("ru", "одписки"), ("zh", "订阅"), ("fa", "اشتراک"), ("tr", "bonelik")] {
+            let told = [Work::Install, Work::AllowMe, Work::Remove, Work::RemoveWithData].map(|work| work.told(lang));
+            assert_eq!(told.map(|told| told.contains(subscriptions)), [false, false, true, true], "{lang}");
+            assert!(told.iter().all(|told| told.trim_start_matches('\u{200f}').starts_with("Mistgate ") && all.insert(*told)), "{lang}");
+        }
+        assert_eq!(Work::Remove.told("anything else\0"), Work::Remove.told("en"));
     }
 
     #[test]
@@ -393,6 +474,9 @@ mod tests {
         }
         for kernel in ["", "2", "25", "21.6.0", "26.0.0", "27.0.0", "240.0.0", "2.5.0", " 25.0.0"] {
             assert!(!known(kernel), "{kernel}");
+        }
+        for (kernel, is) in [("25.5.0", false), ("21.6.0", false), ("26.0.0", true), ("100.0.0", true), ("", false), ("x.1", false)] {
+            assert_eq!(newer(kernel), is, "{kernel}");
         }
         assert!(kernel().unwrap().split('.').all(|part| part.parse::<u32>().is_ok()));
     }
@@ -460,11 +544,12 @@ mod tests {
     #[ignore = "for .github/macos-elevate.sh"]
     fn root_through_the_system() {
         let given = given();
-        assert!(!environment_is_own());
+        assert!(strange_names().contains(&"MISTGATE_ROOT_WORK".to_string()) && !strange_names().iter().any(|name| name.contains('|')), "{:?}", strange_names());
         assert!(execute().is_none(), "the environment is that of whoever started it");
         let home = std::env::var_os("HOME").unwrap();
         keep_own_environment(); // no other test runs beside this one
         assert_eq!(std::env::var_os("HOME").unwrap(), home);
+        assert_eq!(strange_names(), [""; 0]);
         println!("the answer: {:?}", as_root(execute(), &given, "told", 0));
     }
 }
