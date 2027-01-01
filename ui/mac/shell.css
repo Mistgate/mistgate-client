@@ -72,7 +72,6 @@ html.shell-tray .ty-fly { top: 4px; bottom: auto; border-radius: 14px; }
 /* ---- the window of its removal (Settings > About) */
 .mc-rs .cf-t { text-wrap: balance; }
 .mc-rs .cf-p { font-size: 13.5px; line-height: 20px; }
-.mc-rs .mc-hi { color: inherit; font-weight: 500; }
 .mc-rs .cf-a.one { grid-template-columns: 1fr; }
 .mc-rs .cf-a .gl { display: none; }
 .mc-rs .cf-a .busy { cursor: default; }
