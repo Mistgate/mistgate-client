@@ -56,6 +56,7 @@ const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(setIm
 const { liveBypass } = await import('../src/live-bypass.ts');
 const { liveTray, startTrayIcon } = await import('../src/live-tray.ts');
 const { startNotify } = await import('../src/live-notify.ts');
+const { state } = await import('../src/start-bypass.ts');
 const { noteAsk } = await import('../src/asks.ts');
 const { words } = await import('../src/live-i18n.ts');
 class DCLogic { constructor(props = {}) { this.props = props; this.state = {}; } setState(s) { Object.assign(this.state, typeof s === 'function' ? s(this.state) : s); } forceUpdate() {} }
@@ -127,6 +128,9 @@ hold = 'settings.set'; refuse = true; PRESS['the page'](); await settle(); const
 noteAsk(); hold = 'settings.set'; PRESS['the page'](); await settle(); go(); await settle(); assert.ok(page.renderVals().isErr, 'the newer refusal is not told');
 older(); await settle(); assert.ok(page.renderVals().isErr, 'an older refusal hides the newer one');
 noteAsk(); assert.ok(!page.renderVals().isErr, 'something was asked for after a refusal, and it is still told');
+// two questions at once: each has its answer, and no event of before is taken for one
+become(FAILED); await settle(); st = { ...OFF, ...VPN }; hold = 'status'; pass = 0; refuse = false;
+const one = state(), two = state(); await settle(); assert.equal((await two).state, 'connected'); go(); assert.equal((await one).state, 'connected', 'another question makes the answer old');
 // the answer to the hotkey's question tells of the VPN's failure; the bypass has failed since, and it is the bypass that is tried again
 mode = 'bypass'; noteAsk(); tell('mg://settings', { mode }); become({ state: 'error', error: 'offline' }); await settle(); sent = []; hold = 'status'; pass = 0; refuse = false;
 PRESS['the hotkey'](); await settle(); become(FAILED); await settle(); go(); await settle(); assert.deepEqual([sent, mode], [['connect'], 'bypass'], 'the hotkey goes by a state that is over');

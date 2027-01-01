@@ -2,7 +2,6 @@
 // taken from what a screen remembers: the number of a press is that of asks.ts, which they share, and the state is asked of the service.
 import { asks, noteAsk } from './asks';
 import { invoke, listen } from './live-hide';
-import { order } from './live-portal';
 import { pref } from './live-settings';
 
 type Status = { state: string; since_unix?: number; route?: string; error?: string };
@@ -17,15 +16,14 @@ export const moment = (s?: Status | null) => [s?.state, s?.since_unix, s?.route,
 let going = 0; // the press that has no answer yet, by its number
 
 // The state now. What the service tells while it is asked is newer than the answer to that
-const said = order();
-let told: Status | null = null, hears: Promise<unknown> | undefined;
+let told: Status | null = null, times = 0, hears: Promise<unknown> | undefined;
 export async function state<T extends Status>(): Promise<T> {
   await (hears ??= listen<Status>('mg://status', (e) => {
-    said.heard(); told = e.payload;
+    times++; told = e.payload;
     if (last?.held && last.moded && !last.opened && told.state !== 'blocked') last.opened = moment(told);
   }));
-  const newest = said.ask(), s = await rpc<T>('status');
-  return newest() ? s : told as T;
+  const before = times, s = await rpc<T>('status');
+  return times === before ? s : told as T; // another question meanwhile makes no answer old
 }
 
 // n: its number; held: the kill switch held the network then; moded: it has sent the change of mode, which opens that network;
