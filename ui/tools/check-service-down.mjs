@@ -27,9 +27,11 @@ const service = () => {
       if (cmd === 'tray_state') window.icons.push({ at: performance.now(), rgba: a.rgba.join(), tip: a.tooltip });
       if (cmd === 'fix_service' && window.fixing) return new Promise((yes) => { window.fixed = yes; });
       if (cmd !== 'rpc') return cmd === 'plugin:window|is_visible' ? true : null;
-      if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
+      const late = window.keep === a.method; // its answer comes when it is let go, whatever the service does by then
+      if (late) await new Promise((yes) => { window.keep = ''; window.give = yes; });
+      else if (window.mode === 'slow') await new Promise(() => {}); // no answer yet
       if (window.hold === a.method) await new Promise((_, no) => { window.hold = ''; window.lose = () => no({ code: 'timeout' }); }); // no answer until it is given up
-      if (window.mode !== 'up') throw { code: window.mode };
+      if (window.mode !== 'up' && !late) throw { code: window.mode };
       const answer = { status: window.st, 'subs.list': { subs }, 'settings.get': { kill_switch: 'off', protocol: 'auto' }, 'servers.ping': { rtt: {} } }[a.method];
       if (!answer) throw { code: 'unknown_method' };
       if (a.method === 'status') window.told = (window.told ?? 0) + 1;
@@ -139,6 +141,17 @@ async function check(system, pages) {
     await evaluate(`mode = 'slow'`); await go('Main'); await until('Home has no list', `!!${label}`);
     assert.equal((await evaluate(label)).seen, false, `${system}: Home is opened while the service is gone, and names the server in use`);
     await go('Routes'); assert.equal((await evaluate(pill)).seen, false, `${system}: Routes is opened while the service is gone, and has the pill`);
+    // the screen's own question is under way when the icon finds that the service hangs; then its answer comes. The service has
+    // answered just now, so the pill is back, and the icon asks again at once: if it hangs all the same, the pill goes again
+    for (const still of [false, true]) {
+      await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
+      await evaluate(`keep = 'status'`); await go('Settings'); await until('Settings asks nothing', `keep === ''`);
+      await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('a question is under way: it hangs, and the pill is seen', pill, false);
+      await evaluate(`${still ? '' : `mode = 'up'; `}give()`); await rest(300);
+      assert.equal((await evaluate(pill)).seen, !still, `${system}: a late answer, and the service ${still ? 'hangs all the same' : 'is back'}`);
+      await go('Main'); await until('Home has no list', `!!${label}`); await rest(60);
+      assert.equal((await evaluate(label)).seen, !still, `${system}: a late answer, and Home`);
+    }
     // it refuses the question with a code of its own: that is an answer too, for the whole window
     await start('up'); await evaluate(`now(${JSON.stringify(on)})`); await sees('connected, and the server has no label', label, true);
     await go('Settings'); await evaluate(`mode = 'timeout'; dispatchEvent(new Event('mg-portal'))`); await sees('Settings: it hangs, and the pill is seen', pill, false);
