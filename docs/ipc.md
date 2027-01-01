@@ -98,20 +98,25 @@ launchd.
   the service, `allow-console` has added nobody), 11 nobody has the screen, or another than the account of `-for`, 12
   not all was removed (the data is whole), 13 the data was not erased, 14 the version of the installed service cannot be
   told, 1 any other failure.
-- The window has the code for asking an administrator (`ui/src-tauri/src/elevate_mac.rs`), and does not use it yet. It
-  asks only when the build was given a team (`MISTGATE_MAC_TEAM_ID`) and the code hash of its service
-  (`MISTGATE_MAC_SERVICE_CDHASH`), the app runs from `/Applications` with the "Developer ID Application" signature of
+- The window asks an administrator itself (`ui/src-tauri/src/elevate_mac.rs`). It asks only when the build was given a
+  team (`MISTGATE_MAC_TEAM_ID`) and the code hash of its service (`MISTGATE_MAC_SERVICE_CDHASH`), the app runs from `/Applications` with the "Developer ID Application" signature of
   that team, its service has that signature and that hash, the person has the screen, and the system is macOS 13, 14, 15
   or 26: a later one has to be looked at first. The window drops the environment it was started with, but for seven names,
-  and asks nobody if it finds another one there later. At any doubt nobody is asked,
-  and nobody is as long as the request has no words of its own for each work. This look is there so that a build without
+  and asks nobody if it finds another one there later; the log then has the name, without the value. At any doubt nobody is asked.
+  Each work has a request in words of its own. This look is there so that a build without
   a signature asks for no password; it does not protect from a hostile program of the same account, which can show such
   a request itself. The boundary is what root does. The request goes through the system's Authorization Services, once
   for each piece of work, and not through `osascript`, which loads additions out of the account's own folder. Root then
   runs `elevate_mac.pl`: it copies the service from the app into `/Library/Mistgate`, looks at the signature of the copy
-  and runs that copy, with one of four fixed commands and the number of the account that asked. Its answer is one line,
+  and runs that copy, with one of four fixed commands, and with the number of the account
+  that asked where it is to be let in (`install` and `allow-console`, not `uninstall`). Its answer is one line,
   and only the whole line together with the same exit code of the process counts. In a build without a signature the
-  service is installed in a terminal.
+  service is installed in a terminal, and the window says nothing of it but that it does not answer.
+- What is wrong with the service the window finds out without any rights (`ui/src-tauri/src/mac_service.rs`): from its own place, the
+  files of the service, whether macOS has it turned off, and its attempts to connect. Hung up on three times in a row without a
+  word, it says that the account is not let in; a damaged list looks the same from outside, and is known only by the code 10. The
+  code 1 does not say how far a command got: after `allow-console` the window looks whether the service takes calls, after
+  `uninstall` whether its files are there.
 
 - Socket `/Library/Mistgate/mistgate.sock`, in a folder where only root can make a name, mode 0666: who may talk to the service is decided by the caller's account, not by the
   file. A service that is not root (development) listens on `mistgate-client.sock` in the account's own temporary folder

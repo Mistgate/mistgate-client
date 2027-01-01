@@ -1,16 +1,18 @@
 // The background service of a Mac: what is wrong with it, and how far the way out of it has got. The one place that Home
 // (the card, the strip) and Settings (its removal) draw from; a build for Windows has nothing of it.
 //
-// The shell (Rust) fills it, and does not yet: as long as it has said nothing, whyNow() is null and the window is as it was.
+// The shell (src-tauri/src/mac_service.rs) fills it. As long as it has said nothing, whyNow() is null and the window is as it was:
+// so it is for good in a build that may not ask for the rights.
 //   the event  mg://mac-service  { reason }        each time the reason changes; '' when the service is there and works
 //   the command  mac_service  { act: 'state' }  the same { reason }, asked once at the start
-//   the command  mac_service  { act }           a button. It answers when all is over (Outcome of elevate_mac.rs; the codes are
+//   the command  mac_service  { act, lang }     a button, and the language of the system's request. It answers when all is over (Outcome of elevate_mac.rs; the codes are
 //   of core/cmd/mistgate-clientd/commands_darwin.go and of elevate_mac.pl), with one of
 //     'done'    Done
 //     'denied'  Declined: the person did not give the rights
 //     'part'    a removal, the code 12: it has begun and a step of it failed. Files of the service are gone, and it may still run
 //     'data'    a removal with the data, the code 13: the service is gone, its data is not
-//     'failed'  any other code (1, 11, 70 to 74), NotAsked and Unknown. Of a removal: it has not begun, the service is there
+//     'failed'  any other code (1, 11, 70 to 74), NotAsked and Unknown. Of a removal: it has not begun, the service is there. The code
+//               1 does not say so by itself, the shell looks at the service's files: 'part' when not all are there
 //     a Why     what was found instead: 'list' for the code 10, 'old' for 14, and 'down' when 'allow' has failed (the code 1) and the
 //               service does not run. 'allow' stops it and starts it again (startJob of install_darwin.go), and may fail between
 //               the two; mg://service does not tell that from an account that is not let in, so the shell has to look
@@ -94,20 +96,20 @@ export function startMacService() {
   void listen<{ up?: boolean }>('mg://service', (e) => { if (e.payload?.up) up(); else silent(); });
   void listen('mg://status', up);
   onService((code) => { if (code) silent(); else up(); }); // it was there all the time, and answers again
-  invoke<{ reason?: unknown } | null>('mac_service', { act: 'state' }).then((s) => hear(s?.reason), () => {}); // today's shell does not know it
+  invoke<{ reason?: unknown } | null>('mac_service', { act: 'state' }).then((s) => hear(s?.reason), () => {}); // a shell that does not know it says nothing
 }
 
 async function order(act: Act): Promise<string> {
   busy = true;
   heard = undefined;
-  const said = await invoke<unknown>('mac_service', { act }).catch(() => 'failed');
+  const said = await invoke<unknown>('mac_service', { act, lang: document.documentElement.lang }).catch(() => 'failed');
   busy = false;
   return typeof said === 'string' ? said : 'failed';
 }
 // It did not come out: what the shell has said meanwhile is newer than the reason before the press.
-// That it is down says nothing new, but for an account that was to be let in: the service was there then
+// That it is down says nothing new, but where the service was there before the press
 function end(at: Step) {
-  if (heard !== undefined && heard !== why && (heard !== 'down' || why === 'account')) set(heard); else set(why, at);
+  if (heard !== undefined && heard !== why && (heard !== 'down' || why === 'account' || why === 'outdated')) set(heard); else set(why, at);
 }
 
 // The button of the card and of the strip, and "Try again" on them

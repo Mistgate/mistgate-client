@@ -1,7 +1,7 @@
 // What a Mac's window shows of its background service (mac-service.ts): the card in the middle of Home, the strip in Home's
 // title bar, and the removal in Settings > About with its window. The markup is in screens/mac.ts, the words in
 // mac/service-words.ts, the looks in mac/shell.css. Nothing of it is in a build for Windows.
-import { ENGLISH_FOR_NOW, SERVICE_WORDS, type ServiceWords } from '../mac/service-words';
+import { SERVICE_WORDS, type ServiceWords } from '../mac/service-words';
 import { DCLogic, register } from './dc';
 import { DOWNLOAD } from './links';
 import { invoke } from './live-hide';
@@ -11,10 +11,9 @@ export { startMacService } from './mac-service';
 import type { Lang } from './screens';
 import { removalWindow } from './screens/mac';
 
-const speech = (): Lang => { const lang = document.documentElement.lang as Lang; return SERVICE_WORDS[lang] && !ENGLISH_FOR_NOW.includes(lang) ? lang : 'en'; };
-const say = (): ServiceWords => SERVICE_WORDS[speech()]!;
-// English words in a page of another language: read out in English, and written from the left
-const tongue = () => ({ lg: speech() });
+const lang = () => document.documentElement.lang as Lang;
+const say = (): ServiceWords => SERVICE_WORDS[lang()] ?? SERVICE_WORDS.en;
+const stop = () => (lang() === 'zh' ? ['。', ''] : ['.', ' ']); // between two sentences of one line
 
 type Button = { t: string; c: string; busy: string; go?: () => void; to?: string };
 const B = (t: string, go: () => void, c = ''): Button => ({ t, go: once(go), c, busy: 'false' });
@@ -28,7 +27,7 @@ function text(why: Why): Say & { kind: 'logo' | 'move' | 'map' | 'strip' } {
   // a reason whose button asks macOS for the rights: before the press and while macOS asks, then what came of it
   const steps = ([h, p, go]: string[], glyph: string, asks: string, deny: string[], fail: Say, n2 = ''): Say => step === 'deny' ? { bd: 'lock', h: deny[0], p: deny[1], b: [again()], bad: true }
     : step === 'fail' ? { ...fail, bad: true }
-      : { bd: step === 'ask' ? asks : glyph, h, p, b: [step === 'ask' ? WAIT(w.ask) : B(go, press)], n: w.note + (n2 && '.'), n2: n2 && ` ${n2}` };
+      : { bd: step === 'ask' ? asks : glyph, h, p, b: [step === 'ask' ? WAIT(w.ask) : B(go, press)], n: w.note + (n2 && stop()[0]), n2: n2 && stop()[1] + n2 };
   const failed: Say = { bd: 'xmark', h: w.downFail, p: w.retry, b: [again(), { ...get, c: 'ghost' }] };
   switch (why) {
     case 'absent': return { kind: 'logo', ...steps(w.absent, 'download', 'lock', w.absentDeny, { ...failed, h: w.absentFail }) };
@@ -79,7 +78,7 @@ export function macHome(Base: any): any {
       const { kind, ...x } = text(why), strip = kind === 'strip';
       if (why === 'list') x.b = [B(say().list[2], () => { askRemoval(true); try { sessionStorage.setItem('mg.sec', 'about'); } catch { /* the window of the question opens over any section */ } this.context('Settings'); })];
       v.mac = {
-        ...tongue(), w: say(), card: !strip, strip, logo: kind === 'logo', move: kind === 'move', map: kind === 'map',
+        w: say(), card: !strip, strip, logo: kind === 'logo', move: kind === 'move', map: kind === 'map',
         bd: x.bd, bdC: x.bad ? 'bad' : '', stC: x.bad ? 'bad' : '', h: x.h, p: x.p, x: x.x ?? '', b: x.b, has: x.b.length > 0, bC: x.b.length > 1 ? '' : 'one', n: x.n ?? '', n2: x.n2 ?? '',
         nC: stepNow() === 'ask' ? 'mc-no' : '', // macOS asks already: its place stays
       };
@@ -100,7 +99,7 @@ export function macSettings(Base: any): any {
       const v = super.renderVals(), why = whyNow(), w = say();
       const none = why === null || FIRST.includes(why) || why === 'macos-down'; // nothing is known of it, or nothing can be removed from here
       const newer = why === 'macos-on', [rowT, rowS, rowB] = newer ? [...w.macosOn, ''] : w.row;
-      v.mac = { ...tongue(), row: !none, get: newer ? DOWNLOAD : '', w, rowI: newer ? 'cloud-download' : 'bin', rowT, rowS, rowB, ask: once(() => askRemoval()), sheet: !!removalNow() };
+      v.mac = { row: !none, get: newer ? DOWNLOAD : '', w, rowI: newer ? 'cloud-download' : 'bin', rowT, rowS, rowB, ask: once(() => askRemoval()), sheet: !!removalNow() };
       return v;
     }
   };
@@ -150,6 +149,6 @@ const removal = () => class MacRemoval extends DCLogic {
       data: ['hard-drive', 'ex-am', w.data, again],
     };
     const [bd, icC, [h, p], b] = all[now] ?? ['bin', '', asked, [cancel, B(erase ? w.questionErase[1] : w.question[2], this.remove, 'addb danger')]];
-    return { ...tongue(), w, bd, icC, h, p, b, bC: b.length > 1 ? '' : 'one', ask: now === 'question', hint: now === 'question' && hinted(), ck: erase, ckC: erase ? 'on' : '', tick: (e: { target: HTMLInputElement }) => setErase(e.target.checked) };
+    return { w, bd, icC, h, p, b, bC: b.length > 1 ? '' : 'one', ask: now === 'question', hint: now === 'question' && hinted(), ck: erase, ckC: erase ? 'on' : '', tick: (e: { target: HTMLInputElement }) => setErase(e.target.checked) };
   }
 };

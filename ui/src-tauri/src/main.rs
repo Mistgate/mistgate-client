@@ -12,6 +12,8 @@ mod elevate_mac;
 mod hotkey;
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(target_os = "macos")]
+mod mac_service;
 #[cfg(all(feature = "setup", windows))]
 mod setup;
 
@@ -722,7 +724,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link, #[cfg(target_os = "macos")] app_menu, #[cfg(target_os = "macos")] app_look])
+        .invoke_handler(tauri::generate_handler![bridge::rpc, tray_state, tray_menu, tray_fit, shell_prefs, set_hotkey, show_main, autostart, autostart_on, autostart_blocked, open_startup_settings, quit_now, clipboard_text, open_url, open_sign_in, open_time_settings, pick_exe, save_settings_file, open_settings_file, missing_programs, fix_service, app_icon, notify, take_link, #[cfg(target_os = "macos")] app_menu, #[cfg(target_os = "macos")] app_look, #[cfg(target_os = "macos")] mac_service::mac_service])
         .build(tauri::generate_context!())
         .expect("the window could not start")
         .run(|_app, _event| {

@@ -102,6 +102,22 @@ jobs:
       - name: what root runs for the window
         timeout-minutes: 6
         run: ../.github/macos-elevate.sh "$GITHUB_WORKSPACE/ui/src-tauri/$(cat /tmp/window-test)"
+      # its page is the real one, built here
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: the window opens, and its environment is its own
+        timeout-minutes: 8
+        run: |
+          cd ../ui
+          pnpm install --frozen-lockfile
+          MISTGATE_MAC=1 pnpm exec vite build
+          cd src-tauri
+          cargo build --locked --features tauri/custom-protocol
+          ../../.github/macos-window.sh target/debug/mistgate
       - name: a build with a team has to be hardened
         run: |
           ../.github/macos-hardened.sh
