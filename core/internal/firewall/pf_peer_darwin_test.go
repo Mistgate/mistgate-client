@@ -577,6 +577,29 @@ func letIn(t *testing.T, proto string) (n int) {
 	return n
 }
 
+// whoGotIn tells which rules of ours let packets in, and which connections the machine has: a rule counts the packets of
+// all of them, those of an earlier test too.
+func whoGotIn(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	lines := strings.Split(pfctlOut(t, "", "-v", "-a", PFAnchor, "-s", "rules"), "\n")
+	for i, l := range lines[:len(lines)-1] {
+		if m := pfPackets.FindStringSubmatch(lines[i+1]); strings.HasPrefix(l, "pass in") && m != nil && m[1] != "0" {
+			fmt.Fprintf(&b, "%s packets by: %s\n", m[1], l)
+		}
+	}
+	out, err := exec.Command("/usr/sbin/netstat", "-anv", "-p", "tcp").CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(&b, "netstat: %v\n", err)
+	}
+	for l := range strings.Lines(string(out)) {
+		if !strings.Contains(l, "LISTEN") {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
+}
+
 // Whatever a stranger sends, to a port where nobody listens, to another program or to the service itself, is dropped without
 // an answer. A connection of another program is closed both ways, old or new.
 func TestPFLiveStrangers(t *testing.T) {
@@ -670,7 +693,7 @@ func TestPFLiveStrangers(t *testing.T) {
 		p.tcp(s, p.newPort(), both, syn, 5000, 0, nil)
 	}
 	if a, ok := p.next(300*time.Millisecond, func(k packet) bool { return k.fromPort == proxy || k.fromPort == both }); ok || letIn(t, "tcp") != 0 {
-		t.Errorf("a socket of the service takes a new connection: %v", a)
+		t.Errorf("a socket of the service takes a new connection: %v\n%s", a, whoGotIn(t))
 	}
 	mustApply(t, g, PFConfig{GID: gid, ProxyPorts: []int{int(proxy), int(both)}, DNS: addrs("10.0.0.1")})
 	for _, p.cut = range []int{pieces, 0} {
@@ -699,7 +722,7 @@ func TestPFLiveStrangers(t *testing.T) {
 		<-tried
 	}
 	if n := letIn(t, "tcp"); n != 0 {
-		t.Errorf("%d packets of strangers were let in", n)
+		t.Errorf("%d packets of strangers were let in\n%s", n, whoGotIn(t))
 	}
 	for _, s := range ways {
 		own[s].hears("after the strangers")
@@ -715,6 +738,7 @@ func TestPFLiveStrangers(t *testing.T) {
 	if letIn(t, "tcp") == 0 {
 		t.Error("nothing was counted")
 	}
+	t.Logf("of the home network and the service, as it should be:\n%s", whoGotIn(t))
 	for _, way := range []struct {
 		side
 		to net.Listener
