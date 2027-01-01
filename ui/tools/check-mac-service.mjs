@@ -1,7 +1,7 @@
 // What this checks: the background service on the screens of a Mac (src/mac-service.ts). Each reason and each step of its button has
 // its title, line and buttons on Home, in Russian and English, and the removal has them in Settings; no rights given leads back to
 // the same request; where macOS cannot be asked (turned off in its settings, newer than Mistgate) no button asks it; the data is
-// erased only when that was ticked; a command that does not answer is "it did not come out". zh, fa and tr show the English words for
+// erased only when that was ticked, and the line about it is there again whenever the damaged list leads to the question; a command that does not answer is "it did not come out". zh, fa and tr show the English words for
 // now. And as long as the shell says nothing of the service, which is today's, nothing of this is there, and "Fix it" is the old one.
 // In a browser, on the built pages (dist-mac, built with MISTGATE_MAC=1): node --experimental-strip-types tools/check-mac-service.mjs
 import assert from 'node:assert/strict';
@@ -135,15 +135,28 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await see(`${lang}, off`, 'fw', ...w.off, [w.settings]);
     await click(GO); await acts(`${lang}, off`, ['settings']);
     await see(`${lang}, off, after the button`, 'fw', ...w.off, [w.settings]);
+    for (const [says, more] of [['failed', [w.offSelf]], ['done', []], ['none', [w.offSelf]]]) { // the page did not open; it did; no such command
+      await evaluate(`says = '${says}'`); await click(GO); await see(`${lang}, off, the settings answer "${says}"`, 'fw', w.off[0], [w.off[1], ...more], [w.settings]);
+    }
+    await acts(`${lang}, off, pressed three times`, ['settings', 'settings', 'settings']);
     await start('macos', { lang, down: true });
     await see(`${lang}, newer macOS`, 'fw', ...w.macos, [w.get]);
     assert.ok(await evaluate(`!document.querySelector('${GO}')`), `${lang}, newer macOS: its button is no link`);
     await start('macos-on', { lang });
-    await see(`${lang}, newer macOS, it works`, 'st', ...w.macosOn, []);
+    const link = async (css, what) => assert.ok(await evaluate(`!!document.querySelector('${css}') && !document.querySelector('${GO}')`), `${lang}, newer macOS, ${what}: its button is no link`);
+    await see(`${lang}, newer macOS, it works`, 'st', ...w.macosOn, [w.get]); await link('.mc-st a.cta[href^="https:"]', 'it works');
+    // it falls silent: the card that offers to start it would ask for the rights
+    await evaluate('gone(true)'); await see(`${lang}, newer macOS, it fell silent`, 'fw', w.down[0], w.macosDown, [w.get]);
+    await evaluate('gone(false)'); await see(`${lang}, newer macOS, it works again`, 'st', ...w.macosOn, [w.get]);
     assert.ok(await evaluate(`!!document.querySelector('button.pw')`), `${lang}, newer macOS: the service works, and there is nothing to connect with`);
     await evaluate(`sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`);
-    await see(`${lang}, newer macOS, Settings`, 'rm', ...w.macosOn, []);
+    await see(`${lang}, newer macOS, Settings`, 'rm', ...w.macosOn, [w.get]); await link('.mc-rm a.lsb[href^="https:"]', 'Settings');
     await acts(`${lang}, newer macOS`, []);
+    await start('macos-down', { lang, down: true });
+    await see(`${lang}, newer macOS, silent`, 'fw', w.down[0], w.macosDown, [w.get], [], lang); await link('.mc-fw a.cta[href^="https:"]', 'silent');
+    await evaluate(`sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`); await until('no Settings', `!!document.querySelector('.sx-ab')`);
+    assert.equal(await evaluate(NEW), 0, `${lang}, newer macOS, silent: the removal is in Settings`);
+    await acts(`${lang}, newer macOS, silent`, []);
     for (const [reason, more] of [['place', []], ['home', [w.home]]]) {
       await start(reason, { lang, down: true });
       await see(`${lang}, ${reason}`, 'fw', w.place[0], [w.place[1], ...more], [w.quit]);
@@ -158,6 +171,28 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
     await click(GO); await ask(`${lang}, list: its button leads to the question`, w.eraseHint); await acts(`${lang}, list`, []);
     assert.equal(await evaluate(`document.querySelector('.mc-rs input').checked`), false, `${lang}, list: erasing is ticked from the start`);
     await click(OK); await click('.mc-rm .lsb'); await ask(`${lang}, list, cancelled, and asked for from the row`);
+    // not ticked. "Try again" asks the question again, with the line; removed, the list is damaged still: Home offers to install,
+    // the installation finds the list damaged, and its button leads to the line once more
+    const hinted = async (what) => { await ask(`${lang}, list, ${what}`, w.eraseHint); assert.equal(await evaluate(`document.querySelector('.mc-rs input').checked`), false, `${lang}, list, ${what}: ticked`); };
+    await start('list', { lang, down: true }); await click(GO); await hinted('the question');
+    for (const [says, words] of [['denied', w.removeDeny], ['failed', w.kept], ['part', w.part]]) {
+      await evaluate(`says = '${says}'`); await click(OK, 1); await see(`${lang}, list, not ticked, ${says}`, 'rs', ...words, [w.cancel, w.again]);
+      await click(OK, 1); await hinted(`again after "${says}"`);
+    }
+    await acts(`${lang}, list, not ticked`, ['remove', 'remove', 'remove']);
+    await evaluate(`says = 'done'`); await click(OK, 1);
+    await see(`${lang}, list, removed and not erased`, 'fw', w.absent[0], w.absent[1], [w.absent[2]], note);
+    await evaluate(`says = 'list'`); await click(GO); await see(`${lang}, list, installed again`, 'fw', w.list[0], w.list[1], [w.list[2]], note);
+    await click(GO); await hinted('installed again'); await acts(`${lang}, list, removed and installed`, ['remove', 'install']);
+    // ticked: it is erased, also at the second attempt, and the window's button installs the service again
+    await click('.mc-rs input'); await evaluate(`says = 'hang'`); await click(OK, 1);
+    await see(`${lang}, list, erasing`, 'rs', w.question[0], w.questionErase[0], [w.ask]);
+    await evaluate(`answer('denied')`); await see(`${lang}, list, erasing, no rights`, 'rs', ...w.removeDeny, [w.cancel, w.again]);
+    await evaluate(`says = 'done'`); await click(OK, 1); await see(`${lang}, list, erased`, 'rs', w.removed[0], w.removedList, [w.absent[2]]);
+    await acts(`${lang}, list, ticked`, ['erase', 'erase']);
+    await evaluate(`says = 'hang'`); await click(OK); await see(`${lang}, list, erased, installing`, 'fw', w.absent[0], w.absent[1], [w.ask]);
+    await acts(`${lang}, list, erased, its button`, ['install']); await evaluate(`answer('denied')`);
+    await see(`${lang}, list, erased, installing, no rights`, 'fw', ...w.absentDeny, [w.again]);
 
     // ---- an old service is removed in part; an account is not let in, and the service was left stopped by that
     await start('old', { lang, down: true }); await evaluate(`says = 'part'`); await click(GO);
@@ -195,7 +230,9 @@ await inBrowser({ width: 1000, height: 660 }, async ({ open, evaluate }) => {
 
     await start('', { lang });
     await evaluate(`sessionStorage.setItem('mg.sec', 'about'); tell('mg://nav', 'Settings')`);
-    await click('.mc-rm .lsb'); await click('.mc-rs input'); await evaluate(`says = 'data'`); await click(OK, 1);
+    await click('.mc-rm .lsb'); await click('.mc-rs input'); await click(OK, 1);
+    await see(`${lang}, erasing`, 'rs', w.question[0], w.questionErase[0], [w.ask]); // not "they stay on this Mac"
+    await evaluate(`answer('data')`);
     await see(`${lang}, the data is left`, 'rs', ...w.data, [w.cancel, w.again]);
     await evaluate(`says = 'done'`); await click(OK, 1); await see(`${lang}, erased`, 'rs', ...w.removed, [w.quit]);
     await acts(`${lang}, ticked`, ['erase', 'erase']);

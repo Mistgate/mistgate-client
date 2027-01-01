@@ -6,7 +6,7 @@ import { DCLogic, register } from './dc';
 import { DOWNLOAD } from './links';
 import { invoke } from './live-hide';
 import { once } from './live-portal';
-import { askRemoval, closeRemoval, erases, hinted, onMacService, openMacSettings, press, remove, removalNow, setErase, stepNow, whyNow, type Why } from './mac-service';
+import { askRemoval, closeRemoval, erases, hinted, onMacService, openMacSettings, press, remove, removeAgain, removalNow, setErase, stepNow, whyNow, type Why } from './mac-service';
 export { startMacService } from './mac-service';
 import type { Lang } from './screens';
 import { removalWindow } from './screens/mac';
@@ -36,11 +36,12 @@ function text(why: Why): Say & { kind: 'logo' | 'move' | 'map' | 'strip' } {
     case 'old': return { kind: 'logo', ...steps(w.old, 'xmark', 'lock', w.removeDeny, { bd: 'xmark', h: w.kept[0], p: w.kept[1], b: [again()] }), ...(step === 'part' ? { bd: 'warning-triangle', h: w.part[0], p: w.part[1], b: [again()], n: '' } : {}), ...(step === 'ask' ? {} : { bad: true }) };
     case 'macos': return { kind: 'logo', bd: 'cloud-download', h: w.macos[0], p: w.macos[1], b: [get] };
     case 'place': case 'home': return { kind: 'move', bd: '', h: w.place[0], p: w.place[1], x: why === 'home' ? w.home : '', b: [B(w.quit, quit)] };
-    case 'off': return { kind: 'map', bd: 'prohibition', h: w.off[0], p: w.off[1], b: [B(w.settings, openMacSettings)] };
+    case 'off': return { kind: 'map', bd: 'prohibition', h: w.off[0], p: w.off[1], x: step === 'fail' ? w.offSelf : '', b: [B(w.settings, openMacSettings)] };
+    case 'macos-down': return { kind: 'map', bd: 'cloud-download', h: w.down[0], p: w.macosDown, b: [get] };
     case 'account': return { kind: 'map', ...steps(w.account, 'user', 'shield-check', [w.account[0], w.accountDeny], { bd: 'xmark', h: w.accountFail, p: w.retry, b: [again()] }, w.accountDrop) };
     case 'list': return { kind: 'map', bd: 'list', h: w.list[0], p: w.list[1], b: [], n: w.note }; // its button leads to Settings: macVals
     case 'outdated': return { kind: 'strip', ...steps(w.outdated, 'cloud-download', 'lock', w.outdatedDeny, { bd: 'xmark', h: w.outdatedFail, p: w.retry, b: [again()] }) };
-    case 'macos-on': return { kind: 'strip', bd: 'cloud-download', h: w.macosOn[0], p: w.macosOn[1], b: [] };
+    case 'macos-on': return { kind: 'strip', bd: 'cloud-download', h: w.macosOn[0], p: w.macosOn[1], b: [get] };
     default: return { kind: 'map', ...steps(w.down, 'wrench', 'shield-check', [w.down[0], w.downDeny], failed) };
   }
 }
@@ -97,9 +98,9 @@ export function macSettings(Base: any): any {
     componentWillUnmount() { super.componentWillUnmount?.(); this.macOff(); closeRemoval(); }
     renderVals() {
       const v = super.renderVals(), why = whyNow(), w = say();
-      const none = why === null || FIRST.includes(why); // nothing is known of it, or there is nothing to remove from here
+      const none = why === null || FIRST.includes(why) || why === 'macos-down'; // nothing is known of it, or nothing can be removed from here
       const newer = why === 'macos-on', [rowT, rowS, rowB] = newer ? [...w.macosOn, ''] : w.row;
-      v.mac = { ...tongue(), row: !none, rowI: newer ? 'cloud-download' : 'bin', rowT, rowS, rowB, ask: once(() => askRemoval()), sheet: !!removalNow() };
+      v.mac = { ...tongue(), row: !none, get: newer ? DOWNLOAD : '', w, rowI: newer ? 'cloud-download' : 'bin', rowT, rowS, rowB, ask: once(() => askRemoval()), sheet: !!removalNow() };
       return v;
     }
   };
@@ -134,18 +135,21 @@ const removal = () => class MacRemoval extends DCLogic {
     e.stopImmediatePropagation();
     if (removalNow() !== 'done') closeRemoval();
   };
+  // what is next is on Home: the card of the installation
+  remove = async () => { await remove(); if (hinted() && !removalNow() && whyNow() === 'absent') this.context('Main'); };
+  install = () => { closeRemoval(); this.context('Main'); void press(); };
   renderVals() {
     const w = say(), now = removalNow(), erase = erases(), asked: [string, string] = [w.question[0], erase ? w.questionErase[0] : w.question[1]];
-    const cancel = B(w.cancel, closeRemoval, 'lsb'), again = [cancel, B(w.again, remove, 'addb')];
+    const cancel = B(w.cancel, closeRemoval, 'lsb'), again = [cancel, B(w.again, removeAgain, 'addb')];
     const all: Record<string, [glyph: string, tone: string, said: string[], buttons: Button[]]> = {
       wait: ['lock', '', asked, [WAIT(w.ask, 'lsb busy')]],
       deny: ['lock', 'ex-am', w.removeDeny, again],
       fail: ['xmark', 'ex-am', w.kept, again],
-      done: ['check-circle', 'ex-ne', w.removed, [B(w.quit, quit, 'addb')]],
+      done: ['check-circle', 'ex-ne', ...(hinted() ? [[w.removed[0], w.removedList], [B(w.absent[2], this.install, 'addb')]] : [w.removed, [B(w.quit, quit, 'addb')]]) as [string[], Button[]]],
       part: ['warning-triangle', 'ex-am', w.part, again],
       data: ['hard-drive', 'ex-am', w.data, again],
     };
-    const [bd, icC, [h, p], b] = all[now] ?? ['bin', '', asked, [cancel, B(erase ? w.questionErase[1] : w.question[2], remove, 'addb danger')]];
+    const [bd, icC, [h, p], b] = all[now] ?? ['bin', '', asked, [cancel, B(erase ? w.questionErase[1] : w.question[2], this.remove, 'addb danger')]];
     return { ...tongue(), w, bd, icC, h, p, b, bC: b.length > 1 ? '' : 'one', ask: now === 'question', hint: now === 'question' && hinted(), ck: erase, ckC: erase ? 'on' : '', tick: (e: { target: HTMLInputElement }) => setErase(e.target.checked) };
   }
 };

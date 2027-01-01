@@ -14,7 +14,13 @@
 //     a Why     what was found instead: 'list' for the code 10, 'old' for 14, and 'down' when 'allow' has failed (the code 1) and the
 //               service does not run. 'allow' stops it and starts it again (startJob of install_darwin.go), and may fail between
 //               the two; mg://service does not tell that from an account that is not let in, so the shell has to look
-//   No answer, or an unknown one, is 'failed'
+//   No answer, or an unknown one, is 'failed'. 'settings' asks for no rights: 'done' is that the page of macOS has opened, anything
+//   else that it has not. 'erase' has to work without the service too: its data may be there still
+//
+// The damaged list. Its button leads to the question of the removal, which says there that only erasing helps.
+//   Erased: the service is to be installed again, and the window's button does that.
+//   Removed without erasing: the service is gone and the list is as damaged as it was, so Home says what is so, 'absent'. An
+//   installation then ends with the code 10, which is 'list' again, and its button leads to the question with that line
 import { onService } from './fix-service';
 import { invoke, listen } from './live-hide';
 
@@ -25,6 +31,7 @@ const WHYS = [
   'macos', // it is not installed, and nobody is asked for the rights: this macOS is newer than Mistgate
   'place', 'home', // the app is not in Applications; it is in the person's own Applications
   'down', // it is installed and does not answer
+  'macos-down', // the same, and nobody is asked for the rights: this macOS is newer than Mistgate
   'off', // it is turned off in the settings of macOS: only the person turns it on again
   'account', // it does not let this account in
   'list', // its list of accounts is damaged
@@ -76,14 +83,17 @@ function came() {
 }
 function up() {
   if (waits) came();
+  else if (!busy && why === 'macos-down') set('macos-on');
   else if (!busy && why && !WORKS.includes(why)) set('');
 }
+// It has fallen silent. Said here only where the window would offer to start it, which takes the rights
+function silent() { if (!busy && why === 'macos-on') set('macos-down'); }
 
 export function startMacService() {
   void listen<{ reason?: unknown }>('mg://mac-service', (e) => hear(e.payload?.reason));
-  void listen<{ up?: boolean }>('mg://service', (e) => { if (e.payload?.up) up(); });
+  void listen<{ up?: boolean }>('mg://service', (e) => { if (e.payload?.up) up(); else silent(); });
   void listen('mg://status', up);
-  onService((code) => { if (!code) up(); }); // it was there all the time, and answers again
+  onService((code) => { if (code) silent(); else up(); }); // it was there all the time, and answers again
   invoke<{ reason?: unknown } | null>('mac_service', { act: 'state' }).then((s) => hear(s?.reason), () => {}); // today's shell does not know it
 }
 
@@ -120,8 +130,12 @@ export async function press() {
     }, UP_WAIT);
   }
 }
-// The page of macOS where the person turns the service on again. Nothing here changes by it
-export const openMacSettings = () => void invoke('mac_service', { act: 'settings' satisfies Act }).catch(() => {});
+
+// The page of macOS where the person turns the service on again. 'fail': it did not open
+export async function openMacSettings() {
+  const said = await invoke<unknown>('mac_service', { act: 'settings' satisfies Act }).catch(() => 'failed');
+  if (why === 'off') set(why, said === 'done' ? '' : 'fail');
+}
 
 function to(next: Removal) { if (removal !== next) { removal = next; draw(); } }
 export function askRemoval(fromList = false) { if (!busy && !waits) { erase = false; hint = fromList; to('question'); } }
@@ -135,5 +149,8 @@ export async function remove() {
   if (isWhy(said)) { set(said); to(''); return; }
   if (said === 'done') set('absent');
   else if (heard !== undefined) set(heard);
-  to(said === 'done' ? 'done' : said === 'denied' ? 'deny' : said === 'part' ? 'part' : said === 'data' && erase ? 'data' : 'fail');
+  to(said === 'done' ? (hint && !erase ? '' : 'done') : // the list is damaged still: Home says what there is to do
+    said === 'denied' ? 'deny' : said === 'part' ? 'part' : said === 'data' && erase ? 'data' : 'fail');
 }
+// "Try again". Where only erasing helps and it was not ticked, the question comes again, with the line that says so
+export const removeAgain = () => { if (hint && !erase) askRemoval(true); else void remove(); };
