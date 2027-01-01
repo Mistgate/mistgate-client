@@ -470,7 +470,7 @@ func liveTunnel(t *testing.T) (sees func(addr string) bool, closeTunnel func() e
 		// Each packet has words of its own: one that an earlier call left in the queue says nothing of the routes now.
 		first, next := sent, time.Time{}
 		mark := func(n int) []byte { return fmt.Appendf(nil, "mistgate packet %d.", n) }
-		var said error // of the last packet
+		var said error    // of the last packet
 		read, old := 0, 0 // all packets, and those to this address from before: a long queue is not a wrong route
 		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
 			// Far fewer are sent than can be read. The system hands the packets over slowly, and all its programs send into the
