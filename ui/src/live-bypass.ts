@@ -32,7 +32,7 @@ type Status = { state: string; error?: string; route?: string; portal?: Portal }
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
 
 // ---- what the service says: one copy for the window, the screens draw from it
-const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false, refused: null as { n: number; was: string; held: boolean } | null }; // refused: the press that the service did not take
+const S = { b: null as BypassState | null, cat: null as Catalog | null, st: null as Status | null, mode: '', routes: null as Routes | null, subs: 0, down: false, refused: null as { press: { n: number; opened: string }; was: string } | null }; // refused: the press that the service did not take
 const watchers = new Set<() => void>();
 const bump = () => watchers.forEach((f) => f());
 // The window is told too, so the icon asks until the service answers again: no event may tell of it. That it has answered anybody
@@ -90,8 +90,8 @@ function phase(): 'off' | 'start' | 'probe' | 'on' | 're' | 'err' {
   return 'off';
 }
 // A refusal is told of its own press and of the state at that press: another press, here or in the tray, or another state ends it. But
-// the press itself, once it has changed the mode, opens a network that the kill switch held: off then, or the VPN's failure that had closed it
-const refused = () => !!S.refused && S.refused.n === asks() && (S.refused.was === moment(S.st) || S.refused.held && ['off', 'error'].includes(S.st?.state ?? '') && !bypassFailed(S.st));
+// the press itself opens a network that the kill switch held, and that state is its own
+const refused = () => !!S.refused && S.refused.press.n === asks() && [S.refused.was, S.refused.press.opened].includes(moment(S.st));
 const failed = () => phase() === 'off' && (refused() || bypassFailed(S.st));
 const running = () => ['on', 'probe', 're'].includes(phase());
 
@@ -234,8 +234,8 @@ function withStore(Base: any) {
       const m = phase();
       if (m === 'err') return;
       if (m !== 'off') return void disconnectVPN().catch(() => {});
-      const since = answered(), was = moment(S.st), held = S.st?.state === 'blocked', press = startBypass(S.st);
-      press?.done.catch((e) => { if (!lost(e, since) && press.n === asks()) { S.refused = { n: press.n, was, held: held && press.moded }; bump(); } }); // no event tells of it: this page does
+      const since = answered(), was = moment(S.st), press = startBypass(S.st);
+      press?.done.catch((e) => { if (!lost(e, since) && press.n === asks()) { S.refused = { press, was }; bump(); } }); // no event tells of it: this page does
     }
     // "Check again": the service answers with the state of the check it began, or refuses one that is not for now
     runProbe() { const since = answered(); void rpc<BypassState>('bypass.check').then(put, (e) => { lost(e, since); void loadBypass(); }); }

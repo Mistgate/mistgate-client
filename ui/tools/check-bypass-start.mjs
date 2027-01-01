@@ -67,12 +67,11 @@ const page = new (liveBypass(design('Bypass')))({}), tray = new (liveTray(design
 page.componentDidMount(); startTrayIcon(design('Tray')); startNotify(); await settle();
 (events['mg://status'] ??= []).push((e) => tray.apply(e.payload)); // the panel hears the service as the page does
 
-// ---- what it is pressed at. runs: the press takes a VPN down; itself: after the change of mode the service goes on with the bypass by itself;
-// held: the press itself opens the network, so that it is off is not news then
+// ---- what it is pressed at. runs: the press takes a VPN down; itself: after the change of mode the service goes on with the bypass by itself
 const FAILED = { state: 'error', route: 'bypass', error: 'offline' }, VPN = { state: 'connected', server: 'Narnia', server_id: 's1', protocol: 'hysteria2' };
 const AT = {
-  off: { st: {} }, 'a VPN that did not connect': { st: { state: 'error', error: 'offline' } }, 'a network held by the kill switch': { st: { state: 'blocked', error: 'kill_switch' }, held: true },
-  'a network held after a VPN that did not connect': { st: { state: 'blocked', error: 'no_server_answers' }, held: true },
+  off: { st: {} }, 'a VPN that did not connect': { st: { state: 'error', error: 'offline' } }, 'a network held by the kill switch': { st: { state: 'blocked', error: 'kill_switch' } },
+  'a network held after a VPN that did not connect': { st: { state: 'blocked', error: 'no_server_answers' } },
   'a pause': { st: { state: 'paused', pause: { state: 'on', until_unix: 2e9, open: true } } }, 'a network open to sign in': { st: { state: 'sign_in', portal: { state: 'open', found_unix: 1, until_unix: 2e9 } }, itself: true },
   'a VPN that connects': { st: { state: 'connecting', step: 'tunnel' }, runs: true },
   'a VPN that is on': { st: VPN, runs: true }, 'a VPN that reconnects': { st: { ...VPN, state: 'reconnecting', error: 'timeout' }, runs: true },
@@ -87,16 +86,17 @@ const EVENTS = {
   'it is off anew': { does: () => become({}), newer: true },
 };
 const PRESS = { 'the page': () => page.toggle(), 'the panel': () => tray.renderVals().toggle(), 'the hotkey': () => tell('mg://hotkey', null) };
-// ---- what waits for its answer: the request, which of its kind, and what has been sent by then. The hotkey asks for the state once more, before all else
-const STEPS = { 'routes.get': ['routes.get', 0, []], 'the state': ['status', 0, []], 'routes.set': ['routes.set', 0, ['routes.set']], 'settings.set': ['settings.set', 0, ['settings.set']],
+// ---- what waits for its answer: the request, which of its kind, and what has been sent by then. The hotkey has a question of its own about the state, before all else
+const STEPS = { 'its own question': ['status', -1, []], 'routes.get': ['routes.get', 0, []], 'the state': ['status', 0, []], 'routes.set': ['routes.set', 0, ['routes.set']], 'settings.set': ['settings.set', 0, ['settings.set']],
   'the state after that': ['status', 1, ['settings.set']], connect: ['connect', 0, ['settings.set', 'connect']] };
 
 let n = 0;
-for (const [where, press] of Object.entries(PRESS)) for (const [at, { st: seen, runs, itself, held, everywhere }] of Object.entries(AT)) for (const from of runs ? ['vpn'] : ['vpn', 'bypass']) {
+for (const [where, press] of Object.entries(PRESS)) for (const [at, { st: seen, runs, itself, everywhere }] of Object.entries(AT)) for (const from of runs ? ['vpn'] : ['vpn', 'bypass']) {
   if (where !== 'the page' && !everywhere) continue; // there the large button is the VPN's
   for (const [step, [method, nth, before]] of Object.entries(STEPS)) for (const [event, { does, over, newer }] of Object.entries(EVENTS)) for (const refused of [false, true]) {
     if (from === 'bypass' && ['settings.set', 'the state after that'].includes(step) || itself && from === 'vpn' && step === 'connect') continue; // it is not sent
     if (runs && (step === 'connect' || event === 'the same press again')) continue; // it sends none; and the same button switches off what runs by then
+    if (nth < 0 && (where !== 'the hotkey' || refused)) continue; // refused: nothing is known of the bypass then, and Home opens (check-hotkey.mjs)
     const starts = (runs || itself) && step === 'the state after that'; // the service has begun by itself by then
     if ((starts || (step === 'connect' || itself && step === 'settings.set') && !refused) && event === 'the same press again') continue; // it is starting by then, and the same button stops it
     const what = `${where}, ${at}, the mode is ${from}; at ${step} ${event}${refused ? ', and it is refused' : ''}`;
@@ -109,7 +109,7 @@ for (const [where, press] of Object.entries(PRESS)) for (const [at, { st: seen, 
     const ends = refused || over && !(runs && event === 'a VPN comes on'); // a VPN was on at the press: that it is on is nothing new
     const all = [...(step === 'routes.set' ? ['routes.set'] : []), ...(from === 'vpn' ? ['settings.set'] : []), ...((runs || itself && from === 'vpn') && event !== 'the bypass fails' && event !== 'it is off anew' ? [] : ['connect'])];
     assert.deepEqual(sent, ends ? before.filter((x) => from === 'vpn' || x !== 'settings.set') : all, `${what}: what is sent`);
-    const told = refused && !starts && (!newer || held && from === 'vpn' && ['connect', 'the state after that'].includes(step) && event === 'it is off anew'), v = page.renderVals(), failure = st.state === 'error' && st.route === 'bypass';
+    const told = refused && !starts && !newer, v = page.renderVals(), failure = st.state === 'error' && st.route === 'bypass';
     assert.equal(!!v.isErr, told || failure, `${what}: the page says ${v.isErr ? 'that it did not start' : 'nothing'}`);
     if (v.isErr) assert.equal(v.down.s.trim(), failure ? W[{ offline: 'offline', tunnel_failed: 'start' }[st.error]] : '', `${what}: the reason`);
     assert.equal(tray.live.state, st.state, `${what}: the panel shows a state that is over`);
@@ -126,6 +126,10 @@ mode = 'vpn'; rules = ['service:yt']; noteAsk(); tell('mg://settings', { mode })
 hold = 'settings.set'; refuse = true; PRESS['the page'](); await settle(); const older = go;
 noteAsk(); hold = 'settings.set'; PRESS['the page'](); await settle(); go(); await settle(); assert.ok(page.renderVals().isErr, 'the newer refusal is not told');
 older(); await settle(); assert.ok(page.renderVals().isErr, 'an older refusal hides the newer one');
+noteAsk(); assert.ok(!page.renderVals().isErr, 'something was asked for after a refusal, and it is still told');
+// the answer to the hotkey's question tells of the VPN's failure; the bypass has failed since, and it is the bypass that is tried again
+mode = 'bypass'; noteAsk(); tell('mg://settings', { mode }); become({ state: 'error', error: 'offline' }); await settle(); sent = []; hold = 'status'; pass = 0; refuse = false;
+PRESS['the hotkey'](); await settle(); become(FAILED); await settle(); go(); await settle(); assert.deepEqual([sent, mode], [['connect'], 'bypass'], 'the hotkey goes by a state that is over');
 // the hotkey: once the bypass is on its press is answered, and what fails later opens nothing; a press for the VPN is not answered by the bypass
 become(FAILED); await settle(); PRESS['the hotkey'](); await settle(); become({ state: 'connected', route: 'bypass' }); await settle(); opened = []; become(FAILED); await settle();
 assert.deepEqual(opened, [], 'a failure after the bypass was on is taken for that of the press');

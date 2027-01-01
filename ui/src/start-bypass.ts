@@ -9,7 +9,7 @@ type Status = { state: string; since_unix?: number; route?: string; error?: stri
 type Rules = { rules?: { bypass?: { collections?: string[] } } };
 type State = { catalog?: { services?: { id: string; ways?: boolean }[] } };
 const rpc = <T>(method: string, params: object = {}) => invoke<T>('rpc', { method, params });
-const runs = (s?: Status | null) => ['connected', 'connecting', 'reconnecting'].includes(s?.state ?? '');
+export const alive = (s?: Status | null) => ['connected', 'connecting', 'reconnecting'].includes(s?.state ?? '');
 
 // whether the service has told anything new since
 export const moment = (s?: Status | null) => [s?.state, s?.since_unix, s?.route, s?.error].join('|');
@@ -19,14 +19,19 @@ let going = 0; // the press that has no answer yet, by its number
 // The state now. What the service tells while it is asked is newer than the answer to that
 const said = order();
 let told: Status | null = null, hears: Promise<unknown> | undefined;
-async function state<T extends Status>(): Promise<T> {
-  await (hears ??= listen<Status>('mg://status', (e) => { said.heard(); told = e.payload; }));
+export async function state<T extends Status>(): Promise<T> {
+  await (hears ??= listen<Status>('mg://status', (e) => {
+    said.heard(); told = e.payload;
+    if (last?.held && last.moded && !last.opened && told.state !== 'blocked') last.opened = moment(told);
+  }));
   const newest = said.ask(), s = await rpc<T>('status');
   return newest() ? s : told as T;
 }
 
-// n: its number; moded: the service has taken the change of mode from it
-type Press<T> = { n: number; moded: boolean; done: Promise<T | null> };
+// n: its number; held: the kill switch held the network then; moded: it has sent the change of mode, which opens that network;
+// opened: the state that came of it, the first one told since, and no later one
+type Press<T> = { n: number; held: boolean; moded: boolean; opened: string; done: Promise<T | null> };
+let last: Press<any> | null = null;
 
 // seen: the state the person pressed at. null: the same press again, nothing is sent. `done` gives the service's state; null when the
 // press is over, for something else was asked for since, or a VPN has come on that was not on at the press; it throws when the service refuses.
@@ -34,8 +39,8 @@ export function startBypass<T extends Status>(seen: T | null): Press<T> | null {
   if (going && going === asks()) return null;
   noteAsk(); // whatever was asked for before is not to be switched off now
   const n = going = asks();
-  const press = { n, moded: false } as Press<T>;
-  press.done = begin(press, runs(seen)).finally(() => { if (going === n) going = 0; });
+  const press = last = { n, held: seen?.state === 'blocked', moded: false, opened: '' } as Press<T>;
+  press.done = begin(press, alive(seen)).finally(() => { if (going === n) going = 0; });
   return press;
 }
 
@@ -45,7 +50,7 @@ export function startBypass<T extends Status>(seen: T | null): Press<T> | null {
 async function begin<T extends Status>(press: Press<T>, ran: boolean): Promise<T | null> {
   const [routes, { catalog }, { mode }] = await Promise.all([rpc<Rules>('routes.get'), rpc<State>('bypass.get'), rpc<{ mode?: string }>('settings.get')]);
   let s: T | null = null;
-  const over = async () => { s = await state<T>(); return asks() !== press.n || !ran && runs(s); }; // asked before each change
+  const over = async () => { s = await state<T>(); return asks() !== press.n || !ran && alive(s); }; // asked before each change
   if (await over()) return null;
   const have = routes.rules?.bypass?.collections ?? [];
   if (!have.some((c) => c.startsWith('service:')) && !pref.get('bp.seeded')) {
@@ -54,9 +59,9 @@ async function begin<T extends Status>(press: Press<T>, ran: boolean): Promise<T
     if (await over()) return null;
   }
   if (mode !== 'bypass') {
-    await rpc('settings.set', { mode: 'bypass' });
     press.moded = true;
+    try { await rpc('settings.set', { mode: 'bypass' }); } catch (e) { press.held = false; press.opened = ''; throw e; } // not taken: nothing came of it
     if (await over()) return null;
   }
-  return runs(s) ? s : rpc<T>('connect');
+  return alive(s) ? s : rpc<T>('connect');
 }

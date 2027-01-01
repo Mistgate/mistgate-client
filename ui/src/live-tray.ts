@@ -18,7 +18,7 @@ import { hotkeyAnswer, hotkeyOff, hotkeyOver, hotkeyPressed, hotkeySends } from 
 import { connectVPN, pref } from './live-settings';
 import { askProtocol, noProtocol, watchProtocol } from './protocol';
 import { unblock } from './unblock';
-import { moment, startBypass } from './start-bypass';
+import { alive, moment, startBypass, state } from './start-bypass';
 import { bypassFailed, bypassWhy, downOf, holdOf, whyOf } from './why';
 
 type Status = { state: string; step: string; since_unix: number; server: string; server_id?: string; protocol: string; error: string; purpose?: string; route?: string; portal?: Portal; pause?: Pause; clock_off_s?: number };
@@ -136,12 +136,14 @@ export function startTrayIcon(Tray: typeof DCLogic) {
     if (pressing) return;
     pressing = true;
     hotkeyPressed();
+    const seen = now?.[0];
     try {
-      const s = await rpc<Status>('status');
+      const s = await state<Status>();
+      if (bypassFailed(seen) && alive(s)) return hotkeyOver(); // what has come on since is not to be switched off by it
       const does = pressOf(s, asks() > settled);
       if (does === 'off') { if (hotkeySends('off')) hotkeyOff(await disconnectVPN<Status>()); return; }
       if (does === 'resume') { if (hotkeySends('on')) hotkeyAnswer(await endPause<Status>()); return; }
-      if (bypassFailed(s)) {
+      if (bypassFailed(seen) || bypassFailed(s)) {
         const press = hotkeySends('on', true) && startBypass(s);
         try { const is = press && await press.done; if (is) hotkeyAnswer(is); else hotkeyOver(); } catch {
           settled = asks();
